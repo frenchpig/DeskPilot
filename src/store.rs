@@ -1,0 +1,861 @@
+//! Persistencia en disco: proyectos dinámicos, sesiones guardadas y listado de
+//! sesiones previas de Claude Code. Toda escritura es atómica (archivo `.tmp` + `rename`)
+//! y los archivos nuevos se crean con permisos 0600.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// Nombre del subdirectorio de estado dentro de `$XDG_STATE_HOME`.
+const STATE_SUBDIR: &str = "agent-team-claude";
+/// Archivo TOML con los proyectos.
+const PROJECTS_FILE: &str = "projects.toml";
+/// Archivo TOML con las sesiones guardadas.
+const SESSIONS_FILE: &str = "sessions.toml";
+/// Longitud máxima (en caracteres) del título derivado del primer mensaje del usuario.
+const TITLE_MAX_CHARS: usize = 60;
+/// Título cuando no hay `ai-title` ni mensaje de usuario con texto.
+const UNTITLED: &str = "(sin título)";
+
+/// Errores de persistencia, con mensajes en español listos para mostrar.
+#[derive(Debug)]
+pub enum StoreError {
+    /// La ruta indicada no existe.
+    NotFound(String),
+    /// La ruta existe pero no es un directorio.
+    NotADirectory(String),
+    /// Ya hay un proyecto registrado con esa ruta.
+    Duplicate(String),
+    /// Fallo de entrada/salida; `context` describe la operación.
+    Io { context: String, source: io::Error },
+    /// El archivo TOML es inválido; `backup` es la ruta donde se apartó el original, si se pudo.
+    Toml { file: String, detail: String, backup: Option<String> },
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound(p) => write!(f, "la ruta no existe: {p}"),
+            Self::NotADirectory(p) => write!(f, "la ruta no es un directorio: {p}"),
+            Self::Duplicate(p) => write!(f, "el proyecto ya está registrado: {p}"),
+            Self::Io { context, source } => write!(f, "error de E/S ({context}): {source}"),
+            Self::Toml { file, detail, backup: Some(bad) } => {
+                write!(f, "TOML inválido en {file}: {detail} (el original se guardó en {bad})")
+            }
+            Self::Toml { file, detail, backup: None } => {
+                write!(f, "TOML inválido en {file}: {detail}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
+/// Construye un `StoreError::Io` con contexto.
+fn io_err(context: impl Into<String>, source: io::Error) -> StoreError {
+    StoreError::Io { context: context.into(), source }
+}
+
+/// Directorio del usuario (`$HOME`), si está definido y no está vacío.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
+/// Directorio de estado de la aplicación: `$XDG_STATE_HOME/agent-team-claude` o
+/// `~/.local/state/agent-team-claude`.
+///
+/// Retorna `None` si no hay `XDG_STATE_HOME` ni `HOME` utilizables.
+pub fn state_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".local").join("state")))?;
+    Some(base.join(STATE_SUBDIR))
+}
+
+/// Directorio de datos de Claude Code: `$CLAUDE_CONFIG_DIR` o `~/.claude`.
+///
+/// Retorna `None` si no hay `CLAUDE_CONFIG_DIR` ni `HOME` utilizables.
+pub fn claude_home() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".claude")))
+}
+
+/// Segundos desde la época Unix; 0 si el reloj del sistema es anterior a la época.
+pub fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Ruta con un sufijo añadido al nombre completo (`projects.toml` -> `projects.toml.bad`).
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name: OsString = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Escribe `contents` en `path` de forma atómica: `<path>.tmp` con permisos 0600 y `rename`.
+///
+/// Crea el directorio padre si falta.
+///
+/// # Errores
+/// `StoreError::Io` si falla la creación del directorio, la escritura o el `rename`.
+fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| io_err(format!("crear {}", parent.display()), e))?;
+    }
+    let tmp = with_suffix(path, ".tmp");
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&tmp)
+        .map_err(|e| io_err(format!("abrir {}", tmp.display()), e))?;
+    file.write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|e| io_err(format!("escribir {}", tmp.display()), e))?;
+    fs::rename(&tmp, path).map_err(|e| io_err(format!("renombrar a {}", path.display()), e))
+}
+
+/// Serializa `value` a TOML y lo escribe atómicamente en `path`.
+///
+/// # Errores
+/// `StoreError::Toml` si no se puede serializar; `StoreError::Io` si falla la escritura.
+fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
+    let text = toml::to_string_pretty(value).map_err(|e| StoreError::Toml {
+        file: path.display().to_string(),
+        detail: e.to_string(),
+        backup: None,
+    })?;
+    write_atomic(path, &text)
+}
+
+/// Carga un TOML desde `path`; si no existe devuelve `T::default()`.
+///
+/// Si el contenido es inválido, el original se renombra a `<path>.bad` (para no perderlo)
+/// y se devuelve `StoreError::Toml`.
+///
+/// # Errores
+/// `StoreError::Io` si falla la lectura o el renombrado; `StoreError::Toml` si el archivo es inválido.
+fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StoreError> {
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => return Err(io_err(format!("leer {}", path.display()), e)),
+    };
+    let parsed = String::from_utf8(bytes)
+        .map_err(|e| e.to_string())
+        .and_then(|text| toml::from_str::<T>(&text).map_err(|e| e.to_string()));
+    match parsed {
+        Ok(value) => Ok(value),
+        Err(detail) => {
+            let bad = with_suffix(path, ".bad");
+            fs::rename(path, &bad)
+                .map_err(|e| io_err(format!("apartar {} a .bad", path.display()), e))?;
+            Err(StoreError::Toml {
+                file: path.display().to_string(),
+                detail,
+                backup: Some(bad.display().to_string()),
+            })
+        }
+    }
+}
+
+/// Expande un `~` inicial (`~` o `~/resto`) usando `home`; otras rutas quedan intactas.
+fn expand_tilde_with(path: &str, home: Option<&Path>) -> PathBuf {
+    let Some(home) = home else {
+        return PathBuf::from(path);
+    };
+    if path == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        home.join(rest)
+    } else {
+        PathBuf::from(path)
+    }
+}
+
+/// Proyecto registrado por el usuario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    /// Nombre visible.
+    pub name: String,
+    /// Ruta absoluta canónica del directorio.
+    pub path: String,
+    /// Último uso, en segundos desde la época Unix.
+    pub last_used: u64,
+}
+
+/// Colección de proyectos persistida en `projects.toml`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projects {
+    /// Proyectos en orden de alta.
+    #[serde(default, rename = "project")]
+    pub projects: Vec<Project>,
+}
+
+impl Projects {
+    /// Carga `projects.toml` desde `dir`; si no existe devuelve una colección vacía.
+    ///
+    /// # Errores
+    /// `StoreError::Toml` si el archivo es inválido (se aparta a `.bad`); `StoreError::Io` si falla la E/S.
+    pub fn load(dir: &Path) -> Result<Self, StoreError> {
+        load_toml(&dir.join(PROJECTS_FILE))
+    }
+
+    /// Guarda la colección en `projects.toml` dentro de `dir` (atómico, 0600).
+    ///
+    /// # Errores
+    /// `StoreError::Io` si falla la escritura; `StoreError::Toml` si no se puede serializar.
+    pub fn save(&self, dir: &Path) -> Result<(), StoreError> {
+        save_toml(&dir.join(PROJECTS_FILE), self)
+    }
+
+    /// Registra un proyecto: expande `~`, canonicaliza y valida la ruta.
+    ///
+    /// El nombre por defecto (o si `name` está vacío) es el último segmento de la ruta.
+    /// `last_used` se inicializa con la hora actual.
+    ///
+    /// # Parámetros
+    /// - `path_str`: ruta del directorio, posiblemente con `~`.
+    /// - `name`: nombre opcional.
+    ///
+    /// # Retorno
+    /// Referencia al proyecto recién agregado.
+    ///
+    /// # Errores
+    /// `NotFound` si no existe, `NotADirectory` si no es directorio, `Duplicate` si la ruta
+    /// canónica ya está registrada, `Io` ante otros fallos del sistema de archivos.
+    pub fn add(&mut self, path_str: &str, name: Option<&str>) -> Result<&Project, StoreError> {
+        let expanded = expand_tilde_with(path_str.trim(), home_dir().as_deref());
+        let canonical = fs::canonicalize(&expanded).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => StoreError::NotFound(expanded.display().to_string()),
+            _ => io_err(format!("resolver {}", expanded.display()), e),
+        })?;
+        if !canonical.is_dir() {
+            return Err(StoreError::NotADirectory(canonical.display().to_string()));
+        }
+        let path = canonical.to_string_lossy().into_owned();
+        if self.projects.iter().any(|p| p.path == path) {
+            return Err(StoreError::Duplicate(path));
+        }
+        let name = name
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| default_name(&canonical));
+        self.projects.push(Project { name, path, last_used: now_secs() });
+        Ok(&self.projects[self.projects.len() - 1])
+    }
+
+    /// Quita el proyecto en `index`; devuelve `None` si el índice no existe.
+    pub fn remove(&mut self, index: usize) -> Option<Project> {
+        (index < self.projects.len()).then(|| self.projects.remove(index))
+    }
+
+    /// Renombra el proyecto en `index`. Devuelve `false` si el índice no existe o el nombre
+    /// (recortado) está vacío; en ese caso no cambia nada.
+    pub fn rename(&mut self, index: usize, name: &str) -> bool {
+        let name = name.trim();
+        match self.projects.get_mut(index) {
+            Some(project) if !name.is_empty() => {
+                project.name = name.to_owned();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Marca el proyecto en `index` como usado en `now` (epoch secs). Devuelve `false` si el índice no existe.
+    pub fn touch(&mut self, index: usize, now: u64) -> bool {
+        match self.projects.get_mut(index) {
+            Some(project) => {
+                project.last_used = now;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Índices de los proyectos ordenados del uso más reciente al más antiguo
+    /// (estable: los empates conservan el orden de alta).
+    pub fn sorted_by_recent(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.projects.len()).collect();
+        indices.sort_by_key(|&i| std::cmp::Reverse(self.projects[i].last_used));
+        indices
+    }
+}
+
+/// Nombre por defecto de un proyecto: último segmento de la ruta, o la ruta completa (p. ej. `/`).
+fn default_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Sesión guardada para restaurar al reabrir la aplicación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSession {
+    /// Nombre visible de la sesión.
+    pub name: String,
+    /// Directorio de trabajo.
+    pub cwd: String,
+    /// Id de sesión de Claude Code, si ya existe.
+    #[serde(default)]
+    pub session_id: Option<String>,
+    /// Nombre del proyecto al que pertenece.
+    pub project: String,
+}
+
+/// Conjunto de sesiones guardadas, persistido en `sessions.toml`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSessions {
+    /// Índice de la sesión activa.
+    #[serde(default)]
+    pub active: usize,
+    /// Sesiones en orden de pestaña.
+    #[serde(default, rename = "session")]
+    pub sessions: Vec<SavedSession>,
+}
+
+impl SavedSessions {
+    /// Carga `sessions.toml` desde `dir`; si no existe devuelve un conjunto vacío.
+    ///
+    /// # Errores
+    /// `StoreError::Toml` si el archivo es inválido (se aparta a `.bad`); `StoreError::Io` si falla la E/S.
+    pub fn load(dir: &Path) -> Result<Self, StoreError> {
+        load_toml(&dir.join(SESSIONS_FILE))
+    }
+
+    /// Guarda el conjunto en `sessions.toml` dentro de `dir` (atómico, 0600).
+    ///
+    /// # Errores
+    /// `StoreError::Io` si falla la escritura; `StoreError::Toml` si no se puede serializar.
+    pub fn save(&self, dir: &Path) -> Result<(), StoreError> {
+        save_toml(&dir.join(SESSIONS_FILE), self)
+    }
+}
+
+/// Sesión previa de Claude Code encontrada en disco.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousSession {
+    /// Id de sesión (nombre del `.jsonl` sin extensión).
+    pub session_id: String,
+    /// Título (`ai-title`, primer mensaje de usuario o "(sin título)").
+    pub title: String,
+    /// Última modificación, en segundos desde la época Unix.
+    pub modified: u64,
+    /// Cantidad aproximada de mensajes (líneas `user` y `assistant`).
+    pub messages_hint: usize,
+}
+
+/// Convierte un cwd al nombre de directorio que usa Claude Code: `/` y `.` pasan a `-`.
+///
+/// Ejemplo: `/home/wiwo/.local/x` -> `-home-wiwo--local-x`.
+pub fn mangle_cwd(cwd: &str) -> String {
+    cwd.chars().map(|c| if c == '/' || c == '.' { '-' } else { c }).collect()
+}
+
+/// Lista las sesiones previas de `cwd` en `<claude_home>/projects/<mangle_cwd>/*.jsonl`,
+/// de la más reciente a la más antigua por fecha de modificación.
+///
+/// Solo se leen (en streaming, línea a línea) los `limit` archivos más recientes; las líneas
+/// inválidas se ignoran. Un directorio inexistente o ilegible produce una lista vacía.
+///
+/// # Parámetros
+/// - `claude_home`: directorio de datos de Claude Code (ver [`claude_home`]).
+/// - `cwd`: directorio de trabajo del proyecto.
+/// - `limit`: máximo de sesiones a devolver.
+pub fn list_previous(claude_home: &Path, cwd: &str, limit: usize) -> Vec<PreviousSession> {
+    let dir = claude_home.join("projects").join(mangle_cwd(cwd));
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "jsonl") {
+                return None;
+            }
+            let id = path.file_stem()?.to_string_lossy().into_owned();
+            let modified = entry
+                .metadata()
+                .ok()?
+                .modified()
+                .ok()?
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            Some((id, modified, path))
+        })
+        .collect();
+    files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    files
+        .into_iter()
+        .take(limit)
+        .map(|(session_id, modified, path)| {
+            let summary = summarize_transcript(&path);
+            PreviousSession {
+                session_id,
+                title: summary.title,
+                modified,
+                messages_hint: summary.messages,
+            }
+        })
+        .collect()
+}
+
+/// Resumen extraído de un transcript.
+struct TranscriptSummary {
+    title: String,
+    messages: usize,
+}
+
+/// Campos mínimos de cada línea del transcript.
+#[derive(Deserialize)]
+struct LineProbe {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(rename = "aiTitle")]
+    ai_title: Option<String>,
+}
+
+/// Línea de usuario con su mensaje.
+#[derive(Deserialize)]
+struct UserLine {
+    message: Option<UserMessage>,
+}
+
+#[derive(Deserialize)]
+struct UserMessage {
+    content: Option<serde_json::Value>,
+}
+
+/// Recorre un transcript `.jsonl` en streaming (una línea en memoria a la vez) y extrae título
+/// y conteo de mensajes. Las líneas inválidas se ignoran; un error de lectura detiene el recorrido.
+fn summarize_transcript(path: &Path) -> TranscriptSummary {
+    let mut ai_title: Option<String> = None;
+    let mut first_user: Option<String> = None;
+    let mut messages = 0;
+    if let Ok(file) = File::open(path) {
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let Ok(probe) = serde_json::from_slice::<LineProbe>(&line) else {
+                continue;
+            };
+            match probe.kind.as_deref() {
+                Some("ai-title") => {
+                    if let Some(title) = probe.ai_title.filter(|t| !t.trim().is_empty()) {
+                        ai_title = Some(title.trim().to_owned());
+                    }
+                }
+                Some("user") => {
+                    messages += 1;
+                    if first_user.is_none() {
+                        first_user = user_text(&line);
+                    }
+                }
+                Some("assistant") => messages += 1,
+                _ => {}
+            }
+        }
+    }
+    let title = ai_title.or(first_user).unwrap_or_else(|| UNTITLED.to_owned());
+    TranscriptSummary { title, messages }
+}
+
+/// Texto de una línea `user` (cadena o primer bloque `text`), con espacios colapsados y
+/// recortado a [`TITLE_MAX_CHARS`] caracteres. `None` si no hay texto.
+fn user_text(line: &[u8]) -> Option<String> {
+    let parsed: UserLine = serde_json::from_slice(line).ok()?;
+    let content = parsed.message?.content?;
+    let raw = match &content {
+        serde_json::Value::String(s) => s.as_str(),
+        serde_json::Value::Array(parts) => parts
+            .iter()
+            .find(|p| p.get("type").and_then(|t| t.as_str()) == Some("text"))
+            .and_then(|p| p.get("text"))
+            .and_then(|t| t.as_str())?,
+        _ => return None,
+    };
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!collapsed.is_empty()).then(|| collapsed.chars().take(TITLE_MAX_CHARS).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    /// Directorio temporal único que se borra al salir de ámbito.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let path = std::env::temp_dir()
+                .join(format!("atc-store-{}-{nanos}-{n}", std::process::id()));
+            fs::create_dir_all(&path).expect("crear temp");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn subdir(base: &Path, name: &str) -> PathBuf {
+        let p = base.join(name);
+        fs::create_dir_all(&p).expect("crear subdir");
+        p
+    }
+
+    #[test]
+    fn add_usa_ultimo_segmento_y_nombre_explicito() {
+        let tmp = TempDir::new();
+        let a = subdir(tmp.path(), "alfa");
+        let b = subdir(tmp.path(), "beta");
+        let mut projects = Projects::default();
+        let added = projects.add(a.to_str().unwrap(), None).unwrap();
+        assert_eq!(added.name, "alfa");
+        assert_eq!(added.path, fs::canonicalize(&a).unwrap().to_str().unwrap());
+        let added = projects.add(b.to_str().unwrap(), Some("  Mi Beta ")).unwrap();
+        assert_eq!(added.name, "Mi Beta");
+        let added = projects.add(&format!("{}/", a.display()), Some("")).unwrap_err();
+        assert!(matches!(added, StoreError::Duplicate(_)));
+    }
+
+    #[test]
+    fn add_rechaza_duplicados_por_ruta_canonica() {
+        let tmp = TempDir::new();
+        let a = subdir(tmp.path(), "alfa");
+        let mut projects = Projects::default();
+        projects.add(a.to_str().unwrap(), None).unwrap();
+        let via_punto = format!("{}/../alfa", a.display());
+        let err = projects.add(&via_punto, None).unwrap_err();
+        assert!(matches!(err, StoreError::Duplicate(_)));
+        assert!(err.to_string().contains("ya está registrado"));
+        assert_eq!(projects.projects.len(), 1);
+    }
+
+    #[test]
+    fn add_ruta_inexistente() {
+        let tmp = TempDir::new();
+        let missing = tmp.path().join("no-existe");
+        let err = Projects::default().add(missing.to_str().unwrap(), None).unwrap_err();
+        assert!(matches!(err, StoreError::NotFound(_)));
+        assert!(err.to_string().contains("no existe"));
+    }
+
+    #[test]
+    fn add_archivo_en_vez_de_directorio() {
+        let tmp = TempDir::new();
+        let file = tmp.path().join("archivo.txt");
+        fs::write(&file, "x").unwrap();
+        let err = Projects::default().add(file.to_str().unwrap(), None).unwrap_err();
+        assert!(matches!(err, StoreError::NotADirectory(_)));
+        assert!(err.to_string().contains("no es un directorio"));
+    }
+
+    #[test]
+    fn expande_tilde() {
+        let home = Path::new("/home/prueba");
+        assert_eq!(expand_tilde_with("~", Some(home)), home);
+        assert_eq!(expand_tilde_with("~/a/b", Some(home)), home.join("a/b"));
+        assert_eq!(expand_tilde_with("~otro/a", Some(home)), Path::new("~otro/a"));
+        assert_eq!(expand_tilde_with("/x/~", Some(home)), Path::new("/x/~"));
+        assert_eq!(expand_tilde_with("~/a", None), Path::new("~/a"));
+    }
+
+    #[test]
+    fn add_con_tilde_resuelve_home_real() {
+        let Some(home) = home_dir().filter(|h| h.is_dir()) else {
+            return;
+        };
+        let mut projects = Projects::default();
+        let added = projects.add("~", None).unwrap();
+        assert_eq!(added.path, fs::canonicalize(home).unwrap().to_str().unwrap());
+    }
+
+    #[test]
+    fn quitar_renombrar_y_touch() {
+        let tmp = TempDir::new();
+        let mut projects = Projects::default();
+        for n in ["uno", "dos", "tres"] {
+            let d = subdir(tmp.path(), n);
+            projects.add(d.to_str().unwrap(), None).unwrap();
+        }
+        assert!(projects.rename(1, " Segundo "));
+        assert_eq!(projects.projects[1].name, "Segundo");
+        assert!(!projects.rename(1, "   "));
+        assert!(!projects.rename(9, "x"));
+        assert_eq!(projects.projects[1].name, "Segundo");
+        assert!(projects.touch(2, 42));
+        assert_eq!(projects.projects[2].last_used, 42);
+        assert!(!projects.touch(9, 1));
+        let removed = projects.remove(0).unwrap();
+        assert_eq!(removed.name, "uno");
+        assert!(projects.remove(5).is_none());
+        assert_eq!(projects.projects.len(), 2);
+    }
+
+    #[test]
+    fn sorted_by_recent_ordena_desc_y_es_estable() {
+        let mk = |name: &str, last_used| Project {
+            name: name.into(),
+            path: format!("/{name}"),
+            last_used,
+        };
+        let projects = Projects {
+            projects: vec![mk("a", 10), mk("b", 30), mk("c", 10), mk("d", 20)],
+        };
+        assert_eq!(projects.sorted_by_recent(), vec![1, 3, 0, 2]);
+        assert!(Projects::default().sorted_by_recent().is_empty());
+    }
+
+    #[test]
+    fn proyectos_round_trip_y_archivo_ausente() {
+        let tmp = TempDir::new();
+        assert_eq!(Projects::load(tmp.path()).unwrap(), Projects::default());
+        let state = tmp.path().join("anidado/estado");
+        let d = subdir(tmp.path(), "proj");
+        let mut projects = Projects::default();
+        projects.add(d.to_str().unwrap(), Some("Proj")).unwrap();
+        projects.touch(0, 1234);
+        projects.save(&state).unwrap();
+        assert_eq!(Projects::load(&state).unwrap(), projects);
+        assert!(!state.join("projects.toml.tmp").exists());
+        let text = fs::read_to_string(state.join("projects.toml")).unwrap();
+        assert!(text.contains("[[project]]"));
+    }
+
+    #[test]
+    fn proyectos_vacios_round_trip() {
+        let tmp = TempDir::new();
+        Projects::default().save(tmp.path()).unwrap();
+        assert_eq!(Projects::load(tmp.path()).unwrap(), Projects::default());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archivos_nuevos_son_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new();
+        Projects::default().save(tmp.path()).unwrap();
+        SavedSessions::default().save(tmp.path()).unwrap();
+        for f in ["projects.toml", "sessions.toml"] {
+            let mode = fs::metadata(tmp.path().join(f)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{f}");
+        }
+    }
+
+    #[test]
+    fn toml_corrupto_se_aparta_a_bad() {
+        let tmp = TempDir::new();
+        let file = tmp.path().join("projects.toml");
+        fs::write(&file, "esto = no es [toml").unwrap();
+        let err = Projects::load(tmp.path()).unwrap_err();
+        assert!(matches!(err, StoreError::Toml { .. }));
+        let msg = err.to_string();
+        assert!(msg.contains("TOML inválido") && msg.contains("projects.toml.bad"), "{msg}");
+        assert!(!file.exists());
+        assert_eq!(fs::read_to_string(tmp.path().join("projects.toml.bad")).unwrap(), "esto = no es [toml");
+        assert_eq!(Projects::load(tmp.path()).unwrap(), Projects::default());
+    }
+
+    #[test]
+    fn sesiones_corruptas_y_no_utf8_se_apartan() {
+        let tmp = TempDir::new();
+        fs::write(tmp.path().join("sessions.toml"), [0xff, 0xfe, 0x00]).unwrap();
+        let err = SavedSessions::load(tmp.path()).unwrap_err();
+        assert!(matches!(err, StoreError::Toml { backup: Some(_), .. }));
+        assert!(tmp.path().join("sessions.toml.bad").exists());
+    }
+
+    #[test]
+    fn sesiones_round_trip() {
+        let tmp = TempDir::new();
+        assert_eq!(SavedSessions::load(tmp.path()).unwrap(), SavedSessions::default());
+        let saved = SavedSessions {
+            active: 1,
+            sessions: vec![
+                SavedSession {
+                    name: "Principal".into(),
+                    cwd: "/home/x/proj".into(),
+                    session_id: Some("abc-123".into()),
+                    project: "proj".into(),
+                },
+                SavedSession {
+                    name: "Nueva \"con comillas\"".into(),
+                    cwd: "/home/x/otro".into(),
+                    session_id: None,
+                    project: "otro".into(),
+                },
+            ],
+        };
+        saved.save(tmp.path()).unwrap();
+        assert_eq!(SavedSessions::load(tmp.path()).unwrap(), saved);
+        let text = fs::read_to_string(tmp.path().join("sessions.toml")).unwrap();
+        assert!(text.contains("[[session]]") && text.contains("active = 1"));
+    }
+
+    #[test]
+    fn guardar_sobrescribe_el_anterior() {
+        let tmp = TempDir::new();
+        let mut saved = SavedSessions { active: 3, sessions: Vec::new() };
+        saved.save(tmp.path()).unwrap();
+        saved.active = 0;
+        saved.save(tmp.path()).unwrap();
+        assert_eq!(SavedSessions::load(tmp.path()).unwrap().active, 0);
+    }
+
+    #[test]
+    fn mangle_cwd_reemplaza_barras_y_puntos() {
+        assert_eq!(mangle_cwd("/home/wiwo/.local/x"), "-home-wiwo--local-x");
+        assert_eq!(mangle_cwd("/home/wiwo/proj"), "-home-wiwo-proj");
+        assert_eq!(mangle_cwd("/a/b.c.d"), "-a-b-c-d");
+        assert_eq!(mangle_cwd(""), "");
+    }
+
+    /// Crea un transcript con las líneas dadas y fija su mtime a `epoch` segundos.
+    fn write_transcript(dir: &Path, id: &str, lines: &[&str], epoch: u64) {
+        let path = dir.join(format!("{id}.jsonl"));
+        let mut text = lines.join("\n");
+        if !lines.is_empty() {
+            text.push('\n');
+        }
+        fs::write(&path, text).unwrap();
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(epoch)).unwrap();
+    }
+
+    #[test]
+    fn list_previous_titulos_orden_y_tolerancia() {
+        let claude = TempDir::new();
+        let cwd = "/home/wiwo/.local/x";
+        let dir = subdir(&claude.path().join("projects"), &mangle_cwd(cwd));
+
+        write_transcript(
+            &dir,
+            "con-titulo",
+            &[
+                r#"{"type":"user","message":{"role":"user","content":"hola"}}"#,
+                r#"{"type":"ai-title","aiTitle":"Primer título"}"#,
+                r#"{"type":"assistant","message":{"content":[]}}"#,
+                r#"{"type":"ai-title","aiTitle":"Título final"}"#,
+            ],
+            3000,
+        );
+        write_transcript(
+            &dir,
+            "sin-titulo",
+            &[
+                "basura que no es json",
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"x"}]}}"#,
+                r#"{"type":"user","message":{"content":[{"type":"text","text":"  Arregla\n el   bug de login en la pantalla principal del sistema de pagos ahora mismo "}]}}"#,
+                r#"{"type":"assistant","message":{}}"#,
+                "{truncado",
+            ],
+            2000,
+        );
+        write_transcript(&dir, "basura", &["???", "", "[1,2]", "{\"type\":5}"], 1500);
+        write_transcript(&dir, "vacio", &[], 1000);
+        fs::write(dir.join("ignorado.txt"), "x").unwrap();
+
+        let list = list_previous(claude.path(), cwd, 10);
+        let ids: Vec<&str> = list.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["con-titulo", "sin-titulo", "basura", "vacio"]);
+
+        assert_eq!(list[0].title, "Título final");
+        assert_eq!(list[0].modified, 3000);
+        assert_eq!(list[0].messages_hint, 2);
+
+        assert_eq!(list[1].title.chars().count(), 60);
+        assert!(list[1].title.starts_with("Arregla el bug de login"), "{}", list[1].title);
+        assert_eq!(list[1].messages_hint, 3);
+
+        assert_eq!(list[2].title, "(sin título)");
+        assert_eq!(list[3].title, "(sin título)");
+        assert_eq!(list[3].messages_hint, 0);
+    }
+
+    #[test]
+    fn list_previous_respeta_limit_y_directorios_ausentes() {
+        let claude = TempDir::new();
+        assert!(list_previous(claude.path(), "/no/existe", 5).is_empty());
+        let dir = subdir(&claude.path().join("projects"), &mangle_cwd("/p"));
+        for (i, id) in ["a", "b", "c"].iter().enumerate() {
+            write_transcript(&dir, id, &[], 100 + i as u64);
+        }
+        let list = list_previous(claude.path(), "/p", 2);
+        let ids: Vec<&str> = list.iter().map(|s| s.session_id.as_str()).collect();
+        assert_eq!(ids, ["c", "b"]);
+        assert!(list_previous(claude.path(), "/p", 0).is_empty());
+    }
+
+    #[test]
+    fn list_previous_lee_transcripts_grandes_en_streaming() {
+        let claude = TempDir::new();
+        let dir = subdir(&claude.path().join("projects"), &mangle_cwd("/grande"));
+        let relleno = "x".repeat(4096);
+        let user = format!(r#"{{"type":"user","message":{{"content":"{relleno}"}}}}"#);
+        let mut lines: Vec<&str> = vec![user.as_str(); 1000];
+        lines.push(r#"{"type":"ai-title","aiTitle":"Al final"}"#);
+        write_transcript(&dir, "grande", &lines, 5000);
+        let list = list_previous(claude.path(), "/grande", 1);
+        assert_eq!(list[0].title, "Al final");
+        assert_eq!(list[0].messages_hint, 1000);
+    }
+
+    #[test]
+    fn errores_en_espanol() {
+        let io = io_err("leer x", io::Error::other("boom"));
+        assert!(io.to_string().starts_with("error de E/S (leer x)"));
+        assert!(std::error::Error::source(&io).is_some());
+        assert!(StoreError::NotFound("/z".into()).to_string().contains("no existe"));
+    }
+
+    #[test]
+    fn state_dir_y_claude_home_terminan_en_el_nombre_esperado() {
+        if let Some(dir) = state_dir() {
+            assert!(dir.ends_with("agent-team-claude"));
+        }
+        if let Some(home) = claude_home() {
+            assert!(!home.as_os_str().is_empty());
+        }
+    }
+}

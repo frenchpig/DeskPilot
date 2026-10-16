@@ -1,0 +1,157 @@
+mod app;
+mod ask;
+mod config;
+mod event;
+mod host;
+mod input;
+mod insights;
+mod markdown;
+mod model;
+mod robots;
+mod session;
+mod store;
+mod ui;
+mod workflows;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use crossterm::event::{self as term, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event as TermEvent};
+use crossterm::execute;
+
+use app::App;
+use config::{Config, Theme};
+
+const IDLE_POLL: Duration = Duration::from_millis(250);
+const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas: Ctrl+N nueva sesión · Ctrl+W cierra · Alt+←/→ pestañas · Ctrl+Q sale";
+
+/// Opciones de la línea de comandos.
+#[derive(Debug, Default, PartialEq)]
+struct Args {
+    model: Option<String>,
+    config: Option<PathBuf>,
+    no_motion: bool,
+    no_restore: bool,
+    help: bool,
+}
+
+/// Interpreta los argumentos; un flag desconocido o sin valor es un error legible.
+fn parse_args(args: &[String]) -> Result<Args, String> {
+    let mut out = Args::default();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} necesita un valor"));
+        match arg.as_str() {
+            "--model" => out.model = Some(value("--model")?),
+            "--config" => out.config = Some(PathBuf::from(value("--config")?)),
+            "--no-motion" => out.no_motion = true,
+            "--no-restore" => out.no_restore = true,
+            "-h" | "--help" => out.help = true,
+            other => return Err(format!("opción desconocida: {other}")),
+        }
+    }
+    Ok(out)
+}
+
+/// Bucle principal: redibuja solo si algo cambió o hay animación en curso.
+fn run(app: &mut App) -> Result<(), String> {
+    let mut terminal = ratatui::init();
+    let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
+    let mut dirty = true;
+    let result = loop {
+        let animate = app.cfg.ui.motion;
+        dirty |= app.tick(animate);
+        if dirty {
+            if let Err(e) = terminal.draw(|f| app.draw(f)) {
+                break Err(e.to_string());
+            }
+            dirty = false;
+        }
+        if app.quit {
+            break Ok(());
+        }
+        let wait = if app.any_busy() && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
+        match term::poll(wait) {
+            Ok(true) => match term::read() {
+                Ok(TermEvent::Key(key)) => dirty |= app.on_key(key),
+                Ok(TermEvent::Mouse(m)) => dirty |= app.on_mouse(m),
+                Ok(TermEvent::Paste(text)) => dirty |= app.on_paste(&text),
+                Ok(TermEvent::Resize(_, _)) => dirty = true,
+                Ok(_) => {}
+                Err(e) => break Err(e.to_string()),
+            },
+            Ok(false) => {}
+            Err(e) => break Err(e.to_string()),
+        }
+    };
+    let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    ratatui::restore();
+    result
+}
+
+fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let args = match parse_args(&argv) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.help {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let mut cfg = match Config::load(args.config.clone()) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("config inválida: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.no_motion {
+        cfg.ui.motion = false;
+    }
+    if let Some(model) = args.model {
+        cfg.claude.model = model;
+    }
+    let theme = if std::env::var_os("NO_COLOR").is_some() { Theme::mono() } else { Theme::from_cfg(&cfg.theme) };
+    let mut app = App::new(cfg, theme, store::state_dir());
+    if args.no_restore {
+        app.modal = Some(app::Modal::Projects { sel: 0 });
+    } else {
+        app.restore();
+    }
+    let result = run(&mut app);
+    app.save();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parsea_flags_validos() {
+        let a = parse_args(&v(&["--model", "haiku", "--no-motion", "--no-restore"])).expect("args");
+        assert_eq!(a.model.as_deref(), Some("haiku"));
+        assert!(a.no_motion && a.no_restore);
+    }
+
+    #[test]
+    fn rechaza_flags_desconocidos_o_sin_valor() {
+        assert!(parse_args(&v(&["--nada"])).is_err());
+        assert!(parse_args(&v(&["--model"])).is_err());
+    }
+}

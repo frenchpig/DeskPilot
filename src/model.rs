@@ -1,0 +1,720 @@
+//! Estado de una sesión: se alimenta solo con `Event` y no sabe nada de la terminal.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use crate::ask::AskForm;
+use crate::event::{Event, ToolUse};
+use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
+use crate::robots::Pose;
+
+const MAX_CHAT: usize = 500;
+const MAX_LOG: usize = 200;
+const MAX_RECAP: usize = 12;
+const LABEL_MAX: usize = 60;
+const DEFAULT_WINDOW: u64 = 200_000;
+const SAID_MAX_CHARS: usize = 20_000;
+const ASKED_MAX_CHARS: usize = 1_000;
+const TYPING_MAX_CHARS: usize = 2_000;
+const LONG_TURN: Duration = Duration::from_secs(120);
+const NOTICE_TTL: Duration = Duration::from_secs(8);
+const SHIP_CONFIRM: Duration = Duration::from_secs(5);
+/// Un evento del log se destaca este tiempo.
+pub const FRESH: Duration = Duration::from_millis(2500);
+
+/// Clase de acción de una herramienta, para iconos y estadísticas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Search,
+    Edit,
+    Shell,
+    Spawn,
+    Web,
+    Other,
+}
+
+impl Kind {
+    /// Pose del robot para esta acción.
+    pub fn pose(self) -> Pose {
+        match self {
+            Kind::Search => Pose::Search,
+            Kind::Edit => Pose::Edit,
+            Kind::Shell => Pose::Shell,
+            Kind::Spawn => Pose::Spawn,
+            Kind::Web => Pose::Web,
+            Kind::Other => Pose::Edit,
+        }
+    }
+}
+
+/// Línea del chat.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChatItem {
+    User(String),
+    Assistant(String),
+    Tool { id: String, name: String, label: String, kind: Kind, status: ToolStatus },
+    Note(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolStatus {
+    Running,
+    Done,
+    Failed,
+}
+
+/// Subagente lanzado con la herramienta Agent.
+#[derive(Debug, Clone)]
+pub struct Agent {
+    pub task_id: String,
+    pub tool_use_id: String,
+    pub label: String,
+    pub kind: String,
+    pub done: Option<String>,
+    pub tools: u64,
+    pub tokens: u64,
+    pub last_tool: String,
+    pub last_kind: Option<Kind>,
+    pub summary: String,
+    pub started: Instant,
+    pub ended: Option<Instant>,
+}
+
+/// Permiso que Claude pide y espera respuesta.
+#[derive(Debug, Clone)]
+pub struct PermissionRequest {
+    pub request_id: String,
+    pub tool: String,
+    pub input: serde_json::Value,
+}
+
+/// Código que se está "tecleando" en la caja CODE.
+#[derive(Debug, Clone)]
+pub struct Typing {
+    pub file: String,
+    pub text: String,
+    pub start_frame: u64,
+}
+
+/// Un turno resumido.
+#[derive(Debug, Clone)]
+pub struct Recap {
+    pub n: u64,
+    pub asked: String,
+    pub said: String,
+    pub tools: u64,
+    pub ms: u64,
+    pub tokens_in: u64,
+    pub tokens_out: u64,
+}
+
+/// Entrada del log de eventos.
+#[derive(Debug, Clone)]
+pub struct LogEntry {
+    pub kind: Kind,
+    pub label: String,
+    pub sub: bool,
+    pub at: Instant,
+}
+
+/// Subagente que trabajó dentro de una fase del plan.
+#[derive(Debug, Clone)]
+pub struct PhaseAgent {
+    pub tool_use_id: String,
+    pub label: String,
+    pub model: String,
+    pub done: bool,
+    pub said: String,
+}
+
+/// Una fase del plan con todo el trabajo atribuido a ella.
+#[derive(Debug, Clone)]
+pub struct PhaseWork {
+    pub title: String,
+    pub status: PlanStatus,
+    pub started: Option<Instant>,
+    pub ended: Option<Instant>,
+    pub tools: u64,
+    pub kinds: HashMap<Kind, u64>,
+    pub files: HashMap<String, u64>,
+    pub added: u64,
+    pub removed: u64,
+    pub agents: Vec<PhaseAgent>,
+}
+
+impl PhaseWork {
+    fn new(title: &str) -> PhaseWork {
+        PhaseWork { title: title.to_string(), status: PlanStatus::Pending, started: None, ended: None, tools: 0, kinds: HashMap::new(), files: HashMap::new(), added: 0, removed: 0, agents: Vec::new() }
+    }
+}
+
+/// Todo lo que muestran los módulos.
+#[derive(Debug)]
+pub struct State {
+    pub session_id: String,
+    pub model: String,
+    pub permission_mode: String,
+    pub cwd: String,
+    pub chat: Vec<ChatItem>,
+    /// Texto del turno que aún está llegando por streaming.
+    pub streaming: String,
+    pub agents: Vec<Agent>,
+    pub stats: HashMap<Kind, u64>,
+    pub files: HashMap<String, u64>,
+    pub added: u64,
+    pub removed: u64,
+    pub log: Vec<LogEntry>,
+    pub busy: bool,
+    pub turn_started: Option<Instant>,
+    pub turns: u64,
+    pub turn_tools: u64,
+    pub cost_usd: f64,
+    pub context_tokens: u64,
+    pub context_window: u64,
+    pub pending: Option<PermissionRequest>,
+    /// Pregunta del modelo esperando respuesta.
+    pub pending_ask: Option<AskForm>,
+    pub frame: u64,
+    /// Último mensaje real del usuario.
+    pub asked: String,
+    /// Respuesta final del último turno.
+    pub said: String,
+    /// Último comentario visible mientras el turno sigue en curso.
+    pub thought: String,
+    pub diff: Option<DiffPreview>,
+    pub typing: Option<Typing>,
+    pub recap: Vec<Recap>,
+    pub plan: Vec<PlanItem>,
+    pub phases: Vec<PhaseWork>,
+    /// Aviso temporal (alertas de contexto y turno largo).
+    pub notice: Option<(String, Instant)>,
+    pub ship_armed: Option<Instant>,
+    pub ctx_alerted: bool,
+    pub long_alerted: bool,
+    last_text: String,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            session_id: String::new(),
+            model: String::new(),
+            permission_mode: String::new(),
+            cwd: String::new(),
+            chat: Vec::new(),
+            streaming: String::new(),
+            agents: Vec::new(),
+            stats: HashMap::new(),
+            files: HashMap::new(),
+            added: 0,
+            removed: 0,
+            log: Vec::new(),
+            busy: false,
+            turn_started: None,
+            turns: 0,
+            turn_tools: 0,
+            cost_usd: 0.0,
+            context_tokens: 0,
+            context_window: DEFAULT_WINDOW,
+            pending: None,
+            pending_ask: None,
+            frame: 0,
+            asked: String::new(),
+            said: String::new(),
+            thought: String::new(),
+            diff: None,
+            typing: None,
+            recap: Vec::new(),
+            plan: Vec::new(),
+            phases: Vec::new(),
+            notice: None,
+            ship_armed: None,
+            ctx_alerted: false,
+            long_alerted: false,
+            last_text: String::new(),
+        }
+    }
+}
+
+/// Recorta un texto a una línea de `max` caracteres.
+fn clip(text: &str, max: usize) -> String {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > max { format!("{}…", flat.chars().take(max.saturating_sub(1)).collect::<String>()) } else { flat }
+}
+
+/// Último segmento de una ruta.
+fn base(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn field<'a>(input: &'a serde_json::Value, key: &str) -> &'a str {
+    input.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+/// Líneas de un texto, 0 si está vacío.
+fn lines(text: &str) -> u64 {
+    if text.is_empty() { 0 } else { text.lines().count().max(1) as u64 }
+}
+
+/// Redirecciones y escrituras en sitio que hacen que un comando de shell cuente como edición.
+fn shell_writes(command: &str) -> bool {
+    let c = ["2>&1", "&> /dev/null", "&>/dev/null", "> /dev/null", ">/dev/null"].iter().fold(command.to_string(), |acc, noise| acc.replace(noise, ""));
+    let redirect = c.contains(" > ") || c.contains(">>") || c.contains(">/") || c.contains("> ");
+    redirect || ["sed -i", "tee ", "patch ", "git apply", "perl -pi", "rsync "].iter().any(|m| c.contains(m))
+}
+
+/// Clasifica una herramienta y da una etiqueta corta para el chat.
+pub fn describe(tool: &ToolUse) -> (Kind, String) {
+    let i = &tool.input;
+    match tool.name.as_str() {
+        "Read" => (Kind::Search, format!("leyendo {}", base(field(i, "file_path")))),
+        "Grep" => (Kind::Search, format!("buscando «{}»", clip(field(i, "pattern"), 30))),
+        "Glob" => (Kind::Search, format!("listando {}", clip(field(i, "pattern"), 30))),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => (Kind::Edit, format!("escribiendo {}", base(field(i, "file_path")))),
+        "Bash" if shell_writes(field(i, "command")) => (Kind::Edit, format!("escribiendo por shell: {}", clip(field(i, "command"), 40))),
+        "Bash" => (Kind::Shell, format!("ejecutando {}", clip(field(i, "command"), 45))),
+        "Agent" | "Task" => (Kind::Spawn, format!("agente {}: {}", field(i, "subagent_type"), clip(field(i, "description"), 40))),
+        "WebSearch" | "WebFetch" => (Kind::Web, "investigando en la web".to_string()),
+        other => (Kind::Other, format!("usando {other}")),
+    }
+}
+
+/// Líneas añadidas y quitadas por una edición de código.
+fn code_delta(tool: &ToolUse) -> (u64, u64) {
+    let i = &tool.input;
+    match tool.name.as_str() {
+        "Edit" => (lines(field(i, "new_string")), lines(field(i, "old_string"))),
+        "Write" => (lines(field(i, "content")), 0),
+        "MultiEdit" => i
+            .get("edits")
+            .and_then(|e| e.as_array())
+            .map(|edits| edits.iter().fold((0, 0), |(a, r), e| (a + lines(field(e, "new_string")), r + lines(field(e, "old_string")))))
+            .unwrap_or((0, 0)),
+        _ => (0, 0),
+    }
+}
+
+/// Texto nuevo que una edición escribe, para el simulador de tecleo.
+fn typed_text(tool: &ToolUse) -> String {
+    let i = &tool.input;
+    let text = match tool.name.as_str() {
+        "Edit" => field(i, "new_string").to_string(),
+        "Write" => field(i, "content").to_string(),
+        "MultiEdit" => i.get("edits").and_then(|e| e.as_array()).map(|e| e.iter().map(|x| field(x, "new_string")).collect::<Vec<_>>().join("\n")).unwrap_or_default(),
+        _ => String::new(),
+    };
+    text.chars().take(TYPING_MAX_CHARS).collect()
+}
+
+impl State {
+    /// Estado vacío de una sesión que trabaja en `cwd`.
+    pub fn new(cwd: &str) -> State {
+        State { cwd: cwd.to_string(), ..State::default() }
+    }
+
+    /// Registra el mensaje del usuario y marca el turno como en curso.
+    pub fn user_sent(&mut self, text: &str) {
+        self.chat.push(ChatItem::User(text.to_string()));
+        self.asked = text.chars().take(ASKED_MAX_CHARS).collect();
+        self.said.clear();
+        self.thought.clear();
+        self.last_text.clear();
+        self.busy = true;
+        self.turn_started = Some(Instant::now());
+        self.turn_tools = 0;
+        self.long_alerted = false;
+        self.streaming.clear();
+        self.trim();
+    }
+
+    fn trim(&mut self) {
+        if self.chat.len() > MAX_CHAT {
+            self.chat.drain(..self.chat.len() - MAX_CHAT);
+        }
+        if self.log.len() > MAX_LOG {
+            self.log.drain(..self.log.len() - MAX_LOG);
+        }
+    }
+
+    /// Acción de la herramienta principal en curso, para el robot y la cabecera.
+    pub fn current_action(&self) -> Option<(Kind, &str)> {
+        self.chat.iter().rev().find_map(|c| match c {
+            ChatItem::Tool { status: ToolStatus::Running, kind, label, .. } => Some((*kind, label.as_str())),
+            _ => None,
+        })
+    }
+
+    /// Fase en curso, si hay plan.
+    fn current_phase(&mut self) -> Option<&mut PhaseWork> {
+        self.phases.iter_mut().find(|p| p.status == PlanStatus::InProgress)
+    }
+
+    /// Alinea las fases con el plan publicado, conservando el trabajo por título.
+    fn sync_phases(&mut self, plan: Vec<PlanItem>) {
+        let now = Instant::now();
+        let mut previous = std::mem::take(&mut self.phases);
+        self.phases = plan
+            .iter()
+            .map(|item| {
+                let mut phase = previous.iter().position(|p| p.title == item.text).map(|i| previous.swap_remove(i)).unwrap_or_else(|| PhaseWork::new(&item.text));
+                if phase.started.is_none() && item.status != PlanStatus::Pending {
+                    phase.started = Some(now);
+                }
+                phase.ended = if item.status == PlanStatus::Completed { phase.ended.or(Some(now)) } else { None };
+                phase.status = item.status;
+                phase
+            })
+            .collect();
+        self.plan = plan;
+    }
+
+    fn agent_by_tool_use(&mut self, tool_use_id: &str) -> Option<&mut Agent> {
+        self.agents.iter_mut().find(|a| a.tool_use_id == tool_use_id)
+    }
+
+    fn tool_use(&mut self, parent: Option<String>, tool: ToolUse) {
+        let (kind, label) = describe(&tool);
+        *self.stats.entry(kind).or_insert(0) += 1;
+        let file = match (kind, tool.input.get("file_path").and_then(|v| v.as_str())) {
+            (Kind::Edit, Some(path)) => base(path).to_string(),
+            _ => String::new(),
+        };
+        if !file.is_empty() {
+            *self.files.entry(file.clone()).or_insert(0) += 1;
+        }
+        let (added, removed) = code_delta(&tool);
+        self.added += added;
+        self.removed += removed;
+        if parent.is_none() {
+            self.turn_tools += 1;
+        }
+        let text = typed_text(&tool);
+        if !text.is_empty() {
+            self.typing = Some(Typing { file: if file.is_empty() { "archivo".into() } else { file.clone() }, text, start_frame: self.frame });
+        }
+        if tool.name == "Edit" {
+            self.diff = Some(diff_preview(&file, field(&tool.input, "old_string"), field(&tool.input, "new_string")));
+        }
+        if kind != Kind::Search {
+            self.log.push(LogEntry { kind, label: label.clone(), sub: parent.is_some(), at: Instant::now() });
+        }
+        if let Some(phase) = self.current_phase() {
+            phase.tools += 1;
+            *phase.kinds.entry(kind).or_insert(0) += 1;
+            if !file.is_empty() {
+                *phase.files.entry(file).or_insert(0) += 1;
+            }
+            phase.added += added;
+            phase.removed += removed;
+            if matches!(tool.name.as_str(), "Agent" | "Task") && parent.is_none() {
+                let model = field(&tool.input, "model");
+                phase.agents.push(PhaseAgent {
+                    tool_use_id: tool.id.clone(),
+                    label: field(&tool.input, "description").to_string(),
+                    model: if model.is_empty() { field(&tool.input, "subagent_type").to_string() } else { model.to_string() },
+                    done: false,
+                    said: String::new(),
+                });
+            }
+        }
+        match parent {
+            Some(p) => {
+                if let Some(agent) = self.agent_by_tool_use(&p) {
+                    agent.tools += 1;
+                    agent.last_tool = clip(&label, LABEL_MAX);
+                    agent.last_kind = Some(kind);
+                }
+            }
+            None => self.chat.push(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Running }),
+        }
+    }
+
+    fn tool_result(&mut self, id: &str, is_error: bool) {
+        let status = if is_error { ToolStatus::Failed } else { ToolStatus::Done };
+        for item in self.chat.iter_mut().rev() {
+            if let ChatItem::Tool { id: tid, status: s, .. } = item
+                && tid == id
+            {
+                *s = status;
+                break;
+            }
+        }
+    }
+
+    fn task_done(&mut self, task_id: &str, status: String, summary: String) {
+        let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
+        let tool_use_id = agent.tool_use_id.clone();
+        agent.done = Some(status);
+        agent.summary = summary.clone();
+        agent.ended = Some(Instant::now());
+        for phase in &mut self.phases {
+            if let Some(a) = phase.agents.iter_mut().find(|a| a.tool_use_id == tool_use_id) {
+                a.done = true;
+                a.said = summary.chars().take(400).collect();
+            }
+        }
+    }
+
+    fn assistant_text(&mut self, text: String) {
+        self.streaming.clear();
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Some(plan) = parse_plan(&text) {
+            self.sync_phases(plan);
+        }
+        let text = strip_plan_block(&text);
+        if text.is_empty() {
+            return;
+        }
+        self.last_text = text.clone();
+        if self.busy {
+            self.thought = text.clone();
+        }
+        self.chat.push(ChatItem::Assistant(text));
+    }
+
+    fn turn_result(&mut self, cost_usd: f64, is_error: bool, stop_reason: &str, duration_ms: u64, context_window: u64, usage: crate::event::Usage) {
+        self.turns += 1;
+        self.cost_usd += cost_usd;
+        if context_window > 0 {
+            self.context_window = context_window;
+        }
+        if is_error {
+            self.chat.push(ChatItem::Note(format!("turno terminado con error ({stop_reason})")));
+        }
+        let said: String = self.last_text.chars().take(SAID_MAX_CHARS).collect();
+        if !self.asked.is_empty() {
+            let n = self.recap.last().map_or(1, |r| r.n + 1);
+            self.recap.push(Recap { n, asked: self.asked.clone(), said: said.clone(), tools: self.turn_tools, ms: duration_ms, tokens_in: usage.context(), tokens_out: usage.output });
+            if self.recap.len() > MAX_RECAP {
+                self.recap.remove(0);
+            }
+        }
+        if !said.is_empty() {
+            self.said = said;
+        }
+        self.thought.clear();
+        self.busy = false;
+        self.streaming.clear();
+    }
+
+    /// Aplica un evento al estado.
+    pub fn apply(&mut self, event: Event) {
+        match event {
+            Event::Init { session_id, model, permission_mode } => {
+                self.session_id = session_id;
+                self.model = model;
+                self.permission_mode = permission_mode;
+            }
+            Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
+            Event::AssistantText { parent: None, text } => self.assistant_text(text),
+            Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
+            Event::AssistantUsage { parent: None, usage } => self.context_tokens = usage.context(),
+            Event::ToolResult { parent: None, id, is_error, .. } => self.tool_result(&id, is_error),
+            Event::UserText { parent: None, text } => {
+                if let Some(summary) = classify_notification(&text) {
+                    self.log.push(LogEntry { kind: Kind::Other, label: summary, sub: false, at: Instant::now() });
+                }
+            }
+            Event::TaskStarted { task_id, tool_use_id, description, agent_type } => self.agents.push(Agent {
+                task_id,
+                tool_use_id,
+                label: description,
+                kind: agent_type,
+                done: None,
+                tools: 0,
+                tokens: 0,
+                last_tool: String::new(),
+                last_kind: None,
+                summary: String::new(),
+                started: Instant::now(),
+                ended: None,
+            }),
+            Event::TaskProgress { task_id, tokens, tool_uses, last_tool } => {
+                if let Some(a) = self.agents.iter_mut().find(|a| a.task_id == task_id) {
+                    a.tokens = tokens;
+                    a.tools = a.tools.max(tool_uses);
+                    if !last_tool.is_empty() {
+                        a.last_tool = last_tool;
+                    }
+                }
+            }
+            Event::TaskDone { task_id, status, summary } => self.task_done(&task_id, status, summary),
+            Event::Permission { request_id, tool, input } => self.pending = Some(PermissionRequest { request_id, tool, input }),
+            Event::Ask { request_id, input } => match AskForm::from_input(&request_id, &input) {
+                Some(form) => self.pending_ask = Some(form),
+                None => self.pending = Some(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input }),
+            },
+            Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
+            Event::Status(_) | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
+        }
+        self.trim();
+    }
+
+    /// Evalúa las alertas dependientes del tiempo y expira avisos y confirmaciones.
+    pub fn tick(&mut self, now: Instant) {
+        if let Some((_, at)) = self.notice
+            && now.duration_since(at) > NOTICE_TTL
+        {
+            self.notice = None;
+        }
+        if let Some(until) = self.ship_armed
+            && now > until
+        {
+            self.ship_armed = None;
+        }
+        let (fire, alerted) = context_alert(self.context_percent(), self.ctx_alerted);
+        self.ctx_alerted = alerted;
+        if fire {
+            self.notice = Some((format!("⚠ contexto al {:.0} %: considera compactar", self.context_percent()), now));
+        }
+        if self.busy && !self.long_alerted && self.turn_started.is_some_and(|s| now.duration_since(s) > LONG_TURN) {
+            self.long_alerted = true;
+            self.notice = Some(("⏱ el turno lleva más de 2 min trabajando".to_string(), now));
+        }
+    }
+
+    /// Arma la confirmación de "ship it"; true si ya estaba armada (segunda pulsación).
+    pub fn press_ship(&mut self, now: Instant) -> bool {
+        if self.ship_armed.is_some_and(|until| now <= until) {
+            self.ship_armed = None;
+            return true;
+        }
+        self.ship_armed = Some(now + SHIP_CONFIRM);
+        false
+    }
+
+    /// Porcentaje de contexto usado, 0-100.
+    pub fn context_percent(&self) -> f64 {
+        (self.context_tokens as f64 / self.context_window.max(1) as f64 * 100.0).min(100.0)
+    }
+
+    /// Cuántos agentes principales/sub trabajan ahora.
+    pub fn working_agents(&self) -> usize {
+        self.agents.iter().filter(|a| a.done.is_none()).count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::parse_line;
+
+    fn run(path: &str) -> State {
+        let mut state = State::default();
+        for event in std::fs::read_to_string(path).expect("fixture").lines().flat_map(parse_line) {
+            state.apply(event);
+        }
+        state
+    }
+
+    fn text_event(text: &str) -> Event {
+        Event::AssistantText { parent: None, text: text.to_string() }
+    }
+
+    fn tool(name: &str, input: serde_json::Value) -> ToolUse {
+        ToolUse { id: format!("id-{name}"), name: name.into(), input }
+    }
+
+    #[test]
+    fn el_fixture_deja_un_subagente_terminado_y_costo() {
+        let s = run("tests/fixtures/out1.jsonl");
+        assert_eq!(s.agents.len(), 1);
+        assert_eq!(s.agents[0].done.as_deref(), Some("completed"));
+        assert!(s.agents[0].tools >= 1);
+        assert!(s.cost_usd > 0.0 && !s.busy && s.context_tokens > 0);
+    }
+
+    #[test]
+    fn la_interrupcion_deja_nota_y_cuenta_tres_turnos() {
+        let s = run("tests/fixtures/out2.jsonl");
+        assert_eq!(s.turns, 3);
+        assert!(s.chat.iter().any(|c| matches!(c, ChatItem::Note(_))));
+    }
+
+    #[test]
+    fn el_shell_que_escribe_cuenta_como_edicion() {
+        let t = |c: &str| tool("Bash", serde_json::json!({ "command": c }));
+        assert_eq!(describe(&t("cat > a.ts <<EOF")).0, Kind::Edit);
+        assert_eq!(describe(&t("sed -i s/a/b/ x")).0, Kind::Edit);
+        assert_eq!(describe(&t("cargo test 2>&1")).0, Kind::Shell);
+        assert_eq!(describe(&t("ls > /dev/null")).0, Kind::Shell);
+    }
+
+    #[test]
+    fn edit_actualiza_diff_codigo_tecleo_y_log() {
+        let mut s = State::default();
+        s.apply(Event::ToolUse { parent: None, tool: tool("Edit", serde_json::json!({ "file_path": "/a/b.rs", "old_string": "a", "new_string": "a\nb" })) });
+        assert_eq!((s.added, s.removed), (2, 1));
+        assert_eq!(s.diff.as_ref().map(|d| d.file.as_str()), Some("b.rs"));
+        assert_eq!(s.typing.as_ref().map(|t| t.text.as_str()), Some("a\nb"));
+        assert_eq!(s.log.len(), 1);
+        assert_eq!(s.files.get("b.rs"), Some(&1));
+    }
+
+    #[test]
+    fn el_plan_crea_fases_y_atribuye_trabajo() {
+        let mut s = State::default();
+        s.apply(text_event("```plan\n- [~] Construir\n- [ ] Probar\n```"));
+        assert_eq!(s.phases.len(), 2);
+        assert!(s.chat.is_empty(), "el bloque plan no ensucia el chat");
+        s.apply(Event::ToolUse { parent: None, tool: tool("Edit", serde_json::json!({ "file_path": "/x/a.rs", "old_string": "", "new_string": "x" })) });
+        s.apply(Event::ToolUse { parent: None, tool: tool("Agent", serde_json::json!({ "description": "revisar", "subagent_type": "Explore", "model": "haiku" })) });
+        assert_eq!(s.phases[0].tools, 2);
+        assert_eq!(s.phases[0].agents[0].model, "haiku");
+        assert_eq!(s.phases[1].tools, 0);
+        s.apply(text_event("```plan\n- [x] Construir\n- [~] Probar\n```"));
+        assert_eq!(s.phases[0].status, PlanStatus::Completed);
+        assert_eq!(s.phases[0].tools, 2, "el trabajo se conserva por título");
+        assert_eq!(s.phases[1].status, PlanStatus::InProgress);
+    }
+
+    #[test]
+    fn una_pregunta_valida_abre_el_formulario_y_una_invalida_cae_a_permiso() {
+        let mut s = State::default();
+        s.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({"questions": [{"question": "¿Q?", "options": [{"label": "A"}]}]}) });
+        assert!(s.pending_ask.is_some() && s.pending.is_none());
+        let mut t = State::default();
+        t.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({}) });
+        assert!(t.pending_ask.is_none() && t.pending.is_some());
+    }
+
+    #[test]
+    fn el_turno_arma_recap_said_y_limpia_thought() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(text_event("trabajando"));
+        assert_eq!(s.thought, "trabajando");
+        s.apply(Event::TurnResult { cost_usd: 0.01, is_error: false, stop_reason: "end_turn".into(), duration_ms: 500, context_window: 0, usage: Default::default() });
+        assert_eq!((s.said.as_str(), s.thought.as_str()), ("trabajando", ""));
+        assert_eq!(s.recap.len(), 1);
+        assert_eq!(s.recap[0].asked, "hola");
+        s.user_sent("otra");
+        assert!(s.said.is_empty(), "la respuesta se borra al empezar otro turno");
+    }
+
+    #[test]
+    fn las_notificaciones_van_al_log_no_al_chat() {
+        let mut s = State::default();
+        s.apply(Event::UserText { parent: None, text: "<task-notification><summary>Agente listo</summary></task-notification>".into() });
+        assert_eq!(s.log[0].label, "Agente listo");
+        assert!(s.chat.is_empty());
+    }
+
+    #[test]
+    fn alertas_de_contexto_y_ship_con_confirmacion() {
+        let mut s = State { context_tokens: 190_000, ..State::default() };
+        let now = Instant::now();
+        s.tick(now);
+        assert!(s.notice.is_some());
+        s.notice = None;
+        s.tick(now);
+        assert!(s.notice.is_none(), "histéresis: no repite el aviso");
+        assert!(!s.press_ship(now));
+        assert!(s.press_ship(now + Duration::from_secs(1)));
+        assert!(!s.press_ship(now + Duration::from_secs(2)));
+        s.tick(now + Duration::from_secs(10));
+        assert!(s.ship_armed.is_none());
+    }
+}

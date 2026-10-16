@@ -1,0 +1,258 @@
+//! Parser de líneas `stream-json` de `claude -p` a eventos tipados.
+//!
+//! Se lee con `serde_json::Value` y no con structs rígidos: así un campo nuevo o
+//! desconocido del CLI no rompe la app, solo se ignora.
+
+use serde_json::Value;
+
+/// Una herramienta que el modelo (principal o subagente) pide ejecutar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolUse {
+    pub id: String,
+    pub name: String,
+    pub input: Value,
+}
+
+/// Tokens de una respuesta del modelo.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Usage {
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_create: u64,
+    pub output: u64,
+}
+
+impl Usage {
+    /// Tokens que ocupan el contexto en esa petición.
+    pub fn context(&self) -> u64 {
+        self.input + self.cache_read + self.cache_create
+    }
+}
+
+/// Evento normalizado. `parent` es `Some(tool_use_id)` si lo emite un subagente.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Init { session_id: String, model: String, permission_mode: String },
+    TextDelta { parent: Option<String>, text: String },
+    AssistantText { parent: Option<String>, text: String },
+    ToolUse { parent: Option<String>, tool: ToolUse },
+    AssistantUsage { parent: Option<String>, usage: Usage },
+    ToolResult { parent: Option<String>, id: String, is_error: bool, text: String },
+    TaskStarted { task_id: String, tool_use_id: String, description: String, agent_type: String },
+    TaskProgress { task_id: String, tokens: u64, tool_uses: u64, last_tool: String },
+    TaskDone { task_id: String, status: String, summary: String },
+    Status(String),
+    Permission { request_id: String, tool: String, input: Value },
+    /// Pregunta del modelo con la herramienta AskUserQuestion.
+    Ask { request_id: String, input: Value },
+    TurnResult { cost_usd: f64, is_error: bool, stop_reason: String, duration_ms: u64, context_window: u64, usage: Usage },
+    /// Mensaje de usuario que Claude reemite (`--replay-user-messages`): sirve para reconocer notificaciones del sistema.
+    UserText { parent: Option<String>, text: String },
+}
+
+/// Texto de un campo de un objeto JSON, o `""` si no existe o no es texto.
+fn text(v: &Value, key: &str) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Número entero sin signo de un campo, o 0.
+fn num(v: &Value, key: &str) -> u64 {
+    v.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// `parent_tool_use_id` del evento: `None` para el agente principal.
+fn parent(v: &Value) -> Option<String> {
+    v.get("parent_tool_use_id").and_then(Value::as_str).map(str::to_string)
+}
+
+/// Tokens de un bloque `usage`.
+fn usage_of(u: &Value) -> Usage {
+    Usage {
+        input: num(u, "input_tokens"),
+        cache_read: num(u, "cache_read_input_tokens"),
+        cache_create: num(u, "cache_creation_input_tokens"),
+        output: num(u, "output_tokens"),
+    }
+}
+
+/// Aplana el contenido de un `tool_result` (texto o lista de bloques de texto).
+fn flatten(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Eventos de un mensaje `assistant`: texto, herramientas y uso.
+fn assistant(v: &Value) -> Vec<Event> {
+    let p = parent(v);
+    let message = &v["message"];
+    let mut out = Vec::new();
+    for block in message["content"].as_array().into_iter().flatten() {
+        match block["type"].as_str() {
+            Some("text") => out.push(Event::AssistantText { parent: p.clone(), text: text(block, "text") }),
+            Some("tool_use") => out.push(Event::ToolUse {
+                parent: p.clone(),
+                tool: ToolUse { id: text(block, "id"), name: text(block, "name"), input: block["input"].clone() },
+            }),
+            _ => {}
+        }
+    }
+    if message.get("usage").is_some() {
+        out.push(Event::AssistantUsage { parent: p, usage: usage_of(&message["usage"]) });
+    }
+    out
+}
+
+/// Resultados de herramientas dentro de un mensaje `user`.
+fn user(v: &Value) -> Vec<Event> {
+    let p = parent(v);
+    let content = &v["message"]["content"];
+    if let Some(s) = content.as_str() {
+        return vec![Event::UserText { parent: p, text: s.to_string() }];
+    }
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| match b["type"].as_str() {
+            Some("tool_result") => Some(Event::ToolResult {
+                parent: p.clone(),
+                id: text(b, "tool_use_id"),
+                is_error: b["is_error"].as_bool().unwrap_or(false),
+                text: flatten(&b["content"]),
+            }),
+            Some("text") => Some(Event::UserText { parent: p.clone(), text: text(b, "text") }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Eventos `system/*`: init, estado y tareas de subagentes.
+fn system(v: &Value) -> Vec<Event> {
+    match v["subtype"].as_str() {
+        Some("init") => vec![Event::Init { session_id: text(v, "session_id"), model: text(v, "model"), permission_mode: text(v, "permissionMode") }],
+        Some("status") => vec![Event::Status(text(v, "status"))],
+        Some("task_started") => vec![Event::TaskStarted {
+            task_id: text(v, "task_id"),
+            tool_use_id: text(v, "tool_use_id"),
+            description: text(v, "description"),
+            agent_type: text(v, "subagent_type"),
+        }],
+        Some("task_progress") => vec![Event::TaskProgress {
+            task_id: text(v, "task_id"),
+            tokens: num(&v["usage"], "total_tokens"),
+            tool_uses: num(&v["usage"], "tool_uses"),
+            last_tool: text(v, "last_tool_name"),
+        }],
+        Some("task_notification") => vec![Event::TaskDone { task_id: text(v, "task_id"), status: text(v, "status"), summary: text(v, "summary") }],
+        _ => Vec::new(),
+    }
+}
+
+/// Resultado final del turno, con costo real y ventana de contexto.
+fn result(v: &Value) -> Vec<Event> {
+    let window = v["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64()).max()).unwrap_or(0);
+    vec![Event::TurnResult {
+        cost_usd: v["total_cost_usd"].as_f64().unwrap_or(0.0),
+        usage: usage_of(&v["usage"]),
+        is_error: v["is_error"].as_bool().unwrap_or(false),
+        stop_reason: text(v, "stop_reason"),
+        duration_ms: num(v, "duration_ms"),
+        context_window: window,
+    }]
+}
+
+/// Texto que va llegando por streaming (solo `text_delta`; el razonamiento interno se descarta).
+fn stream(v: &Value) -> Vec<Event> {
+    let delta = &v["event"]["delta"];
+    if v["event"]["type"] == "content_block_delta" && delta["type"] == "text_delta" {
+        return vec![Event::TextDelta { parent: parent(v), text: text(delta, "text") }];
+    }
+    Vec::new()
+}
+
+/// Petición de permiso que el CLI manda por stdout (`--permission-prompt-tool stdio`).
+fn control(v: &Value) -> Vec<Event> {
+    let req = &v["request"];
+    if req["subtype"] != "can_use_tool" {
+        return Vec::new();
+    }
+    let (request_id, tool, input) = (text(v, "request_id"), text(req, "tool_name"), req["input"].clone());
+    if tool == "AskUserQuestion" {
+        return vec![Event::Ask { request_id, input }];
+    }
+    vec![Event::Permission { request_id, tool, input }]
+}
+
+/// Convierte una línea NDJSON en cero o más eventos; una línea inválida da `[]`.
+///
+/// @param line línea tal como la escribe `claude`.
+/// @returns eventos en el orden en que deben aplicarse.
+pub fn parse_line(line: &str) -> Vec<Event> {
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };
+    match v["type"].as_str() {
+        Some("system") => system(&v),
+        Some("assistant") => assistant(&v),
+        Some("user") => user(&v),
+        Some("stream_event") => stream(&v),
+        Some("result") => result(&v),
+        Some("control_request") => control(&v),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all(path: &str) -> Vec<Event> {
+        std::fs::read_to_string(path).expect("fixture").lines().flat_map(parse_line).collect()
+    }
+
+    #[test]
+    fn ignora_lineas_invalidas_y_desconocidas() {
+        assert!(parse_line("no es json").is_empty());
+        assert!(parse_line(r#"{"type":"algo_nuevo"}"#).is_empty());
+        assert!(parse_line("").is_empty());
+    }
+
+    #[test]
+    fn fixture_con_subagente() {
+        let events = all("tests/fixtures/out1.jsonl");
+        assert!(matches!(events.first(), Some(Event::Init { .. }) | Some(Event::Status(_))));
+        let started = events.iter().find_map(|e| match e { Event::TaskStarted { agent_type, .. } => Some(agent_type.clone()), _ => None });
+        assert_eq!(started.as_deref(), Some("Explore"));
+        assert!(events.iter().any(|e| matches!(e, Event::TaskProgress { tool_uses, .. } if *tool_uses >= 1)));
+        assert!(events.iter().any(|e| matches!(e, Event::TaskDone { status, .. } if status == "completed")));
+        let sub_tool = events.iter().any(|e| matches!(e, Event::ToolUse { parent: Some(_), tool } if tool.name == "Bash"));
+        assert!(sub_tool, "las herramientas del subagente llevan su parent");
+        let result = events.iter().find_map(|e| match e { Event::TurnResult { cost_usd, context_window, .. } => Some((*cost_usd, *context_window)), _ => None });
+        let (cost, window) = result.expect("resultado");
+        assert!(cost > 0.0 && window > 0);
+    }
+
+    #[test]
+    fn fixture_con_permisos_e_interrupcion() {
+        let events = all("tests/fixtures/out2.jsonl");
+        assert!(events.iter().any(|e| matches!(e, Event::Permission { tool, .. } if tool == "Bash")));
+        let errors = events.iter().filter(|e| matches!(e, Event::TurnResult { is_error: true, .. })).count();
+        assert_eq!(errors, 1, "la interrupción cierra el turno 1 con error");
+        let turns = events.iter().filter(|e| matches!(e, Event::TurnResult { .. })).count();
+        assert_eq!(turns, 3);
+    }
+
+    #[test]
+    fn askuserquestion_llega_como_pregunta_no_como_permiso() {
+        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"¿Color?","options":[{"label":"Rojo"}]}]}}}"#;
+        let events = parse_line(line);
+        assert!(matches!(&events[0], Event::Ask { request_id, input } if request_id == "r1" && input["questions"].is_array()));
+    }
+
+    #[test]
+    fn el_razonamiento_no_llega_como_texto() {
+        let thinking = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secreto"}}}"#;
+        assert!(parse_line(thinking).is_empty());
+    }
+}

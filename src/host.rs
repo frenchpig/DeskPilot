@@ -1,0 +1,170 @@
+//! Proceso hijo `claude -p` con `stream-json` bidireccional.
+//!
+//! Un hilo lee stdout y manda líneas por un canal; la app escribe mensajes de usuario,
+//! interrupciones y respuestas de permiso por stdin. El argv se arma sin shell.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+
+use serde_json::json;
+
+/// Lo que el hilo lector entrega a la app.
+#[derive(Debug)]
+pub enum HostMsg {
+    Line(String),
+    Exited,
+}
+
+/// Cómo se lanza `claude`.
+#[derive(Debug, Clone)]
+pub struct HostConfig {
+    pub bin: String,
+    pub model: String,
+    pub permission_mode: String,
+    pub resume: Option<String>,
+    pub cwd: Option<String>,
+    pub extra_args: Vec<String>,
+    /// Rutas de plugins que el hijo carga (`CLAUDE_CODE_PLUGIN_DIRS`); vacío quita la variable heredada.
+    pub plugin_dirs: Vec<String>,
+    /// Texto que se añade al prompt de sistema; vacío no añade nada.
+    pub system_prompt: String,
+}
+
+pub struct Host {
+    child: Child,
+    stdin: ChildStdin,
+}
+
+/// Argumentos fijos del modo bidireccional más los configurables.
+fn build_args(cfg: &HostConfig) -> Vec<String> {
+    let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    if !cfg.model.is_empty() {
+        args.extend(["--model".into(), cfg.model.clone()]);
+    }
+    if !cfg.permission_mode.is_empty() {
+        args.extend(["--permission-mode".into(), cfg.permission_mode.clone()]);
+    }
+    if let Some(id) = &cfg.resume {
+        args.extend(["--resume".into(), id.clone()]);
+    }
+    // Los mods se cargan desde `env` de ~/.claude/settings.json; `--settings` tiene prioridad y fija los del hijo.
+    let overrides = json!({ "env": { "CLAUDE_CODE_PLUGIN_DIRS": cfg.plugin_dirs.join(":") } });
+    args.extend(["--settings".into(), overrides.to_string()]);
+    if !cfg.system_prompt.is_empty() {
+        args.extend(["--append-system-prompt".into(), cfg.system_prompt.clone()]);
+    }
+    args.extend(cfg.extra_args.iter().cloned());
+    args
+}
+
+impl Host {
+    /// Lanza `claude` y devuelve el anfitrión con el canal de líneas.
+    ///
+    /// @param cfg binario, modelo, modo de permisos y argumentos extra.
+    /// @returns el anfitrión y el receptor de mensajes.
+    /// @throws `io::Error` si el ejecutable no existe o no arranca.
+    pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
+        let mut command = Command::new(&cfg.bin);
+        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        if cfg.plugin_dirs.is_empty() {
+            command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
+        } else {
+            command.env("CLAUDE_CODE_PLUGIN_DIRS", cfg.plugin_dirs.join(":"));
+        }
+        if let Some(dir) = &cfg.cwd {
+            command.current_dir(dir);
+        }
+        let mut child = command.spawn()?;
+        let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("sin stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("sin stdout"))?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(HostMsg::Line(line)).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(HostMsg::Exited);
+        });
+        Ok((Host { child, stdin }, rx))
+    }
+
+    fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
+        writeln!(self.stdin, "{value}")?;
+        self.stdin.flush()
+    }
+
+    /// Envía un mensaje de usuario (también sirve para dar órdenes en medio de la sesión).
+    pub fn send_user(&mut self, text: &str) -> std::io::Result<()> {
+        self.send(json!({ "type": "user", "message": { "role": "user", "content": text } }))
+    }
+
+    /// Interrumpe el turno en curso; la sesión sigue viva.
+    pub fn interrupt(&mut self) -> std::io::Result<()> {
+        self.send(json!({ "type": "control_request", "request_id": "interrupt", "request": { "subtype": "interrupt" } }))
+    }
+
+    /// Responde una petición de control con una respuesta ya armada (permiso o pregunta).
+    ///
+    /// @param request_id id de la `control_request` recibida.
+    /// @param response objeto `{behavior, updatedInput | message}`.
+    pub fn respond(&mut self, request_id: &str, response: serde_json::Value) -> std::io::Result<()> {
+        self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
+    }
+
+    /// Responde una petición de permiso.
+    ///
+    /// @param request_id id de la `control_request` recibida.
+    /// @param allow permitir o denegar.
+    /// @param input entrada de la herramienta tal como llegó.
+    pub fn answer_permission(&mut self, request_id: &str, allow: bool, input: &serde_json::Value) -> std::io::Result<()> {
+        let response = if allow {
+            json!({ "behavior": "allow", "updatedInput": input })
+        } else {
+            json!({ "behavior": "deny", "message": "Denegado por el usuario" })
+        };
+        self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> HostConfig {
+        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into() }
+    }
+
+    #[test]
+    fn el_argv_incluye_modo_bidireccional_y_opciones() {
+        let args = build_args(&cfg());
+        assert!(args.windows(2).any(|w| w == ["--input-format", "stream-json"]));
+        assert!(args.windows(2).any(|w| w == ["--permission-prompt-tool", "stdio"]));
+        assert!(args.windows(2).any(|w| w == ["--resume", "abc"]));
+        assert!(args.windows(2).any(|w| w == ["--append-system-prompt", "plan"]));
+        assert!(args.windows(2).any(|w| w == ["--settings", r#"{"env":{"CLAUDE_CODE_PLUGIN_DIRS":""}}"#]), "sin plugins por defecto");
+        assert_eq!(args.last().map(String::as_str), Some("--strict-mcp-config"));
+    }
+
+    #[test]
+    fn sin_modelo_ni_resume_no_los_pasa() {
+        let mut c = cfg();
+        c.model.clear();
+        c.resume = None;
+        let args = build_args(&c);
+        assert!(!args.contains(&"--model".to_string()));
+        assert!(!args.contains(&"--resume".to_string()));
+    }
+}

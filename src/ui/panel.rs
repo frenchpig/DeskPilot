@@ -1,0 +1,257 @@
+//! Panel lateral: cajas apiladas con scroll, dibujadas en un búfer virtual y copiadas a pantalla.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
+use unicode_width::UnicodeWidthStr;
+
+/// Acción que dispara un botón o una tecla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Compact,
+    Ship,
+    Interrupt,
+    ToggleSaid,
+    ToggleChatMode,
+}
+
+/// Zona clicable de un botón dentro de una caja (coordenadas internas de la caja).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonHit {
+    pub line: usize,
+    pub x0: u16,
+    pub x1: u16,
+    pub action: Action,
+}
+
+/// Una caja del panel con su contenido ya ajustado al ancho interior.
+pub struct BoxSpec {
+    pub title: String,
+    pub color: Color,
+    pub border: BorderType,
+    pub lines: Vec<Line<'static>>,
+    pub buttons: Vec<ButtonHit>,
+}
+
+impl BoxSpec {
+    /// Caja de borde simple.
+    pub fn new(title: &str, color: Color, lines: Vec<Line<'static>>) -> BoxSpec {
+        BoxSpec { title: title.to_string(), color, border: BorderType::Plain, lines, buttons: Vec::new() }
+    }
+
+    /// Caja de borde doble (cabecera).
+    pub fn double(title: &str, color: Color, lines: Vec<Line<'static>>) -> BoxSpec {
+        BoxSpec { border: BorderType::Double, ..BoxSpec::new(title, color, lines) }
+    }
+
+    /// Alto total con bordes.
+    pub fn height(&self) -> u16 {
+        self.lines.len() as u16 + 2
+    }
+}
+
+/// Ancho interior disponible para contenido en una caja de `width` celdas (borde + 1 de margen a cada lado).
+pub fn inner_width(width: u16) -> usize {
+    (width as usize).saturating_sub(4).max(1)
+}
+
+/// Ancho en celdas de una línea.
+pub fn line_width(line: &Line) -> usize {
+    line.spans.iter().map(|s| s.content.width()).sum()
+}
+
+/// Recorta una línea a `max` celdas con `…` si se pasa.
+pub fn truncate_line(line: Line<'static>, max: usize) -> Line<'static> {
+    if line_width(&line) <= max {
+        return line;
+    }
+    let mut out: Vec<Span<'static>> = Vec::new();
+    let mut used = 0;
+    for span in line.spans {
+        let w = span.content.width();
+        if used + w < max {
+            used += w;
+            out.push(span);
+            continue;
+        }
+        let mut cut = String::new();
+        for ch in span.content.chars() {
+            let cw = ch.to_string().width();
+            if used + cw + 1 > max {
+                break;
+            }
+            used += cw;
+            cut.push(ch);
+        }
+        cut.push('…');
+        out.push(Span::styled(cut, span.style));
+        break;
+    }
+    Line::from(out)
+}
+
+/// Línea con botones (etiqueta, estilo, acción) separados por dos espacios, y sus zonas clicables.
+pub fn button_line(line_index: usize, buttons: &[(String, Style, Action)]) -> (Line<'static>, Vec<ButtonHit>) {
+    let mut spans = Vec::new();
+    let mut hits = Vec::new();
+    let mut x: u16 = 0;
+    for (i, (label, style, action)) in buttons.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+            x += 2;
+        }
+        let text = format!("[ {label} ]");
+        let w = text.width() as u16;
+        hits.push(ButtonHit { line: line_index, x0: x, x1: x + w, action: *action });
+        spans.push(Span::styled(text, style.add_modifier(Modifier::BOLD)));
+        x += w;
+    }
+    (Line::from(spans), hits)
+}
+
+/// Caja con marco redondeado dibujada con caracteres, para anidar dentro de otra caja.
+///
+/// @param title texto del título (ya con icono).
+/// @param color color del marco.
+/// @param body líneas del cuerpo, cada una de como mucho `width - 4` celdas.
+/// @param width ancho total de la caja anidada.
+pub fn mini_box(title: &str, color: Color, body: Vec<Line<'static>>, width: usize) -> Vec<Line<'static>> {
+    let width = width.max(8);
+    let border = Style::default().fg(color);
+    let inner = width - 4;
+    let head = format!("╭─ {title} ");
+    let head_w = head.width();
+    let fill = width.saturating_sub(head_w + 1);
+    let mut out = vec![Line::from(Span::styled(format!("{head}{}╮", "─".repeat(fill)), border))];
+    for line in body {
+        let line = truncate_line(line, inner);
+        let pad = inner.saturating_sub(line_width(&line));
+        let mut spans = vec![Span::styled("│ ", border)];
+        spans.extend(line.spans);
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.push(Span::styled(" │", border));
+        out.push(Line::from(spans));
+    }
+    out.push(Line::from(Span::styled(format!("╰{}╯", "─".repeat(width - 2)), border)));
+    out
+}
+
+/// Resultado de apilar las cajas: búfer completo y zonas clicables en coordenadas del búfer.
+pub struct Stack {
+    pub buf: Buffer,
+    pub hits: Vec<(Rect, Action)>,
+}
+
+impl Stack {
+    /// Alto total del contenido.
+    pub fn height(&self) -> usize {
+        self.buf.area.height as usize
+    }
+}
+
+/// Apila las cajas (con una fila en blanco entre ellas) en un búfer de `width` celdas.
+///
+/// @param boxes cajas en orden de arriba abajo.
+/// @param width ancho del panel.
+/// @param title_style estilo del título de cada caja.
+pub fn build(boxes: &[BoxSpec], width: u16, title_style: Style) -> Stack {
+    let total: u16 = boxes.iter().map(|b| b.height() + 1).sum::<u16>().saturating_sub(1).max(1);
+    let area = Rect::new(0, 0, width, total);
+    let mut buf = Buffer::empty(area);
+    let mut y = 0;
+    let mut hits = Vec::new();
+    for spec in boxes {
+        let rect = Rect::new(0, y, width, spec.height());
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(spec.border)
+            .border_style(Style::default().fg(spec.color))
+            .title(Span::styled(format!("┤ {} ├", spec.title), title_style));
+        let inner = block.inner(rect);
+        block.render(rect, &mut buf);
+        let inner = Rect::new(inner.x + 1, inner.y, inner.width.saturating_sub(2), inner.height);
+        Paragraph::new(spec.lines.clone()).render(inner, &mut buf);
+        for b in &spec.buttons {
+            hits.push((Rect::new(inner.x + b.x0, inner.y + b.line as u16, b.x1 - b.x0, 1), b.action));
+        }
+        y += spec.height() + 1;
+    }
+    Stack { buf, hits }
+}
+
+/// Copia la ventana visible del búfer al frame y devuelve las zonas clicables en coordenadas de pantalla.
+///
+/// @param stack panel construido.
+/// @param frame_buf búfer del frame de ratatui.
+/// @param dest zona de pantalla donde se muestra.
+/// @param scroll filas desplazadas desde arriba.
+pub fn blit(stack: &Stack, frame_buf: &mut Buffer, dest: Rect, scroll: usize) -> Vec<(Rect, Action)> {
+    let scroll = scroll.min(stack.height().saturating_sub(dest.height as usize));
+    for dy in 0..dest.height {
+        let sy = scroll as u16 + dy;
+        if sy >= stack.buf.area.height {
+            break;
+        }
+        for dx in 0..dest.width.min(stack.buf.area.width) {
+            frame_buf[(dest.x + dx, dest.y + dy)] = stack.buf[(dx, sy)].clone();
+        }
+    }
+    stack
+        .hits
+        .iter()
+        .filter_map(|(r, a)| {
+            let top = r.y as i32 - scroll as i32;
+            (top >= 0 && (top as u16) < dest.height).then(|| (Rect::new(dest.x + r.x, dest.y + top as u16, r.width, 1), *a))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(buf: &Buffer) -> String {
+        buf.content().iter().map(|c| c.symbol()).collect()
+    }
+
+    #[test]
+    fn apila_cajas_y_calcula_altura() {
+        let boxes = vec![BoxSpec::new("A", Color::Green, vec![Line::from("uno")]), BoxSpec::double("B", Color::Red, vec![Line::from("dos"), Line::from("tres")])];
+        let stack = build(&boxes, 30, Style::default());
+        assert_eq!(stack.height(), 3 + 1 + 4);
+        let t = text(&stack.buf);
+        assert!(t.contains("┤ A ├") && t.contains("uno") && t.contains("tres"));
+    }
+
+    #[test]
+    fn botones_dan_zonas_clicables_con_scroll() {
+        let (line, hits) = button_line(0, &[("a".to_string(), Style::default(), Action::Compact), ("bb".to_string(), Style::default(), Action::Ship)]);
+        assert_eq!(line_width(&line), 5 + 2 + 6);
+        assert_eq!((hits[0].x0, hits[0].x1, hits[1].x0), (0, 5, 7));
+        let mut spec = BoxSpec::new("X", Color::Green, vec![line]);
+        spec.buttons = hits;
+        let stack = build(&[spec], 30, Style::default());
+        let mut frame = Buffer::empty(Rect::new(0, 0, 40, 10));
+        let screen = blit(&stack, &mut frame, Rect::new(2, 3, 30, 6), 0);
+        assert_eq!(screen[0].0, Rect::new(2 + 2, 3 + 1, 5, 1));
+        assert!(blit(&stack, &mut frame, Rect::new(0, 0, 30, 1), 2).is_empty(), "el botón queda fuera de la ventana");
+    }
+
+    #[test]
+    fn truncar_y_mini_caja_respetan_el_ancho() {
+        let long = Line::from(vec![Span::raw("a".repeat(10)), Span::raw("b".repeat(10))]);
+        assert!(line_width(&truncate_line(long, 12)) <= 12);
+        let rows = mini_box("t", Color::Cyan, vec![Line::from("x".repeat(50)), Line::from("ok")], 20);
+        assert!(rows.iter().all(|l| line_width(l) == 20), "{:?}", rows.iter().map(line_width).collect::<Vec<_>>());
+        assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn blit_no_se_sale_del_buffer_con_scroll_enorme() {
+        let stack = build(&[BoxSpec::new("A", Color::Green, vec![Line::from("x")])], 20, Style::default());
+        let mut frame = Buffer::empty(Rect::new(0, 0, 20, 5));
+        blit(&stack, &mut frame, Rect::new(0, 0, 20, 5), 999);
+    }
+}

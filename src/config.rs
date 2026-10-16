@@ -1,0 +1,215 @@
+//! Configuración en TOML: cómo se lanza claude, colores, layout y módulos.
+
+use std::path::PathBuf;
+
+use ratatui::style::Color;
+use serde::Deserialize;
+
+const DEFAULT_MODULES: [&str; 11] = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ClaudeCfg {
+    pub bin: String,
+    pub model: String,
+    pub permission_mode: String,
+    pub extra_args: Vec<String>,
+    /// Plugins/mods que cargan los `claude` hijos (rutas). Vacío = ninguno; así no corre el panel v1.0.
+    pub plugin_dirs: Vec<String>,
+    /// Pide a Claude que publique su plan por fases en un bloque ```plan``` para la caja PLAN.
+    pub plan_prompt: bool,
+    /// Texto que envía el botón "ship it".
+    pub ship_text: String,
+    /// Máximo de sesiones abiertas a la vez.
+    pub max_sessions: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ThemeCfg {
+    pub accent: String,
+    pub dim: String,
+    pub warn: String,
+    pub error: String,
+    pub info: String,
+    pub magenta: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct LayoutCfg {
+    /// Ancho del panel lateral en % de la pantalla (10-70).
+    pub side_width_pct: u16,
+    /// Módulos del panel lateral, de arriba abajo.
+    pub modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct UiCfg {
+    /// Milisegundos entre cuadros mientras Claude trabaja.
+    pub busy_tick_ms: u64,
+    pub motion: bool,
+    /// Porcentaje de contexto desde el que la barra pasa a ámbar.
+    pub context_warn_pct: f64,
+    /// Porcentaje de contexto desde el que la barra pasa a rojo.
+    pub context_hot_pct: f64,
+    /// Modo inicial del chat: zen, hacker u original.
+    pub chat_mode: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub claude: ClaudeCfg,
+    pub theme: ThemeCfg,
+    pub layout: LayoutCfg,
+    pub ui: UiCfg,
+}
+
+impl Default for ClaudeCfg {
+    fn default() -> Self {
+        ClaudeCfg {
+            bin: "claude".into(),
+            model: String::new(),
+            permission_mode: "default".into(),
+            extra_args: Vec::new(),
+            plugin_dirs: Vec::new(),
+            plan_prompt: true,
+            ship_text: "ship it".into(),
+            max_sessions: 12,
+        }
+    }
+}
+
+impl Default for ThemeCfg {
+    fn default() -> Self {
+        ThemeCfg { accent: "#00ff9c".into(), dim: "#1f8f63".into(), warn: "#ffb000".into(), error: "#ff3860".into(), info: "#00d4ff".into(), magenta: "#ff4fd8".into() }
+    }
+}
+
+impl Default for LayoutCfg {
+    fn default() -> Self {
+        LayoutCfg { side_width_pct: 38, modules: DEFAULT_MODULES.iter().map(|s| s.to_string()).collect() }
+    }
+}
+
+impl Default for UiCfg {
+    fn default() -> Self {
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into() }
+    }
+}
+
+/// Colores ya resueltos para pintar.
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub accent: Color,
+    pub dim: Color,
+    pub warn: Color,
+    pub error: Color,
+    pub info: Color,
+    pub magenta: Color,
+}
+
+/// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
+fn hex(value: &str, fallback: Color) -> Color {
+    let v = value.trim_start_matches('#');
+    if v.len() != 6 {
+        return fallback;
+    }
+    let part = |i: usize| u8::from_str_radix(&v[i..i + 2], 16).ok();
+    match (part(0), part(2), part(4)) {
+        (Some(r), Some(g), Some(b)) => Color::Rgb(r, g, b),
+        _ => fallback,
+    }
+}
+
+impl Theme {
+    /// Tema sin colores, para `NO_COLOR`.
+    pub fn mono() -> Theme {
+        Theme { accent: Color::Reset, dim: Color::Reset, warn: Color::Reset, error: Color::Reset, info: Color::Reset, magenta: Color::Reset }
+    }
+
+    /// Resuelve los colores del TOML.
+    pub fn from_cfg(cfg: &ThemeCfg) -> Theme {
+        Theme {
+            accent: hex(&cfg.accent, Color::Green),
+            dim: hex(&cfg.dim, Color::DarkGray),
+            warn: hex(&cfg.warn, Color::Yellow),
+            error: hex(&cfg.error, Color::Red),
+            info: hex(&cfg.info, Color::Cyan),
+            magenta: hex(&cfg.magenta, Color::Magenta),
+        }
+    }
+}
+
+/// Ruta por defecto: `$XDG_CONFIG_HOME` o `~/.config/agent-team-claude/config.toml`.
+pub fn default_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("agent-team-claude").join("config.toml"))
+}
+
+impl Config {
+    /// Interpreta un TOML y corrige valores fuera de rango.
+    ///
+    /// @param text contenido del archivo.
+    /// @returns configuración con huecos rellenados por defecto.
+    /// @throws `toml::de::Error` si el TOML es inválido.
+    pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
+        let mut cfg: Config = toml::from_str(text)?;
+        cfg.layout.side_width_pct = cfg.layout.side_width_pct.clamp(10, 70);
+        cfg.ui.busy_tick_ms = cfg.ui.busy_tick_ms.clamp(50, 1000);
+        Ok(cfg)
+    }
+
+    /// Carga el archivo si existe; si no existe usa los valores por defecto.
+    ///
+    /// @param path ruta explícita o la de por defecto.
+    /// @returns configuración o el motivo legible del fallo.
+    pub fn load(path: Option<PathBuf>) -> Result<Config, String> {
+        let Some(path) = path.or_else(default_path) else { return Ok(Config::default()) };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Config::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vacio_da_valores_por_defecto() {
+        let cfg = Config::parse("").expect("parse");
+        assert_eq!(cfg.claude.bin, "claude");
+        assert_eq!(cfg.layout.modules.len(), 11);
+        assert_eq!(cfg.claude.max_sessions, 12);
+        assert!(cfg.claude.plugin_dirs.is_empty());
+    }
+
+    #[test]
+    fn el_ejemplo_del_repositorio_es_valido_y_coincide_con_los_valores_por_defecto() {
+        let example = Config::parse(include_str!("../config.example.toml")).expect("ejemplo");
+        let default = Config::default();
+        assert_eq!(example.layout.modules, default.layout.modules);
+        assert_eq!(example.claude.max_sessions, default.claude.max_sessions);
+        assert_eq!(example.ui.chat_mode, default.ui.chat_mode);
+        assert_eq!(example.theme.accent, default.theme.accent);
+    }
+
+    #[test]
+    fn sobrescribe_y_acota() {
+        let cfg = Config::parse("[layout]\nside_width_pct = 99\nmodules = [\"log\"]\n[theme]\naccent = \"#112233\"\n").expect("parse");
+        assert_eq!(cfg.layout.side_width_pct, 70);
+        assert_eq!(cfg.layout.modules, vec!["log"]);
+        assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn color_invalido_usa_respaldo_y_toml_roto_da_error() {
+        assert_eq!(hex("verde", Color::Red), Color::Red);
+        assert!(Config::parse("[layout\n").is_err());
+    }
+}
