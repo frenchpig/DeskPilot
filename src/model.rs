@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::ask::AskForm;
 use crate::event::{Event, ToolUse};
 use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
-use crate::robots::Pose;
+use crate::robots::{Pose, RobotStatus};
 
 pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
@@ -77,6 +77,18 @@ pub struct Agent {
     pub summary: String,
     pub started: Instant,
     pub ended: Option<Instant>,
+}
+
+impl Agent {
+    /// Estado del robot según cómo terminó (o si sigue trabajando).
+    pub fn status(&self) -> RobotStatus {
+        match self.done.as_deref() {
+            None => RobotStatus::Running,
+            Some("completed") => RobotStatus::Completed,
+            Some("killed" | "stopped") => RobotStatus::Killed,
+            Some(_) => RobotStatus::Failed,
+        }
+    }
 }
 
 /// Permiso que Claude pide y espera respuesta.
@@ -197,7 +209,10 @@ pub struct State {
     pub chat: Vec<ChatItem>,
     /// Texto del turno que aún está llegando por streaming.
     pub streaming: String,
+    /// Subagentes de la ronda actual; al lanzar uno con todos terminados, la ronda pasa a `past_rounds`.
     pub agents: Vec<Agent>,
+    /// Rondas anteriores del swarm en esta conversación, la más antigua primero.
+    pub past_rounds: Vec<Vec<Agent>>,
     pub stats: HashMap<Kind, u64>,
     pub files: HashMap<String, u64>,
     pub added: u64,
@@ -253,6 +268,7 @@ impl Default for State {
             chat: Vec::new(),
             streaming: String::new(),
             agents: Vec::new(),
+            past_rounds: Vec::new(),
             stats: HashMap::new(),
             files: HashMap::new(),
             added: 0,
@@ -503,6 +519,25 @@ impl State {
         }
     }
 
+    /// Suma un subagente; si todos los de la ronda actual ya terminaron, la archiva y empieza otra.
+    fn task_started(&mut self, agent: Agent) {
+        if !self.agents.is_empty() && self.working_agents() == 0 {
+            let round = std::mem::take(&mut self.agents);
+            self.past_rounds.push(round);
+        }
+        self.agents.push(agent);
+    }
+
+    /// Número de la ronda actual del swarm (1 la primera).
+    pub fn swarm_round(&self) -> usize {
+        self.past_rounds.len() + 1
+    }
+
+    /// Rondas del swarm que hubo en la conversación, contando la actual si tiene agentes.
+    pub fn swarm_rounds(&self) -> usize {
+        self.past_rounds.len() + usize::from(!self.agents.is_empty())
+    }
+
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
         let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
         let tool_use_id = agent.tool_use_id.clone();
@@ -655,7 +690,7 @@ impl State {
                     self.log.push(LogEntry { kind: Kind::Other, label: summary, sub: false, at: Instant::now() });
                 }
             }
-            Event::TaskStarted { task_id, tool_use_id, description, agent_type } => self.agents.push(Agent {
+            Event::TaskStarted { task_id, tool_use_id, description, agent_type } => self.task_started(Agent {
                 task_id,
                 tool_use_id,
                 label: description,
@@ -762,6 +797,25 @@ mod tests {
         assert_eq!(s.agents[0].done.as_deref(), Some("completed"));
         assert!(s.agents[0].tools >= 1);
         assert!(s.cost_usd > 0.0 && !s.busy && s.context_tokens > 0);
+    }
+
+    #[test]
+    fn una_ronda_nueva_archiva_la_anterior_solo_si_toda_termino() {
+        let start = |id: &str| Event::TaskStarted { task_id: id.into(), tool_use_id: format!("tu-{id}"), description: id.into(), agent_type: "Explore".into() };
+        let done = |id: &str| Event::TaskDone { task_id: id.into(), status: "completed".into(), summary: "ok".into() };
+        let mut s = State::default();
+        s.apply(start("a"));
+        s.apply(start("b"));
+        s.apply(done("a"));
+        s.apply(start("c"));
+        assert_eq!((s.agents.len(), s.past_rounds.len()), (3, 0), "con uno trabajando sigue la misma ronda");
+        s.apply(done("b"));
+        s.apply(done("c"));
+        s.apply(start("d"));
+        assert_eq!(s.past_rounds.len(), 1);
+        assert_eq!(s.past_rounds[0].len(), 3);
+        assert_eq!(s.agents.iter().map(|a| a.task_id.as_str()).collect::<Vec<_>>(), ["d"]);
+        assert_eq!(s.swarm_round(), 2);
     }
 
     #[test]

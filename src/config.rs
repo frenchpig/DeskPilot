@@ -91,6 +91,8 @@ pub struct KeysCfg {
     pub model: String,
     /// Abre los planes guardados (`~/.claude/plans`).
     pub plans: String,
+    /// Abre el historial de todas las rondas del swarm de la sesión.
+    pub swarm: String,
     /// Adjunta la imagen del portapapeles (captura o archivo copiado).
     pub paste_image: String,
     /// Copia la última respuesta al portapapeles.
@@ -126,6 +128,7 @@ impl Default for KeysCfg {
             restart: s("f4"),
             model: s("f7"),
             plans: s("f8"),
+            swarm: s("f12"),
             paste_image: s("alt+v"),
             copy_last: s("alt+c"),
             search: s("ctrl+f"),
