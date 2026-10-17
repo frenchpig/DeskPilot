@@ -1,0 +1,153 @@
+//! Uso de la cuenta: límites de 5 h y semanal, y la última ventana de contexto vista.
+//! Es de la cuenta y no de una sesión, así que lo comparten todas las pestañas y se
+//! guarda en `usage.toml` para mostrarlo al abrir la app antes del primer mensaje.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::store::{self, StoreError};
+
+/// Archivo TOML con el último uso conocido.
+const USAGE_FILE: &str = "usage.toml";
+/// Umbrales de uso semanal (%) que disparan un aviso, de menor a mayor.
+const WEEK_ALERTS: [f64; 2] = [80.0, 95.0];
+
+/// Una ventana de límite: fracción usada (0-1) y cuándo se reinicia (epoch en segundos).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Window {
+    pub utilization: f64,
+    pub resets_at: u64,
+}
+
+impl Window {
+    /// Porcentaje usado, 0-100.
+    pub fn percent(&self) -> f64 {
+        (self.utilization * 100.0).clamp(0.0, 100.0)
+    }
+}
+
+/// Lo que trae un `rate_limit_event` del stream.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RateLimit {
+    pub five_hour: Option<Window>,
+    pub seven_day: Option<Window>,
+}
+
+/// Último uso conocido de la cuenta.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountUsage {
+    pub five_hour: Option<Window>,
+    pub seven_day: Option<Window>,
+    /// Cuándo llegó el último `rate_limit_event` (epoch en segundos); 0 = nunca.
+    pub updated_at: u64,
+    /// Última ventana de contexto informada por Claude; 0 = desconocida.
+    pub context_window: u64,
+    /// Umbrales semanales ya avisados en esta ejecución (no se guarda).
+    #[serde(skip)]
+    week_alerted: usize,
+}
+
+impl AccountUsage {
+    /// Carga `usage.toml` desde `dir`; si no existe devuelve un uso vacío.
+    ///
+    /// # Errores
+    /// `StoreError::Toml` si el archivo es inválido (se aparta a `.bad`); `StoreError::Io` si falla la E/S.
+    pub fn load(dir: &Path) -> Result<Self, StoreError> {
+        store::load_toml(&dir.join(USAGE_FILE))
+    }
+
+    /// Guarda el uso en `usage.toml` dentro de `dir` (atómico, 0600).
+    ///
+    /// # Errores
+    /// `StoreError::Io` si falla la escritura; `StoreError::Toml` si no se puede serializar.
+    pub fn save(&self, dir: &Path) -> Result<(), StoreError> {
+        store::save_toml(&dir.join(USAGE_FILE), self)
+    }
+
+    /// Incorpora un `rate_limit_event`; las ventanas que no trae se conservan.
+    ///
+    /// @param limit ventanas recibidas.
+    /// @param now epoch actual en segundos.
+    /// @returns aviso a mostrar si el uso semanal cruzó un umbral nuevo.
+    pub fn update(&mut self, limit: RateLimit, now: u64) -> Option<String> {
+        self.five_hour = limit.five_hour.or(self.five_hour);
+        self.seven_day = limit.seven_day.or(self.seven_day);
+        self.updated_at = now;
+        let pct = self.seven_day?.percent();
+        let crossed = WEEK_ALERTS.iter().filter(|&&t| pct >= t).count();
+        if crossed <= self.week_alerted {
+            self.week_alerted = crossed;
+            return None;
+        }
+        self.week_alerted = crossed;
+        Some(format!("⚠ uso semanal al {pct:.0} %"))
+    }
+
+    /// Registra la ventana de contexto vista en un turno; true si cambió.
+    pub fn observe_window(&mut self, window: u64) -> bool {
+        if window == 0 || window == self.context_window {
+            return false;
+        }
+        self.context_window = window;
+        true
+    }
+
+    /// Ventana con la que arranca una sesión nueva: la última vista, o `fallback` si no hay.
+    pub fn initial_window(&self, fallback: u64) -> u64 {
+        if self.context_window > 0 { self.context_window } else { fallback }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn week(utilization: f64) -> RateLimit {
+        RateLimit { five_hour: None, seven_day: Some(Window { utilization, resets_at: 10 }) }
+    }
+
+    #[test]
+    fn conserva_ventanas_que_no_llegan() {
+        let mut u = AccountUsage::default();
+        u.update(RateLimit { five_hour: Some(Window { utilization: 0.3, resets_at: 5 }), seven_day: None }, 1);
+        u.update(week(0.5), 2);
+        assert_eq!(u.five_hour.map(|w| w.resets_at), Some(5));
+        assert_eq!(u.seven_day.map(|w| w.percent().round()), Some(50.0));
+        assert_eq!(u.updated_at, 2);
+    }
+
+    #[test]
+    fn avisa_una_vez_por_umbral_semanal() {
+        let mut u = AccountUsage::default();
+        assert!(u.update(week(0.7), 1).is_none());
+        assert!(u.update(week(0.81), 2).is_some());
+        assert!(u.update(week(0.85), 3).is_none(), "no repite el mismo umbral");
+        assert!(u.update(week(0.96), 4).is_some());
+        assert!(u.update(week(0.1), 5).is_none(), "tras el reinicio vuelve a armarse");
+        assert!(u.update(week(0.82), 6).is_some());
+    }
+
+    #[test]
+    fn ventana_inicial_usa_la_ultima_vista() {
+        let mut u = AccountUsage::default();
+        assert_eq!(u.initial_window(1_000_000), 1_000_000);
+        assert!(u.observe_window(200_000));
+        assert!(!u.observe_window(200_000) && !u.observe_window(0));
+        assert_eq!(u.initial_window(1_000_000), 200_000);
+    }
+
+    #[test]
+    fn round_trip_en_disco() {
+        let dir = std::env::temp_dir().join(format!("atc-usage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(AccountUsage::load(&dir).unwrap(), AccountUsage::default());
+        let mut u = AccountUsage::default();
+        u.update(week(0.74), 9);
+        u.observe_window(1_000_000);
+        u.save(&dir).unwrap();
+        assert_eq!(AccountUsage::load(&dir).unwrap(), u);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -22,6 +22,7 @@ use crate::session::Session;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
+use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
 
 const PREVIOUS_LIMIT: usize = 30;
@@ -66,6 +67,8 @@ pub struct App {
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
     copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
     projects: Projects,
+    /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
+    pub usage: AccountUsage,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
@@ -105,6 +108,7 @@ impl App {
             }),
             None => Projects::default(),
         };
+        let usage = state_dir.as_ref().and_then(|d| AccountUsage::load(d).ok()).unwrap_or_default();
         let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
         App {
             cfg,
@@ -119,6 +123,7 @@ impl App {
             osc52: None,
             copy_rx: None,
             projects,
+            usage,
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
@@ -171,7 +176,8 @@ impl App {
         if self.sessions.len() >= self.cfg.claude.max_sessions {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
-        let session = Session::spawn(&self.cfg, name, project, cwd, resume)?;
+        let mut session = Session::spawn(&self.cfg, name, project, cwd, resume)?;
+        session.state.context_window = self.usage.initial_window(self.cfg.claude.context_window);
         self.sessions.push(session);
         self.active = self.sessions.len() - 1;
         Ok(())
@@ -298,7 +304,30 @@ impl App {
                 changed = true;
             }
         }
+        self.collect_usage();
         changed
+    }
+
+    /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.
+    fn collect_usage(&mut self) {
+        let mut dirty = false;
+        for s in &mut self.sessions {
+            if let Some(limit) = s.state.rate_limit.take() {
+                if let Some(alert) = self.usage.update(limit, store::now_secs()) {
+                    s.state.notice = Some((alert, Instant::now()));
+                }
+                dirty = true;
+            }
+            if s.state.turns > 0 {
+                dirty |= self.usage.observe_window(s.state.context_window);
+            }
+        }
+        if dirty
+            && let Some(dir) = &self.state_dir
+            && let Err(e) = self.usage.save(dir)
+        {
+            self.notice = Some(e.to_string());
+        }
     }
 
     /// Hay alguna sesión trabajando (para elegir la cadencia de dibujo).
@@ -981,11 +1010,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };

@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use ratatui::style::Color;
 use serde::Deserialize;
 
-const DEFAULT_MODULES: [&str; 11] = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+/// Ventana de contexto con la que arranca una sesión hasta que Claude informa la real.
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
+
+const DEFAULT_MODULES: [&str; 12] = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -28,6 +31,8 @@ pub struct ClaudeCfg {
     pub ship_text: String,
     /// Máximo de sesiones abiertas a la vez.
     pub max_sessions: usize,
+    /// Ventana de contexto inicial si aún no se ha visto ninguna real.
+    pub context_window: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -155,6 +160,7 @@ impl Default for ClaudeCfg {
             plan_prompt: true,
             ship_text: "ship it".into(),
             max_sessions: 12,
+            context_window: DEFAULT_CONTEXT_WINDOW,
         }
     }
 }
@@ -268,8 +274,9 @@ mod tests {
     fn vacio_da_valores_por_defecto() {
         let cfg = Config::parse("").expect("parse");
         assert_eq!(cfg.claude.bin, "claude");
-        assert_eq!(cfg.layout.modules.len(), 11);
+        assert_eq!(cfg.layout.modules.len(), 12);
         assert_eq!(cfg.claude.max_sessions, 12);
+        assert_eq!(cfg.claude.context_window, 1_000_000);
         assert!(cfg.claude.plugin_dirs.is_empty());
     }
 

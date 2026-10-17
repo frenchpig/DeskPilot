@@ -12,6 +12,7 @@ plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan
 ship_text = "ship it"       # texto que envía el botón ship it
 max_sessions = 12
+context_window = 1000000    # ventana con la que arranca una sesión antes de que Claude informe la real
 
 [theme]
 accent = "#00ff9c"
@@ -24,7 +25,7 @@ magenta = "#ff4fd8"
 [layout]
 side_width_pct = 38         # 10-70
 # Cajas del panel, de arriba abajo; quita o reordena a gusto.
-modules = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
+modules = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
 
 # Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
 # Los de por defecto evitan los de Zellij (Ctrl+p/t/n/h/s/o/g/q, Alt+n/f/i/o/h/j/k/l/flechas).

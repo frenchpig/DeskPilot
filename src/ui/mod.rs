@@ -23,6 +23,7 @@ use crate::config::{Config, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
 use crate::model::State;
+use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
 use panel::truncate_line;
@@ -113,6 +114,8 @@ pub struct Screen<'a> {
     pub active_tab: usize,
     pub footer: &'a str,
     pub home: Option<&'a str>,
+    /// Uso de la cuenta (límites de 5 h y semanal).
+    pub usage: &'a AccountUsage,
 }
 
 fn fg(color: ratatui::style::Color) -> Style {
@@ -200,7 +203,7 @@ fn search_footer(search: &chat::ChatSearch) -> String {
 
 fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
     let t = s.theme;
-    let ctx = Ctx { state: s.state, flows: s.flows, cfg: s.cfg, theme: t, md, width: area.width.saturating_sub(1), said_open: ui.said_open, now: Instant::now(), home: s.home };
+    let ctx = Ctx { state: s.state, flows: s.flows, cfg: s.cfg, theme: t, md, width: area.width.saturating_sub(1), said_open: ui.said_open, now: Instant::now(), home: s.home, usage: s.usage };
     let specs = boxes::side_boxes(&ctx, area.height as usize);
     let title_style = fg(t.accent).add_modifier(Modifier::BOLD);
     let stack = panel::build(&specs, area.width.saturating_sub(1), title_style);
@@ -300,8 +303,11 @@ mod tests {
         let cfg = Config::default();
         let theme = Theme::mono();
         let editor = Editor::new();
+        let mut usage = AccountUsage::default();
+        let later = crate::store::now_secs() + 3 * 86_400;
+        usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u") };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u"), usage: &usage };
         let mut ui = SessionUi::new(ChatMode::Hacker);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -344,10 +350,19 @@ mod tests {
         let run = parse_run(&std::fs::read_to_string("tests/fixtures/wf_ejemplo_killed.json").expect("fixture")).expect("run");
         let s = panel_text(&busy_state(), std::slice::from_ref(&run));
         for expected in [
-            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
+            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "SEM", "74%", "5H 29%", "reinicia en", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
         ] {
             assert!(s.contains(expected), "falta {expected}");
         }
+    }
+
+    #[test]
+    fn origen_solo_aparece_cuando_difiere_del_ultimo_mensaje() {
+        let mut s = busy_state();
+        assert!(!panel_text(&s, &[]).contains("ORIGEN"));
+        s.user_sent("ahora los tests");
+        let text = panel_text(&s, &[]);
+        assert!(text.contains("ORIGEN") && text.contains("construye algo"), "{text}");
     }
 
     #[test]

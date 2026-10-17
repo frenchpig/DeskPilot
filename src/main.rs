@@ -18,6 +18,7 @@ mod robots;
 mod session;
 mod store;
 mod ui;
+mod usage;
 mod workflows;
 
 use std::io::Write;

@@ -12,7 +12,6 @@ pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
 const LABEL_MAX: usize = 60;
-const DEFAULT_WINDOW: u64 = 200_000;
 const SAID_MAX_CHARS: usize = 20_000;
 const ASKED_MAX_CHARS: usize = 1_000;
 const TYPING_MAX_CHARS: usize = 2_000;
@@ -220,6 +219,10 @@ pub struct State {
     pub frame: u64,
     /// Último mensaje real del usuario.
     pub asked: String,
+    /// Primer mensaje real de la conversación: la solicitud original.
+    pub origin: String,
+    /// Último uso de la cuenta recibido y aún no recogido por la app.
+    pub rate_limit: Option<crate::usage::RateLimit>,
     /// Respuesta final del último turno.
     pub said: String,
     /// Último comentario visible mientras el turno sigue en curso.
@@ -259,13 +262,15 @@ impl Default for State {
             turn_tools: 0,
             cost_usd: 0.0,
             context_tokens: 0,
-            context_window: DEFAULT_WINDOW,
+            context_window: crate::config::DEFAULT_CONTEXT_WINDOW,
             pending: None,
             pending_ask: None,
             queued: VecDeque::new(),
             queued_asks: VecDeque::new(),
             frame: 0,
             asked: String::new(),
+            origin: String::new(),
+            rate_limit: None,
             said: String::new(),
             thought: String::new(),
             diff: None,
@@ -362,6 +367,7 @@ impl State {
     pub fn user_sent(&mut self, text: &str) {
         self.chat.push(ChatItem::User(text.to_string()));
         self.asked = text.chars().take(ASKED_MAX_CHARS).collect();
+        self.set_origin(text);
         self.said.clear();
         self.thought.clear();
         self.last_text.clear();
@@ -371,6 +377,13 @@ impl State {
         self.long_alerted = false;
         self.streaming.clear();
         self.trim();
+    }
+
+    /// Fija la solicitud original si aún no la hay; las órdenes `/` no cuentan.
+    fn set_origin(&mut self, text: &str) {
+        if self.origin.is_empty() && !text.trim_start().starts_with('/') && !text.trim().is_empty() {
+            self.origin = text.chars().take(ASKED_MAX_CHARS).collect();
+        }
     }
 
     fn trim(&mut self) {
@@ -552,6 +565,10 @@ impl State {
         if history.chat.is_empty() && history.last_plan.is_none() {
             return;
         }
+        if let Some(first) = &history.first_user {
+            self.origin.clear();
+            self.set_origin(first);
+        }
         let mut chat = history.chat;
         chat.push(ChatItem::Note("── historial retomado ──".into()));
         chat.append(&mut self.chat);
@@ -619,7 +636,7 @@ impl State {
             Event::Reset => {
                 let mode = std::mem::take(&mut self.permission_mode);
                 let commands = std::mem::take(&mut self.slash_commands);
-                *self = State { permission_mode: mode, slash_commands: commands, ..State::new(&self.cwd) };
+                *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
@@ -627,6 +644,7 @@ impl State {
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
             Event::AssistantUsage { parent: None, usage } => self.context_tokens = usage.context(),
+            Event::RateLimit(limit) => self.rate_limit = Some(limit),
             Event::ToolResult { parent: None, id, is_error, .. } => self.tool_result(&id, is_error),
             Event::UserText { parent: None, text } => {
                 if let Some(summary) = classify_notification(&text) {
@@ -801,6 +819,19 @@ mod tests {
     }
 
     #[test]
+    fn la_solicitud_original_es_el_primer_mensaje_real() {
+        let mut s = State::new("/p");
+        s.user_sent("/model opus");
+        s.user_sent("haz la feature");
+        s.user_sent("ahora los tests");
+        assert_eq!((s.origin.as_str(), s.asked.as_str()), ("haz la feature", "ahora los tests"));
+        s.context_window = 1_000_000;
+        s.apply(Event::Reset);
+        assert!(s.origin.is_empty());
+        assert_eq!(s.context_window, 1_000_000, "/clear no vuelve a la ventana por defecto");
+    }
+
+    #[test]
     fn clear_vacia_el_estado_pero_conserva_carpeta_y_modo() {
         let mut s = State::new("/proyecto");
         s.apply(Event::Init { session_id: "viejo".into(), model: "opus".into(), permission_mode: "auto".into() });
@@ -816,10 +847,11 @@ mod tests {
     fn el_historial_va_antes_del_chat_y_recupera_el_plan() {
         let mut s = State::default();
         s.chat.push(ChatItem::Note("nuevo".into()));
-        let history = crate::history::History { chat: vec![ChatItem::User("antes".into())], last_plan: Some("```plan\n- [x] A\n- [~] B\n```".into()) };
+        let history = crate::history::History { chat: vec![ChatItem::User("antes".into())], last_plan: Some("```plan\n- [x] A\n- [~] B\n```".into()), first_user: Some("antes".into()) };
         s.restore(history);
         assert_eq!(s.chat.first(), Some(&ChatItem::User("antes".into())));
         assert_eq!(s.chat.last(), Some(&ChatItem::Note("nuevo".into())));
+        assert_eq!(s.origin, "antes");
         assert_eq!(s.plan.len(), 2);
         assert_eq!(s.phases[1].status, PlanStatus::InProgress);
     }
@@ -881,7 +913,7 @@ mod tests {
 
     #[test]
     fn alertas_de_contexto_y_ship_con_confirmacion() {
-        let mut s = State { context_tokens: 190_000, ..State::default() };
+        let mut s = State { context_tokens: 190_000, context_window: 200_000, ..State::default() };
         let now = Instant::now();
         s.tick(now);
         assert!(s.notice.is_some());

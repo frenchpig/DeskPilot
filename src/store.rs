@@ -140,7 +140,7 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
 ///
 /// # Errores
 /// `StoreError::Toml` si no se puede serializar; `StoreError::Io` si falla la escritura.
-fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
+pub(crate) fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
     let text = toml::to_string_pretty(value).map_err(|e| StoreError::Toml {
         file: path.display().to_string(),
         detail: e.to_string(),
@@ -156,7 +156,7 @@ fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
 ///
 /// # Errores
 /// `StoreError::Io` si falla la lectura o el renombrado; `StoreError::Toml` si el archivo es inválido.
-fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StoreError> {
+pub(crate) fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StoreError> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
