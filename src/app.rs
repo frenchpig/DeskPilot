@@ -11,6 +11,7 @@ use ratatui::layout::Rect;
 use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
 use crate::attach;
+use crate::clipboard;
 use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
@@ -58,6 +59,12 @@ pub struct App {
     pub modal: Option<Modal>,
     pub quit: bool,
     pub notice: Option<String>,
+    /// Si la app captura el ratón; `false` es el modo selección (la terminal selecciona y copia texto).
+    pub mouse_capture: bool,
+    /// Texto que la terminal debe copiar por OSC 52 (si no hubo programa de portapapeles); lo emite el bucle principal.
+    pub osc52: Option<String>,
+    /// Copia en curso: el texto y el resultado del programa de portapapeles.
+    copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
     projects: Projects,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
@@ -108,6 +115,9 @@ impl App {
             modal: None,
             quit: false,
             notice,
+            mouse_capture: true,
+            osc52: None,
+            copy_rx: None,
             projects,
             state_dir,
             tab_hits: Vec::new(),
@@ -226,10 +236,57 @@ impl App {
         true
     }
 
+    /// Copia la última respuesta de la pestaña activa al portapapeles (en otro hilo).
+    fn copy_last_answer(&mut self) {
+        let last = self.sessions.get(self.active).and_then(|s| {
+            s.state.chat.iter().rev().find_map(|c| match c {
+                crate::model::ChatItem::Assistant(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        let Some(text) = last else {
+            self.notice = Some("todavía no hay ninguna respuesta que copiar".into());
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let copy = text.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(clipboard::copy_with_tool(&copy));
+        });
+        self.copy_rx = Some((text, rx));
+    }
+
+    /// Recoge el resultado de la copia; si no hubo programa de portapapeles, la deja para OSC 52.
+    fn poll_copy(&mut self) -> bool {
+        let Some((text, rx)) = &self.copy_rx else { return false };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("no se pudo copiar".into()),
+        };
+        let chars = text.chars().count();
+        if matches!(result, Ok(false)) {
+            self.osc52 = Some(text.clone());
+        }
+        self.notice = Some(match result {
+            Ok(_) => format!("última respuesta copiada ({chars} caracteres)"),
+            Err(e) => format!("no se pudo copiar: {e}"),
+        });
+        self.copy_rx = None;
+        true
+    }
+
+    /// Activa o quita el modo selección (el ratón vuelve a la terminal para seleccionar y copiar).
+    fn toggle_selection_mode(&mut self) {
+        self.mouse_capture = !self.mouse_capture;
+        let select = self.keys.label(Cmd::SelectMode);
+        self.notice = (!self.mouse_capture).then(|| format!("MODO SELECCIÓN · selecciona con el ratón y copia como en la terminal · {select} vuelve"));
+    }
+
     /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
-        let mut changed = self.poll_previous();
+        let mut changed = self.poll_previous() | self.poll_copy();
         for s in &mut self.sessions {
             changed |= s.drain();
             s.state.tick(now);
@@ -288,6 +345,10 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return false;
         }
+        // Los avisos duran hasta la próxima tecla, salvo el del modo selección.
+        if self.mouse_capture {
+            self.notice = None;
+        }
         let cmd = self.keys.cmd(&key);
         if cmd == Some(Cmd::Quit) {
             self.quit = true;
@@ -332,6 +393,8 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::CopyLast) => self.copy_last_answer(),
+            Some(Cmd::SelectMode) => self.toggle_selection_mode(),
             Some(Cmd::PasteImage) => {
                 if let Some(s) = self.sessions.get_mut(self.active) {
                     s.paste_image();
@@ -1203,6 +1266,19 @@ mod tests {
         assert!(chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t.contains("📎 captura 1.png"))), "{chat:?}");
         app.on_paste("hola /tmp/x.png");
         assert_eq!(app.sessions[0].editor.text(), "hola /tmp/x.png", "texto normal se pega como texto");
+    }
+
+    #[test]
+    fn el_modo_seleccion_suelta_el_raton_y_avisa_hasta_salir() {
+        let mut app = app_with_cat(None);
+        press(&mut app, KeyCode::F(9));
+        assert!(!app.mouse_capture && app.notice.as_deref().is_some_and(|n| n.contains("MODO SELECCIÓN")));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.notice.is_some(), "el aviso sigue mientras se selecciona");
+        press(&mut app, KeyCode::F(9));
+        assert!(app.mouse_capture && app.notice.is_none());
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT));
+        assert!(app.notice.as_deref().is_some_and(|n| n.contains("ninguna respuesta")), "sin respuestas no copia");
     }
 
     #[test]

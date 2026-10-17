@@ -5,6 +5,8 @@ use std::process::Command;
 
 use base64::Engine;
 
+use crate::clipboard::which;
+
 /// Límite de la API de Anthropic por imagen (5 MB en base64 ≈ 3,75 MB de bytes).
 pub const MAX_IMAGE_BYTES: usize = 3_750_000;
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -168,10 +170,6 @@ pub fn capture_clipboard(index: usize) -> Result<Vec<Attachment>, String> {
         }
     }
     Err("no hay herramienta de portapapeles (powershell.exe, wl-paste o xclip)".into())
-}
-
-fn which(bin: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file()))
 }
 
 fn windows_clipboard(index: usize) -> Result<Vec<Attachment>, String> {

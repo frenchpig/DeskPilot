@@ -1,6 +1,7 @@
 mod app;
 mod ask;
 mod attach;
+mod clipboard;
 mod config;
 mod event;
 mod fuzzy;
@@ -18,6 +19,7 @@ mod store;
 mod ui;
 mod workflows;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -64,9 +66,18 @@ fn run(app: &mut App) -> Result<(), String> {
     let mut terminal = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let mut dirty = true;
+    let mut capturing = true;
     let result = loop {
         let animate = app.cfg.ui.motion;
         dirty |= app.tick(animate);
+        if app.mouse_capture != capturing {
+            capturing = app.mouse_capture;
+            let _ = if capturing { execute!(std::io::stdout(), EnableMouseCapture) } else { execute!(std::io::stdout(), DisableMouseCapture) };
+        }
+        if let Some(text) = app.osc52.take() {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+        }
         if dirty {
             if let Err(e) = terminal.draw(|f| app.draw(f)) {
                 break Err(e.to_string());
