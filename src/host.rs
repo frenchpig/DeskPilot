@@ -40,6 +40,8 @@ pub struct HostConfig {
     pub plugin_dirs: Vec<String>,
     /// Texto que se añade al prompt de sistema; vacío no añade nada.
     pub system_prompt: String,
+    /// Sandbox de Codex (`read-only`, `workspace-write`…); Claude y Cursor lo ignoran.
+    pub sandbox: String,
 }
 
 pub struct Host {
@@ -226,7 +228,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> HostConfig {
-        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into() }
+        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new() }
     }
 
     #[test]

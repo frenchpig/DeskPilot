@@ -14,6 +14,23 @@ ship_text = "ship it"       # texto que envía el botón ship it
 max_sessions = 12
 context_window = 1000000    # ventana con la que arranca una sesión antes de que Claude informe la real
 
+# Otros agentes principales: se eligen al crear la sesión («＋ nueva sesión · Codex/Cursor»).
+# Lo que se deja vacío o se omite toma el valor por defecto de cada uno. Protocolos en docs/backends.md.
+[codex]
+bin = "codex"               # se lanza como `codex app-server`
+model = ""                  # vacío = el de la cuenta; p. ej. "gpt-6-sol"
+permission_mode = "on-request" # política de aprobación: untrusted | on-request | never
+mode_cycle = ["untrusted", "on-request", "never"]
+model_cycle = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]
+sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
+
+[cursor]
+bin = "cursor-agent"        # un proceso por mensaje, la conversación sigue con --resume
+model = ""                  # vacío = auto; lista con `cursor-agent models`
+permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~/.cursor/cli-config.json) | force
+mode_cycle = ["ask", "plan", "default", "force"]
+model_cycle = ["auto", "composer-2.5"]
+
 [theme]
 accent = "#00ff9c"
 dim = "#1f8f63"

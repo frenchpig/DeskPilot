@@ -9,7 +9,8 @@ use crate::attach::{self, Attachment};
 use crate::complete;
 use crate::config::Config;
 use crate::event::Event;
-use crate::host::{Host, HostConfig, HostMsg};
+use crate::backend::{self, Backend, BackendKind};
+use crate::host::{HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::history::{self, History};
 use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
@@ -32,7 +33,9 @@ pub struct Session {
     pub ui: SessionUi,
     pub flows: Vec<WorkflowRun>,
     pub exited: bool,
-    host: Option<Host>,
+    /// Agente principal de la pestaña.
+    pub backend: BackendKind,
+    host: Option<Backend>,
     rx: Option<Receiver<HostMsg>>,
     watcher: Option<WorkflowWatcher>,
     last_poll: Instant,
@@ -73,17 +76,52 @@ fn load_history_async(path: PathBuf) -> Receiver<History> {
     rx
 }
 
-/// Argumentos de lanzamiento de una sesión.
-fn host_config(cfg: &Config, cwd: &str, resume: Option<String>) -> HostConfig {
+/// Argumentos de lanzamiento de una sesión según su agente.
+fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> HostConfig {
+    let other = match kind {
+        BackendKind::Claude => {
+            return HostConfig {
+                bin: cfg.claude.bin.clone(),
+                model: cfg.claude.model.clone(),
+                permission_mode: cfg.claude.permission_mode.clone(),
+                resume,
+                cwd: Some(cwd.to_string()),
+                extra_args: cfg.claude.extra_args.clone(),
+                plugin_dirs: cfg.claude.plugin_dirs.clone(),
+                system_prompt: if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() },
+                sandbox: String::new(),
+            };
+        }
+        BackendKind::Codex => cfg.codex(),
+        BackendKind::Cursor => cfg.cursor(),
+    };
     HostConfig {
-        bin: cfg.claude.bin.clone(),
-        model: cfg.claude.model.clone(),
-        permission_mode: cfg.claude.permission_mode.clone(),
+        bin: other.bin,
+        model: other.model,
+        permission_mode: other.permission_mode,
         resume,
         cwd: Some(cwd.to_string()),
-        extra_args: cfg.claude.extra_args.clone(),
-        plugin_dirs: cfg.claude.plugin_dirs.clone(),
-        system_prompt: if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() },
+        extra_args: other.extra_args,
+        plugin_dirs: Vec::new(),
+        system_prompt: String::new(),
+        sandbox: other.sandbox,
+    }
+}
+
+/// Modos y modelos por los que rotan los atajos, según el agente.
+///
+/// @returns (modos, modelos).
+pub fn cycles(cfg: &Config, kind: BackendKind) -> (Vec<String>, Vec<String>) {
+    match kind {
+        BackendKind::Claude => (cfg.claude.mode_cycle.clone(), cfg.claude.model_cycle.clone()),
+        BackendKind::Codex => {
+            let c = cfg.codex();
+            (c.mode_cycle, c.model_cycle)
+        }
+        BackendKind::Cursor => {
+            let c = cfg.cursor();
+            (c.mode_cycle, c.model_cycle)
+        }
     }
 }
 
@@ -104,27 +142,31 @@ fn next_in(cycle: &[String], current: &str) -> Option<String> {
 }
 
 impl Session {
-    /// Lanza `claude` en `cwd` y devuelve la sesión.
+    /// Lanza el agente en `cwd` y devuelve la sesión.
     ///
     /// @param cfg configuración.
+    /// @param kind agente principal (Claude, Codex o Cursor).
     /// @param name nombre visible de la pestaña.
     /// @param project nombre del proyecto.
     /// @param cwd directorio de trabajo.
     /// @param resume id de la sesión a retomar, si hay.
-    /// @returns la sesión, o el motivo legible si `claude` no arranca.
-    pub fn spawn(cfg: &Config, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
+    /// @returns la sesión, o el motivo legible si el agente no arranca.
+    pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
         let claude_home = store::claude_home();
-        let history_rx = match (&resume, &claude_home) {
-            (Some(id), Some(home)) => Some(load_history_async(history::transcript_path(home, cwd, id))),
+        // Solo los transcripts de Claude se saben leer; Codex y Cursor retoman la conversación sin historial visible.
+        let history_rx = match (&resume, &claude_home, kind) {
+            (Some(id), Some(home), BackendKind::Claude) => Some(load_history_async(history::transcript_path(home, cwd, id))),
             _ => None,
         };
         let resumed_from = resume.clone();
-        let (host, rx) = Host::spawn(&host_config(cfg, cwd, resume)).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
-        // `claude -p` no manda `init` hasta el primer mensaje: mientras tanto vale lo que se le pasó al lanzarlo.
+        let hc = host_config(cfg, kind, cwd, resume);
+        let (host, rx) = backend::spawn(kind, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
+        // El agente no confirma modo y modelo hasta su `init`: mientras tanto vale lo que se le pasó al lanzarlo.
         let mut state = State::new(cwd);
-        state.permission_mode = cfg.claude.permission_mode.clone();
-        state.model = cfg.claude.model.clone();
+        state.permission_mode = hc.permission_mode.clone();
+        state.model = hc.model.clone();
         Ok(Session {
+            backend: kind,
             name: name.to_string(),
             project: project.to_string(),
             cwd: cwd.to_string(),
@@ -230,7 +272,7 @@ impl Session {
         self.host = None;
         self.rx = None;
         let reason = self.stderr_tail.iter().filter(|l| !l.trim().is_empty()).cloned().collect::<Vec<_>>().join("\n");
-        let mut note = String::from("claude terminó");
+        let mut note = format!("{} terminó", self.backend.label());
         if !reason.is_empty() {
             note.push_str(&format!(":\n{reason}"));
         }
@@ -247,12 +289,13 @@ impl Session {
         }
         // Si cayó antes de su `init`, retoma la conversación con la que se abrió la pestaña.
         let resume = self.claude_id().or_else(|| self.resumed_from.clone());
-        let (host, rx) = Host::spawn(&host_config(cfg, &self.cwd, resume)).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
+        let hc = host_config(cfg, self.backend, &self.cwd, resume);
+        let (host, rx) = backend::spawn(self.backend, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
         self.host = Some(host);
         self.rx = Some(rx);
         self.exited = false;
         self.stderr_tail.clear();
-        self.state.chat.push(ChatItem::Note("claude reiniciado".into()));
+        self.state.chat.push(ChatItem::Note(format!("{} reiniciado", self.backend.label())));
         Ok(())
     }
 
@@ -282,7 +325,7 @@ impl Session {
             return;
         }
         let Some(host) = self.host.as_mut() else { return };
-        match host.send_user_with_images(text, &self.attachments) {
+        match host.send_user(text, &self.attachments) {
             Ok(()) => {
                 let names = self.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
                 let shown = if text.trim().is_empty() { format!("📎 {names}") } else { format!("{text}\n📎 {names}") };
@@ -388,7 +431,7 @@ impl Session {
     /// Envía un texto como mensaje de usuario (sin las imágenes adjuntas).
     pub fn send(&mut self, text: &str) {
         let Some(host) = self.host.as_mut() else { return };
-        match host.send_user(text) {
+        match host.send_user(text, &[]) {
             Ok(()) => self.state.user_sent(text),
             Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
         }
@@ -396,6 +439,10 @@ impl Session {
 
     /// Pide a Claude que compacte el contexto.
     pub fn compact(&mut self) {
+        if self.backend != BackendKind::Claude {
+            self.state.chat.push(ChatItem::Note(format!("compactar solo existe en Claude; {} gestiona su contexto solo", self.backend.label())));
+            return;
+        }
         self.send(COMPACT_TEXT);
     }
 
@@ -526,7 +573,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("permisos");
         let mut cfg = Config::default();
         cfg.claude.bin = path.to_string_lossy().into_owned();
-        let session = Session::spawn(&cfg, "s", "p", &std::env::temp_dir().to_string_lossy(), None).expect("spawn");
+        let session = Session::spawn(&cfg, BackendKind::Claude, "s", "p", &std::env::temp_dir().to_string_lossy(), None).expect("spawn");
         (session, cfg)
     }
 

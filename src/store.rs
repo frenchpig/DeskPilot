@@ -323,6 +323,9 @@ pub struct SavedSession {
     pub session_id: Option<String>,
     /// Nombre del proyecto al que pertenece.
     pub project: String,
+    /// Agente principal (`claude`, `codex`, `cursor`); vacío en sesiones guardadas antes de existir = Claude.
+    #[serde(default)]
+    pub backend: String,
 }
 
 /// Conjunto de sesiones guardadas, persistido en `sessions.toml`.
@@ -718,12 +721,14 @@ mod tests {
                     cwd: "/home/x/proj".into(),
                     session_id: Some("abc-123".into()),
                     project: "proj".into(),
+                    backend: "codex".into(),
                 },
                 SavedSession {
                     name: "Nueva \"con comillas\"".into(),
                     cwd: "/home/x/otro".into(),
                     session_id: None,
                     project: "otro".into(),
+                    backend: String::new(),
                 },
             ],
         };

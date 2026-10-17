@@ -50,6 +50,16 @@ Estado en `~/.local/state/agent-team-claude/` (`projects.toml`, `sessions.toml`)
 
 Cabecera con robot animado según la acción, prompt, barra de actividad, hex, comentario `💭`, contexto con color por nivel, costo real en USD y botones `compactar` (`/compact`), `ship it` (doble pulsación) e `interrumpir` · PLAN por fases con el trabajo atribuido a cada una (herramientas, Δ líneas, archivos, subagentes con modelo y comentario final) · formulario de preguntas del modelo (`AskUserQuestion`: opción única o múltiple, campo «otra», ENVIAR) · cajas `usuario` y `orquestador` (Markdown, plegable) · DIFF · CODE (simulador de tecleo) · ULTRACODE (workflows con sus fases reales, leídos de `~/.claude/projects/.../workflows`) · SWARM · ACTIVIDAD · RECAP · LOG · alertas de contexto ≥85 % y turno >2 min. Un `Bash` que escribe archivos (`cat >`, `sed -i`, `tee`…) cuenta como edición.
 
+La cabecera muestra también el uso de la cuenta (`SEM` semanal con su reinicio y `5H`), compartido entre pestañas y guardado en `usage.toml` para verlo al abrir la app; la ventana de contexto arranca con la última vista (o `claude.context_window`). La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
+
+### Codex y Cursor como agente principal
+
+Al elegir proyecto, el selector ofrece `＋ nueva sesión · Claude / Codex / Cursor`. Cada pestaña recuerda su agente al reabrir. Configuración en `[codex]` y `[cursor]` (ver `config.example.toml`) y protocolos en `docs/backends.md`.
+
+- **Codex** (`codex app-server`): streaming, comandos y ediciones con aprobación en la caja de permisos (permitir, «siempre» = para la sesión, denegar), interrupción, imágenes, cambio de modelo y de política de aprobación, uso semanal. Sin costo en USD.
+- **Cursor** (`cursor-agent -p`): un proceso por mensaje, sigue la conversación con `--resume`. Sin aprobaciones por turno: el modo (`ask`, `plan`, `default`, `force`) decide qué puede hacer. Interrumpir mata el proceso. Imágenes por ruta. Sin costo, ventana de contexto ni uso de cuenta.
+- En ambos no hay `/compact`, PLAN por fases, preguntas del modelo ni historial visible al retomar (la conversación sí se retoma).
+
 Los hijos `claude` arrancan sin el mod v1.0 (se fija `CLAUDE_CODE_PLUGIN_DIRS` con `--settings`); `claude.plugin_dirs` permite cargar otros, p. ej. `model-router`.
 
 ## Diferencias y límites

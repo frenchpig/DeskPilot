@@ -1,7 +1,10 @@
 mod app;
 mod ask;
 mod attach;
+mod backend;
 mod clipboard;
+mod codex;
+mod cursor;
 mod complete;
 mod config;
 mod event;
