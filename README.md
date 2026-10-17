@@ -21,6 +21,7 @@ cargo build --release
 | Cerrar pestaña | `Ctrl+W` |
 | Pestaña anterior / siguiente | `F5` / `F6` |
 | Ir a la pestaña N | `Alt+1..9` |
+| Modo de permisos (default → acceptEdits → plan → auto, en caliente; también el botón «⇄ modo») | `Shift+Tab` |
 | Modo del chat (zen → hacker → original) | `F3` |
 | Interrumpir el turno | `Ctrl+C` |
 | Salir (guarda las sesiones) | `F10` |

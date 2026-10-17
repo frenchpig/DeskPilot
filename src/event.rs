@@ -42,6 +42,10 @@ pub enum Event {
     TaskProgress { task_id: String, tokens: u64, tool_uses: u64, last_tool: String },
     TaskDone { task_id: String, status: String, summary: String },
     Status(String),
+    /// Modo de permisos vigente (llega en `system/status` tras `set_permission_mode`).
+    PermissionMode(String),
+    /// Una petición de control nuestra que Claude rechazó.
+    ControlError(String),
     Permission { request_id: String, tool: String, input: Value },
     /// Pregunta del modelo con la herramienta AskUserQuestion.
     Ask { request_id: String, input: Value },
@@ -133,7 +137,13 @@ fn user(v: &Value) -> Vec<Event> {
 fn system(v: &Value) -> Vec<Event> {
     match v["subtype"].as_str() {
         Some("init") => vec![Event::Init { session_id: text(v, "session_id"), model: text(v, "model"), permission_mode: text(v, "permissionMode") }],
-        Some("status") => vec![Event::Status(text(v, "status"))],
+        Some("status") => {
+            let mut events = vec![Event::Status(text(v, "status"))];
+            if let Some(mode) = v["permissionMode"].as_str() {
+                events.push(Event::PermissionMode(mode.to_string()));
+            }
+            events
+        }
         Some("task_started") => vec![Event::TaskStarted {
             task_id: text(v, "task_id"),
             tool_use_id: text(v, "tool_use_id"),
@@ -199,6 +209,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("stream_event") => stream(&v),
         Some("result") => result(&v),
         Some("control_request") => control(&v),
+        Some("control_response") if v["response"]["subtype"] == "error" => vec![Event::ControlError(text(&v["response"], "error"))],
         _ => Vec::new(),
     }
 }
@@ -254,5 +265,15 @@ mod tests {
     fn el_razonamiento_no_llega_como_texto() {
         let thinking = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secreto"}}}"#;
         assert!(parse_line(thinking).is_empty());
+    }
+
+    #[test]
+    fn status_con_modo_y_errores_de_control() {
+        let status = r#"{"type":"system","subtype":"status","status":null,"permissionMode":"plan"}"#;
+        assert_eq!(parse_line(status), vec![Event::Status(String::new()), Event::PermissionMode("plan".into())]);
+        assert_eq!(parse_line(r#"{"type":"system","subtype":"status","status":"compacting"}"#), vec![Event::Status("compacting".into())]);
+        let err = r#"{"type":"control_response","response":{"subtype":"error","request_id":"m4","error":"modo inválido"}}"#;
+        assert_eq!(parse_line(err), vec![Event::ControlError("modo inválido".into())]);
+        assert!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#).is_empty());
     }
 }

@@ -507,6 +507,8 @@ impl State {
                 self.model = model;
                 self.permission_mode = permission_mode;
             }
+            Event::PermissionMode(mode) => self.permission_mode = mode,
+            Event::ControlError(message) => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),

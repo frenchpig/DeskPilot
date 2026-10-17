@@ -225,6 +225,7 @@ impl App {
         let ship_text = self.cfg.claude.ship_text.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
+            Action::CycleMode => s.cycle_permission_mode(&self.cfg.claude.mode_cycle),
             Action::Compact => s.compact(),
             Action::Ship => {
                 if s.state.press_ship(Instant::now()) {
@@ -285,6 +286,7 @@ impl App {
             Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
             Some(Cmd::CloseTab) => self.request_close(),
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
+            Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
@@ -614,7 +616,8 @@ impl App {
     fn footer(&self) -> String {
         let k = &self.keys;
         format!(
-            "Enter envía · Ctrl+J salto · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            "Enter envía · Ctrl+J salto · {} modo · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            k.label(Cmd::PermMode),
             k.label(Cmd::NewSession),
             k.label(Cmd::CloseTab),
             k.label(Cmd::PrevTab),

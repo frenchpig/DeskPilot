@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::panel::{Action, BoxSpec, button_line, inner_width, mini_box};
@@ -129,15 +129,29 @@ pub fn header(c: &Ctx) -> BoxSpec {
         lines.push(one(text.clone(), fg(t.warn).add_modifier(Modifier::BOLD)));
     }
     let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?" } else { "🚀 ship it" };
-    let (button_row, hits) = button_line(
+    let mode = if s.permission_mode.is_empty() { "…" } else { &s.permission_mode };
+    let (mode_row, mut hits) = button_line(lines.len(), &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode)]);
+    lines.push(mode_row);
+    let (button_row, action_hits) = button_line(
         lines.len(),
         &[("⇣ compactar".to_string(), fg(t.info), Action::Compact), (ship.to_string(), fg(t.warn), Action::Ship), ("■ interrumpir".to_string(), fg(t.error), Action::Interrupt)],
     );
     lines.push(button_row);
+    hits.extend(action_hits);
     let mut spec = BoxSpec::double("AGENT", lead_color, lines);
-    spec.title = format!("{} · {}", if s.model.is_empty() { "iniciando…" } else { &s.model }, s.permission_mode);
+    spec.title = if s.model.is_empty() { "iniciando…".to_string() } else { s.model.clone() };
     spec.buttons = hits;
     spec
+}
+
+/// Color del modo de permisos: cuanto más autonomía, más llamativo.
+fn mode_color(mode: &str, t: &Theme) -> Color {
+    match mode {
+        "plan" => t.info,
+        "acceptEdits" | "auto" => t.warn,
+        "bypassPermissions" | "dontAsk" => t.error,
+        _ => t.accent,
+    }
 }
 
 fn agent_rows(a: &crate::model::PhaseAgent, frame: u64, w: usize, t: &Theme) -> Vec<Line<'static>> {

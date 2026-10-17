@@ -283,7 +283,7 @@ mod tests {
         let run = parse_run(&std::fs::read_to_string("tests/fixtures/wf_ejemplo_killed.json").expect("fixture")).expect("run");
         let s = panel_text(&busy_state(), std::slice::from_ref(&run));
         for expected in [
-            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
+            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
         ] {
             assert!(s.contains(expected), "falta {expected}");
         }

@@ -109,6 +109,13 @@ impl Host {
         self.send(json!({ "type": "control_request", "request_id": "interrupt", "request": { "subtype": "interrupt" } }))
     }
 
+    /// Cambia el modo de permisos de la sesión sin reiniciarla.
+    ///
+    /// @param mode modo de Claude (`default`, `acceptEdits`, `plan`, `auto`…); si no es válido, Claude responde con error.
+    pub fn set_permission_mode(&mut self, mode: &str) -> std::io::Result<()> {
+        self.send(json!({ "type": "control_request", "request_id": format!("mode-{mode}"), "request": { "subtype": "set_permission_mode", "mode": mode } }))
+    }
+
     /// Responde una petición de control con una respuesta ya armada (permiso o pregunta).
     ///
     /// @param request_id id de la `control_request` recibida.

@@ -48,6 +48,19 @@ fn host_config(cfg: &Config, cwd: &str, resume: Option<String>) -> HostConfig {
     }
 }
 
+/// Modo que sigue a `current` en `cycle` (el primero si `current` no está en la lista).
+///
+/// @param cycle modos configurados, en orden.
+/// @param current modo vigente.
+/// @returns el siguiente modo, o `None` si la lista está vacía o solo contiene el vigente.
+fn next_mode(cycle: &[String], current: &str) -> Option<String> {
+    let next = match cycle.iter().position(|m| m == current) {
+        Some(i) => cycle.get((i + 1) % cycle.len()),
+        None => cycle.first(),
+    }?;
+    (next != current).then(|| next.clone())
+}
+
 impl Session {
     /// Lanza `claude` en `cwd` y devuelve la sesión.
     ///
@@ -150,6 +163,18 @@ impl Session {
         }
     }
 
+    /// Pasa al siguiente modo de permisos; el modo vigente se actualiza cuando Claude lo confirma.
+    ///
+    /// @param cycle modos por los que se rota, en orden.
+    pub fn cycle_permission_mode(&mut self, cycle: &[String]) {
+        let Some(mode) = next_mode(cycle, &self.state.permission_mode) else { return };
+        let Some(host) = self.host.as_mut() else { return };
+        match host.set_permission_mode(&mode) {
+            Ok(()) => self.state.chat.push(ChatItem::Note(format!("modo → {mode}"))),
+            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modo: {e}"))),
+        }
+    }
+
     /// Responde la petición de permiso pendiente.
     pub fn answer_permission(&mut self, allow: bool) {
         let Some(req) = self.state.pending.take() else { return };
@@ -192,5 +217,21 @@ impl Session {
 
     pub fn is_busy(&self) -> bool {
         self.state.busy && !self.exited
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rota_los_modos_en_orden() {
+        let cycle: Vec<String> = ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec();
+        assert_eq!(next_mode(&cycle, "default").as_deref(), Some("acceptEdits"));
+        assert_eq!(next_mode(&cycle, "auto").as_deref(), Some("default"));
+        assert_eq!(next_mode(&cycle, "bypassPermissions").as_deref(), Some("default"), "un modo fuera de la lista vuelve al primero");
+        assert_eq!(next_mode(&cycle, "").as_deref(), Some("default"));
+        assert_eq!(next_mode(&[], "default"), None);
+        assert_eq!(next_mode(&["auto".to_string()], "auto"), None);
     }
 }

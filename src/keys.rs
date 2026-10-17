@@ -16,6 +16,7 @@ pub enum Cmd {
     Interrupt,
     PermAllow,
     PermDeny,
+    PermMode,
     ChatUp,
     ChatDown,
     PanelUp,
@@ -82,7 +83,12 @@ impl KeySpec {
         for m in mods {
             flags |= modifier(m).ok_or_else(|| format!("modificador desconocido '{m}' en '{text}'"))?;
         }
-        let code = named_key(key).ok_or_else(|| format!("tecla desconocida '{key}' en '{text}'"))?;
+        let mut code = named_key(key).ok_or_else(|| format!("tecla desconocida '{key}' en '{text}'"))?;
+        // Los terminales mandan Shift+Tab como BackTab, con o sin el modificador Shift.
+        if code == KeyCode::Tab && flags.contains(KeyModifiers::SHIFT) {
+            code = KeyCode::BackTab;
+            flags.remove(KeyModifiers::SHIFT);
+        }
         let types_text = matches!(code, KeyCode::Char(_) | KeyCode::Enter | KeyCode::Backspace | KeyCode::Tab | KeyCode::Esc | KeyCode::Delete);
         if types_text && !flags.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
             return Err(format!("'{text}' taparía el tecleo normal: usa Ctrl o Alt, o una tecla F"));
@@ -110,6 +116,7 @@ impl KeySpec {
         }
         out.push_str(&match self.code {
             KeyCode::F(n) => format!("F{n}"),
+            KeyCode::BackTab => "Shift+Tab".into(),
             KeyCode::PageUp => "PgUp".into(),
             KeyCode::PageDown => "PgDn".into(),
             KeyCode::Char(' ') => "Espacio".into(),
@@ -147,6 +154,7 @@ impl Keymap {
             (Cmd::Interrupt, "interrupt", &cfg.interrupt),
             (Cmd::PermAllow, "perm_allow", &cfg.perm_allow),
             (Cmd::PermDeny, "perm_deny", &cfg.perm_deny),
+            (Cmd::PermMode, "perm_mode", &cfg.perm_mode),
             (Cmd::ChatUp, "chat_up", &cfg.chat_up),
             (Cmd::ChatDown, "chat_down", &cfg.chat_down),
             (Cmd::PanelUp, "panel_up", &cfg.panel_up),
@@ -218,6 +226,15 @@ mod tests {
         assert!(spec.matches(&press(KeyCode::Char('W'), KeyModifiers::CONTROL | KeyModifiers::SHIFT)));
         assert!(!spec.matches(&press(KeyCode::Char('w'), KeyModifiers::NONE)));
         assert!(!spec.matches(&press(KeyCode::Char('w'), KeyModifiers::CONTROL | KeyModifiers::ALT)));
+    }
+
+    #[test]
+    fn shift_tab_coincide_con_backtab() {
+        let spec = KeySpec::parse("shift+tab").expect("shift+tab");
+        assert_eq!(spec.label(), "Shift+Tab");
+        assert!(spec.matches(&press(KeyCode::BackTab, KeyModifiers::SHIFT)));
+        assert!(spec.matches(&press(KeyCode::BackTab, KeyModifiers::NONE)));
+        assert!(!spec.matches(&press(KeyCode::Tab, KeyModifiers::NONE)));
     }
 
     #[test]

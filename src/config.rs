@@ -13,6 +13,8 @@ pub struct ClaudeCfg {
     pub bin: String,
     pub model: String,
     pub permission_mode: String,
+    /// Modos por los que rota el atajo `keys.perm_mode`, en orden.
+    pub mode_cycle: Vec<String>,
     pub extra_args: Vec<String>,
     /// Plugins/mods que cargan los `claude` hijos (rutas). Vacío = ninguno; así no corre el panel v1.0.
     pub plugin_dirs: Vec<String>,
@@ -71,6 +73,8 @@ pub struct KeysCfg {
     pub interrupt: String,
     pub perm_allow: String,
     pub perm_deny: String,
+    /// Pasa al siguiente modo de permisos de `claude.mode_cycle`.
+    pub perm_mode: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -92,6 +96,7 @@ impl Default for KeysCfg {
             interrupt: s("ctrl+c"),
             perm_allow: s("alt+y"),
             perm_deny: s("alt+d"),
+            perm_mode: s("shift+tab"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),
@@ -117,6 +122,7 @@ impl Default for ClaudeCfg {
             bin: "claude".into(),
             model: String::new(),
             permission_mode: "default".into(),
+            mode_cycle: ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec(),
             extra_args: Vec::new(),
             plugin_dirs: Vec::new(),
             plan_prompt: true,
