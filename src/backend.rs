@@ -230,6 +230,36 @@ mod tests {
         assert_live(&live_turn(BackendKind::Codex, "codex", "never", "read-only"));
     }
 
+    /// `cargo test codex_aprobacion_de_verdad -- --ignored`: pide aprobación para `ls`, se concede y el turno termina bien.
+    #[test]
+    #[ignore = "necesita codex con sesión iniciada"]
+    fn codex_aprobacion_de_verdad() {
+        let dir = std::env::temp_dir().join(format!("atc-live-aprobacion-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir");
+        let cfg = HostConfig { bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into() };
+        let (mut backend, rx) = spawn(BackendKind::Codex, &cfg).expect("arranca");
+        backend.send_user("Ejecuta `ls -la` con tu herramienta de shell y dime cuántas entradas hay. Sé breve.", &[]).expect("envía");
+        let (mut asked, mut done) = (false, None);
+        while let Ok(msg) = rx.recv_timeout(std::time::Duration::from_secs(180)) {
+            let HostMsg::Events(batch) = msg else { continue };
+            for e in batch {
+                match e {
+                    Event::Permission { request_id, input, .. } => {
+                        asked = true;
+                        backend.answer_permission(&request_id, &PermissionReply::Allow(Vec::new()), &input).expect("responde");
+                    }
+                    Event::TurnResult { is_error, .. } => done = Some(is_error),
+                    _ => {}
+                }
+            }
+            if done.is_some() {
+                break;
+            }
+        }
+        assert!(asked, "Codex debía pedir aprobación");
+        assert_eq!(done, Some(false));
+    }
+
     /// `cargo test cursor_de_verdad -- --ignored` (usa la cuenta de Cursor del usuario).
     #[test]
     #[ignore = "necesita cursor-agent con sesión iniciada"]

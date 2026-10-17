@@ -448,8 +448,10 @@ impl Session {
 
     /// Interrumpe el turno en curso.
     pub fn interrupt(&mut self) {
-        if let Some(host) = self.host.as_mut() {
-            let _ = host.interrupt();
+        if let Some(host) = self.host.as_mut()
+            && let Err(e) = host.interrupt()
+        {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo interrumpir: {e}")));
         }
     }
 

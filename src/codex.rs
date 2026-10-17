@@ -4,7 +4,7 @@
 //! comparte stdin entre la app (mensajes, permisos) y el hilo lector (arranque y rechazos).
 //! Protocolo documentado en `docs/backends.md`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -45,8 +45,32 @@ pub struct Translator {
     pub thread_requests: HashSet<u64>,
     /// Ids de peticiones cuya respuesta confirma un cambio (`ControlOk`).
     pub control_requests: HashSet<u64>,
+    /// Ids de nuestras peticiones `turn/start` (su respuesta trae el id del turno).
+    pub turn_requests: HashSet<u64>,
+    /// Decisiones que admite cada aprobación pendiente, por id de petición.
+    pub decisions: HashMap<String, Vec<String>>,
+    /// Ruta del primer archivo de cada `fileChange` visto, por id de item (la aprobación no la trae).
+    file_paths: HashMap<String, String>,
     window: u64,
     last: Usage,
+}
+
+/// Decisiones de un cambio de archivo (su petición no trae `availableDecisions`).
+const FILE_DECISIONS: [&str; 4] = ["accept", "acceptForSession", "decline", "cancel"];
+
+/// Elige la decisión a enviar entre las que admite la petición.
+///
+/// @param reply lo que respondió el usuario.
+/// @param available decisiones admitidas (solo las de texto).
+/// @returns la decisión; denegar cae a `cancel` (que además corta el turno) si no se admite `decline`.
+pub fn decision(reply: &PermissionReply, available: &[String]) -> &'static str {
+    let has = |d: &str| available.iter().any(|a| a == d);
+    match reply {
+        PermissionReply::Allow(updates) if !updates.is_empty() && has("acceptForSession") => "acceptForSession",
+        PermissionReply::Allow(_) => "accept",
+        PermissionReply::Deny(_) if has("decline") => "decline",
+        PermissionReply::Deny(_) => "cancel",
+    }
 }
 
 fn text(v: &Value, key: &str) -> String {
@@ -116,14 +140,20 @@ impl Translator {
     }
 
     fn response(&mut self, id: u64, v: &Value, fx: &mut Effects) {
+        let turn_request = self.turn_requests.remove(&id);
         if let Some(err) = v.get("error") {
             self.thread_requests.remove(&id);
             self.control_requests.remove(&id);
+            if turn_request {
+                fx.turn = Some(None);
+            }
             fx.events.push(Event::ControlError { request_id: id.to_string(), message: text(err, "message") });
             return;
         }
         let r = &v["result"];
-        if self.thread_requests.remove(&id) {
+        if turn_request {
+            fx.turn = Some(Some(text(&r["turn"], "id")));
+        } else if self.thread_requests.remove(&id) {
             let thread = text(&r["thread"], "id");
             let mode = r["approvalPolicy"].as_str().map(str::to_string).unwrap_or_else(|| r["approvalPolicy"].to_string());
             fx.events.push(Event::Init { session_id: thread.clone(), model: text(r, "model"), permission_mode: mode });
@@ -142,15 +172,28 @@ impl Translator {
                 return;
             }
         };
-        let input = if tool == "Bash" { json!({ "command": p["command"], "cwd": p["cwd"] }) } else { json!({ "file_path": p["grantRoot"], "changes": p["changes"] }) };
         let request_id = id.as_u64().map(|n| n.to_string()).unwrap_or_else(|| id.to_string());
+        let (input, available) = if tool == "Bash" {
+            let available = p["availableDecisions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+            (json!({ "command": p["command"], "cwd": p["cwd"] }), available)
+        } else {
+            let path = self.file_paths.get(&text(p, "itemId")).cloned().unwrap_or_else(|| text(p, "grantRoot"));
+            (json!({ "file_path": path }), FILE_DECISIONS.map(String::from).to_vec())
+        };
+        self.decisions.insert(request_id.clone(), available);
         fx.events.push(Event::Permission { request_id, tool: tool.into(), input, suggestions: Vec::new(), description: text(p, "reason") });
     }
 
     fn notification(&mut self, method: &str, p: &Value, fx: &mut Effects) {
         match method {
             "item/agentMessage/delta" => fx.events.push(Event::TextDelta { parent: None, text: text(p, "delta") }),
-            "item/started" => fx.events.extend(tool_of(&p["item"]).map(|tool| Event::ToolUse { parent: None, tool })),
+            "item/started" => {
+                let tool = tool_of(&p["item"]);
+                if let Some(t) = tool.as_ref().filter(|t| t.name == "Edit") {
+                    self.file_paths.insert(t.id.clone(), text(&t.input, "file_path"));
+                }
+                fx.events.extend(tool.map(|tool| Event::ToolUse { parent: None, tool }));
+            }
             "item/completed" if p["item"]["type"] == "agentMessage" => fx.events.push(Event::AssistantText { parent: None, text: text(&p["item"], "text") }),
             "item/completed" => fx.events.extend(tool_result(&p["item"])),
             "thread/tokenUsage/updated" => {
@@ -189,22 +232,24 @@ struct Settings {
     approval: String,
 }
 
-/// Estado compartido entre la app y el hilo lector.
+/// Estado compartido entre la app y el hilo lector. Nunca se escribe al proceso con el candado tomado:
+/// los mensajes van a un hilo escritor por canal, así un stdout lleno no bloquea a nadie.
 struct Inner {
-    stdin: ChildStdin,
+    out: Sender<String>,
     next_id: u64,
     thread_id: Option<String>,
+    /// Hay un turno enviado y sin terminar (aunque aún no se sepa su id).
+    turn_active: bool,
     turn_id: Option<String>,
-    /// Entradas de turno escritas antes de que exista el thread.
-    queued: Vec<Vec<Value>>,
+    /// Entrada del primer turno, escrita antes de que exista el thread.
+    queued: Option<Vec<Value>>,
     settings: Settings,
     translator: Translator,
 }
 
 impl Inner {
-    fn write(&mut self, msg: &Value) -> io::Result<()> {
-        writeln!(self.stdin, "{msg}")?;
-        self.stdin.flush()
+    fn write(&self, msg: &Value) -> io::Result<()> {
+        self.out.send(msg.to_string()).map_err(|_| io::Error::other("Codex ya no recibe mensajes"))
     }
 
     fn request(&mut self, method: &str, params: Value) -> io::Result<u64> {
@@ -214,16 +259,32 @@ impl Inner {
         Ok(id)
     }
 
+    /// Empieza un turno; si el thread aún no existe lo deja en espera.
+    ///
+    /// @throws `io::Error` si ya hay un turno en curso o el proceso no recibe.
     fn start_turn(&mut self, input: Vec<Value>) -> io::Result<()> {
+        if self.turn_active {
+            return Err(io::Error::other("Codex sigue con el turno anterior (interrúmpelo o espera)"));
+        }
+        self.turn_active = true;
         let Some(thread) = self.thread_id.clone() else {
-            self.queued.push(input);
+            self.queued = Some(input);
             return Ok(());
         };
         let mut params = json!({ "threadId": thread, "input": input, "approvalPolicy": self.settings.approval });
         if !self.settings.model.is_empty() {
             params["model"] = json!(self.settings.model);
         }
-        self.request("turn/start", params).map(drop)
+        match self.request("turn/start", params) {
+            Ok(id) => {
+                self.translator.turn_requests.insert(id);
+                Ok(())
+            }
+            Err(e) => {
+                self.turn_active = false;
+                Err(e)
+            }
+        }
     }
 
     /// Aplica los efectos de un mensaje del servidor.
@@ -231,16 +292,31 @@ impl Inner {
         if let Some(id) = &fx.reject {
             self.write(&json!({ "id": id, "error": { "code": UNSUPPORTED, "message": "agent-team no atiende esta petición" } }))?;
         }
-        if let Some(turn) = &fx.turn {
-            self.turn_id = turn.clone();
+        match &fx.turn {
+            Some(Some(id)) => self.turn_id = Some(id.clone()),
+            Some(None) => {
+                self.turn_id = None;
+                self.turn_active = false;
+            }
+            None => {}
         }
         if let Some(thread) = &fx.thread_id {
             self.thread_id = Some(thread.clone());
-            for input in std::mem::take(&mut self.queued) {
+            if let Some(input) = self.queued.take() {
+                self.turn_active = false;
                 self.start_turn(input)?;
             }
         }
         Ok(())
+    }
+}
+
+/// Hilo escritor: una línea por mensaje hasta que el host se suelta o el proceso cierra stdin.
+fn write_loop(mut stdin: ChildStdin, rx: Receiver<String>) {
+    for line in rx {
+        if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
+            return;
+        }
     }
 }
 
@@ -292,7 +368,9 @@ impl CodexHost {
         let (tx, rx) = mpsc::channel();
         forward_stderr(stderr, tx.clone());
         let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone() };
-        let inner = Arc::new(Mutex::new(Inner { stdin, next_id: 0, thread_id: None, turn_id: None, queued: Vec::new(), settings, translator: Translator::default() }));
+        let (out, out_rx) = mpsc::channel();
+        thread::spawn(move || write_loop(stdin, out_rx));
+        let inner = Arc::new(Mutex::new(Inner { out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, settings, translator: Translator::default() }));
         handshake(&mut *lock(&inner)?, cfg)?;
         let reader = (Arc::clone(&inner), tx.clone());
         thread::spawn(move || read_loop(stdout, reader.0, reader.1));
@@ -307,9 +385,22 @@ impl CodexHost {
     }
 
     /// Interrumpe el turno en curso; sin turno no hace nada.
+    ///
+    /// @throws `io::Error` si el turno se envió pero Codex aún no le dio id (reintentar en un momento).
     pub fn interrupt(&mut self) -> io::Result<()> {
         let mut inner = lock(&self.inner)?;
-        let (Some(thread), Some(turn)) = (inner.thread_id.clone(), inner.turn_id.clone()) else { return Ok(()) };
+        if !inner.turn_active {
+            return Ok(());
+        }
+        if inner.thread_id.is_none() {
+            inner.queued = None;
+            inner.turn_active = false;
+            emit(&self.tx, vec![Event::TurnResult { cost_usd: 0.0, is_error: true, stop_reason: "interrupted".into(), duration_ms: 0, context_window: 0, usage: Usage::default() }]);
+            return Ok(());
+        }
+        let (Some(thread), Some(turn)) = (inner.thread_id.clone(), inner.turn_id.clone()) else {
+            return Err(io::Error::other("el turno de Codex aún está arrancando; vuelve a interrumpir en un momento"));
+        };
         inner.request("turn/interrupt", json!({ "threadId": thread, "turnId": turn })).map(drop)
     }
 
@@ -331,13 +422,10 @@ impl CodexHost {
 
     /// Responde una aprobación: permitir (para la sesión si trae reglas) o rechazar.
     pub fn answer_permission(&mut self, request_id: &str, reply: &PermissionReply) -> io::Result<()> {
-        let decision = match reply {
-            PermissionReply::Allow(updates) if updates.is_empty() => "accept",
-            PermissionReply::Allow(_) => "acceptForSession",
-            PermissionReply::Deny(_) => "decline",
-        };
+        let mut inner = lock(&self.inner)?;
+        let available = inner.translator.decisions.remove(request_id).unwrap_or_default();
         let id: Value = request_id.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(request_id));
-        lock(&self.inner)?.write(&json!({ "id": id, "result": { "decision": decision } }))
+        inner.write(&json!({ "id": id, "result": { "decision": decision(reply, &available) } }))
     }
 }
 
@@ -374,7 +462,10 @@ mod tests {
 
     /// Mensajes del servidor de un fixture (`dir == "in"`), traducidos en orden.
     fn replay(path: &str, thread_request: u64) -> Vec<Effects> {
-        let mut t = Translator::default();
+        replay_into(&mut Translator::default(), path, thread_request)
+    }
+
+    fn replay_into(t: &mut Translator, path: &str, thread_request: u64) -> Vec<Effects> {
         t.thread_requests.insert(thread_request);
         std::fs::read_to_string(path)
             .expect("fixture")
@@ -412,6 +503,36 @@ mod tests {
         let usage = ev.iter().find_map(|e| match e { Event::AssistantUsage { usage, .. } => Some(*usage), _ => None }).expect("uso");
         assert!(usage.cache_read > 0 && usage.context() > usage.cache_read);
         assert!(ev.iter().any(|e| matches!(e, Event::TurnResult { is_error: true, stop_reason, .. } if stop_reason.starts_with("interrupted"))));
+    }
+
+    #[test]
+    fn la_decision_respeta_las_que_admite_codex() {
+        let fixture: Vec<String> = ["accept", "cancel"].map(String::from).to_vec();
+        assert_eq!(decision(&PermissionReply::Deny("no".into()), &fixture), "cancel", "sin decline, denegar corta el turno");
+        assert_eq!(decision(&PermissionReply::Allow(vec![json!({})]), &fixture), "accept", "sin acceptForSession se acepta una vez");
+        let all = FILE_DECISIONS.map(String::from).to_vec();
+        assert_eq!(decision(&PermissionReply::Deny("no".into()), &all), "decline");
+        assert_eq!(decision(&PermissionReply::Allow(vec![json!({})]), &all), "acceptForSession");
+        let mut t = Translator::default();
+        replay_into(&mut t, "tests/fixtures/codex/session.jsonl", 2);
+        assert!(t.decisions.get("0").is_some_and(|d| d.contains(&"accept".to_string()) && !d.contains(&"decline".to_string())));
+    }
+
+    #[test]
+    fn el_id_del_turno_llega_con_la_respuesta_y_un_error_libera_el_turno() {
+        let mut t = Translator::default();
+        t.turn_requests.insert(5);
+        assert_eq!(t.translate(&json!({ "id": 5, "result": { "turn": { "id": "t1" } } })).turn, Some(Some("t1".into())));
+        t.turn_requests.insert(6);
+        assert_eq!(t.translate(&json!({ "id": 6, "error": { "message": "x" } })).turn, Some(None));
+    }
+
+    #[test]
+    fn la_aprobacion_de_archivo_usa_la_ruta_del_item() {
+        let mut t = Translator::default();
+        t.translate(&json!({ "method": "item/started", "params": { "item": { "type": "fileChange", "id": "f1", "changes": [{ "path": "/p/a.rs" }] } } }));
+        let fx = t.translate(&json!({ "id": 9, "method": "item/fileChange/requestApproval", "params": { "itemId": "f1", "grantRoot": null } }));
+        assert!(matches!(&fx.events[0], Event::Permission { input, tool, .. } if tool == "Edit" && input["file_path"] == "/p/a.rs"));
     }
 
     #[test]

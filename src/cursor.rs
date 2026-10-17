@@ -218,10 +218,15 @@ impl CursorHost {
         Ok(())
     }
 
-    /// Corta el turno matando su proceso; la conversación queda guardada hasta el último paso.
+    /// Corta el turno matando su proceso (el hilo lector lo recoge al cerrarse su salida);
+    /// la conversación queda guardada hasta el último paso.
     pub fn interrupt(&mut self) -> io::Result<()> {
         if let Some(c) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.as_mut() {
-            c.kill()?;
+            // Si ya terminó por su cuenta, `kill` falla con InvalidInput: no es un error para el usuario.
+            match c.kill() {
+                Err(e) if e.kind() != io::ErrorKind::InvalidInput => return Err(e),
+                _ => {}
+            }
         }
         Ok(())
     }
@@ -244,8 +249,14 @@ impl CursorHost {
 }
 
 impl Drop for CursorHost {
+    /// Al cerrar la pestaña mata y recoge el turno en curso para no dejar procesos huérfanos.
     fn drop(&mut self) {
-        let _ = self.interrupt();
+        if let Ok(mut slot) = self.child.lock()
+            && let Some(mut c) = slot.take()
+        {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
     }
 }
 
