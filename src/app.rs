@@ -298,8 +298,11 @@ impl App {
         }
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
-                let reply = if cmd == Some(Cmd::PermAllow) { PermissionReply::Allow(Vec::new()) } else { PermissionReply::Deny(String::new()) };
-                self.sessions[i].answer_permission(reply);
+                if cmd == Some(Cmd::PermAllow) {
+                    self.sessions[i].allow_visible(&self.cfg.claude.plan_approve_mode);
+                } else {
+                    self.sessions[i].answer_permission(PermissionReply::Deny(String::new()));
+                }
             }
             return true;
         }
@@ -381,7 +384,6 @@ impl App {
             _ => None,
         };
         if let Some(reply) = reply {
-            s.ui.perm_scroll = 0;
             s.answer_permission(reply);
         }
     }
@@ -392,11 +394,9 @@ impl App {
         match key.code {
             KeyCode::Enter if key.modifiers.is_empty() => {
                 let reason = s.editor.text();
-                s.editor.set_text(&s.ui.deny_draft.take().unwrap_or_default());
-                s.ui.perm_scroll = 0;
                 s.answer_permission(PermissionReply::Deny(reason));
             }
-            KeyCode::Esc => s.editor.set_text(&s.ui.deny_draft.take().unwrap_or_default()),
+            KeyCode::Esc => s.cancel_reason(),
             _ => {
                 s.editor.handle_key(key);
             }
@@ -800,7 +800,7 @@ impl App {
         if self.sessions.get(self.active).is_some_and(|s| s.exited) {
             return format!("claude terminó en esta pestaña · {} reinicia y retoma · {} cierra · {} sale", k.label(Cmd::Restart), k.label(Cmd::CloseTab), k.label(Cmd::Quit));
         }
-        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some()) {
+        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
             let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
             return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
         }
@@ -1130,6 +1130,24 @@ mod tests {
         assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
         press(&mut app, KeyCode::Esc);
         assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn alt_y_con_el_motivo_a_medias_no_contamina_la_siguiente_peticion() {
+        let proj = temp("proj-cola");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].editor.set_text("borrador");
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        app.sessions[0].state.queued.push_back(crate::model::PermissionRequest { request_id: "r2".into(), ..request("Bash", serde_json::json!({})) });
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Char('x'));
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
+        let s = &app.sessions[0];
+        assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("r2"));
+        assert!(s.ui.deny_draft.is_none(), "la siguiente petición no abre en modo motivo");
+        assert_eq!(s.editor.text(), "borrador");
     }
 
     #[test]

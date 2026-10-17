@@ -12,6 +12,9 @@ use serde_json::json;
 
 use crate::model::PermissionReply;
 
+/// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
+const STDERR_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Lo que el hilo lector entrega a la app.
 #[derive(Debug)]
 pub enum HostMsg {
@@ -91,12 +94,14 @@ impl Host {
         let stderr = child.stderr.take().ok_or_else(|| std::io::Error::other("sin stderr"))?;
         let (tx, rx) = mpsc::channel();
         let err_tx = tx.clone();
-        let err_reader = thread::spawn(move || {
+        let (err_done_tx, err_done) = mpsc::channel::<()>();
+        thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 if err_tx.send(HostMsg::Stderr(line)).is_err() {
                     return;
                 }
             }
+            let _ = err_done_tx.send(());
         });
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -104,8 +109,9 @@ impl Host {
                     return;
                 }
             }
-            // Espera el stderr para que el motivo de la salida llegue antes que el aviso.
-            let _ = err_reader.join();
+            // Espera el stderr para que el motivo llegue antes que el aviso, pero no para siempre:
+            // un nieto que herede el stderr lo mantendría abierto.
+            let _ = err_done.recv_timeout(STDERR_GRACE);
             let _ = tx.send(HostMsg::Exited);
         });
         Ok((Host { child, stdin, next_id: 0 }, rx))

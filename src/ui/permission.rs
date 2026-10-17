@@ -12,6 +12,9 @@ use crate::markdown::{MdTheme, render};
 use crate::model::{PermissionRequest, State};
 
 const DETAIL_MAX_CHARS: usize = 600;
+const DESCRIPTION_MAX_CHARS: usize = 300;
+/// Filas de más por si el ajuste por palabras ocupa más que la estimación por ancho.
+const WRAP_SLACK_ROWS: u16 = 2;
 const PERMISSION_WIDTH: u16 = 76;
 const PLAN_MARGIN: u16 = 4;
 
@@ -50,7 +53,7 @@ fn queue_label(state: &State) -> String {
 fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, t: &Theme) {
     let mut lines = vec![Line::from(Span::styled(format!("!! PERMISO REQUERIDO · {}{}", req.tool, queue_label(state)), fg(t.warn).add_modifier(Modifier::BOLD))), Line::from("")];
     if !req.description.is_empty() {
-        lines.push(Line::from(Span::styled(req.description.clone(), fg(t.info))));
+        lines.push(Line::from(Span::styled(req.description.chars().take(DESCRIPTION_MAX_CHARS).collect::<String>(), fg(t.info))));
     }
     lines.push(Line::from(Span::styled(input_summary(req), fg(t.dim))));
     lines.push(Line::from(""));
@@ -67,7 +70,7 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
     lines.push(Line::from(deny));
     let inner_w = PERMISSION_WIDTH.saturating_sub(2).max(1) as usize;
     let wrapped_rows: usize = lines.iter().map(|l| l.width().div_ceil(inner_w).max(1)).sum();
-    let rect = centered(area, PERMISSION_WIDTH, wrapped_rows as u16 + 2);
+    let rect = centered(area, PERMISSION_WIDTH, wrapped_rows as u16 + 2 + WRAP_SLACK_ROWS);
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }).block(frame_block("PERMISO".into(), t.warn)), rect);
 }

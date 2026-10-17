@@ -10,7 +10,7 @@ use crate::event::{Event, parse_line};
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::history::{self, History};
-use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State};
+use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
 use crate::store;
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
@@ -39,6 +39,10 @@ pub struct Session {
     stderr_tail: VecDeque<String>,
     /// Historial de la sesión retomada, que se lee en otro hilo.
     history_rx: Option<Receiver<History>>,
+    /// Id con el que se retomó la pestaña al abrirla.
+    resumed_from: Option<String>,
+    /// Modelo anterior a un `set_model` aún sin confirmar (se repone si Claude lo rechaza).
+    model_before: Option<String>,
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
@@ -95,8 +99,12 @@ impl Session {
             (Some(id), Some(home)) => Some(load_history_async(history::transcript_path(home, cwd, id))),
             _ => None,
         };
+        let resumed_from = resume.clone();
         let (host, rx) = Host::spawn(&host_config(cfg, cwd, resume)).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
-        let state = State::new(cwd);
+        // `claude -p` no manda `init` hasta el primer mensaje: mientras tanto vale lo que se le pasó al lanzarlo.
+        let mut state = State::new(cwd);
+        state.permission_mode = cfg.claude.permission_mode.clone();
+        state.model = cfg.claude.model.clone();
         Ok(Session {
             name: name.to_string(),
             project: project.to_string(),
@@ -113,6 +121,8 @@ impl Session {
             claude_home,
             stderr_tail: VecDeque::new(),
             history_rx,
+            resumed_from,
+            model_before: None,
         })
     }
 
@@ -141,9 +151,25 @@ impl Session {
                 match rx.try_recv() {
                     Ok(HostMsg::Line(line)) => {
                         for event in parse_line(&line) {
-                            if event == Event::Reset {
-                                self.watcher = None;
-                                self.flows.clear();
+                            match &event {
+                                Event::Reset => {
+                                    self.watcher = None;
+                                    self.flows.clear();
+                                    self.history_rx = None;
+                                    self.model_before = None;
+                                    // Igual que `cancel_reason`, campo a campo: `self.rx` sigue prestado.
+                                    if let Some(draft) = self.ui.deny_draft.take() {
+                                        self.editor.set_text(&draft);
+                                    }
+                                    self.ui.perm_scroll = 0;
+                                }
+                                Event::ControlOk => self.model_before = None,
+                                Event::ControlError(_) => {
+                                    if let Some(model) = self.model_before.take() {
+                                        self.state.model = model;
+                                    }
+                                }
+                                _ => {}
                             }
                             self.state.apply(event);
                         }
@@ -177,6 +203,7 @@ impl Session {
         self.state.pending_ask = None;
         self.state.queued.clear();
         self.state.queued_asks.clear();
+        self.cancel_reason();
         self.host = None;
         self.rx = None;
         let reason = self.stderr_tail.iter().filter(|l| !l.trim().is_empty()).cloned().collect::<Vec<_>>().join("\n");
@@ -195,7 +222,9 @@ impl Session {
         if !self.exited {
             return Err("la sesión sigue en marcha".into());
         }
-        let (host, rx) = Host::spawn(&host_config(cfg, &self.cwd, self.claude_id())).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
+        // Si cayó antes de su `init`, retoma la conversación con la que se abrió la pestaña.
+        let resume = self.claude_id().or_else(|| self.resumed_from.clone());
+        let (host, rx) = Host::spawn(&host_config(cfg, &self.cwd, resume)).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
         self.host = Some(host);
         self.rx = Some(rx);
         self.exited = false;
@@ -263,7 +292,7 @@ impl Session {
         match host.set_model(&model) {
             Ok(()) => {
                 self.state.chat.push(ChatItem::Note(format!("modelo → {model}")));
-                self.state.model = model;
+                self.model_before = Some(std::mem::replace(&mut self.state.model, model));
             }
             Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modelo: {e}"))),
         }
@@ -274,11 +303,26 @@ impl Session {
     /// @param reply permitir (con reglas o cambio de modo) o denegar con motivo.
     pub fn answer_permission(&mut self, reply: PermissionReply) {
         let Some(req) = self.state.take_permission() else { return };
+        self.cancel_reason();
         if let Some(host) = self.host.as_mut()
             && let Err(e) = host.answer_permission(&req.request_id, &reply, &req.input)
         {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder el permiso: {e}")));
         }
+    }
+
+    /// Sale del modo «motivo» (si estaba activo) devolviendo al editor lo que había escrito, y vuelve el plan arriba.
+    pub fn cancel_reason(&mut self) {
+        if let Some(draft) = self.ui.deny_draft.take() {
+            self.editor.set_text(&draft);
+        }
+        self.ui.perm_scroll = 0;
+    }
+
+    /// Aprueba la petición visible; si es un plan, pasa además al modo `approve_mode`.
+    pub fn allow_visible(&mut self, approve_mode: &str) {
+        let updates = if self.state.pending.as_ref().is_some_and(|r| r.is_plan()) { vec![set_mode_update(approve_mode)] } else { Vec::new() };
+        self.answer_permission(PermissionReply::Allow(updates));
     }
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).

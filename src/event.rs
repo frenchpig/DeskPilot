@@ -44,6 +44,8 @@ pub enum Event {
     Status(String),
     /// Modo de permisos vigente (llega en `system/status` tras `set_permission_mode`).
     PermissionMode(String),
+    /// Una petición de control nuestra que Claude aceptó.
+    ControlOk,
     /// Una petición de control nuestra que Claude rechazó.
     ControlError(String),
     /// `/clear`: Claude empezó una conversación nueva (luego llega otro `init`).
@@ -214,6 +216,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("control_request") => control(&v),
         Some("conversation_reset") => vec![Event::Reset],
         Some("control_response") if v["response"]["subtype"] == "error" => vec![Event::ControlError(text(&v["response"], "error"))],
+        Some("control_response") => vec![Event::ControlOk],
         _ => Vec::new(),
     }
 }
@@ -279,6 +282,6 @@ mod tests {
         let err = r#"{"type":"control_response","response":{"subtype":"error","request_id":"m4","error":"modo inválido"}}"#;
         assert_eq!(parse_line(err), vec![Event::ControlError("modo inválido".into())]);
         assert_eq!(parse_line(r#"{"type":"conversation_reset"}"#), vec![Event::Reset]);
-        assert!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#).is_empty());
+        assert_eq!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#), vec![Event::ControlOk]);
     }
 }
