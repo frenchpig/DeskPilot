@@ -108,7 +108,13 @@ impl App {
             }),
             None => Projects::default(),
         };
-        let usage = state_dir.as_ref().and_then(|d| AccountUsage::load(d).ok()).unwrap_or_default();
+        let usage = match &state_dir {
+            Some(dir) => AccountUsage::load(dir).unwrap_or_else(|e| {
+                notice = Some(e.to_string());
+                AccountUsage::default()
+            }),
+            None => AccountUsage::default(),
+        };
         let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
         App {
             cfg,
@@ -313,13 +319,14 @@ impl App {
         let mut dirty = false;
         for s in &mut self.sessions {
             if let Some(limit) = s.state.rate_limit.take() {
-                if let Some(alert) = self.usage.update(limit, store::now_secs()) {
+                let (changed, alert) = self.usage.update(limit, store::now_secs());
+                if let Some(alert) = alert {
                     s.state.notice = Some((alert, Instant::now()));
                 }
-                dirty = true;
+                dirty |= changed;
             }
-            if s.state.turns > 0 {
-                dirty |= self.usage.observe_window(s.state.context_window);
+            if let Some(window) = s.state.window_report.take() {
+                dirty |= self.usage.observe_window(window);
             }
         }
         if dirty

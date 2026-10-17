@@ -73,11 +73,17 @@ impl AccountUsage {
     ///
     /// @param limit ventanas recibidas.
     /// @param now epoch actual en segundos.
-    /// @returns aviso a mostrar si el uso semanal cruzó un umbral nuevo.
-    pub fn update(&mut self, limit: RateLimit, now: u64) -> Option<String> {
-        self.five_hour = limit.five_hour.or(self.five_hour);
-        self.seven_day = limit.seven_day.or(self.seven_day);
+    /// @returns (si cambió algún valor y conviene guardar, aviso si el uso semanal cruzó un umbral nuevo).
+    pub fn update(&mut self, limit: RateLimit, now: u64) -> (bool, Option<String>) {
+        let (five, week) = (limit.five_hour.or(self.five_hour), limit.seven_day.or(self.seven_day));
+        let changed = (five, week) != (self.five_hour, self.seven_day);
+        (self.five_hour, self.seven_day) = (five, week);
         self.updated_at = now;
+        (changed, self.week_alert())
+    }
+
+    /// Aviso único por umbral semanal y ventana.
+    fn week_alert(&mut self) -> Option<String> {
         let week = self.seven_day?;
         // Los avisos se rearman solo cuando empieza otra ventana semanal, no por una bajada momentánea.
         if week.resets_at != self.alerted_window {
@@ -124,23 +130,25 @@ mod tests {
     fn conserva_ventanas_que_no_llegan() {
         let mut u = AccountUsage::default();
         u.update(RateLimit { five_hour: Some(Window { utilization: 0.3, resets_at: 5 }), seven_day: None }, 1);
-        u.update(week(0.5), 2);
+        assert!(u.update(week(0.5), 2).0);
+        assert!(!u.update(week(0.5), 3).0, "sin cambios no hace falta guardar");
         assert_eq!(u.five_hour.map(|w| w.resets_at), Some(5));
         assert_eq!(u.seven_day.map(|w| w.percent().round()), Some(50.0));
-        assert_eq!(u.updated_at, 2);
+        assert_eq!(u.updated_at, 3);
     }
 
     #[test]
     fn avisa_una_vez_por_umbral_semanal() {
         let mut u = AccountUsage::default();
-        assert!(u.update(week(0.7), 1).is_none());
-        assert!(u.update(week(0.81), 2).is_some());
-        assert!(u.update(week(0.85), 3).is_none(), "no repite el mismo umbral");
-        assert!(u.update(week(0.96), 4).is_some());
-        assert!(u.update(week(0.94), 5).is_none());
-        assert!(u.update(week(0.96), 6).is_none(), "una bajada momentánea no rearma el aviso");
-        assert!(u.update(week_until(0.1, 20), 7).is_none(), "ventana nueva");
-        assert!(u.update(week_until(0.82, 20), 8).is_some(), "en la ventana nueva vuelve a avisar");
+        let mut alert = |l, now| u.update(l, now).1.is_some();
+        assert!(!alert(week(0.7), 1));
+        assert!(alert(week(0.81), 2));
+        assert!(!alert(week(0.85), 3), "no repite el mismo umbral");
+        assert!(alert(week(0.96), 4));
+        assert!(!alert(week(0.94), 5));
+        assert!(!alert(week(0.96), 6), "una bajada momentánea no rearma el aviso");
+        assert!(!alert(week_until(0.1, 20), 7), "ventana nueva");
+        assert!(alert(week_until(0.82, 20), 8), "en la ventana nueva vuelve a avisar");
     }
 
     #[test]

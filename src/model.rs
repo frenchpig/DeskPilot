@@ -223,6 +223,8 @@ pub struct State {
     pub origin: String,
     /// Último uso de la cuenta recibido y aún no recogido por la app.
     pub rate_limit: Option<crate::usage::RateLimit>,
+    /// Ventana de contexto informada por el último turno y aún no recogida por la app.
+    pub window_report: Option<u64>,
     /// Respuesta final del último turno.
     pub said: String,
     /// Último comentario visible mientras el turno sigue en curso.
@@ -271,6 +273,7 @@ impl Default for State {
             asked: String::new(),
             origin: String::new(),
             rate_limit: None,
+            window_report: None,
             said: String::new(),
             thought: String::new(),
             diff: None,
@@ -538,6 +541,7 @@ impl State {
         self.cost_usd += cost_usd;
         if context_window > 0 {
             self.context_window = context_window;
+            self.window_report = Some(context_window);
         }
         if is_error {
             self.chat.push(ChatItem::Note(format!("turno terminado con error ({stop_reason})")));

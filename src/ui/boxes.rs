@@ -103,13 +103,16 @@ fn until(now: u64, then: u64) -> String {
 /// @returns cero o una línea.
 fn usage_line(u: &AccountUsage, now: u64, cfg: &Config, t: &Theme) -> Option<Line<'static>> {
     let week = u.seven_day?;
-    // Pasado el reinicio el porcentaje guardado ya no vale: se muestra como desconocido hasta el próximo evento.
-    let stale = week.resets_at > 0 && now >= week.resets_at;
-    let pct = if stale { 0.0 } else { week.percent() };
+    // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
+    if week.resets_at > 0 && now >= week.resets_at {
+        return Some(one("SEM sin dato · la semana se reinició, llega con el próximo mensaje", fg(t.dim)));
+    }
+    let pct = week.percent();
     let mut spans = vec![Span::styled(format!("SEM {} {pct:.0}% ", meter(pct, BAR_WIDTH)), fg(context_color(pct, cfg, t)))];
-    let reset = if stale { "reiniciado".to_string() } else { format!("reinicia en {}", until(now, week.resets_at)) };
-    spans.push(Span::styled(format!("· {reset} "), fg(t.dim)));
-    if let Some(five) = u.five_hour.filter(|w: &Window| now < w.resets_at) {
+    if week.resets_at > 0 {
+        spans.push(Span::styled(format!("· reinicia en {} ", until(now, week.resets_at)), fg(t.dim)));
+    }
+    if let Some(five) = u.five_hour.filter(|w: &Window| w.resets_at == 0 || now < w.resets_at) {
         let p = five.percent();
         spans.push(Span::styled(format!("· 5H {p:.0}%"), fg(context_color(p, cfg, t))));
     }
