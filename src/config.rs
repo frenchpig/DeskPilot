@@ -15,6 +15,8 @@ pub struct ClaudeCfg {
     pub permission_mode: String,
     /// Modos por los que rota el atajo `keys.perm_mode`, en orden.
     pub mode_cycle: Vec<String>,
+    /// Modo al que pasa la sesión al aprobar un plan con `y`/Enter.
+    pub plan_approve_mode: String,
     pub extra_args: Vec<String>,
     /// Plugins/mods que cargan los `claude` hijos (rutas). Vacío = ninguno; así no corre el panel v1.0.
     pub plugin_dirs: Vec<String>,
@@ -123,6 +125,7 @@ impl Default for ClaudeCfg {
             model: String::new(),
             permission_mode: "default".into(),
             mode_cycle: ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec(),
+            plan_approve_mode: "auto".into(),
             extra_args: Vec::new(),
             plugin_dirs: Vec::new(),
             plan_prompt: true,

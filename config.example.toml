@@ -5,6 +5,7 @@ bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
 permission_mode = "default" # modo al arrancar: default | acceptEdits | auto | plan | dontAsk | bypassPermissions
 mode_cycle = ["default", "acceptEdits", "plan", "auto"] # modos por los que rota Shift+Tab (o el botón «modo»)
+plan_approve_mode = "auto"  # modo al aprobar un plan con y/Enter (e = acceptEdits, m = default)
 extra_args = []             # p. ej. ["--add-dir", "/ruta"]
 plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno (así no corre el panel v1.0)
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan

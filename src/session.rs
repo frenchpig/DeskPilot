@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::event::parse_line;
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::input::Editor;
-use crate::model::{ChatItem, State};
+use crate::model::{ChatItem, PermissionReply, State};
 use crate::store;
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
@@ -175,11 +175,13 @@ impl Session {
         }
     }
 
-    /// Responde la petición de permiso pendiente.
-    pub fn answer_permission(&mut self, allow: bool) {
-        let Some(req) = self.state.pending.take() else { return };
+    /// Responde la petición de permiso visible; la siguiente de la cola pasa a la vista.
+    ///
+    /// @param reply permitir (con reglas o cambio de modo) o denegar con motivo.
+    pub fn answer_permission(&mut self, reply: PermissionReply) {
+        let Some(req) = self.state.take_permission() else { return };
         if let Some(host) = self.host.as_mut()
-            && let Err(e) = host.answer_permission(&req.request_id, allow, &req.input)
+            && let Err(e) = host.answer_permission(&req.request_id, &reply, &req.input)
         {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder el permiso: {e}")));
         }
@@ -187,7 +189,7 @@ impl Session {
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).
     pub fn answer_ask(&mut self, send: bool) {
-        let Some(form) = self.state.pending_ask.take() else { return };
+        let Some(form) = self.state.take_ask() else { return };
         let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
         if let Some(host) = self.host.as_mut()
             && let Err(e) = host.respond(&form.request_id, response)

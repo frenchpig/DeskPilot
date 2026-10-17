@@ -4,6 +4,7 @@ pub mod ask;
 pub mod boxes;
 pub mod chat;
 pub mod panel;
+mod permission;
 pub mod picker;
 
 use std::time::Instant;
@@ -12,7 +13,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use unicode_width::UnicodeWidthStr;
 
 use crate::config::{Config, Theme};
@@ -40,11 +41,25 @@ pub struct SessionUi {
     /// Zona del panel y del chat, para dirigir la rueda del ratón.
     pub panel_area: Rect,
     pub chat_area: Rect,
+    /// `Some(borrador)` mientras se escribe el motivo de una denegación en el editor (guarda lo que había escrito).
+    pub deny_draft: Option<String>,
+    /// Desplazamiento del plan en el diálogo de aprobación.
+    pub perm_scroll: u16,
 }
 
 impl SessionUi {
     pub fn new(mode: ChatMode) -> SessionUi {
-        SessionUi { panel_scroll: 0, chat_scroll: 0, said_open: false, chat_mode: mode, hits: Vec::new(), panel_area: Rect::default(), chat_area: Rect::default() }
+        SessionUi {
+            panel_scroll: 0,
+            chat_scroll: 0,
+            said_open: false,
+            chat_mode: mode,
+            hits: Vec::new(),
+            panel_area: Rect::default(),
+            chat_area: Rect::default(),
+            deny_draft: None,
+            perm_scroll: 0,
+        }
     }
 }
 
@@ -184,29 +199,6 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     }
 }
 
-fn centered(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
-}
-
-fn draw_permission(f: &mut Frame, area: Rect, state: &State, t: &Theme) {
-    let Some(req) = &state.pending else { return };
-    let detail = serde_json::to_string(&req.input).unwrap_or_default();
-    let text: String = detail.chars().take(400).collect();
-    let rect = centered(area, 70, 9);
-    let lines = vec![
-        Line::from(Span::styled(format!("!! PERMISO REQUERIDO · {}", req.tool), fg(t.warn).add_modifier(Modifier::BOLD))),
-        Line::from(""),
-        Line::from(Span::styled(text, fg(t.dim))),
-        Line::from(""),
-        Line::from(vec![Span::styled("[y/Enter] permitir   ", fg(t.accent)), Span::styled("[n/Esc] denegar", fg(t.error))]),
-    ];
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.warn)).title(Span::styled("┤ PERMISO ├", fg(t.warn)));
-    f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }).block(block), rect);
-}
-
 /// Dibuja toda la pantalla de la sesión activa y devuelve las zonas clicables de las pestañas.
 pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     let md = md_theme(s.theme);
@@ -226,7 +218,7 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     draw_panel(f, cols[1], s, ui, &md);
     draw_input(f, rows[2], s);
     f.render_widget(Paragraph::new(Span::styled(s.footer.to_string(), fg(s.theme.dim))), rows[3]);
-    draw_permission(f, area, s.state, s.theme);
+    permission::draw(f, area, s.state, ui, s.theme, &md);
     tab_hits
 }
 
@@ -276,6 +268,28 @@ mod tests {
     /// Todas las cajas del panel, en un terminal alto para que quepan sin scroll.
     fn panel_text(state: &State, flows: &[WorkflowRun]) -> String {
         render(state, flows, 170, 130)
+    }
+
+    fn with_request(tool: &str, input: serde_json::Value, suggestions: Vec<serde_json::Value>) -> State {
+        let mut s = busy_state();
+        s.apply(crate::event::Event::Permission { request_id: "r1".into(), tool: tool.into(), input: input.clone(), suggestions: suggestions.clone(), description: String::new() });
+        s.apply(crate::event::Event::Permission { request_id: "r2".into(), tool: tool.into(), input, suggestions, description: String::new() });
+        s
+    }
+
+    #[test]
+    fn el_plan_propuesto_se_ve_con_markdown_y_sus_teclas() {
+        let s = render(&with_request("ExitPlanMode", serde_json::json!({"plan": "## Fase uno\n- **crear** módulo"}), Vec::new()), &[], 140, 40);
+        assert!(s.contains("PLAN PROPUESTO (+1 en cola)") && s.contains("Fase uno") && s.contains("crear módulo"), "{s}");
+        assert!(s.contains("pedir cambios") && s.contains("acceptEdits"));
+    }
+
+    #[test]
+    fn el_permiso_muestra_el_comando_y_solo_las_reglas_disponibles() {
+        let rule = serde_json::json!({"type": "addRules", "destination": "localSettings"});
+        let s = render(&with_request("Bash", serde_json::json!({"command": "cargo test"}), vec![rule]), &[], 140, 40);
+        assert!(s.contains("cargo test") && s.contains("siempre aquí") && !s.contains("en esta sesión"), "{s}");
+        assert!(s.contains("denegar con motivo"));
     }
 
     #[test]

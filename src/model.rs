@@ -1,6 +1,6 @@
 //! Estado de una sesión: se alimenta solo con `Event` y no sabe nada de la terminal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::ask::AskForm;
@@ -86,6 +86,44 @@ pub struct PermissionRequest {
     pub request_id: String,
     pub tool: String,
     pub input: serde_json::Value,
+    /// Reglas que Claude propone para no volver a preguntar (`permission_suggestions`).
+    pub suggestions: Vec<serde_json::Value>,
+    /// Explicación legible que manda Claude, si la hay.
+    pub description: String,
+}
+
+impl PermissionRequest {
+    /// Si es la aprobación de un plan (`ExitPlanMode`).
+    pub fn is_plan(&self) -> bool {
+        self.tool == "ExitPlanMode"
+    }
+
+    /// Texto del plan propuesto (vacío si no es un plan).
+    pub fn plan_text(&self) -> &str {
+        self.input["plan"].as_str().unwrap_or_default()
+    }
+
+    /// Sugerencias que añaden reglas o carpetas en `destination` (sin los cambios de modo).
+    ///
+    /// @param session `true` para las de esta sesión, `false` para las que se guardan en disco.
+    /// @returns las sugerencias que aplican, tal como llegaron.
+    pub fn rules_for(&self, session: bool) -> Vec<serde_json::Value> {
+        self.suggestions.iter().filter(|s| s["type"] != "setMode" && (s["destination"] == "session") == session).cloned().collect()
+    }
+}
+
+/// Respuesta del usuario a una petición de permiso.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PermissionReply {
+    /// Permitir, aplicando además estas actualizaciones de permisos (puede ir vacía).
+    Allow(Vec<serde_json::Value>),
+    /// Denegar, con el motivo que verá el modelo.
+    Deny(String),
+}
+
+/// Actualización que cambia el modo de la sesión (al aprobar un plan).
+pub fn set_mode_update(mode: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "setMode", "mode": mode, "destination": "session" })
 }
 
 /// Código que se está "tecleando" en la caja CODE.
@@ -174,6 +212,9 @@ pub struct State {
     pub pending: Option<PermissionRequest>,
     /// Pregunta del modelo esperando respuesta.
     pub pending_ask: Option<AskForm>,
+    /// Peticiones que llegaron mientras otra esperaba (p. ej. subagentes en paralelo).
+    pub queued: VecDeque<PermissionRequest>,
+    pub queued_asks: VecDeque<AskForm>,
     pub frame: u64,
     /// Último mensaje real del usuario.
     pub asked: String,
@@ -218,6 +259,8 @@ impl Default for State {
             context_window: DEFAULT_WINDOW,
             pending: None,
             pending_ask: None,
+            queued: VecDeque::new(),
+            queued_asks: VecDeque::new(),
             frame: 0,
             asked: String::new(),
             said: String::new(),
@@ -499,6 +542,43 @@ impl State {
         self.streaming.clear();
     }
 
+    /// Muestra el permiso o lo encola si ya hay otro esperando.
+    fn push_permission(&mut self, req: PermissionRequest) {
+        if self.pending.is_some() {
+            self.queued.push_back(req);
+        } else {
+            self.pending = Some(req);
+        }
+    }
+
+    /// Muestra la pregunta o la encola si ya hay otra esperando.
+    fn push_ask(&mut self, form: AskForm) {
+        if self.pending_ask.is_some() {
+            self.queued_asks.push_back(form);
+        } else {
+            self.pending_ask = Some(form);
+        }
+    }
+
+    /// Saca el permiso visible y deja a la vista el siguiente de la cola.
+    pub fn take_permission(&mut self) -> Option<PermissionRequest> {
+        let req = self.pending.take();
+        self.pending = self.queued.pop_front();
+        req
+    }
+
+    /// Saca la pregunta visible y deja a la vista la siguiente de la cola.
+    pub fn take_ask(&mut self) -> Option<AskForm> {
+        let form = self.pending_ask.take();
+        self.pending_ask = self.queued_asks.pop_front();
+        form
+    }
+
+    /// Peticiones esperando respuesta (visibles y en cola).
+    pub fn waiting_count(&self) -> usize {
+        usize::from(self.pending.is_some()) + usize::from(self.pending_ask.is_some()) + self.queued.len() + self.queued_asks.len()
+    }
+
     /// Aplica un evento al estado.
     pub fn apply(&mut self, event: Event) {
         match event {
@@ -543,10 +623,10 @@ impl State {
                 }
             }
             Event::TaskDone { task_id, status, summary } => self.task_done(&task_id, status, summary),
-            Event::Permission { request_id, tool, input } => self.pending = Some(PermissionRequest { request_id, tool, input }),
+            Event::Permission { request_id, tool, input, suggestions, description } => self.push_permission(PermissionRequest { request_id, tool, input, suggestions, description }),
             Event::Ask { request_id, input } => match AskForm::from_input(&request_id, &input) {
-                Some(form) => self.pending_ask = Some(form),
-                None => self.pending = Some(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input }),
+                Some(form) => self.push_ask(form),
+                None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
             Event::Status(_) | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
@@ -680,6 +760,43 @@ mod tests {
         let mut t = State::default();
         t.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({}) });
         assert!(t.pending_ask.is_none() && t.pending.is_some());
+    }
+
+    fn permission(id: &str) -> Event {
+        Event::Permission { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() }
+    }
+
+    #[test]
+    fn los_permisos_simultaneos_se_encolan_en_orden() {
+        let mut s = State::default();
+        s.apply(permission("r1"));
+        s.apply(permission("r2"));
+        s.apply(permission("r3"));
+        assert_eq!(s.waiting_count(), 3);
+        assert_eq!(s.take_permission().map(|r| r.request_id).as_deref(), Some("r1"));
+        assert_eq!(s.pending.as_ref().map(|r| r.request_id.as_str()), Some("r2"), "el siguiente queda a la vista");
+        s.take_permission();
+        s.take_permission();
+        assert!(s.pending.is_none() && s.take_permission().is_none());
+        assert_eq!(s.waiting_count(), 0);
+    }
+
+    #[test]
+    fn las_reglas_se_separan_por_destino_y_sin_cambios_de_modo() {
+        let req = PermissionRequest {
+            request_id: "r".into(),
+            tool: "Bash".into(),
+            input: serde_json::json!({}),
+            suggestions: vec![
+                serde_json::json!({"type": "addRules", "destination": "localSettings"}),
+                serde_json::json!({"type": "addDirectories", "destination": "session"}),
+                serde_json::json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"}),
+            ],
+            description: String::new(),
+        };
+        assert_eq!(req.rules_for(true), vec![serde_json::json!({"type": "addDirectories", "destination": "session"})]);
+        assert_eq!(req.rules_for(false), vec![serde_json::json!({"type": "addRules", "destination": "localSettings"})]);
+        assert!(!req.is_plan());
     }
 
     #[test]

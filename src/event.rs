@@ -46,7 +46,7 @@ pub enum Event {
     PermissionMode(String),
     /// Una petición de control nuestra que Claude rechazó.
     ControlError(String),
-    Permission { request_id: String, tool: String, input: Value },
+    Permission { request_id: String, tool: String, input: Value, suggestions: Vec<Value>, description: String },
     /// Pregunta del modelo con la herramienta AskUserQuestion.
     Ask { request_id: String, input: Value },
     TurnResult { cost_usd: f64, is_error: bool, stop_reason: String, duration_ms: u64, context_window: u64, usage: Usage },
@@ -193,7 +193,8 @@ fn control(v: &Value) -> Vec<Event> {
     if tool == "AskUserQuestion" {
         return vec![Event::Ask { request_id, input }];
     }
-    vec![Event::Permission { request_id, tool, input }]
+    let suggestions = req["permission_suggestions"].as_array().cloned().unwrap_or_default();
+    vec![Event::Permission { request_id, tool, input, suggestions, description: text(req, "description") }]
 }
 
 /// Convierte una línea NDJSON en cero o más eventos; una línea inválida da `[]`.

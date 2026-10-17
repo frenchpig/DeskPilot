@@ -13,7 +13,7 @@ use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
 use crate::keys::{Cmd, Keymap};
-use crate::model::State;
+use crate::model::{PermissionReply, State, set_mode_update};
 use crate::session::Session;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
@@ -260,8 +260,13 @@ impl App {
         }
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
-                self.sessions[i].answer_permission(cmd == Some(Cmd::PermAllow));
+                let reply = if cmd == Some(Cmd::PermAllow) { PermissionReply::Allow(Vec::new()) } else { PermissionReply::Deny(String::new()) };
+                self.sessions[i].answer_permission(reply);
             }
+            return true;
+        }
+        if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some() && s.ui.deny_draft.is_some()) {
+            self.deny_reason_key(key);
             return true;
         }
         if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some()) {
@@ -269,12 +274,7 @@ impl App {
             return true;
         }
         if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some()) {
-            match key.code {
-                KeyCode::Char('y') | KeyCode::Enter => self.sessions[self.active].answer_permission(true),
-                KeyCode::Char('n') | KeyCode::Esc => self.sessions[self.active].answer_permission(false),
-                _ if cmd == Some(Cmd::Quit) => self.quit = true,
-                _ => {}
-            }
+            self.permission_key(key);
             return true;
         }
         if let Some(tab) = self.keys.goto_tab(&key) {
@@ -297,6 +297,69 @@ impl App {
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => self.editor_key(key),
         }
         true
+    }
+
+    /// Teclas del diálogo de permiso (o de aprobación de plan) de la pestaña activa.
+    ///
+    /// Permiso: `y`/Enter permite, `s` permite y recuerda en la sesión, `a` permite siempre (se guarda en el proyecto),
+    /// `n`/Esc deniega, `d` deniega con motivo. Plan: `y`/Enter aprueba en `claude.plan_approve_mode`, `e` en acceptEdits,
+    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan.
+    fn permission_key(&mut self, key: KeyEvent) {
+        let approve_mode = self.cfg.claude.plan_approve_mode.clone();
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        let Some(req) = s.state.pending.as_ref() else { return };
+        let reply = match (req.is_plan(), key.code) {
+            (_, KeyCode::Char('n') | KeyCode::Esc) => Some(PermissionReply::Deny(String::new())),
+            (_, KeyCode::Char('d')) => {
+                s.ui.deny_draft = Some(s.editor.text());
+                s.editor.clear();
+                None
+            }
+            (true, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(vec![set_mode_update(&approve_mode)])),
+            (true, KeyCode::Char('e')) => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
+            (true, KeyCode::Char('m')) => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
+            (true, KeyCode::Up) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(1);
+                None
+            }
+            (true, KeyCode::Down) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(1);
+                None
+            }
+            (true, KeyCode::PageUp) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(PAGE_STEP as u16);
+                None
+            }
+            (true, KeyCode::PageDown) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(PAGE_STEP as u16);
+                None
+            }
+            (false, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(Vec::new())),
+            (false, KeyCode::Char('s')) => Some(PermissionReply::Allow(req.rules_for(true))).filter(|r| *r != PermissionReply::Allow(Vec::new())),
+            (false, KeyCode::Char('a')) => Some(PermissionReply::Allow(req.rules_for(false))).filter(|r| *r != PermissionReply::Allow(Vec::new())),
+            _ => None,
+        };
+        if let Some(reply) = reply {
+            s.ui.perm_scroll = 0;
+            s.answer_permission(reply);
+        }
+    }
+
+    /// Teclas mientras se escribe el motivo de una denegación: Enter la envía, Esc vuelve al diálogo.
+    fn deny_reason_key(&mut self, key: KeyEvent) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        match key.code {
+            KeyCode::Enter if key.modifiers.is_empty() => {
+                let reason = s.editor.text();
+                s.editor.set_text(&s.ui.deny_draft.take().unwrap_or_default());
+                s.ui.perm_scroll = 0;
+                s.answer_permission(PermissionReply::Deny(reason));
+            }
+            KeyCode::Esc => s.editor.set_text(&s.ui.deny_draft.take().unwrap_or_default()),
+            _ => {
+                s.editor.handle_key(key);
+            }
+        }
     }
 
     /// Acciones del formulario de preguntas: mover, elegir, escribir en «otra», enviar y cancelar.
@@ -873,9 +936,53 @@ mod tests {
         app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
         app.open_project(0, None);
         app.open_project(0, None);
-        app.sessions[0].state.pending = Some(crate::model::PermissionRequest { request_id: "r".into(), tool: "Bash".into(), input: serde_json::json!({}) });
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({})));
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Permission);
         app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
+        assert!(app.sessions[0].state.pending.is_none());
+    }
+
+    fn request(tool: &str, input: serde_json::Value) -> crate::model::PermissionRequest {
+        crate::model::PermissionRequest { request_id: "r".into(), tool: tool.into(), input, suggestions: Vec::new(), description: String::new() }
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn pedir_cambios_al_plan_usa_el_editor_y_conserva_el_borrador() {
+        let proj = temp("proj-plan");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].editor.set_text("borrador");
+        app.sessions[0].state.pending = Some(request("ExitPlanMode", serde_json::json!({"plan": "# Plan\n1. hacer"})));
+        press(&mut app, KeyCode::Char('d'));
+        assert!(app.sessions[0].ui.deny_draft.is_some() && app.sessions[0].editor.is_empty(), "el editor queda libre para el motivo");
+        for c in "más corto".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].state.pending.is_none(), "Enter envía el motivo");
+        assert_eq!(app.sessions[0].editor.text(), "borrador", "vuelve lo que había escrito");
+        assert!(app.sessions[0].ui.deny_draft.is_none());
+    }
+
+    #[test]
+    fn sin_sugerencias_s_y_a_no_responden() {
+        let proj = temp("proj-sug");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        press(&mut app, KeyCode::Char('s'));
+        press(&mut app, KeyCode::Char('a'));
+        assert!(app.sessions[0].state.pending.is_some());
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].state.pending.is_some() && app.sessions[0].ui.deny_draft.is_none(), "Esc vuelve al diálogo sin responder");
+        press(&mut app, KeyCode::Enter);
         assert!(app.sessions[0].state.pending.is_none());
     }
 

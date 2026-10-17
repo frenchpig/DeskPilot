@@ -10,6 +10,8 @@ use std::thread;
 
 use serde_json::json;
 
+use crate::model::PermissionReply;
+
 /// Lo que el hilo lector entrega a la app.
 #[derive(Debug)]
 pub enum HostMsg {
@@ -127,15 +129,25 @@ impl Host {
     /// Responde una petición de permiso.
     ///
     /// @param request_id id de la `control_request` recibida.
-    /// @param allow permitir o denegar.
+    /// @param reply permitir (con actualizaciones de permisos opcionales) o denegar con motivo.
     /// @param input entrada de la herramienta tal como llegó.
-    pub fn answer_permission(&mut self, request_id: &str, allow: bool, input: &serde_json::Value) -> std::io::Result<()> {
-        let response = if allow {
-            json!({ "behavior": "allow", "updatedInput": input })
-        } else {
-            json!({ "behavior": "deny", "message": "Denegado por el usuario" })
-        };
-        self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
+    pub fn answer_permission(&mut self, request_id: &str, reply: &PermissionReply, input: &serde_json::Value) -> std::io::Result<()> {
+        self.respond(request_id, permission_response(reply, input))
+    }
+}
+
+const DEFAULT_DENY: &str = "Denegado por el usuario";
+
+/// Cuerpo de la respuesta a un `can_use_tool`.
+///
+/// @param reply decisión del usuario.
+/// @param input entrada de la herramienta tal como llegó.
+/// @returns `{behavior: allow, updatedInput, updatedPermissions?}` o `{behavior: deny, message}`.
+fn permission_response(reply: &PermissionReply, input: &serde_json::Value) -> serde_json::Value {
+    match reply {
+        PermissionReply::Allow(updates) if updates.is_empty() => json!({ "behavior": "allow", "updatedInput": input }),
+        PermissionReply::Allow(updates) => json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": updates }),
+        PermissionReply::Deny(reason) => json!({ "behavior": "deny", "message": if reason.trim().is_empty() { DEFAULT_DENY } else { reason.trim() } }),
     }
 }
 
@@ -173,5 +185,15 @@ mod tests {
         let args = build_args(&c);
         assert!(!args.contains(&"--model".to_string()));
         assert!(!args.contains(&"--resume".to_string()));
+    }
+
+    #[test]
+    fn las_respuestas_de_permiso_llevan_reglas_y_motivo() {
+        let input = json!({"command": "ls"});
+        assert_eq!(permission_response(&PermissionReply::Allow(Vec::new()), &input), json!({"behavior": "allow", "updatedInput": {"command": "ls"}}));
+        let rule = json!({"type": "addRules", "destination": "localSettings"});
+        assert_eq!(permission_response(&PermissionReply::Allow(vec![rule.clone()]), &input)["updatedPermissions"], json!([rule]));
+        assert_eq!(permission_response(&PermissionReply::Deny(" usa rg ".into()), &input), json!({"behavior": "deny", "message": "usa rg"}));
+        assert_eq!(permission_response(&PermissionReply::Deny(String::new()), &input)["message"], DEFAULT_DENY);
     }
 }
