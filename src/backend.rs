@@ -207,21 +207,34 @@ struct TurnCollector {
 impl TurnCollector {
     /// Absorbe un evento; deniega permisos y preguntas porque nadie puede contestarlas.
     ///
+    /// Si la denegación no llega al agente, el turno se da por fallido: de lo contrario quedaría esperando hasta el timeout.
+    ///
     /// @param backend backend vivo, para responder.
     /// @param event evento recibido.
     fn absorb(&mut self, backend: &mut Backend, event: Event) {
-        match event {
-            Event::Init { session_id, .. } if !session_id.is_empty() => self.session_id = Some(session_id),
-            Event::AssistantText { parent: None, text } if !text.trim().is_empty() => self.parts.push(text),
+        let denied = match event {
+            Event::Init { session_id, .. } if !session_id.is_empty() => {
+                self.session_id = Some(session_id);
+                Ok(())
+            }
+            Event::AssistantText { parent: None, text } if !text.trim().is_empty() => {
+                self.parts.push(text);
+                Ok(())
+            }
             Event::Permission { request_id, input, .. } => {
                 let reply = PermissionReply::Deny("Modo solo lectura sin interacción: petición denegada".into());
-                let _ = backend.answer_permission(&request_id, &reply, &input);
+                backend.answer_permission(&request_id, &reply, &input)
             }
-            Event::Ask { request_id, .. } => {
-                let _ = backend.respond(&request_id, serde_json::json!({ "behavior": "deny", "message": "No hay nadie para responder preguntas" }));
+            Event::Ask { request_id, .. } => backend.respond(&request_id, serde_json::json!({ "behavior": "deny", "message": "No hay nadie para responder preguntas" })),
+            Event::TurnResult { is_error, .. } => {
+                self.finished = Some(!is_error);
+                Ok(())
             }
-            Event::TurnResult { is_error, .. } => self.finished = Some(!is_error),
-            _ => {}
+            _ => Ok(()),
+        };
+        if let Err(e) = denied {
+            self.parts.push(format!("turno abortado: no se pudo denegar una petición del agente ({e})"));
+            self.finished = Some(false);
         }
     }
 

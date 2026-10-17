@@ -52,7 +52,7 @@ pub struct Host {
 }
 
 /// Argumentos fijos del modo bidireccional más los configurables.
-fn build_args(cfg: &HostConfig) -> Vec<String> {
+pub(crate) fn build_args(cfg: &HostConfig) -> Vec<String> {
     let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"]
         .iter()
         .map(|s| s.to_string())

@@ -23,6 +23,7 @@ mod session;
 mod settings;
 mod store;
 mod sync;
+mod task;
 mod ui;
 mod usage;
 mod workflows;

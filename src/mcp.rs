@@ -227,6 +227,7 @@ fn list_agents(cfg: &Config) -> String {
 }
 
 /// Argumentos validados de `ask_agent`.
+#[derive(Clone)]
 struct AskArgs {
     kind: BackendKind,
     prompt: String,
@@ -273,15 +274,16 @@ fn resolve_cwd(value: &Value) -> Result<PathBuf, String> {
 /// Configuración de lanzamiento en SOLO LECTURA forzada, sea cual sea la del usuario.
 ///
 /// Claude usa el modo `plan`, Codex aprobación `never` con sandbox `read-only` y Cursor el modo `ask`.
+/// Los `extra_args` del usuario no se pasan: podrían cambiar el modo, el sandbox o forzar escrituras.
 ///
-/// @param cfg configuración del usuario (binario, modelo y argumentos extra).
+/// @param cfg configuración del usuario (binario y modelo).
 /// @param ask argumentos validados.
 fn readonly_host(cfg: &Config, ask: &AskArgs) -> HostConfig {
     let (bin, model) = agent_entry(cfg, ask.kind);
-    let (permission_mode, sandbox, extra_args, plugin_dirs) = match ask.kind {
-        BackendKind::Claude => ("plan", "", cfg.claude.extra_args.clone(), cfg.claude.plugin_dirs.clone()),
-        BackendKind::Codex => ("never", "read-only", cfg.codex().extra_args, Vec::new()),
-        BackendKind::Cursor => ("ask", "", cfg.cursor().extra_args, Vec::new()),
+    let (permission_mode, sandbox, plugin_dirs) = match ask.kind {
+        BackendKind::Claude => ("plan", "", cfg.claude.plugin_dirs.clone()),
+        BackendKind::Codex => ("never", "read-only", Vec::new()),
+        BackendKind::Cursor => ("ask", "", Vec::new()),
     };
     HostConfig {
         bin,
@@ -289,7 +291,7 @@ fn readonly_host(cfg: &Config, ask: &AskArgs) -> HostConfig {
         permission_mode: permission_mode.into(),
         resume: ask.session_id.clone(),
         cwd: Some(ask.cwd.to_string_lossy().into_owned()),
-        extra_args,
+        extra_args: Vec::new(),
         plugin_dirs,
         system_prompt: String::new(),
         sandbox: sandbox.into(),
@@ -424,6 +426,20 @@ mod tests {
         assert_eq!((codex.permission_mode.as_str(), codex.sandbox.as_str()), ("never", "read-only"));
         let claude = readonly_host(&cfg, &AskArgs { kind: BackendKind::Claude, ..ask });
         assert_eq!(claude.permission_mode, "plan");
+    }
+
+    #[test]
+    fn la_linea_de_comandos_de_solo_lectura_no_se_puede_pisar() {
+        let dangerous = r#"extra_args = ["--force", "--dangerously-skip-permissions", "--permission-mode", "bypassPermissions"]"#;
+        let cfg = Config::parse(&format!("[claude]\n{dangerous}\n[codex]\n{dangerous}\n[cursor]\n{dangerous}\n")).expect("config");
+        let ask = parse_ask(&json!({ "target": "cursor", "prompt": "x", "cwd": "/tmp" })).expect("válido");
+        let cursor = crate::cursor::launch_args(&readonly_host(&cfg, &ask), None, None);
+        assert!(cursor.windows(2).any(|w| w == ["--mode", "ask"]), "{cursor:?}");
+        assert!(!cursor.iter().any(|a| a == "--force" || a == "--approve-mcps"), "{cursor:?}");
+        let claude = crate::host::build_args(&readonly_host(&cfg, &AskArgs { kind: BackendKind::Claude, ..ask.clone() }));
+        assert!(claude.windows(2).any(|w| w == ["--permission-mode", "plan"]), "{claude:?}");
+        assert!(!claude.iter().any(|a| a == "--dangerously-skip-permissions" || a == "bypassPermissions"), "{claude:?}");
+        assert!(readonly_host(&cfg, &AskArgs { kind: BackendKind::Codex, ..ask }).extra_args.is_empty());
     }
 
     #[test]

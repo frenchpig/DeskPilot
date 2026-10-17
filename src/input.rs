@@ -260,6 +260,23 @@ impl Editor {
         Some(text)
     }
 
+    /// Antepone envíos anteriores (p. ej. de una sesión retomada) al historial, sin duplicados consecutivos.
+    ///
+    /// @param earlier textos en orden cronológico; los más antiguos se descartan si superan `HISTORY_LIMIT`.
+    pub fn seed_history(&mut self, earlier: Vec<String>) {
+        let mut merged: Vec<String> = Vec::with_capacity(earlier.len() + self.history.len());
+        for text in earlier.into_iter().chain(std::mem::take(&mut self.history)) {
+            let text = text.trim().to_string();
+            if !text.is_empty() && merged.last() != Some(&text) {
+                merged.push(text);
+            }
+        }
+        let extra = merged.len().saturating_sub(HISTORY_LIMIT);
+        merged.drain(..extra);
+        self.history = merged;
+        self.nav = None;
+    }
+
     /// Envuelve el contenido al ancho dado y devuelve las filas visibles y el cursor.
     ///
     /// Parámetros: `width` en celdas (mínimo 1); `max_rows` filas máximas
@@ -808,6 +825,17 @@ mod tests {
         assert_eq!(editor.submit(), Some("hola\nmundo".to_string()));
         assert!(editor.is_empty());
         assert_eq!(editor.history, vec!["hola\nmundo"]);
+    }
+
+    #[test]
+    fn el_historial_se_siembra_antes_de_lo_enviado_y_respeta_el_limite() {
+        let mut editor = Editor::new();
+        submit_all(&mut editor, &["nuevo"]);
+        editor.seed_history(vec!["viejo 1".into(), "viejo 2".into(), "viejo 2".into(), "  ".into()]);
+        assert_eq!(editor.history, vec!["viejo 1", "viejo 2", "nuevo"]);
+        editor.seed_history((0..150).map(|i| format!("m{i}")).collect());
+        assert_eq!(editor.history.len(), HISTORY_LIMIT);
+        assert_eq!(editor.history.last().map(String::as_str), Some("nuevo"));
     }
 
     #[test]

@@ -168,7 +168,7 @@ pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
                 out.extend(rendered);
                 out.push(Line::from(""));
             }
-            ChatItem::Tool { label, kind, status, .. } => {
+            ChatItem::Tool { label, kind, status, detail, .. } => {
                 if mode == ChatMode::Zen && *status != ToolStatus::Failed && *status != ToolStatus::Running {
                     continue;
                 }
@@ -182,8 +182,17 @@ pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
                     Line::from(vec![Span::styled(format!("  [{icon} {tag}] "), fg(color)), Span::styled(label.clone(), fg(t.dim)), Span::styled(format!(" {}", mark.0), fg(mark.1))]),
                     width,
                 ));
+                for line in detail.lines() {
+                    out.push(truncate_line(Line::from(vec![Span::styled("     ▏ ", fg(t.error)), Span::styled(line.to_string(), fg(t.dim))]), width));
+                }
             }
             ChatItem::Note(text) => out.push(Line::from(Span::styled(format!("· {text}"), fg(t.warn)))),
+            ChatItem::Error(text) => {
+                for (i, line) in text.lines().enumerate() {
+                    let lead = if i == 0 { "▌ ✗ " } else { "▌   " };
+                    out.push(Line::from(vec![Span::styled(lead, fg(t.error)), Span::styled(line.to_string(), fg(t.error).add_modifier(Modifier::BOLD))]));
+                }
+            }
         }
     }
     if !state.streaming.is_empty() {

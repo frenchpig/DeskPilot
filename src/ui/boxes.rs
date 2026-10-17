@@ -454,12 +454,14 @@ pub fn recap(c: &Ctx) -> BoxSpec {
     }
     for r in s.recap.iter().rev().take(RECAP_SHOWN) {
         let asked: String = r.asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_ASK_CHARS).collect();
-        lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(format!("#{} ❯ ", r.n), fg(t.info)), Span::styled(asked, fg(t.info))]), w));
+        let mark = if r.failed { Span::styled("✗ ", fg(t.error)) } else { Span::raw("") };
+        lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(format!("#{} ❯ ", r.n), fg(t.info)), mark, Span::styled(asked, fg(t.info))]), w));
         let said: String = r.said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_SAID_CHARS).collect();
+        let cost = if r.cost_usd > 0.0 { format!(" · ${:.3}", r.cost_usd) } else { String::new() };
         lines.push(super::panel::truncate_line(
             Line::from(vec![
                 Span::styled(format!("  ◀ {said} "), fg(t.dim)),
-                Span::styled(format!("({} tools · {} · ↓{} ↑{})", r.tools, long_elapsed(r.ms), short_tokens(r.tokens_in), short_tokens(r.tokens_out)), fg(t.warn)),
+                Span::styled(format!("({} tools · {} · ↓{} ↑{}{cost})", r.tools, long_elapsed(r.ms), short_tokens(r.tokens_in), short_tokens(r.tokens_out)), fg(t.warn)),
             ]),
             w,
         ));

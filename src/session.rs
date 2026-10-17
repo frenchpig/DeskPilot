@@ -15,6 +15,7 @@ use crate::input::Editor;
 use crate::history::{self, History};
 use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
 use crate::store;
+use crate::task::{Task, take_ready};
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
 
@@ -43,7 +44,7 @@ pub struct Session {
     /// Últimas líneas de stderr del hijo, para explicar una salida inesperada.
     stderr_tail: VecDeque<String>,
     /// Historial de la sesión retomada, que se lee en otro hilo.
-    history_rx: Option<Receiver<History>>,
+    history_task: Option<Task<History>>,
     /// Id con el que se retomó la pestaña al abrirla.
     resumed_from: Option<String>,
     /// `set_model` aún sin confirmar: su id y el modelo anterior (se repone si Claude lo rechaza).
@@ -51,29 +52,23 @@ pub struct Session {
     /// Imágenes que se mandan con el próximo mensaje.
     pub attachments: Vec<Attachment>,
     /// Lectura del portapapeles en curso.
-    clip_rx: Option<Receiver<Result<Vec<Attachment>, String>>>,
+    clip_task: Option<Task<Result<Vec<Attachment>, String>>>,
     /// Archivos del proyecto para las @menciones (se indexan en otro hilo).
     pub files: Vec<String>,
-    files_rx: Option<Receiver<Vec<String>>>,
+    files_task: Option<Task<Vec<String>>>,
+    /// Mensajes escritos con el turno en marcha (Codex y Cursor no los aceptan hasta que termina).
+    outbox: VecDeque<(String, Vec<Attachment>)>,
 }
 
 /// Indexa los archivos del proyecto en otro hilo.
-fn index_files_async(cwd: &str) -> Receiver<Vec<String>> {
-    let (tx, rx) = std::sync::mpsc::channel();
+fn index_files_async(cwd: &str) -> Task<Vec<String>> {
     let root = PathBuf::from(cwd);
-    std::thread::spawn(move || {
-        let _ = tx.send(complete::file_index(&root, complete::MAX_FILES));
-    });
-    rx
+    Task::spawn(move || complete::file_index(&root, complete::MAX_FILES))
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
-fn load_history_async(path: PathBuf) -> Receiver<History> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(history::load(&path, MAX_CHAT));
-    });
-    rx
+fn load_history_async(path: PathBuf) -> Task<History> {
+    Task::spawn(move || history::load(&path, MAX_CHAT))
 }
 
 /// Argumentos de lanzamiento de una sesión según su agente.
@@ -154,7 +149,7 @@ impl Session {
     pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
         let claude_home = store::claude_home();
         // Solo los transcripts de Claude se saben leer; Codex y Cursor retoman la conversación sin historial visible.
-        let history_rx = match (&resume, &claude_home, kind) {
+        let history_task = match (&resume, &claude_home, kind) {
             (Some(id), Some(home), BackendKind::Claude) => Some(load_history_async(history::transcript_path(home, cwd, id))),
             _ => None,
         };
@@ -181,30 +176,26 @@ impl Session {
             last_poll: Instant::now(),
             claude_home,
             stderr_tail: VecDeque::new(),
-            history_rx,
+            history_task,
             resumed_from,
             model_before: None,
             attachments: Vec::new(),
-            clip_rx: None,
+            clip_task: None,
             files: Vec::new(),
-            files_rx: Some(index_files_async(cwd)),
+            files_task: Some(index_files_async(cwd)),
+            outbox: VecDeque::new(),
         })
     }
 
     /// Antepone el historial de la sesión retomada en cuanto termina de leerse.
     fn poll_history(&mut self) -> bool {
-        let Some(rx) = &self.history_rx else { return false };
-        match rx.try_recv() {
-            Ok(history) => {
+        match take_ready(&mut self.history_task) {
+            Some(Ok(history)) => {
+                self.editor.seed_history(history.prompts());
                 self.state.restore(history);
-                self.history_rx = None;
                 true
             }
-            Err(TryRecvError::Empty) => false,
-            Err(TryRecvError::Disconnected) => {
-                self.history_rx = None;
-                false
-            }
+            _ => false,
         }
     }
 
@@ -220,7 +211,7 @@ impl Session {
                                 Event::Reset => {
                                     self.watcher = None;
                                     self.flows.clear();
-                                    self.history_rx = None;
+                                    self.history_task = None;
                                     self.model_before = None;
                                     // Igual que `cancel_reason`, campo a campo: `self.rx` sigue prestado.
                                     if let Some(draft) = self.ui.deny_draft.take() {
@@ -255,7 +246,7 @@ impl Session {
                 }
             }
         }
-        changed | self.poll_history() | self.poll_clipboard() | self.poll_files() | self.poll_workflows()
+        changed | self.flush_outbox() | self.poll_history() | self.poll_clipboard() | self.poll_files() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -318,35 +309,68 @@ impl Session {
 
     /// Envía lo escrito en la entrada junto con las imágenes adjuntas (y las quita de la entrada).
     ///
+    /// Codex y Cursor no aceptan un mensaje con el turno en marcha: se encola y sale al terminar el turno.
+    /// Si el envío falla, el texto vuelve al editor para no perderlo.
+    ///
     /// @param text texto del editor; puede ir vacío si hay imágenes.
     pub fn submit(&mut self, text: &str) {
-        if self.attachments.is_empty() {
-            self.send(text);
+        let images = std::mem::take(&mut self.attachments);
+        if self.backend != BackendKind::Claude && self.state.busy {
+            self.outbox.push_back((text.to_string(), images));
+            self.state.chat.push(ChatItem::Note(format!("en cola ({}): sale cuando {} termine el turno", self.outbox.len(), self.backend.label())));
             return;
         }
-        let Some(host) = self.host.as_mut() else { return };
-        match host.send_user(text, &self.attachments) {
-            Ok(()) => {
-                let names = self.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
-                let shown = if text.trim().is_empty() { format!("📎 {names}") } else { format!("{text}\n📎 {names}") };
-                self.state.user_sent(&shown);
-                self.attachments.clear();
+        if let Err(e) = self.deliver(text, &images) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e} · el texto volvió a la entrada")));
+            if self.editor.is_empty() {
+                self.editor.set_text(text);
             }
-            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
+            self.attachments = images;
         }
+    }
+
+    /// Manda un mensaje al agente y lo apunta en el chat.
+    ///
+    /// @throws el error del backend (o «sesión terminada»); el estado no cambia.
+    fn deliver(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        let host = self.host.as_mut().ok_or_else(|| std::io::Error::other("la sesión terminó"))?;
+        host.send_user(text, images)?;
+        let names = images.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
+        let shown = match (images.is_empty(), text.trim().is_empty()) {
+            (true, _) => text.to_string(),
+            (false, true) => format!("📎 {names}"),
+            (false, false) => format!("{text}\n📎 {names}"),
+        };
+        self.state.user_sent(&shown);
+        Ok(())
+    }
+
+    /// Envía el siguiente mensaje encolado si el agente quedó libre; true si mandó alguno.
+    fn flush_outbox(&mut self) -> bool {
+        if self.state.busy || self.exited {
+            return false;
+        }
+        let Some((text, images)) = self.outbox.pop_front() else { return false };
+        if let Err(e) = self.deliver(&text, &images) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar el mensaje en cola: {e}")));
+            self.outbox.push_front((text, images));
+            return true;
+        }
+        true
+    }
+
+    /// Mensajes en cola esperando a que termine el turno.
+    pub fn queued_messages(&self) -> usize {
+        self.outbox.len()
     }
 
     /// Empieza a leer una imagen del portapapeles en otro hilo; llega a los adjuntos en `drain`.
     pub fn paste_image(&mut self) {
-        if self.clip_rx.is_some() {
+        if self.clip_task.is_some() {
             return;
         }
         let index = self.attachments.len() + 1;
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(attach::capture_clipboard(index));
-        });
-        self.clip_rx = Some(rx);
+        self.clip_task = Some(Task::spawn(move || attach::capture_clipboard(index)));
         self.state.chat.push(ChatItem::Note("leyendo el portapapeles…".into()));
     }
 
@@ -399,25 +423,15 @@ impl Session {
     }
 
     fn poll_files(&mut self) -> bool {
-        let Some(rx) = &self.files_rx else { return false };
-        match rx.try_recv() {
-            Ok(files) => self.files = files,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => {}
+        if let Some(Ok(files)) = take_ready(&mut self.files_task) {
+            self.files = files;
         }
-        self.files_rx = None;
         false
     }
 
     fn poll_clipboard(&mut self) -> bool {
-        let Some(rx) = &self.clip_rx else { return false };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("no se pudo leer el portapapeles".into()),
-        };
-        self.clip_rx = None;
-        match result {
+        let Some(result) = take_ready(&mut self.clip_task) else { return false };
+        match result.unwrap_or_else(|()| Err("no se pudo leer el portapapeles".into())) {
             Ok(images) => {
                 let names = images.iter().map(Attachment::label).collect::<Vec<_>>().join(", ");
                 self.state.chat.push(ChatItem::Note(format!("imagen adjunta: {names}")));
@@ -430,10 +444,8 @@ impl Session {
 
     /// Envía un texto como mensaje de usuario (sin las imágenes adjuntas).
     pub fn send(&mut self, text: &str) {
-        let Some(host) = self.host.as_mut() else { return };
-        match host.send_user(text, &[]) {
-            Ok(()) => self.state.user_sent(text),
-            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
+        if let Err(e) = self.deliver(text, &[]) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}")));
         }
     }
 
@@ -531,12 +543,21 @@ impl Session {
         } else {
             TabStatus::Idle
         };
-        TabInfo { title: format!("{} · {}", self.project, self.name), status, cost_usd: self.state.cost_usd, ctx_percent: self.state.context_percent() }
+        let queued = match self.queued_messages() {
+            0 => String::new(),
+            n => format!(" ⧗{n}"),
+        };
+        TabInfo { title: format!("{} · {}{queued}", self.project, self.name), status, cost_usd: self.state.cost_usd, ctx_percent: self.state.context_percent() }
     }
 
     /// Id de sesión de Claude (vacío hasta el primer `init`).
     pub fn claude_id(&self) -> Option<String> {
         (!self.state.session_id.is_empty()).then(|| self.state.session_id.clone())
+    }
+
+    /// Id con el que retomar la conversación: el de su `init`, o con el que se abrió si aún no llegó.
+    pub fn resume_id(&self) -> Option<String> {
+        self.claude_id().or_else(|| self.resumed_from.clone())
     }
 
     pub fn is_busy(&self) -> bool {
@@ -585,6 +606,24 @@ mod tests {
             s.drain();
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn con_cursor_ocupado_el_mensaje_se_encola_y_sale_al_terminar() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("atc-quiet-cursor-{}.sh", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\ncat >/dev/null\n").expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("permisos");
+        let cfg = Config::parse(&format!("[cursor]\nbin = {:?}\n", path.to_string_lossy())).expect("config");
+        let mut s = Session::spawn(&cfg, BackendKind::Cursor, "s", "p", &std::env::temp_dir().to_string_lossy(), None).expect("spawn");
+        s.state.busy = true;
+        s.submit("segundo mensaje");
+        assert_eq!(s.queued_messages(), 1);
+        assert!(!s.state.chat.iter().any(|c| matches!(c, ChatItem::User(_))), "aún no se envió");
+        s.state.busy = false;
+        s.drain();
+        assert_eq!(s.queued_messages(), 0);
+        assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::User(t) if t == "segundo mensaje")));
     }
 
     #[test]

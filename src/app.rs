@@ -1,7 +1,6 @@
 //! Aplicación: pestañas de sesiones, selector de proyectos, atajos y ratón.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -22,6 +21,7 @@ use crate::backend::BackendKind;
 use crate::session::{self, Session};
 use crate::settings::{self, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
+use crate::task::{Task, take_ready};
 use crate::ui::picker::{self, ModalView};
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
 use crate::usage::AccountUsage;
@@ -41,6 +41,8 @@ pub enum Modal {
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
+    /// Salir con turnos en marcha.
+    ConfirmQuit,
     /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
     Plans(PlansModal),
     /// Historial de todas las rondas del swarm de la pestaña activa, con su desplazamiento.
@@ -71,9 +73,13 @@ pub struct App {
     /// Texto que la terminal debe copiar por OSC 52 (si no hubo programa de portapapeles); lo emite el bucle principal.
     pub osc52: Option<String>,
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
-    copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
+    copy_task: Option<Task<(String, Result<bool, String>)>>,
+    /// Encabezado del aviso cuando termina la copia en curso.
+    copy_label: &'static str,
     /// Sincronización de `~/.claude` hacia Codex y Cursor en curso (resumen al terminar).
-    sync_rx: Option<Receiver<Option<String>>>,
+    sync_task: Option<Task<Option<String>>>,
+    /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
+    last_saved: Option<SavedSessions>,
     projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
@@ -82,8 +88,10 @@ pub struct App {
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
-    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo: (proyecto, receptor).
-    previous_rx: Option<(usize, Receiver<Vec<PreviousSession>>)>,
+    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo.
+    previous_task: Option<Task<Vec<PreviousSession>>>,
+    /// Proyecto cuya lista de sesiones anteriores se está leyendo.
+    previous_for: Option<usize>,
     ask_hits: Vec<(Rect, usize)>,
     home: Option<String>,
     empty_state: State,
@@ -137,15 +145,18 @@ impl App {
             notice,
             mouse_capture: true,
             osc52: None,
-            copy_rx: None,
-            sync_rx: None,
+            copy_task: None,
+            copy_label: "",
+            sync_task: None,
+            last_saved: None,
             projects,
             usage,
             config_path: crate::config::default_path(),
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
-            previous_rx: None,
+            previous_task: None,
+            previous_for: None,
             ask_hits: Vec::new(),
             home: std::env::var("HOME").ok(),
             empty_state: State::default(),
@@ -172,13 +183,28 @@ impl App {
         }
     }
 
+    /// Sesiones abiertas tal como se guardan.
+    fn saved_sessions(&self) -> SavedSessions {
+        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
+        SavedSessions { active: self.active, sessions }
+    }
+
     /// Guarda las sesiones abiertas para restaurarlas la próxima vez.
     pub fn save(&mut self) {
         let Some(dir) = &self.state_dir else { return };
-        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.claude_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
-        if let Err(e) = (SavedSessions { active: self.active, sessions }).save(dir) {
-            self.notice = Some(e.to_string());
+        let saved = self.saved_sessions();
+        match saved.save(dir) {
+            Ok(()) => self.last_saved = Some(saved),
+            Err(e) => self.notice = Some(e.to_string()),
         }
+    }
+
+    /// Guarda solo si cambió algo desde la última vez (pestañas, ids o la activa), para no perderlo si la app muere.
+    fn autosave(&mut self) {
+        if self.state_dir.is_none() || self.last_saved.as_ref() == Some(&self.saved_sessions()) {
+            return;
+        }
+        self.save();
     }
 
     fn save_projects(&mut self) {
@@ -241,23 +267,15 @@ impl App {
     fn load_previous(&mut self, project: usize) {
         let (Some(p), Some(home)) = (self.projects.projects.get(project), store::claude_home()) else { return };
         let path = p.path.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(store::list_previous(&home, &path, PREVIOUS_LIMIT));
-        });
-        self.previous_rx = Some((project, rx));
+        self.previous_task = Some(Task::spawn(move || store::list_previous(&home, &path, PREVIOUS_LIMIT)));
+        self.previous_for = Some(project);
     }
 
     /// Pasa al selector las sesiones anteriores si ya se leyeron; true si cambió algo.
     fn poll_previous(&mut self) -> bool {
-        let Some((project, rx)) = &self.previous_rx else { return false };
-        let items = match rx.try_recv() {
-            Ok(items) => items,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Vec::new(),
-        };
-        let project = *project;
-        self.previous_rx = None;
+        let Some(result) = take_ready(&mut self.previous_task) else { return false };
+        let items = result.unwrap_or_default();
+        let Some(project) = self.previous_for.take() else { return true };
         if let Some(Modal::Sessions { project: shown, items: slot, .. }) = &mut self.modal
             && *shown == project
         {
@@ -268,7 +286,7 @@ impl App {
 
     /// Copia la última respuesta de la pestaña activa al portapapeles (en otro hilo).
     fn copy_last_answer(&mut self) {
-        if self.copy_rx.is_some() {
+        if self.copy_task.is_some() {
             return;
         }
         let last = self.sessions.get(self.active).and_then(|s| {
@@ -281,31 +299,30 @@ impl App {
             self.notice = Some("todavía no hay ninguna respuesta que copiar".into());
             return;
         };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let copy = text.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(clipboard::copy_with_tool(&copy));
-        });
-        self.copy_rx = Some((text, rx));
+        self.start_copy(text, "última respuesta copiada");
+    }
+
+    /// Copia un texto al portapapeles en otro hilo; `done` encabeza el aviso al terminar.
+    fn start_copy(&mut self, text: String, done: &'static str) {
+        self.copy_task = Some(Task::spawn(move || {
+            let result = clipboard::copy_with_tool(&text);
+            (text, result)
+        }));
+        self.copy_label = done;
     }
 
     /// Recoge el resultado de la copia; si no hubo programa de portapapeles, la deja para OSC 52.
     fn poll_copy(&mut self) -> bool {
-        let Some((text, rx)) = &self.copy_rx else { return false };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("no se pudo copiar".into()),
-        };
+        let Some(result) = take_ready(&mut self.copy_task) else { return false };
+        let (text, result) = result.unwrap_or_else(|()| (String::new(), Err("no se pudo copiar".into())));
         let chars = text.chars().count();
         if matches!(result, Ok(false)) {
-            self.osc52 = Some(text.clone());
+            self.osc52 = Some(text);
         }
         self.notice = Some(match result {
-            Ok(_) => format!("última respuesta copiada ({chars} caracteres)"),
+            Ok(_) => format!("{} ({chars} caracteres)", self.copy_label),
             Err(e) => format!("no se pudo copiar: {e}"),
         });
-        self.copy_rx = None;
         true
     }
 
@@ -329,33 +346,25 @@ impl App {
             }
         }
         self.collect_usage();
+        self.autosave();
         changed
     }
 
     /// Lanza en segundo plano la sincronización de `~/.claude` hacia Codex y Cursor si `[sync] on_start`.
     pub fn start_sync(&mut self) {
         if self.cfg.sync.on_start {
-            self.sync_rx = Some(crate::sync::spawn_background(self.cfg.sync.clone()));
+            self.sync_task = Some(Task::from_receiver(crate::sync::spawn_background(self.cfg.sync.clone())));
         }
     }
 
     /// Muestra el resumen de la sincronización cuando termina.
     fn poll_sync(&mut self) -> bool {
-        let Some(rx) = &self.sync_rx else { return false };
-        match rx.try_recv() {
-            Ok(text) => {
-                self.sync_rx = None;
-                let changed = text.is_some();
-                if changed {
-                    self.notice = text;
-                }
-                changed
+        match take_ready(&mut self.sync_task) {
+            Some(Ok(Some(text))) => {
+                self.notice = Some(text);
+                true
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.sync_rx = None;
-                false
-            }
+            _ => false,
         }
     }
 
@@ -445,7 +454,11 @@ impl App {
         }
         let cmd = self.keys.cmd(&key);
         if cmd == Some(Cmd::Quit) {
-            self.quit = true;
+            match self.modal {
+                Some(Modal::ConfirmQuit) => self.quit = true,
+                _ if self.any_busy() => self.modal = Some(Modal::ConfirmQuit),
+                _ => self.quit = true,
+            }
             return true;
         }
         // CONFIG se abre también desde otras ventanas (p. ej. el selector de proyectos al arrancar).
@@ -456,6 +469,9 @@ impl App {
         if self.modal.is_some() {
             self.modal_key(key);
             return true;
+        }
+        if self.dialog_open() && self.passes_dialog(cmd, &key) {
+            return self.navigate(cmd, &key);
         }
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
@@ -515,6 +531,44 @@ impl App {
             Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
             Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => self.editor_key(key),
+        }
+        true
+    }
+
+    /// La pestaña activa muestra un diálogo de permiso o pregunta.
+    fn dialog_open(&self) -> bool {
+        self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some() || s.state.pending_ask.is_some())
+    }
+
+    /// Atajos de navegación que siguen funcionando con un diálogo abierto, para decidir con contexto.
+    ///
+    /// Re Pág/Av Pág desplazan el chat salvo en la aprobación de un plan, donde desplazan el plan.
+    fn passes_dialog(&self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
+        let plan = self.sessions.get(self.active).and_then(|s| s.state.pending.as_ref()).is_some_and(|r| r.is_plan());
+        match cmd {
+            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings) => true,
+            Some(Cmd::ChatUp | Cmd::ChatDown) => !plan,
+            _ => self.keys.goto_tab(key).is_some(),
+        }
+    }
+
+    /// Ejecuta un atajo de navegación; true siempre (hay que redibujar).
+    fn navigate(&mut self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
+        if let Some(tab) = self.keys.goto_tab(key) {
+            self.switch(tab);
+            return true;
+        }
+        match cmd {
+            Some(Cmd::PrevTab) => self.cycle(-1),
+            Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
+            Some(Cmd::PanelUp) => self.scroll_panel(PAGE_STEP as isize),
+            Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
+            Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
+            Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
+            Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
+            Some(Cmd::Settings) => self.open_settings(),
+            _ => {}
         }
         true
     }
@@ -694,7 +748,9 @@ impl App {
         s.refresh_popup();
         let Some(text) = submitted else { return };
         if s.exited {
-            s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
+            let restart = self.keys.label(Cmd::Restart);
+            s.state.chat.push(crate::model::ChatItem::Note(format!("la sesión terminó: {restart} la reinicia · el texto sigue en la entrada")));
+            s.editor.set_text(&text);
         } else {
             s.ui.chat_scroll = 0;
             s.submit(&text);
@@ -814,6 +870,7 @@ impl App {
             Modal::Rename { index, editor } => self.rename_key(key, index, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
+            Modal::ConfirmQuit => self.confirm_quit_key(key),
             Modal::Plans(plans) => self.plans_key(key, plans),
             Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
             Modal::Settings(m) => self.settings_key(key, m),
@@ -1087,6 +1144,17 @@ impl App {
         }
     }
 
+    fn confirm_quit_key(&mut self, key: KeyEvent) -> Option<Modal> {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Enter => {
+                self.quit = true;
+                None
+            }
+            KeyCode::Char('n') | KeyCode::Esc => None,
+            _ => Some(Modal::ConfirmQuit),
+        }
+    }
+
     fn modal_view(&self) -> Option<ModalView> {
         let now = store::now_secs();
         if matches!(&self.modal, Some(Modal::Plans(m)) if m.viewing.is_some()) {
@@ -1138,11 +1206,20 @@ impl App {
                     input_label: "buscar: ".into(),
                     input: Some((query.clone(), query.chars().count())),
                     hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
-                    message: self.previous_rx.as_ref().is_some_and(|(p, _)| p == project).then(|| "cargando sesiones anteriores…".to_string()),
+                    message: (self.previous_task.is_some() && self.previous_for == Some(*project)).then(|| "cargando sesiones anteriores…".to_string()),
                     ..ModalView::default()
                 }
             }
             Modal::ConfirmClose => ModalView { title: "CERRAR SESIÓN".into(), message: Some("La sesión está trabajando. ¿Cerrarla igualmente?".into()), hint: "y sí · n no".into(), ..ModalView::default() },
+            Modal::ConfirmQuit => {
+                let busy = self.sessions.iter().filter(|s| s.is_busy()).map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+                ModalView {
+                    title: "SALIR".into(),
+                    message: Some(format!("Hay turnos en marcha ({busy}): se cortan al salir. Las conversaciones quedan guardadas y se retoman al volver.")),
+                    hint: format!("y o {} sale · n/Esc sigue", self.keys.label(Cmd::Quit)),
+                    ..ModalView::default()
+                }
+            }
             Modal::Plans(m) => ModalView {
                 title: format!("PLANES GUARDADOS · {}", m.items.len()),
                 rows: m.matches().into_iter().map(|i| format!("{}  ·  {}", m.items[i].title, ago(now, m.items[i].modified))).collect(),
@@ -1470,6 +1547,67 @@ mod tests {
     }
 
     #[test]
+    fn con_un_permiso_abierto_se_puede_cambiar_de_pestana_y_leer_el_chat() {
+        let proj = temp("permiso-navega");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.open_project(0, None);
+        app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        press(&mut app, KeyCode::PageUp);
+        assert!(app.sessions[1].ui.chat_scroll > 0, "Re Pág desplaza el chat");
+        press(&mut app, KeyCode::F(5));
+        assert_eq!(app.active, 0, "F5 cambia de pestaña");
+        assert!(app.sessions[1].state.pending.is_some(), "el permiso sigue esperando");
+        app.sessions[0].state.pending = Some(request("ExitPlanMode", serde_json::json!({"plan": "x"})));
+        press(&mut app, KeyCode::PageDown);
+        assert!(app.sessions[0].ui.perm_scroll > 0, "en un plan, Av Pág desplaza el plan");
+    }
+
+    #[test]
+    fn salir_con_un_turno_en_marcha_pide_confirmacion() {
+        let proj = temp("salir-ocupado");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.busy = true;
+        press(&mut app, KeyCode::F(10));
+        assert!(!app.quit && matches!(app.modal, Some(Modal::ConfirmQuit)));
+        assert!(screen(&mut app, 120, 30).contains("turnos en marcha"));
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.quit && app.modal.is_none(), "Esc sigue");
+        press(&mut app, KeyCode::F(10));
+        press(&mut app, KeyCode::F(10));
+        assert!(app.quit, "F10 dos veces sale");
+    }
+
+    #[test]
+    fn las_sesiones_se_guardan_solas_al_cambiar() {
+        let state = temp("autosave");
+        let proj = temp("autosave-proj");
+        let mut app = app_with_cat(Some(state.clone()));
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.tick(false);
+        assert_eq!(SavedSessions::load(&state).expect("guardado").sessions.len(), 1, "sin salir de la app");
+        app.sessions[0].state.session_id = "abc".into();
+        app.tick(false);
+        assert_eq!(SavedSessions::load(&state).expect("guardado").sessions[0].session_id.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn si_la_sesion_termino_el_texto_no_se_pierde() {
+        let proj = temp("texto-terminada");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].exited = true;
+        type_text(&mut app, "no me pierdas");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.sessions[0].editor.text(), "no me pierdas");
+    }
+
+    #[test]
     fn el_pie_muestra_los_atajos_configurados() {
         let mut cfg = Config::default();
         cfg.keys.new_session = "ctrl+b".into();
@@ -1560,7 +1698,8 @@ mod tests {
     fn las_sesiones_anteriores_llegan_sin_bloquear_el_selector() {
         let mut app = app_with_cat(None);
         let (tx, rx) = std::sync::mpsc::channel();
-        app.previous_rx = Some((0, rx));
+        app.previous_task = Some(Task::from_receiver(rx));
+        app.previous_for = Some(0);
         app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
         assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
         assert!(!app.tick(false), "sin resultados todavía no cambia nada");

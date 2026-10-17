@@ -234,14 +234,27 @@ impl Lock {
     fn acquire(dir: &Path) -> Result<Lock, String> {
         fs::create_dir_all(dir).map_err(|e| format!("crear {}: {e}", dir.display()))?;
         let path = dir.join("sync.lock");
-        let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-        if age.is_some_and(|a| a.as_secs() > STALE_LOCK_SECS) {
+        if Self::is_stale(&path) {
             let _ = fs::remove_file(&path);
         }
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => Ok(Lock(path)),
+            Ok(mut file) => {
+                use std::io::Write;
+                let _ = write!(file, "{}", std::process::id());
+                Ok(Lock(path))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err("otra sincronización está en curso".into()),
             Err(e) => Err(format!("lock {}: {e}", path.display())),
+        }
+    }
+
+    /// Un lock está abandonado si el proceso que lo tomó ya no existe o, sin PID legible, si es muy viejo.
+    fn is_stale(path: &Path) -> bool {
+        let Ok(meta) = fs::metadata(path) else { return false };
+        let pid = fs::read_to_string(path).ok().and_then(|s| s.trim().parse::<u32>().ok());
+        match pid {
+            Some(pid) => !Path::new(&format!("/proc/{pid}")).exists(),
+            None => meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > STALE_LOCK_SECS),
         }
     }
 }
@@ -454,5 +467,15 @@ mod tests {
         assert!(Lock::acquire(&p.home).is_err());
         drop(first);
         assert!(Lock::acquire(&p.home).is_ok());
+    }
+
+    #[test]
+    fn el_lock_de_un_proceso_muerto_se_descarta() {
+        let p = home("lock-muerto");
+        std::fs::write(p.home.join("sync.lock"), "999999999").expect("lock viejo");
+        assert!(Lock::acquire(&p.home).is_ok(), "ese PID no existe");
+        let p = home("lock-vivo");
+        std::fs::write(p.home.join("sync.lock"), "1").expect("lock de init");
+        assert!(Lock::acquire(&p.home).is_err(), "el PID 1 siempre vive");
     }
 }
