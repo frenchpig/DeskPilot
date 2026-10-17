@@ -130,7 +130,11 @@ pub fn header(c: &Ctx) -> BoxSpec {
     }
     let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?" } else { "🚀 ship it" };
     let mode = if s.permission_mode.is_empty() { "…" } else { &s.permission_mode };
-    let (mode_row, mut hits) = button_line(lines.len(), &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode)]);
+    let model = if s.model.is_empty() { "…" } else { s.model.strip_prefix("claude-").unwrap_or(&s.model) };
+    let (mode_row, mut hits) = button_line(
+        lines.len(),
+        &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("◆ {model}"), fg(t.magenta), Action::CycleModel)],
+    );
     lines.push(mode_row);
     let (button_row, action_hits) = button_line(
         lines.len(),

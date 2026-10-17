@@ -52,17 +52,20 @@ fn host_config(cfg: &Config, cwd: &str, resume: Option<String>) -> HostConfig {
     }
 }
 
-/// Modo que sigue a `current` en `cycle` (el primero si `current` no está en la lista).
+/// Valor que sigue a `current` en `cycle` (el primero si `current` no está en la lista).
 ///
-/// @param cycle modos configurados, en orden.
-/// @param current modo vigente.
-/// @returns el siguiente modo, o `None` si la lista está vacía o solo contiene el vigente.
-fn next_mode(cycle: &[String], current: &str) -> Option<String> {
-    let next = match cycle.iter().position(|m| m == current) {
+/// Un valor de la lista también coincide si está contenido en `current`: el alias `sonnet` coincide con `claude-sonnet-5-5`.
+///
+/// @param cycle valores configurados, en orden.
+/// @param current valor vigente.
+/// @returns el siguiente, o `None` si la lista está vacía o solo contiene el vigente.
+fn next_in(cycle: &[String], current: &str) -> Option<String> {
+    let is_current = |m: &String| !current.is_empty() && (m == current || current.contains(m.as_str()));
+    let next = match cycle.iter().position(is_current) {
         Some(i) => cycle.get((i + 1) % cycle.len()),
         None => cycle.first(),
     }?;
-    (next != current).then(|| next.clone())
+    (!is_current(next)).then(|| next.clone())
 }
 
 impl Session {
@@ -208,11 +211,26 @@ impl Session {
     ///
     /// @param cycle modos por los que se rota, en orden.
     pub fn cycle_permission_mode(&mut self, cycle: &[String]) {
-        let Some(mode) = next_mode(cycle, &self.state.permission_mode) else { return };
+        let Some(mode) = next_in(cycle, &self.state.permission_mode) else { return };
         let Some(host) = self.host.as_mut() else { return };
         match host.set_permission_mode(&mode) {
             Ok(()) => self.state.chat.push(ChatItem::Note(format!("modo → {mode}"))),
             Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modo: {e}"))),
+        }
+    }
+
+    /// Pasa al siguiente modelo de la lista; se aplica desde el próximo turno.
+    ///
+    /// @param cycle alias o ids de modelo, en orden.
+    pub fn cycle_model(&mut self, cycle: &[String]) {
+        let Some(model) = next_in(cycle, &self.state.model) else { return };
+        let Some(host) = self.host.as_mut() else { return };
+        match host.set_model(&model) {
+            Ok(()) => {
+                self.state.chat.push(ChatItem::Note(format!("modelo → {model}")));
+                self.state.model = model;
+            }
+            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modelo: {e}"))),
         }
     }
 
@@ -270,12 +288,20 @@ mod tests {
     #[test]
     fn rota_los_modos_en_orden() {
         let cycle: Vec<String> = ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec();
-        assert_eq!(next_mode(&cycle, "default").as_deref(), Some("acceptEdits"));
-        assert_eq!(next_mode(&cycle, "auto").as_deref(), Some("default"));
-        assert_eq!(next_mode(&cycle, "bypassPermissions").as_deref(), Some("default"), "un modo fuera de la lista vuelve al primero");
-        assert_eq!(next_mode(&cycle, "").as_deref(), Some("default"));
-        assert_eq!(next_mode(&[], "default"), None);
-        assert_eq!(next_mode(&["auto".to_string()], "auto"), None);
+        assert_eq!(next_in(&cycle, "default").as_deref(), Some("acceptEdits"));
+        assert_eq!(next_in(&cycle, "auto").as_deref(), Some("default"));
+        assert_eq!(next_in(&cycle, "bypassPermissions").as_deref(), Some("default"), "un modo fuera de la lista vuelve al primero");
+        assert_eq!(next_in(&cycle, "").as_deref(), Some("default"));
+        assert_eq!(next_in(&[], "default"), None);
+        assert_eq!(next_in(&["auto".to_string()], "auto"), None);
+    }
+
+    #[test]
+    fn rota_modelos_reconociendo_el_alias_en_el_id() {
+        let cycle: Vec<String> = ["opus", "sonnet", "haiku"].map(String::from).to_vec();
+        assert_eq!(next_in(&cycle, "claude-sonnet-5-5").as_deref(), Some("haiku"));
+        assert_eq!(next_in(&cycle, "claude-haiku-5-5").as_deref(), Some("opus"));
+        assert_eq!(next_in(&cycle, "otro-modelo").as_deref(), Some("opus"));
     }
 
     /// Lanza `claude` falso que escribe en stderr y termina con error.

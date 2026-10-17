@@ -5,6 +5,7 @@ bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
 permission_mode = "default" # modo al arrancar: default | acceptEdits | auto | plan | dontAsk | bypassPermissions
 mode_cycle = ["default", "acceptEdits", "plan", "auto"] # modos por los que rota Shift+Tab (o el botón «modo»)
+model_cycle = ["opus", "sonnet", "haiku"] # modelos por los que rota F7 (o el botón «◆»)
 plan_approve_mode = "auto"  # modo al aprobar un plan con y/Enter (e = acceptEdits, m = default)
 extra_args = []             # p. ej. ["--add-dir", "/ruta"]
 plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno (así no corre el panel v1.0)
@@ -39,6 +40,7 @@ perm_allow = "alt+y"
 perm_deny = "alt+d"
 perm_mode = "shift+tab"     # siguiente modo de permisos
 restart = "f4"              # relanza claude si terminó
+model = "f7"                # siguiente modelo
 chat_up = "pageup"
 chat_down = "pagedown"
 panel_up = "alt+pageup"

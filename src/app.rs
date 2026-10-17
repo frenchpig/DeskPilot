@@ -226,6 +226,7 @@ impl App {
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
             Action::CycleMode => s.cycle_permission_mode(&self.cfg.claude.mode_cycle),
+            Action::CycleModel => s.cycle_model(&self.cfg.claude.model_cycle),
             Action::Compact => s.compact(),
             Action::Ship => {
                 if s.state.press_ship(Instant::now()) {
@@ -288,6 +289,7 @@ impl App {
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
             Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
             Some(Cmd::Restart) => self.restart_active(),
+            Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),

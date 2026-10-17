@@ -39,6 +39,8 @@ pub struct HostConfig {
 pub struct Host {
     child: Child,
     stdin: ChildStdin,
+    /// Contador para los ids de nuestras `control_request`.
+    next_id: u64,
 }
 
 /// Argumentos fijos del modo bidireccional más los configurables.
@@ -106,7 +108,7 @@ impl Host {
             let _ = err_reader.join();
             let _ = tx.send(HostMsg::Exited);
         });
-        Ok((Host { child, stdin }, rx))
+        Ok((Host { child, stdin, next_id: 0 }, rx))
     }
 
     fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
@@ -119,16 +121,32 @@ impl Host {
         self.send(json!({ "type": "user", "message": { "role": "user", "content": text } }))
     }
 
+    /// Envía una petición de control con un id único; Claude responde con `control_response` (éxito o error).
+    ///
+    /// @param request objeto `{subtype, ...}`.
+    fn control(&mut self, request: serde_json::Value) -> std::io::Result<()> {
+        self.next_id += 1;
+        let request_id = format!("atc-{}", self.next_id);
+        self.send(json!({ "type": "control_request", "request_id": request_id, "request": request }))
+    }
+
     /// Interrumpe el turno en curso; la sesión sigue viva.
     pub fn interrupt(&mut self) -> std::io::Result<()> {
-        self.send(json!({ "type": "control_request", "request_id": "interrupt", "request": { "subtype": "interrupt" } }))
+        self.control(json!({ "subtype": "interrupt" }))
     }
 
     /// Cambia el modo de permisos de la sesión sin reiniciarla.
     ///
     /// @param mode modo de Claude (`default`, `acceptEdits`, `plan`, `auto`…); si no es válido, Claude responde con error.
     pub fn set_permission_mode(&mut self, mode: &str) -> std::io::Result<()> {
-        self.send(json!({ "type": "control_request", "request_id": format!("mode-{mode}"), "request": { "subtype": "set_permission_mode", "mode": mode } }))
+        self.control(json!({ "subtype": "set_permission_mode", "mode": mode }))
+    }
+
+    /// Cambia el modelo de la sesión sin reiniciarla.
+    ///
+    /// @param model alias (`opus`, `sonnet`, `haiku`) o id completo.
+    pub fn set_model(&mut self, model: &str) -> std::io::Result<()> {
+        self.control(json!({ "subtype": "set_model", "model": model }))
     }
 
     /// Responde una petición de control con una respuesta ya armada (permiso o pregunta).

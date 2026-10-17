@@ -15,6 +15,8 @@ pub struct ClaudeCfg {
     pub permission_mode: String,
     /// Modos por los que rota el atajo `keys.perm_mode`, en orden.
     pub mode_cycle: Vec<String>,
+    /// Modelos por los que rota el atajo `keys.model`, en orden.
+    pub model_cycle: Vec<String>,
     /// Modo al que pasa la sesión al aprobar un plan con `y`/Enter.
     pub plan_approve_mode: String,
     pub extra_args: Vec<String>,
@@ -79,6 +81,8 @@ pub struct KeysCfg {
     pub perm_mode: String,
     /// Relanza `claude` en una pestaña cuyo proceso terminó (retoma la conversación).
     pub restart: String,
+    /// Pasa al siguiente modelo de `claude.model_cycle`.
+    pub model: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -102,6 +106,7 @@ impl Default for KeysCfg {
             perm_deny: s("alt+d"),
             perm_mode: s("shift+tab"),
             restart: s("f4"),
+            model: s("f7"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),
@@ -128,6 +133,7 @@ impl Default for ClaudeCfg {
             model: String::new(),
             permission_mode: "default".into(),
             mode_cycle: ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec(),
+            model_cycle: ["opus", "sonnet", "haiku"].map(String::from).to_vec(),
             plan_approve_mode: "auto".into(),
             extra_args: Vec::new(),
             plugin_dirs: Vec::new(),
