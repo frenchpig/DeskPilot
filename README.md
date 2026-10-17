@@ -46,7 +46,7 @@ Los hijos `claude` arrancan sin el mod v1.0 (se fija `CLAUDE_CODE_PLUGIN_DIRS` c
 ## Diferencias y límites
 
 - **Fases del PLAN:** `TodoWrite` no existe en modo headless; la app pide al modelo (con `--append-system-prompt`) que publique su plan en un bloque ` ```plan ` (`- [ ]`, `- [~]`, `- [x]`). Si el modelo no lo hace, la caja PLAN no aparece. Desactivable con `claude.plan_prompt = false`.
-- Al retomar una sesión, el chat empieza vacío (Claude conserva el contexto, pero no reenvía el historial para dibujarlo).
+- Al retomar una sesión, el chat se reconstruye desde el transcript de `~/.claude/projects` (mensajes, herramientas y el último PLAN; hasta 500 elementos, en segundo plano). Los subagentes, el costo y las cajas de actividad del pasado no se recuperan.
 - Las sesiones que ya tengas abiertas en otras terminales no se pueden controlar ni listar: cada una es otro proceso.
 - Los comandos `/` de plugins y los mods de Claude no dibujan aquí; solo funciona lo que ejecuta `claude -p` (`/compact`, `/clear`, `/context` y `/cost` sí; `/clear` también limpia el chat y el panel).
 - `ship it` envía ese texto como mensaje; que se active la skill depende de tu configuración de Claude.

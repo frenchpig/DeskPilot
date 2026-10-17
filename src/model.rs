@@ -8,7 +8,7 @@ use crate::event::{Event, ToolUse};
 use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
 use crate::robots::Pose;
 
-const MAX_CHAT: usize = 500;
+pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
 const LABEL_MAX: usize = 60;
@@ -542,6 +542,25 @@ impl State {
         self.streaming.clear();
     }
 
+    /// Antepone el historial de una sesión retomada al chat actual y recupera su último plan.
+    ///
+    /// @param history chat reconstruido desde el transcript.
+    pub fn restore(&mut self, history: crate::history::History) {
+        if history.chat.is_empty() && history.last_plan.is_none() {
+            return;
+        }
+        let mut chat = history.chat;
+        chat.push(ChatItem::Note("── historial retomado ──".into()));
+        chat.append(&mut self.chat);
+        self.chat = chat;
+        if self.plan.is_empty()
+            && let Some(plan) = history.last_plan.as_deref().and_then(parse_plan)
+        {
+            self.sync_phases(plan);
+        }
+        self.trim();
+    }
+
     /// Muestra el permiso o lo encola si ya hay otro esperando.
     fn push_permission(&mut self, req: PermissionRequest) {
         if self.pending.is_some() {
@@ -781,6 +800,18 @@ mod tests {
         assert!(s.plan.is_empty() && s.session_id.is_empty() && s.asked.is_empty());
         assert_eq!((s.cwd.as_str(), s.permission_mode.as_str()), ("/proyecto", "auto"));
         assert_eq!(s.chat.len(), 1, "solo queda el aviso");
+    }
+
+    #[test]
+    fn el_historial_va_antes_del_chat_y_recupera_el_plan() {
+        let mut s = State::default();
+        s.chat.push(ChatItem::Note("nuevo".into()));
+        let history = crate::history::History { chat: vec![ChatItem::User("antes".into())], last_plan: Some("```plan\n- [x] A\n- [~] B\n```".into()) };
+        s.restore(history);
+        assert_eq!(s.chat.first(), Some(&ChatItem::User("antes".into())));
+        assert_eq!(s.chat.last(), Some(&ChatItem::Note("nuevo".into())));
+        assert_eq!(s.plan.len(), 2);
+        assert_eq!(s.phases[1].status, PlanStatus::InProgress);
     }
 
     #[test]

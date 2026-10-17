@@ -3,6 +3,7 @@ mod ask;
 mod config;
 mod event;
 mod fuzzy;
+mod history;
 mod host;
 mod input;
 mod insights;

@@ -9,7 +9,8 @@ use crate::config::Config;
 use crate::event::{Event, parse_line};
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::input::Editor;
-use crate::model::{ChatItem, PermissionReply, State};
+use crate::history::{self, History};
+use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State};
 use crate::store;
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
@@ -36,6 +37,17 @@ pub struct Session {
     claude_home: Option<PathBuf>,
     /// Últimas líneas de stderr del hijo, para explicar una salida inesperada.
     stderr_tail: VecDeque<String>,
+    /// Historial de la sesión retomada, que se lee en otro hilo.
+    history_rx: Option<Receiver<History>>,
+}
+
+/// Lee el transcript en otro hilo para no bloquear la interfaz.
+fn load_history_async(path: PathBuf) -> Receiver<History> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(history::load(&path, MAX_CHAT));
+    });
+    rx
 }
 
 /// Argumentos de lanzamiento de una sesión.
@@ -78,6 +90,11 @@ impl Session {
     /// @param resume id de la sesión a retomar, si hay.
     /// @returns la sesión, o el motivo legible si `claude` no arranca.
     pub fn spawn(cfg: &Config, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
+        let claude_home = store::claude_home();
+        let history_rx = match (&resume, &claude_home) {
+            (Some(id), Some(home)) => Some(load_history_async(history::transcript_path(home, cwd, id))),
+            _ => None,
+        };
         let (host, rx) = Host::spawn(&host_config(cfg, cwd, resume)).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
         let state = State::new(cwd);
         Ok(Session {
@@ -93,9 +110,27 @@ impl Session {
             rx: Some(rx),
             watcher: None,
             last_poll: Instant::now(),
-            claude_home: store::claude_home(),
+            claude_home,
             stderr_tail: VecDeque::new(),
+            history_rx,
         })
+    }
+
+    /// Antepone el historial de la sesión retomada en cuanto termina de leerse.
+    fn poll_history(&mut self) -> bool {
+        let Some(rx) = &self.history_rx else { return false };
+        match rx.try_recv() {
+            Ok(history) => {
+                self.state.restore(history);
+                self.history_rx = None;
+                true
+            }
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.history_rx = None;
+                false
+            }
+        }
     }
 
     /// Aplica los mensajes pendientes del hijo y vigila los workflows. Devuelve si cambió algo.
@@ -129,7 +164,7 @@ impl Session {
                 }
             }
         }
-        changed | self.poll_workflows()
+        changed | self.poll_history() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
