@@ -13,6 +13,12 @@ pub struct ClaudeCfg {
     pub bin: String,
     pub model: String,
     pub permission_mode: String,
+    /// Modos por los que rota el atajo `keys.perm_mode`, en orden.
+    pub mode_cycle: Vec<String>,
+    /// Modelos por los que rota el atajo `keys.model`, en orden.
+    pub model_cycle: Vec<String>,
+    /// Modo al que pasa la sesión al aprobar un plan con `y`/Enter.
+    pub plan_approve_mode: String,
     pub extra_args: Vec<String>,
     /// Plugins/mods que cargan los `claude` hijos (rutas). Vacío = ninguno; así no corre el panel v1.0.
     pub plugin_dirs: Vec<String>,
@@ -71,6 +77,22 @@ pub struct KeysCfg {
     pub interrupt: String,
     pub perm_allow: String,
     pub perm_deny: String,
+    /// Pasa al siguiente modo de permisos de `claude.mode_cycle`.
+    pub perm_mode: String,
+    /// Relanza `claude` en una pestaña cuyo proceso terminó (retoma la conversación).
+    pub restart: String,
+    /// Pasa al siguiente modelo de `claude.model_cycle`.
+    pub model: String,
+    /// Abre los planes guardados (`~/.claude/plans`).
+    pub plans: String,
+    /// Adjunta la imagen del portapapeles (captura o archivo copiado).
+    pub paste_image: String,
+    /// Copia la última respuesta al portapapeles.
+    pub copy_last: String,
+    /// Abre y cierra la búsqueda en el chat.
+    pub search: String,
+    /// Suelta el ratón para seleccionar y copiar texto con la terminal (y lo recupera).
+    pub select_mode: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -92,6 +114,14 @@ impl Default for KeysCfg {
             interrupt: s("ctrl+c"),
             perm_allow: s("alt+y"),
             perm_deny: s("alt+d"),
+            perm_mode: s("shift+tab"),
+            restart: s("f4"),
+            model: s("f7"),
+            plans: s("f8"),
+            paste_image: s("alt+v"),
+            copy_last: s("alt+c"),
+            search: s("ctrl+f"),
+            select_mode: s("f9"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),
@@ -117,6 +147,9 @@ impl Default for ClaudeCfg {
             bin: "claude".into(),
             model: String::new(),
             permission_mode: "default".into(),
+            mode_cycle: ["default", "acceptEdits", "plan", "auto"].map(String::from).to_vec(),
+            model_cycle: ["opus", "sonnet", "haiku"].map(String::from).to_vec(),
+            plan_approve_mode: "auto".into(),
             extra_args: Vec::new(),
             plugin_dirs: Vec::new(),
             plan_prompt: true,

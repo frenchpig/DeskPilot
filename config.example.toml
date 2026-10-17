@@ -3,7 +3,10 @@
 [claude]
 bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
-permission_mode = "default" # default | manual | acceptEdits | auto | dontAsk | plan | bypassPermissions
+permission_mode = "default" # modo al arrancar: default | acceptEdits | auto | plan | dontAsk | bypassPermissions
+mode_cycle = ["default", "acceptEdits", "plan", "auto"] # modos por los que rota Shift+Tab (o el botón «modo»)
+model_cycle = ["opus", "sonnet", "haiku"] # modelos por los que rota F7 (o el botón «◆»)
+plan_approve_mode = "auto"  # modo al aprobar un plan con y/Enter (e = acceptEdits, m = default)
 extra_args = []             # p. ej. ["--add-dir", "/ruta"]
 plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno (así no corre el panel v1.0)
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan
@@ -35,6 +38,14 @@ quit = "f10"
 interrupt = "ctrl+c"
 perm_allow = "alt+y"
 perm_deny = "alt+d"
+perm_mode = "shift+tab"     # siguiente modo de permisos
+restart = "f4"              # relanza claude si terminó
+model = "f7"                # siguiente modelo
+plans = "f8"                # planes guardados
+paste_image = "alt+v"       # adjunta la imagen del portapapeles
+copy_last = "alt+c"         # copia la última respuesta
+search = "ctrl+f"           # busca en el chat
+select_mode = "f9"          # suelta el ratón para seleccionar texto con la terminal
 chat_up = "pageup"
 chat_down = "pagedown"
 panel_up = "alt+pageup"

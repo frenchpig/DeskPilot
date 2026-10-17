@@ -29,6 +29,13 @@ impl Usage {
     }
 }
 
+/// Un comando `/` (skill, comando de plugin o integrado).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: String,
+}
+
 /// Evento normalizado. `parent` es `Some(tool_use_id)` si lo emite un subagente.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -42,7 +49,17 @@ pub enum Event {
     TaskProgress { task_id: String, tokens: u64, tool_uses: u64, last_tool: String },
     TaskDone { task_id: String, status: String, summary: String },
     Status(String),
-    Permission { request_id: String, tool: String, input: Value },
+    /// Comandos `/` disponibles en la sesión (respuesta a `initialize`, o solo nombres con el `init`).
+    SlashCommands(Vec<SlashCommand>),
+    /// Modo de permisos vigente (llega en `system/status` tras `set_permission_mode`).
+    PermissionMode(String),
+    /// Una petición de control nuestra que Claude aceptó.
+    ControlOk { request_id: String },
+    /// Una petición de control nuestra que Claude rechazó.
+    ControlError { request_id: String, message: String },
+    /// `/clear`: Claude empezó una conversación nueva (luego llega otro `init`).
+    Reset,
+    Permission { request_id: String, tool: String, input: Value, suggestions: Vec<Value>, description: String },
     /// Pregunta del modelo con la herramienta AskUserQuestion.
     Ask { request_id: String, input: Value },
     TurnResult { cost_usd: f64, is_error: bool, stop_reason: String, duration_ms: u64, context_window: u64, usage: Usage },
@@ -132,8 +149,20 @@ fn user(v: &Value) -> Vec<Event> {
 /// Eventos `system/*`: init, estado y tareas de subagentes.
 fn system(v: &Value) -> Vec<Event> {
     match v["subtype"].as_str() {
-        Some("init") => vec![Event::Init { session_id: text(v, "session_id"), model: text(v, "model"), permission_mode: text(v, "permissionMode") }],
-        Some("status") => vec![Event::Status(text(v, "status"))],
+        Some("init") => {
+            let commands = v["slash_commands"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).map(|name| SlashCommand { name: name.to_string(), description: String::new() }).collect())
+                .unwrap_or_default();
+            vec![Event::Init { session_id: text(v, "session_id"), model: text(v, "model"), permission_mode: text(v, "permissionMode") }, Event::SlashCommands(commands)]
+        }
+        Some("status") => {
+            let mut events = vec![Event::Status(text(v, "status"))];
+            if let Some(mode) = v["permissionMode"].as_str() {
+                events.push(Event::PermissionMode(mode.to_string()));
+            }
+            events
+        }
         Some("task_started") => vec![Event::TaskStarted {
             task_id: text(v, "task_id"),
             tool_use_id: text(v, "tool_use_id"),
@@ -183,7 +212,25 @@ fn control(v: &Value) -> Vec<Event> {
     if tool == "AskUserQuestion" {
         return vec![Event::Ask { request_id, input }];
     }
-    vec![Event::Permission { request_id, tool, input }]
+    let suggestions = req["permission_suggestions"].as_array().cloned().unwrap_or_default();
+    vec![Event::Permission { request_id, tool, input, suggestions, description: text(req, "description") }]
+}
+
+/// Respuesta correcta a una petición nuestra; la de `initialize` trae además los comandos y el modo vigente.
+fn control_ok(v: &Value) -> Vec<Event> {
+    let mut events = vec![Event::ControlOk { request_id: text(&v["response"], "request_id") }];
+    let response = &v["response"]["response"];
+    if let Some(commands) = response["commands"].as_array() {
+        let list = commands
+            .iter()
+            .filter_map(|c| Some(SlashCommand { name: c["name"].as_str()?.to_string(), description: text(c, "description") }))
+            .collect();
+        events.push(Event::SlashCommands(list));
+    }
+    if let Some(mode) = response["current_permission_mode"].as_str() {
+        events.push(Event::PermissionMode(mode.to_string()));
+    }
+    events
 }
 
 /// Convierte una línea NDJSON en cero o más eventos; una línea inválida da `[]`.
@@ -199,6 +246,11 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("stream_event") => stream(&v),
         Some("result") => result(&v),
         Some("control_request") => control(&v),
+        Some("conversation_reset") => vec![Event::Reset],
+        Some("control_response") if v["response"]["subtype"] == "error" => {
+            vec![Event::ControlError { request_id: text(&v["response"], "request_id"), message: text(&v["response"], "error") }]
+        }
+        Some("control_response") => control_ok(&v),
         _ => Vec::new(),
     }
 }
@@ -254,5 +306,27 @@ mod tests {
     fn el_razonamiento_no_llega_como_texto() {
         let thinking = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secreto"}}}"#;
         assert!(parse_line(thinking).is_empty());
+    }
+
+    #[test]
+    fn status_con_modo_y_errores_de_control() {
+        let status = r#"{"type":"system","subtype":"status","status":null,"permissionMode":"plan"}"#;
+        assert_eq!(parse_line(status), vec![Event::Status(String::new()), Event::PermissionMode("plan".into())]);
+        assert_eq!(parse_line(r#"{"type":"system","subtype":"status","status":"compacting"}"#), vec![Event::Status("compacting".into())]);
+        let err = r#"{"type":"control_response","response":{"subtype":"error","request_id":"m4","error":"modo inválido"}}"#;
+        assert_eq!(parse_line(err), vec![Event::ControlError { request_id: "m4".into(), message: "modo inválido".into() }]);
+        assert_eq!(parse_line(r#"{"type":"conversation_reset"}"#), vec![Event::Reset]);
+        let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["compact",3]}"#);
+        assert_eq!(init.get(1), Some(&Event::SlashCommands(vec![SlashCommand { name: "compact".into(), description: String::new() }])));
+        let ready = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"i","response":{"commands":[{"name":"commit","description":"Commitea"},{"x":1}],"current_permission_mode":"auto"}}}"#);
+        assert_eq!(
+            ready,
+            vec![
+                Event::ControlOk { request_id: "i".into() },
+                Event::SlashCommands(vec![SlashCommand { name: "commit".into(), description: "Commitea".into() }]),
+                Event::PermissionMode("auto".into())
+            ]
+        );
+        assert_eq!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#), vec![Event::ControlOk { request_id: "m1".into() }]);
     }
 }

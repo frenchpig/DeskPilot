@@ -72,7 +72,6 @@ impl Editor {
     }
 
     /// Indica si el editor no contiene ningún carácter.
-    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.lines.len() == 1 && self.lines[0].is_empty()
     }
@@ -98,6 +97,31 @@ impl Editor {
     pub fn set_text(&mut self, text: &str) {
         self.clear();
         self.insert_str(text);
+    }
+
+    /// Palabra que termina en el cursor (desde el último espacio de la línea).
+    ///
+    /// @returns `(fila, columna de inicio, palabra)`; la palabra puede ir vacía.
+    pub fn word_before_cursor(&self) -> (usize, usize, String) {
+        let before: Vec<char> = self.lines[self.row].chars().take(self.col).collect();
+        let start = before.iter().rposition(|c| c.is_whitespace()).map_or(0, |i| i + 1);
+        (self.row, start, before[start..].iter().collect())
+    }
+
+    /// Reemplaza lo que va de `start` al cursor en la línea actual por `text` (para autocompletar).
+    ///
+    /// @param start columna de inicio, en caracteres; si es mayor que el cursor no hace nada.
+    /// @param text texto que queda en su lugar; el cursor termina al final de él.
+    pub fn replace_before_cursor(&mut self, start: usize, text: &str) {
+        if start > self.col {
+            return;
+        }
+        let line = &mut self.lines[self.row];
+        let (from, to) = (byte_index(line, start), byte_index(line, self.col));
+        line.replace_range(from..to, "");
+        self.col = start;
+        self.want_col = start;
+        text.chars().for_each(|c| self.insert_char(c));
     }
 
     /// Inserta un carácter en el cursor.
@@ -506,6 +530,20 @@ mod tests {
         let mut editor = Editor::new();
         editor.set_text(text);
         editor
+    }
+
+    #[test]
+    fn palabra_antes_del_cursor_y_su_reemplazo() {
+        let mut e = with_text("mira @src/ma");
+        assert_eq!(e.word_before_cursor(), (0, 5, "@src/ma".to_string()));
+        e.replace_before_cursor(5, "@src/main.rs ");
+        assert_eq!(e.text(), "mira @src/main.rs ");
+        assert_eq!(e.word_before_cursor().2, "");
+        let mut e = with_text("ñandú /co");
+        e.replace_before_cursor(6, "/compact");
+        assert_eq!(e.text(), "ñandú /compact");
+        e.replace_before_cursor(99, "x");
+        assert_eq!(e.text(), "ñandú /compact", "un inicio pasado el cursor no cambia nada");
     }
 
     fn submit_all(editor: &mut Editor, entries: &[&str]) {

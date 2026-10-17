@@ -10,10 +10,18 @@ use std::thread;
 
 use serde_json::json;
 
+use crate::attach::Attachment;
+use crate::model::PermissionReply;
+
+/// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
+const STDERR_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Lo que el hilo lector entrega a la app.
 #[derive(Debug)]
 pub enum HostMsg {
     Line(String),
+    /// Una línea de stderr (sirve para explicar por qué terminó `claude`).
+    Stderr(String),
     Exited,
 }
 
@@ -35,6 +43,8 @@ pub struct HostConfig {
 pub struct Host {
     child: Child,
     stdin: ChildStdin,
+    /// Contador para los ids de nuestras `control_request`.
+    next_id: u64,
 }
 
 /// Argumentos fijos del modo bidireccional más los configurables.
@@ -70,7 +80,7 @@ impl Host {
     /// @throws `io::Error` si el ejecutable no existe o no arranca.
     pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
-        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if cfg.plugin_dirs.is_empty() {
             command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
         } else {
@@ -82,16 +92,34 @@ impl Host {
         let mut child = command.spawn()?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("sin stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("sin stdout"))?;
+        let stderr = child.stderr.take().ok_or_else(|| std::io::Error::other("sin stderr"))?;
         let (tx, rx) = mpsc::channel();
+        let err_tx = tx.clone();
+        let (err_done_tx, err_done) = mpsc::channel::<()>();
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if err_tx.send(HostMsg::Stderr(line)).is_err() {
+                    return;
+                }
+            }
+            let _ = err_done_tx.send(());
+        });
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if tx.send(HostMsg::Line(line)).is_err() {
                     return;
                 }
             }
+            // Espera el stderr para que el motivo llegue antes que el aviso, pero no para siempre:
+            // un nieto que herede el stderr lo mantendría abierto.
+            let _ = err_done.recv_timeout(STDERR_GRACE);
             let _ = tx.send(HostMsg::Exited);
         });
-        Ok((Host { child, stdin }, rx))
+        let mut host = Host { child, stdin, next_id: 0 };
+        // Pide la lista de comandos y el modo vigente sin esperar al primer mensaje. Si el hijo ya murió,
+        // la escritura falla y el motivo llega por stderr y `Exited`: no es un error de arranque.
+        let _ = host.control(json!({ "subtype": "initialize" }));
+        Ok((host, rx))
     }
 
     fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
@@ -104,9 +132,40 @@ impl Host {
         self.send(json!({ "type": "user", "message": { "role": "user", "content": text } }))
     }
 
+    /// Envía un mensaje de usuario con imágenes adjuntas (texto primero, luego un bloque `image` por adjunto).
+    pub fn send_user_with_images(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        self.send(json!({ "type": "user", "message": { "role": "user", "content": user_content(text, images) } }))
+    }
+
+    /// Envía una petición de control con un id único; Claude responde con `control_response` (éxito o error).
+    ///
+    /// @param request objeto `{subtype, ...}`.
+    /// @returns el id de la petición, para reconocer su respuesta.
+    fn control(&mut self, request: serde_json::Value) -> std::io::Result<String> {
+        self.next_id += 1;
+        let request_id = format!("atc-{}", self.next_id);
+        self.send(json!({ "type": "control_request", "request_id": request_id, "request": request }))?;
+        Ok(request_id)
+    }
+
     /// Interrumpe el turno en curso; la sesión sigue viva.
     pub fn interrupt(&mut self) -> std::io::Result<()> {
-        self.send(json!({ "type": "control_request", "request_id": "interrupt", "request": { "subtype": "interrupt" } }))
+        self.control(json!({ "subtype": "interrupt" })).map(drop)
+    }
+
+    /// Cambia el modo de permisos de la sesión sin reiniciarla.
+    ///
+    /// @param mode modo de Claude (`default`, `acceptEdits`, `plan`, `auto`…); si no es válido, Claude responde con error.
+    pub fn set_permission_mode(&mut self, mode: &str) -> std::io::Result<()> {
+        self.control(json!({ "subtype": "set_permission_mode", "mode": mode })).map(drop)
+    }
+
+    /// Cambia el modelo de la sesión sin reiniciarla.
+    ///
+    /// @param model alias (`opus`, `sonnet`, `haiku`) o id completo.
+    /// @returns el id de la petición, para saber si Claude la aceptó.
+    pub fn set_model(&mut self, model: &str) -> std::io::Result<String> {
+        self.control(json!({ "subtype": "set_model", "model": model }))
     }
 
     /// Responde una petición de control con una respuesta ya armada (permiso o pregunta).
@@ -120,15 +179,35 @@ impl Host {
     /// Responde una petición de permiso.
     ///
     /// @param request_id id de la `control_request` recibida.
-    /// @param allow permitir o denegar.
+    /// @param reply permitir (con actualizaciones de permisos opcionales) o denegar con motivo.
     /// @param input entrada de la herramienta tal como llegó.
-    pub fn answer_permission(&mut self, request_id: &str, allow: bool, input: &serde_json::Value) -> std::io::Result<()> {
-        let response = if allow {
-            json!({ "behavior": "allow", "updatedInput": input })
-        } else {
-            json!({ "behavior": "deny", "message": "Denegado por el usuario" })
-        };
-        self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
+    pub fn answer_permission(&mut self, request_id: &str, reply: &PermissionReply, input: &serde_json::Value) -> std::io::Result<()> {
+        self.respond(request_id, permission_response(reply, input))
+    }
+}
+
+const DEFAULT_DENY: &str = "Denegado por el usuario";
+
+/// Contenido de un mensaje con imágenes: el texto (si lo hay) y luego las imágenes.
+fn user_content(text: &str, images: &[Attachment]) -> serde_json::Value {
+    let mut blocks = Vec::with_capacity(images.len() + 1);
+    if !text.trim().is_empty() {
+        blocks.push(json!({ "type": "text", "text": text }));
+    }
+    blocks.extend(images.iter().map(Attachment::content_block));
+    serde_json::Value::Array(blocks)
+}
+
+/// Cuerpo de la respuesta a un `can_use_tool`.
+///
+/// @param reply decisión del usuario.
+/// @param input entrada de la herramienta tal como llegó.
+/// @returns `{behavior: allow, updatedInput, updatedPermissions?}` o `{behavior: deny, message}`.
+fn permission_response(reply: &PermissionReply, input: &serde_json::Value) -> serde_json::Value {
+    match reply {
+        PermissionReply::Allow(updates) if updates.is_empty() => json!({ "behavior": "allow", "updatedInput": input }),
+        PermissionReply::Allow(updates) => json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": updates }),
+        PermissionReply::Deny(reason) => json!({ "behavior": "deny", "message": if reason.trim().is_empty() { DEFAULT_DENY } else { reason.trim() } }),
     }
 }
 
@@ -166,5 +245,24 @@ mod tests {
         let args = build_args(&c);
         assert!(!args.contains(&"--model".to_string()));
         assert!(!args.contains(&"--resume".to_string()));
+    }
+
+    #[test]
+    fn el_mensaje_con_imagenes_lleva_texto_y_bloques_image() {
+        let img = Attachment::from_bytes("a.png", &[0x89, b'P', b'N', b'G']).expect("png");
+        let content = user_content("¿qué ves?", std::slice::from_ref(&img));
+        assert_eq!(content[0], json!({"type": "text", "text": "¿qué ves?"}));
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        assert_eq!(user_content("  ", &[img]).as_array().map(Vec::len), Some(1), "sin texto solo va la imagen");
+    }
+
+    #[test]
+    fn las_respuestas_de_permiso_llevan_reglas_y_motivo() {
+        let input = json!({"command": "ls"});
+        assert_eq!(permission_response(&PermissionReply::Allow(Vec::new()), &input), json!({"behavior": "allow", "updatedInput": {"command": "ls"}}));
+        let rule = json!({"type": "addRules", "destination": "localSettings"});
+        assert_eq!(permission_response(&PermissionReply::Allow(vec![rule.clone()]), &input)["updatedPermissions"], json!([rule]));
+        assert_eq!(permission_response(&PermissionReply::Deny(" usa rg ".into()), &input), json!({"behavior": "deny", "message": "usa rg"}));
+        assert_eq!(permission_response(&PermissionReply::Deny(String::new()), &input)["message"], DEFAULT_DENY);
     }
 }

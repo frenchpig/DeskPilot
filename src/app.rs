@@ -1,6 +1,7 @@
 //! Aplicación: pestañas de sesiones, selector de proyectos, atajos y ratón.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -9,11 +10,14 @@ use ratatui::layout::Rect;
 
 use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
+use crate::attach;
+use crate::clipboard;
 use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
 use crate::keys::{Cmd, Keymap};
-use crate::model::State;
+use crate::model::{PermissionReply, State, set_mode_update};
+use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::session::Session;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
@@ -23,6 +27,7 @@ use crate::workflows::WorkflowRun;
 const PREVIOUS_LIMIT: usize = 30;
 const WHEEL_STEP: usize = 3;
 const PAGE_STEP: usize = 8;
+const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
 
 /// Ventana modal abierta.
 pub enum Modal {
@@ -33,6 +38,8 @@ pub enum Modal {
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
+    /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
+    Plans(PlansModal),
 }
 
 impl Modal {
@@ -52,10 +59,18 @@ pub struct App {
     pub modal: Option<Modal>,
     pub quit: bool,
     pub notice: Option<String>,
+    /// Si la app captura el ratón; `false` es el modo selección (la terminal selecciona y copia texto).
+    pub mouse_capture: bool,
+    /// Texto que la terminal debe copiar por OSC 52 (si no hubo programa de portapapeles); lo emite el bucle principal.
+    pub osc52: Option<String>,
+    /// Copia en curso: el texto y el resultado del programa de portapapeles.
+    copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
     projects: Projects,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
+    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo: (proyecto, receptor).
+    previous_rx: Option<(usize, Receiver<Vec<PreviousSession>>)>,
     ask_hits: Vec<(Rect, usize)>,
     home: Option<String>,
     empty_state: State,
@@ -100,10 +115,14 @@ impl App {
             modal: None,
             quit: false,
             notice,
+            mouse_capture: true,
+            osc52: None,
+            copy_rx: None,
             projects,
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
+            previous_rx: None,
             ask_hits: Vec::new(),
             home: std::env::var("HOME").ok(),
             empty_state: State::default(),
@@ -188,10 +207,89 @@ impl App {
         }
     }
 
+    /// Empieza a leer en otro hilo las sesiones anteriores del proyecto (leer los transcripts puede tardar).
+    fn load_previous(&mut self, project: usize) {
+        let (Some(p), Some(home)) = (self.projects.projects.get(project), store::claude_home()) else { return };
+        let path = p.path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(store::list_previous(&home, &path, PREVIOUS_LIMIT));
+        });
+        self.previous_rx = Some((project, rx));
+    }
+
+    /// Pasa al selector las sesiones anteriores si ya se leyeron; true si cambió algo.
+    fn poll_previous(&mut self) -> bool {
+        let Some((project, rx)) = &self.previous_rx else { return false };
+        let items = match rx.try_recv() {
+            Ok(items) => items,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Vec::new(),
+        };
+        let project = *project;
+        self.previous_rx = None;
+        if let Some(Modal::Sessions { project: shown, items: slot, .. }) = &mut self.modal
+            && *shown == project
+        {
+            *slot = items;
+        }
+        true
+    }
+
+    /// Copia la última respuesta de la pestaña activa al portapapeles (en otro hilo).
+    fn copy_last_answer(&mut self) {
+        if self.copy_rx.is_some() {
+            return;
+        }
+        let last = self.sessions.get(self.active).and_then(|s| {
+            s.state.chat.iter().rev().find_map(|c| match c {
+                crate::model::ChatItem::Assistant(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        let Some(text) = last else {
+            self.notice = Some("todavía no hay ninguna respuesta que copiar".into());
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let copy = text.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(clipboard::copy_with_tool(&copy));
+        });
+        self.copy_rx = Some((text, rx));
+    }
+
+    /// Recoge el resultado de la copia; si no hubo programa de portapapeles, la deja para OSC 52.
+    fn poll_copy(&mut self) -> bool {
+        let Some((text, rx)) = &self.copy_rx else { return false };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("no se pudo copiar".into()),
+        };
+        let chars = text.chars().count();
+        if matches!(result, Ok(false)) {
+            self.osc52 = Some(text.clone());
+        }
+        self.notice = Some(match result {
+            Ok(_) => format!("última respuesta copiada ({chars} caracteres)"),
+            Err(e) => format!("no se pudo copiar: {e}"),
+        });
+        self.copy_rx = None;
+        true
+    }
+
+    /// Activa o quita el modo selección (el ratón vuelve a la terminal para seleccionar y copiar).
+    fn toggle_selection_mode(&mut self) {
+        self.mouse_capture = !self.mouse_capture;
+        let select = self.keys.label(Cmd::SelectMode);
+        self.notice = (!self.mouse_capture).then(|| format!("MODO SELECCIÓN · selecciona con el ratón y copia como en la terminal · {select} vuelve"));
+    }
+
     /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
-        let mut changed = false;
+        let mut changed = self.poll_previous() | self.poll_copy();
         for s in &mut self.sessions {
             changed |= s.drain();
             s.state.tick(now);
@@ -225,6 +323,8 @@ impl App {
         let ship_text = self.cfg.claude.ship_text.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
+            Action::CycleMode => s.cycle_permission_mode(&self.cfg.claude.mode_cycle),
+            Action::CycleModel => s.cycle_model(&self.cfg.claude.model_cycle),
             Action::Compact => s.compact(),
             Action::Ship => {
                 if s.state.press_ship(Instant::now()) {
@@ -248,6 +348,10 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return false;
         }
+        // Los avisos duran hasta la próxima tecla, salvo el del modo selección.
+        if self.mouse_capture {
+            self.notice = None;
+        }
         let cmd = self.keys.cmd(&key);
         if cmd == Some(Cmd::Quit) {
             self.quit = true;
@@ -259,8 +363,16 @@ impl App {
         }
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
-                self.sessions[i].answer_permission(cmd == Some(Cmd::PermAllow));
+                if cmd == Some(Cmd::PermAllow) {
+                    self.sessions[i].allow_visible(&self.cfg.claude.plan_approve_mode);
+                } else {
+                    self.sessions[i].answer_permission(PermissionReply::Deny(String::new()));
+                }
             }
+            return true;
+        }
+        if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some() && s.ui.deny_draft.is_some()) {
+            self.deny_reason_key(key);
             return true;
         }
         if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some()) {
@@ -268,12 +380,12 @@ impl App {
             return true;
         }
         if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some()) {
-            match key.code {
-                KeyCode::Char('y') | KeyCode::Enter => self.sessions[self.active].answer_permission(true),
-                KeyCode::Char('n') | KeyCode::Esc => self.sessions[self.active].answer_permission(false),
-                _ if cmd == Some(Cmd::Quit) => self.quit = true,
-                _ => {}
-            }
+            self.permission_key(key);
+            return true;
+        }
+        // La búsqueda recibe el tecleo; los atajos (interrumpir, desplazar, Ctrl+F…) siguen funcionando.
+        if cmd.is_none() && self.sessions.get(self.active).is_some_and(|s| s.ui.search.is_some()) {
+            self.search_key(key);
             return true;
         }
         if let Some(tab) = self.keys.goto_tab(&key) {
@@ -285,6 +397,18 @@ impl App {
             Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
             Some(Cmd::CloseTab) => self.request_close(),
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
+            Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
+            Some(Cmd::Restart) => self.restart_active(),
+            Some(Cmd::Model) => self.do_action(Action::CycleModel),
+            Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::CopyLast) => self.copy_last_answer(),
+            Some(Cmd::Search) => self.toggle_search(),
+            Some(Cmd::SelectMode) => self.toggle_selection_mode(),
+            Some(Cmd::PasteImage) => {
+                if let Some(s) = self.sessions.get_mut(self.active) {
+                    s.paste_image();
+                }
+            }
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
@@ -295,6 +419,104 @@ impl App {
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => self.editor_key(key),
         }
         true
+    }
+
+    /// Teclas del diálogo de permiso (o de aprobación de plan) de la pestaña activa.
+    ///
+    /// Permiso: `y`/Enter permite, `s` permite y recuerda en la sesión, `a` permite siempre (se guarda en el proyecto),
+    /// `n`/Esc deniega, `d` deniega con motivo. Plan: `y`/Enter aprueba en `claude.plan_approve_mode`, `e` en acceptEdits,
+    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan.
+    fn permission_key(&mut self, key: KeyEvent) {
+        let approve_mode = self.cfg.claude.plan_approve_mode.clone();
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        let Some(req) = s.state.pending.as_ref() else { return };
+        let reply = match (req.is_plan(), key.code) {
+            (_, KeyCode::Char('n') | KeyCode::Esc) => Some(PermissionReply::Deny(String::new())),
+            (_, KeyCode::Char('d')) => {
+                s.ui.deny_draft = Some(s.editor.text());
+                s.editor.clear();
+                None
+            }
+            (true, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(vec![set_mode_update(&approve_mode)])),
+            (true, KeyCode::Char('e')) => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
+            (true, KeyCode::Char('m')) => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
+            (true, KeyCode::Up) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(1);
+                None
+            }
+            (true, KeyCode::Down) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(1);
+                None
+            }
+            (true, KeyCode::PageUp) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(PAGE_STEP as u16);
+                None
+            }
+            (true, KeyCode::PageDown) => {
+                s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(PAGE_STEP as u16);
+                None
+            }
+            (false, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(Vec::new())),
+            (false, KeyCode::Char('s')) => Some(PermissionReply::Allow(req.rules_for(true))).filter(|r| *r != PermissionReply::Allow(Vec::new())),
+            (false, KeyCode::Char('a')) => Some(PermissionReply::Allow(req.rules_for(false))).filter(|r| *r != PermissionReply::Allow(Vec::new())),
+            _ => None,
+        };
+        if let Some(reply) = reply {
+            s.answer_permission(reply);
+        }
+    }
+
+    /// Abre la búsqueda en el chat (o la cierra si ya estaba abierta).
+    fn toggle_search(&mut self) {
+        if let Some(s) = self.sessions.get_mut(self.active) {
+            s.ui.search = match s.ui.search.take() {
+                Some(_) => None,
+                None => Some(crate::ui::chat::ChatSearch::default()),
+            };
+        }
+    }
+
+    /// Teclas de la búsqueda: escribir filtra, ↑/Enter van a la coincidencia anterior, ↓ a la siguiente, Esc cierra.
+    fn search_key(&mut self, key: KeyEvent) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        let Some(search) = s.ui.search.as_mut() else { return };
+        match key.code {
+            KeyCode::Esc => s.ui.search = None,
+            KeyCode::Up | KeyCode::Enter => {
+                search.back = (search.back + 1).min(search.total.saturating_sub(1));
+                search.jump = true;
+            }
+            KeyCode::Down => {
+                search.back = search.back.saturating_sub(1);
+                search.jump = true;
+            }
+            KeyCode::Backspace => {
+                search.query.pop();
+                search.back = 0;
+                search.jump = true;
+            }
+            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                search.query.push(c);
+                search.back = 0;
+                search.jump = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Teclas mientras se escribe el motivo de una denegación: Enter la envía, Esc vuelve al diálogo.
+    fn deny_reason_key(&mut self, key: KeyEvent) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        match key.code {
+            KeyCode::Enter if key.modifiers.is_empty() => {
+                let reason = s.editor.text();
+                s.answer_permission(PermissionReply::Deny(reason));
+            }
+            KeyCode::Esc => s.cancel_reason(),
+            _ => {
+                s.editor.handle_key(key);
+            }
+        }
     }
 
     /// Acciones del formulario de preguntas: mover, elegir, escribir en «otra», enviar y cancelar.
@@ -325,6 +547,14 @@ impl App {
         true
     }
 
+    /// Relanza `claude` en la pestaña activa si su proceso terminó.
+    fn restart_active(&mut self) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        if let Err(e) = s.restart(&self.cfg) {
+            s.state.chat.push(crate::model::ChatItem::Note(format!("no se reinició: {e}")));
+        }
+    }
+
     fn request_close(&mut self) {
         match self.sessions.get(self.active) {
             Some(s) if s.is_busy() => self.modal = Some(Modal::ConfirmClose),
@@ -335,13 +565,41 @@ impl App {
 
     fn editor_key(&mut self, key: KeyEvent) {
         let Some(s) = self.sessions.get_mut(self.active) else { return };
-        if let KeyOutcome::Submit(text) = s.editor.handle_key(key) {
-            if s.exited {
-                s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
-            } else {
-                s.ui.chat_scroll = 0;
-                s.send(&text);
+        let plain = key.modifiers.is_empty();
+        if s.ui.popup.is_some() && plain {
+            match key.code {
+                KeyCode::Up => return s.ui.popup.iter_mut().for_each(|p| p.move_by(-1)),
+                KeyCode::Down => return s.ui.popup.iter_mut().for_each(|p| p.move_by(1)),
+                // Enter con la palabra ya completa (p. ej. `/compact`) cierra la lista y envía.
+                KeyCode::Enter if s.ui.popup.as_ref().is_some_and(|p| p.selected().is_some_and(|i| i.insert.trim() == p.word)) => s.ui.popup = None,
+                KeyCode::Tab | KeyCode::Enter => return s.accept_popup(),
+                KeyCode::Esc => return s.dismiss_popup(),
+                _ => {}
             }
+        }
+        let with_images = s.editor.is_empty() && !s.attachments.is_empty();
+        let submitted = match key.code {
+            KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
+                s.paste_image();
+                return;
+            }
+            KeyCode::Backspace if plain && with_images => {
+                s.remove_last_attachment();
+                return;
+            }
+            KeyCode::Enter if plain && with_images => Some(String::new()),
+            _ => match s.editor.handle_key(key) {
+                KeyOutcome::Submit(text) => Some(text),
+                _ => None,
+            },
+        };
+        s.refresh_popup();
+        let Some(text) = submitted else { return };
+        if s.exited {
+            s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
+        } else {
+            s.ui.chat_scroll = 0;
+            s.submit(&text);
         }
     }
 
@@ -401,7 +659,18 @@ impl App {
             Some(Modal::AddPath { editor, .. } | Modal::Rename { editor, .. }) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
-                Some(s) => s.editor.insert_str(text),
+                Some(s) => {
+                    let images = attach::image_paths_in_paste(text);
+                    if !images.is_empty() {
+                        s.attach_paths(&images);
+                    } else if text.is_empty() {
+                        // Windows Terminal pega vacío si el portapapeles solo tiene una imagen.
+                        s.paste_image();
+                    } else {
+                        s.editor.insert_str(text);
+                    }
+                    s.refresh_popup();
+                }
                 None => return false,
             },
         }
@@ -414,6 +683,11 @@ impl App {
         match &mut self.modal {
             Some(Modal::Projects { sel, .. } | Modal::Sessions { sel, .. }) => {
                 *sel = i;
+                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                true
+            }
+            Some(Modal::Plans(m)) if m.viewing.is_none() => {
+                m.sel = i;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
@@ -436,7 +710,57 @@ impl App {
             Modal::Rename { index, editor } => self.rename_key(key, index, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
+            Modal::Plans(plans) => self.plans_key(key, plans),
         };
+    }
+
+    /// Abre el selector de planes guardados.
+    fn open_plans(&mut self) {
+        let items = store::claude_home().map(|h| list_plans(&plans_dir(&h))).unwrap_or_default();
+        self.modal = Some(Modal::Plans(PlansModal::new(items)));
+    }
+
+    /// Teclas del selector y del visor de planes.
+    fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
+        if m.viewing.is_some() {
+            match key.code {
+                KeyCode::Esc => m.viewing = None,
+                KeyCode::Up => m.move_by(-1),
+                KeyCode::Down => m.move_by(1),
+                KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
+                KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
+                KeyCode::Char('i') => {
+                    let path = m.selected().map(|p| p.path.display().to_string()).unwrap_or_default();
+                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
+                        s.send(&format!("{IMPLEMENT_PLAN_TEXT} {path}"));
+                        return None;
+                    }
+                    self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
+                }
+                _ => {}
+            }
+            return Some(Modal::Plans(m));
+        }
+        match key.code {
+            KeyCode::Esc if !m.query.is_empty() => {
+                m.query.clear();
+                m.sel = 0;
+            }
+            KeyCode::Esc => return None,
+            KeyCode::Up => m.move_by(-1),
+            KeyCode::Down | KeyCode::Tab => m.move_by(1),
+            KeyCode::Enter => {
+                if let Err(e) = m.open_selected() {
+                    self.notice = Some(e);
+                }
+            }
+            _ => {
+                if Self::edit_query(&mut m.query, &key) {
+                    m.sel = 0;
+                }
+            }
+        }
+        Some(Modal::Plans(m))
     }
 
     /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
@@ -475,8 +799,8 @@ impl App {
             KeyCode::Enter if on_add => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
             KeyCode::Enter => {
                 let project = matches[sel];
-                let items = self.projects.projects.get(project).and_then(|p| store::claude_home().map(|h| store::list_previous(&h, &p.path, PREVIOUS_LIMIT))).unwrap_or_default();
-                return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 });
+                self.load_previous(project);
+                return Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 });
             }
             _ => {}
         }
@@ -495,6 +819,7 @@ impl App {
                 Ok(_) => {
                     self.save_projects();
                     let project = self.projects.projects.len() - 1;
+                    self.load_previous(project);
                     Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
                 }
                 Err(e) => Some(Modal::AddPath { editor, error: Some(e.to_string()) }),
@@ -557,6 +882,9 @@ impl App {
 
     fn modal_view(&self) -> Option<ModalView> {
         let now = store::now_secs();
+        if matches!(&self.modal, Some(Modal::Plans(m)) if m.viewing.is_some()) {
+            return None;
+        }
         Some(match self.modal.as_ref()? {
             Modal::Projects { query, sel } => {
                 let matches = self.project_matches(query);
@@ -603,18 +931,37 @@ impl App {
                     input_label: "buscar: ".into(),
                     input: Some((query.clone(), query.chars().count())),
                     hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
+                    message: self.previous_rx.as_ref().is_some_and(|(p, _)| p == project).then(|| "cargando sesiones anteriores…".to_string()),
                     ..ModalView::default()
                 }
             }
             Modal::ConfirmClose => ModalView { title: "CERRAR SESIÓN".into(), message: Some("La sesión está trabajando. ¿Cerrarla igualmente?".into()), hint: "y sí · n no".into(), ..ModalView::default() },
+            Modal::Plans(m) => ModalView {
+                title: format!("PLANES GUARDADOS · {}", m.items.len()),
+                rows: m.matches().into_iter().map(|i| format!("{}  ·  {}", m.items[i].title, ago(now, m.items[i].modified))).collect(),
+                selected: Some(m.sel),
+                input_label: "buscar: ".into(),
+                input: Some((m.query.clone(), m.query.chars().count())),
+                message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
+                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
+                ..ModalView::default()
+            },
         })
     }
 
     /// Pie de pantalla con los atajos configurados.
     fn footer(&self) -> String {
         let k = &self.keys;
+        if self.sessions.get(self.active).is_some_and(|s| s.exited) {
+            return format!("claude terminó en esta pestaña · {} reinicia y retoma · {} cierra · {} sale", k.label(Cmd::Restart), k.label(Cmd::CloseTab), k.label(Cmd::Quit));
+        }
+        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
+            let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
+            return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
+        }
         format!(
-            "Enter envía · Ctrl+J salto · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            "Enter envía · Ctrl+J salto · {} modo · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            k.label(Cmd::PermMode),
             k.label(Cmd::NewSession),
             k.label(Cmd::CloseTab),
             k.label(Cmd::PrevTab),
@@ -634,11 +981,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -651,6 +998,12 @@ impl App {
             Some(view) => picker::draw(f, &view, &theme),
             None => Vec::new(),
         };
+        if let Some(Modal::Plans(m)) = &mut self.modal {
+            let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
+            if let Some((text, scroll)) = &mut m.viewing {
+                ui::plans::draw(f, &title, text, scroll, &theme, &ui::md_theme(&theme));
+            }
+        }
     }
 }
 
@@ -870,9 +1223,230 @@ mod tests {
         app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
         app.open_project(0, None);
         app.open_project(0, None);
-        app.sessions[0].state.pending = Some(crate::model::PermissionRequest { request_id: "r".into(), tool: "Bash".into(), input: serde_json::json!({}) });
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({})));
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Permission);
         app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
+        assert!(app.sessions[0].state.pending.is_none());
+    }
+
+    fn request(tool: &str, input: serde_json::Value) -> crate::model::PermissionRequest {
+        crate::model::PermissionRequest { request_id: "r".into(), tool: tool.into(), input, suggestions: Vec::new(), description: String::new() }
+    }
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    #[test]
+    fn pedir_cambios_al_plan_usa_el_editor_y_conserva_el_borrador() {
+        let proj = temp("proj-plan");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].editor.set_text("borrador");
+        app.sessions[0].state.pending = Some(request("ExitPlanMode", serde_json::json!({"plan": "# Plan\n1. hacer"})));
+        press(&mut app, KeyCode::Char('d'));
+        assert!(app.sessions[0].ui.deny_draft.is_some() && app.sessions[0].editor.is_empty(), "el editor queda libre para el motivo");
+        for c in "más corto".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].state.pending.is_none(), "Enter envía el motivo");
+        assert_eq!(app.sessions[0].editor.text(), "borrador", "vuelve lo que había escrito");
+        assert!(app.sessions[0].ui.deny_draft.is_none());
+    }
+
+    #[test]
+    fn las_sesiones_anteriores_llegan_sin_bloquear_el_selector() {
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.previous_rx = Some((0, rx));
+        app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
+        assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
+        assert!(!app.tick(false), "sin resultados todavía no cambia nada");
+        tx.send(vec![PreviousSession { session_id: "abc12345".into(), title: "Arreglar login".into(), modified: 0, messages_hint: 3 }]).expect("send");
+        assert!(app.tick(false));
+        assert!(matches!(&app.modal, Some(Modal::Sessions { items, .. }) if items.len() == 1));
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("Arreglar login") && !s.contains("cargando"));
+    }
+
+    #[test]
+    fn los_planes_guardados_se_buscan_se_leen_y_se_cierran() {
+        let dir = temp("planes");
+        std::fs::write(dir.join("p.md"), "# Migrar a Postgres\n\n- **paso uno**\n").expect("plan");
+        let mut app = app_with_cat(None);
+        app.modal = Some(Modal::Plans(PlansModal::new(list_plans(&dir))));
+        assert!(screen(&mut app, 120, 30).contains("Migrar a Postgres"));
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("PLAN · Migrar a Postgres") && s.contains("paso uno"), "{s}");
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn alt_y_con_el_motivo_a_medias_no_contamina_la_siguiente_peticion() {
+        let proj = temp("proj-cola");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].editor.set_text("borrador");
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        app.sessions[0].state.queued.push_back(crate::model::PermissionRequest { request_id: "r2".into(), ..request("Bash", serde_json::json!({})) });
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Char('x'));
+        app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
+        let s = &app.sessions[0];
+        assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("r2"));
+        assert!(s.ui.deny_draft.is_none(), "la siguiente petición no abre en modo motivo");
+        assert_eq!(s.editor.text(), "borrador");
+    }
+
+    #[test]
+    fn arrastrar_una_imagen_la_adjunta_y_se_envia_con_enter() {
+        let proj = temp("proj-img");
+        let img = proj.join("captura 1.png");
+        std::fs::write(&img, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).expect("png");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.on_paste(&format!("\"{}\"", img.display()));
+        assert_eq!(app.sessions[0].attachments.len(), 1);
+        assert!(app.sessions[0].editor.is_empty(), "la ruta no se escribe como texto");
+        assert!(screen(&mut app, 140, 30).contains("captura 1.png · 8 B"));
+        press(&mut app, KeyCode::Backspace);
+        assert!(app.sessions[0].attachments.is_empty(), "Retroceso con la entrada vacía la quita");
+        app.on_paste(&img.display().to_string());
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].attachments.is_empty(), "se envió");
+        let chat = &app.sessions[0].state.chat;
+        assert!(chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t.contains("📎 captura 1.png"))), "{chat:?}");
+        app.on_paste("hola /tmp/x.png");
+        assert_eq!(app.sessions[0].editor.text(), "hola /tmp/x.png", "texto normal se pega como texto");
+    }
+
+    #[test]
+    fn el_modo_seleccion_suelta_el_raton_y_avisa_hasta_salir() {
+        let mut app = app_with_cat(None);
+        press(&mut app, KeyCode::F(9));
+        assert!(!app.mouse_capture && app.notice.as_deref().is_some_and(|n| n.contains("MODO SELECCIÓN")));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.notice.is_some(), "el aviso sigue mientras se selecciona");
+        press(&mut app, KeyCode::F(9));
+        assert!(app.mouse_capture && app.notice.is_none());
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT));
+        assert!(app.notice.as_deref().is_some_and(|n| n.contains("ninguna respuesta")), "sin respuestas no copia");
+    }
+
+    #[test]
+    fn arroba_sugiere_archivos_del_proyecto_y_tab_completa() {
+        let proj = temp("proj-arroba");
+        std::fs::write(proj.join("README.md"), "hola").expect("readme");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        let start = Instant::now();
+        while app.sessions[0].files.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
+            app.tick(false);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        for c in "lee @rea".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(screen(&mut app, 140, 30).contains("ARCHIVOS"), "se abre la lista");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.sessions[0].editor.text(), "lee @README.md ");
+        assert!(app.sessions[0].ui.popup.is_none());
+        press(&mut app, KeyCode::Char('@'));
+        assert!(app.sessions[0].ui.popup.is_some());
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('z'));
+        assert!(app.sessions[0].ui.popup.is_none(), "Esc la cierra y «@z» no coincide con nada");
+    }
+
+    #[test]
+    fn la_barra_sugiere_comandos_y_enter_envia_el_completo() {
+        let proj = temp("proj-barra");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.slash_commands = vec![crate::event::SlashCommand { name: "compact".into(), description: "Compacta el contexto".into() }];
+        for c in "/compact".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(screen(&mut app, 140, 30).contains("Compacta el contexto"));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].editor.is_empty(), "se envió sin pasar por completar");
+        assert!(app.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t == "/compact")));
+    }
+
+    #[test]
+    fn ctrl_f_busca_en_el_chat_y_salta_entre_coincidencias() {
+        let proj = temp("proj-buscar");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        for i in 0..60 {
+            let text = if i == 5 || i == 40 { format!("mensaje {i} con la AGUJA") } else { format!("mensaje {i}") };
+            app.sessions[0].state.chat.push(crate::model::ChatItem::User(text));
+        }
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        for c in "aguja".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let s = screen(&mut app, 140, 30);
+        assert!(s.contains("mensaje 40 con la AGUJA") && s.contains("2/2"), "salta a la más reciente");
+        assert!(app.sessions[0].editor.is_empty(), "lo tecleado va a la búsqueda, no a la entrada");
+        press(&mut app, KeyCode::Up);
+        let s = screen(&mut app, 140, 30);
+        assert!(s.contains("mensaje 5 con la AGUJA") && s.contains("1/2"), "↑ va a la anterior");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].ui.search.is_none());
+        press(&mut app, KeyCode::Char('x'));
+        assert_eq!(app.sessions[0].editor.text(), "x", "al cerrar vuelve a escribir en la entrada");
+    }
+
+    #[test]
+    fn regresiones_de_la_lista_y_la_busqueda() {
+        let proj = temp("proj-regr");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.slash_commands = vec![crate::event::SlashCommand { name: "compact".into(), description: "Compacta".into() }];
+        press(&mut app, KeyCode::Char('/'));
+        assert!(app.sessions[0].ui.popup.is_some());
+        screen(&mut app, 30, 20);
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].ui.popup.is_none());
+        press(&mut app, KeyCode::Backspace);
+        press(&mut app, KeyCode::Char('/'));
+        assert!(app.sessions[0].ui.popup.is_some(), "Esc no bloquea la lista para siempre");
+        press(&mut app, KeyCode::Backspace);
+        for i in 0..80 {
+            app.sessions[0].state.chat.push(crate::model::ChatItem::User(format!("línea {i}")));
+        }
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        press(&mut app, KeyCode::PageUp);
+        assert!(app.sessions[0].ui.chat_scroll > 0 && app.sessions[0].ui.search.is_some(), "los atajos siguen con la búsqueda abierta");
+    }
+
+    #[test]
+    fn sin_sugerencias_s_y_a_no_responden() {
+        let proj = temp("proj-sug");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        press(&mut app, KeyCode::Char('s'));
+        press(&mut app, KeyCode::Char('a'));
+        assert!(app.sessions[0].state.pending.is_some());
+        press(&mut app, KeyCode::Char('d'));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].state.pending.is_some() && app.sessions[0].ui.deny_draft.is_none(), "Esc vuelve al diálogo sin responder");
+        press(&mut app, KeyCode::Enter);
         assert!(app.sessions[0].state.pending.is_none());
     }
 

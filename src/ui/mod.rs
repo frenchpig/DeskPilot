@@ -4,7 +4,10 @@ pub mod ask;
 pub mod boxes;
 pub mod chat;
 pub mod panel;
+mod permission;
 pub mod picker;
+pub mod plans;
+mod popup;
 
 use std::time::Instant;
 
@@ -12,15 +15,17 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use unicode_width::UnicodeWidthStr;
 
+use crate::attach::Attachment;
 use crate::config::{Config, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
 use crate::model::State;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
+use panel::truncate_line;
 pub use chat::ChatMode;
 pub use panel::Action;
 
@@ -40,11 +45,37 @@ pub struct SessionUi {
     /// Zona del panel y del chat, para dirigir la rueda del ratón.
     pub panel_area: Rect,
     pub chat_area: Rect,
+    /// `Some(borrador)` mientras se escribe el motivo de una denegación en el editor (guarda lo que había escrito).
+    pub deny_draft: Option<String>,
+    /// Desplazamiento del plan en el diálogo de aprobación.
+    pub perm_scroll: u16,
+    /// Respuestas del chat ya convertidas a líneas.
+    pub chat_cache: chat::ChatCache,
+    /// Sugerencias de `/comando` o `@archivo` abiertas sobre la entrada.
+    pub popup: Option<crate::complete::Popup>,
+    /// Palabra cuyas sugerencias se cerraron con Esc: `(fila, inicio, palabra)`.
+    pub popup_dismissed: Option<(usize, usize, String)>,
+    /// Búsqueda en el chat, si está abierta.
+    pub search: Option<chat::ChatSearch>,
 }
 
 impl SessionUi {
     pub fn new(mode: ChatMode) -> SessionUi {
-        SessionUi { panel_scroll: 0, chat_scroll: 0, said_open: false, chat_mode: mode, hits: Vec::new(), panel_area: Rect::default(), chat_area: Rect::default() }
+        SessionUi {
+            panel_scroll: 0,
+            chat_scroll: 0,
+            said_open: false,
+            chat_mode: mode,
+            hits: Vec::new(),
+            panel_area: Rect::default(),
+            chat_area: Rect::default(),
+            deny_draft: None,
+            perm_scroll: 0,
+            chat_cache: chat::ChatCache::default(),
+            popup: None,
+            popup_dismissed: None,
+            search: None,
+        }
     }
 }
 
@@ -74,6 +105,8 @@ pub struct Screen<'a> {
     pub state: &'a State,
     pub flows: &'a [WorkflowRun],
     pub editor: &'a Editor,
+    /// Imágenes que saldrán con el próximo mensaje.
+    pub attachments: &'a [Attachment],
     pub cfg: &'a Config,
     pub theme: &'a Theme,
     pub tabs: &'a [TabInfo],
@@ -125,7 +158,7 @@ fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
     hits
 }
 
-fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &SessionUi, md: &MdTheme) {
+fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
     let t = s.theme;
     let block = Block::default()
         .borders(Borders::ALL)
@@ -133,9 +166,21 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &SessionUi, md: &MdTheme
         .border_style(fg(t.dim))
         .title(Span::styled(format!("┤ CHAT · {} ├", ui.chat_mode.label()), fg(t.accent).add_modifier(Modifier::BOLD)));
     let inner = block.inner(area);
-    let lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize);
+    let mut lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
     let height = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(height);
+    if let Some(search) = ui.search.as_mut() {
+        let hits = chat::search_hits(&lines, &search.query);
+        search.total = hits.len();
+        search.back = search.back.min(hits.len().saturating_sub(1));
+        let current = hits.len().checked_sub(search.back + 1).map(|i| hits[i]);
+        if let Some(line) = current.filter(|_| search.jump) {
+            // Deja la coincidencia a media altura.
+            ui.chat_scroll = (lines.len() + height / 2).saturating_sub(line + height).min(max_scroll);
+            search.jump = false;
+        }
+        chat::highlight(&mut lines, &hits, current, t);
+    }
     let scroll = ui.chat_scroll.min(max_scroll);
     let start = lines.len().saturating_sub(height + scroll);
     let shown: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
@@ -145,6 +190,12 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &SessionUi, md: &MdTheme
         let mut sb = ScrollbarState::new(max_scroll).position(max_scroll - scroll);
         f.render_stateful_widget(Scrollbar::new(ScrollbarOrientation::VerticalRight).style(fg(t.dim)), area, &mut sb);
     }
+}
+
+/// Pie mientras se busca: `buscar en el chat: texto█ · 2/5 · …`.
+fn search_footer(search: &chat::ChatSearch) -> String {
+    let pos = if search.total == 0 { "sin coincidencias".to_string() } else { format!("{}/{}", search.total - search.back.min(search.total - 1), search.total) };
+    format!("buscar en el chat: {}█ · {pos} · ↑/Enter anterior · ↓ siguiente · Esc cierra", search.query)
 }
 
 fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
@@ -169,49 +220,29 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     let inner = block.inner(area);
     f.render_widget(block, area);
     let prompt_w = PROMPT.width();
-    let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height as usize);
-    let lines: Vec<Line> = layout
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { PROMPT.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())]))
-        .collect();
+    let chip_rows = u16::from(!s.attachments.is_empty());
+    let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height.saturating_sub(chip_rows) as usize);
+    let mut lines: Vec<Line> = Vec::new();
+    if chip_rows > 0 {
+        let chips = s.attachments.iter().map(|a| format!("[📎 {}]", a.label())).collect::<Vec<_>>().join(" ");
+        lines.push(truncate_line(Line::from(vec![Span::styled(format!("{chips} "), fg(t.magenta)), Span::styled("Retroceso con la entrada vacía quita la última", fg(t.dim))]), inner.width as usize));
+    }
+    lines.extend(
+        layout.rows.iter().enumerate().map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { PROMPT.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())])),
+    );
     f.render_widget(Paragraph::new(lines), inner);
     let cx = inner.x + (prompt_w + layout.cursor_col) as u16;
-    let cy = inner.y + layout.cursor_row as u16;
+    let cy = inner.y + chip_rows + layout.cursor_row as u16;
     if cx < inner.x + inner.width && cy < inner.y + inner.height {
         f.set_cursor_position((cx, cy));
     }
-}
-
-fn centered(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
-}
-
-fn draw_permission(f: &mut Frame, area: Rect, state: &State, t: &Theme) {
-    let Some(req) = &state.pending else { return };
-    let detail = serde_json::to_string(&req.input).unwrap_or_default();
-    let text: String = detail.chars().take(400).collect();
-    let rect = centered(area, 70, 9);
-    let lines = vec![
-        Line::from(Span::styled(format!("!! PERMISO REQUERIDO · {}", req.tool), fg(t.warn).add_modifier(Modifier::BOLD))),
-        Line::from(""),
-        Line::from(Span::styled(text, fg(t.dim))),
-        Line::from(""),
-        Line::from(vec![Span::styled("[y/Enter] permitir   ", fg(t.accent)), Span::styled("[n/Esc] denegar", fg(t.error))]),
-    ];
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.warn)).title(Span::styled("┤ PERMISO ├", fg(t.warn)));
-    f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }).block(block), rect);
 }
 
 /// Dibuja toda la pantalla de la sesión activa y devuelve las zonas clicables de las pestañas.
 pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     let md = md_theme(s.theme);
     let area = f.area();
-    let input_rows = s.editor.layout((area.width as usize).saturating_sub(PROMPT.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16;
+    let input_rows = s.editor.layout((area.width as usize).saturating_sub(PROMPT.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(4), Constraint::Length(input_rows + 2), Constraint::Length(1)])
@@ -225,8 +256,16 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     draw_chat(f, cols[0], s, ui, &md);
     draw_panel(f, cols[1], s, ui, &md);
     draw_input(f, rows[2], s);
-    f.render_widget(Paragraph::new(Span::styled(s.footer.to_string(), fg(s.theme.dim))), rows[3]);
-    draw_permission(f, area, s.state, s.theme);
+    if let Some(p) = &ui.popup {
+        popup::draw(f, rows[2], p, s.theme);
+    }
+    // La búsqueda va después del chat: así el pie ya sabe cuántas coincidencias hay.
+    let footer = match &ui.search {
+        Some(search) => Span::styled(search_footer(search), fg(s.theme.warn)),
+        None => Span::styled(s.footer.to_string(), fg(s.theme.dim)),
+    };
+    f.render_widget(Paragraph::new(footer), rows[3]);
+    permission::draw(f, area, s.state, ui, s.theme, &md);
     tab_hits
 }
 
@@ -262,7 +301,7 @@ mod tests {
         let theme = Theme::mono();
         let editor = Editor::new();
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u") };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u") };
         let mut ui = SessionUi::new(ChatMode::Hacker);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -278,12 +317,34 @@ mod tests {
         render(state, flows, 170, 130)
     }
 
+    fn with_request(tool: &str, input: serde_json::Value, suggestions: Vec<serde_json::Value>) -> State {
+        let mut s = busy_state();
+        s.apply(crate::event::Event::Permission { request_id: "r1".into(), tool: tool.into(), input: input.clone(), suggestions: suggestions.clone(), description: String::new() });
+        s.apply(crate::event::Event::Permission { request_id: "r2".into(), tool: tool.into(), input, suggestions, description: String::new() });
+        s
+    }
+
+    #[test]
+    fn el_plan_propuesto_se_ve_con_markdown_y_sus_teclas() {
+        let s = render(&with_request("ExitPlanMode", serde_json::json!({"plan": "## Fase uno\n- **crear** módulo"}), Vec::new()), &[], 140, 40);
+        assert!(s.contains("PLAN PROPUESTO (+1 en cola)") && s.contains("Fase uno") && s.contains("crear módulo"), "{s}");
+        assert!(s.contains("pedir cambios") && s.contains("acceptEdits"));
+    }
+
+    #[test]
+    fn el_permiso_muestra_el_comando_y_solo_las_reglas_disponibles() {
+        let rule = serde_json::json!({"type": "addRules", "destination": "localSettings"});
+        let s = render(&with_request("Bash", serde_json::json!({"command": "cargo test"}), vec![rule]), &[], 140, 40);
+        assert!(s.contains("cargo test") && s.contains("siempre aquí") && !s.contains("en esta sesión"), "{s}");
+        assert!(s.contains("denegar con motivo"));
+    }
+
     #[test]
     fn el_panel_tiene_todas_las_cajas_del_mod_v1() {
         let run = parse_run(&std::fs::read_to_string("tests/fixtures/wf_ejemplo_killed.json").expect("fixture")).expect("run");
         let s = panel_text(&busy_state(), std::slice::from_ref(&run));
         for expected in [
-            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
+            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "revisar", "ACTIVIDAD", "archivos más tocados", "RECAP", "LOG", "EDIT", "EXEC", "SPAWN",
         ] {
             assert!(s.contains(expected), "falta {expected}");
         }

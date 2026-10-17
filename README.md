@@ -21,14 +21,26 @@ cargo build --release
 | Cerrar pestaña | `Ctrl+W` |
 | Pestaña anterior / siguiente | `F5` / `F6` |
 | Ir a la pestaña N | `Alt+1..9` |
+| Modo de permisos (default → acceptEdits → plan → auto, en caliente; también el botón «⇄ modo») | `Shift+Tab` |
 | Modo del chat (zen → hacker → original) | `F3` |
+| Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
+| Planes guardados (`~/.claude/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
+| Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
+| Copiar la última respuesta al portapapeles | `Alt+C` |
+| Buscar en el chat (resalta, `↑`/`Enter` anterior, `↓` siguiente, `Esc` cierra) | `Ctrl+F` |
+| Modo selección: suelta el ratón para seleccionar y copiar texto con la terminal (otra vez para volver) | `F9` |
+| Reiniciar `claude` si terminó (retoma la conversación; el chat muestra el motivo de la salida) | `F4` |
 | Interrumpir el turno | `Ctrl+C` |
 | Salir (guarda las sesiones) | `F10` |
 | Responder un permiso de cualquier pestaña | `Alt+y` permite · `Alt+d` deniega |
 | Desplazar chat / panel | `PgUp`/`PgDn` · `Alt+PgUp`/`Alt+PgDn` |
 | Enviar / salto de línea | `Enter` / `Ctrl+J` (también `Shift+Enter` o `Alt+Enter` donde el terminal los distinga) |
 
-Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. Permisos en la pestaña activa: `y`/`Enter` permite, `n`/`Esc` deniega. Si un atajo de tu config repite otro o taparía el tecleo normal (una letra sola), la app avisa con el nombre del campo y no arranca.
+Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. Permisos en la pestaña activa: `y`/`Enter` permite, `s` permite y lo recuerda en la sesión, `a` permite siempre (Claude guarda la regla en `.claude/settings.local.json`), `n`/`Esc` deniega y `d` deniega con un motivo que escribes en la entrada (`Enter` lo envía, `Esc` vuelve). `s` y `a` solo aparecen cuando Claude propone reglas. Si llegan varios permisos a la vez se encolan («+N en cola»). **Planes** (modo plan, `ExitPlanMode`): el plan se muestra completo con Markdown y scroll (`↑↓`, `PgUp`/`PgDn`); `y`/`Enter` lo aprueba y pasa a `claude.plan_approve_mode` (por defecto `auto`), `e` aprueba en `acceptEdits`, `m` en `default`, `d` pide cambios con un comentario y `n`/`Esc` lo rechaza. Si un atajo de tu config repite otro o taparía el tecleo normal (una letra sola), la app avisa con el nombre del campo y no arranca.
+
+**Imágenes:** `Alt+V` adjunta lo que haya en el portapapeles (en WSL lo lee con `powershell.exe`; en Linux con `wl-paste` o `xclip`). También puedes arrastrar archivos PNG, JPEG, GIF o WebP a la ventana, o pegar su ruta (de Windows o de Linux). Las imágenes aparecen sobre la entrada como `[📎 nombre · tamaño]` y se envían con el próximo mensaje (Enter con la entrada vacía las manda solas). `Retroceso` con la entrada vacía quita la última. Máximo 3,75 MB por imagen (límite de la API).
+
+**Autocompletar:** al empezar el mensaje con `/` aparece la lista de comandos de la sesión (skills, comandos de plugins e integrados, con su descripción). `@` en cualquier parte del mensaje abre los archivos y carpetas del proyecto (`git ls-files` si es un repo; si no, recorre la carpeta sin `target`, `node_modules`…). `↑↓` eligen, `Tab`/`Enter` completan y `Esc` cierra. Una `@mención` le pasa a Claude el contenido del archivo junto con tu mensaje, sin que tenga que leerlo con herramientas: «revisa @src/app.rs y dime…».
 
 **Proyectos:** la lista es tuya y el selector tiene buscador: escribe y se filtra al instante (difuso, sin importar mayúsculas ni acentos; `pp` encuentra «Primeros Pueblos»). `↑↓` eligen, `Enter` abre, `Esc` limpia la búsqueda y luego cierra. `Ctrl+A` agrega una ruta (acepta `~`; también está la fila «＋ agregar proyecto»), `Supr` quita el elegido de la lista (no borra nada del disco), `Ctrl+R` lo renombra. Al elegir un proyecto ves sus sesiones anteriores, también con buscador por título, o abres una nueva (se listan leyendo los transcripts de `~/.claude/projects`). Al salir se guardan las pestañas abiertas y al volver se retoman con `--resume`, conservando el contexto.
 
@@ -43,9 +55,9 @@ Los hijos `claude` arrancan sin el mod v1.0 (se fija `CLAUDE_CODE_PLUGIN_DIRS` c
 ## Diferencias y límites
 
 - **Fases del PLAN:** `TodoWrite` no existe en modo headless; la app pide al modelo (con `--append-system-prompt`) que publique su plan en un bloque ` ```plan ` (`- [ ]`, `- [~]`, `- [x]`). Si el modelo no lo hace, la caja PLAN no aparece. Desactivable con `claude.plan_prompt = false`.
-- Al retomar una sesión, el chat empieza vacío (Claude conserva el contexto, pero no reenvía el historial para dibujarlo).
+- Al retomar una sesión, el chat se reconstruye desde el transcript de `~/.claude/projects` (mensajes, herramientas y el último PLAN; hasta 500 elementos, en segundo plano). Los subagentes, el costo y las cajas de actividad del pasado no se recuperan.
 - Las sesiones que ya tengas abiertas en otras terminales no se pueden controlar ni listar: cada una es otro proceso.
-- Los comandos `/` de plugins y los mods de Claude no dibujan aquí; solo funciona lo que ejecuta `claude -p` (`/compact` sí).
+- Los comandos `/` de plugins y los mods de Claude no dibujan aquí; solo funciona lo que ejecuta `claude -p` (`/compact`, `/clear`, `/context` y `/cost` sí; `/clear` también limpia el chat y el panel).
 - `ship it` envía ese texto como mensaje; que se active la skill depende de tu configuración de Claude.
 
 ## Rendimiento

@@ -1,6 +1,6 @@
 //! Estado de una sesión: se alimenta solo con `Event` y no sabe nada de la terminal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::ask::AskForm;
@@ -8,7 +8,7 @@ use crate::event::{Event, ToolUse};
 use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
 use crate::robots::Pose;
 
-const MAX_CHAT: usize = 500;
+pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
 const LABEL_MAX: usize = 60;
@@ -86,6 +86,44 @@ pub struct PermissionRequest {
     pub request_id: String,
     pub tool: String,
     pub input: serde_json::Value,
+    /// Reglas que Claude propone para no volver a preguntar (`permission_suggestions`).
+    pub suggestions: Vec<serde_json::Value>,
+    /// Explicación legible que manda Claude, si la hay.
+    pub description: String,
+}
+
+impl PermissionRequest {
+    /// Si es la aprobación de un plan (`ExitPlanMode`).
+    pub fn is_plan(&self) -> bool {
+        self.tool == "ExitPlanMode"
+    }
+
+    /// Texto del plan propuesto (vacío si no es un plan).
+    pub fn plan_text(&self) -> &str {
+        self.input["plan"].as_str().unwrap_or_default()
+    }
+
+    /// Sugerencias que añaden reglas o carpetas en `destination` (sin los cambios de modo).
+    ///
+    /// @param session `true` para las de esta sesión, `false` para las que se guardan en disco.
+    /// @returns las sugerencias que aplican, tal como llegaron.
+    pub fn rules_for(&self, session: bool) -> Vec<serde_json::Value> {
+        self.suggestions.iter().filter(|s| s["type"] != "setMode" && (s["destination"] == "session") == session).cloned().collect()
+    }
+}
+
+/// Respuesta del usuario a una petición de permiso.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PermissionReply {
+    /// Permitir, aplicando además estas actualizaciones de permisos (puede ir vacía).
+    Allow(Vec<serde_json::Value>),
+    /// Denegar, con el motivo que verá el modelo.
+    Deny(String),
+}
+
+/// Actualización que cambia el modo de la sesión (al aprobar un plan).
+pub fn set_mode_update(mode: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "setMode", "mode": mode, "destination": "session" })
 }
 
 /// Código que se está "tecleando" en la caja CODE.
@@ -154,6 +192,8 @@ pub struct State {
     pub session_id: String,
     pub model: String,
     pub permission_mode: String,
+    /// Comandos `/` de la sesión (sin la barra), para autocompletar.
+    pub slash_commands: Vec<crate::event::SlashCommand>,
     pub cwd: String,
     pub chat: Vec<ChatItem>,
     /// Texto del turno que aún está llegando por streaming.
@@ -174,6 +214,9 @@ pub struct State {
     pub pending: Option<PermissionRequest>,
     /// Pregunta del modelo esperando respuesta.
     pub pending_ask: Option<AskForm>,
+    /// Peticiones que llegaron mientras otra esperaba (p. ej. subagentes en paralelo).
+    pub queued: VecDeque<PermissionRequest>,
+    pub queued_asks: VecDeque<AskForm>,
     pub frame: u64,
     /// Último mensaje real del usuario.
     pub asked: String,
@@ -200,6 +243,7 @@ impl Default for State {
             session_id: String::new(),
             model: String::new(),
             permission_mode: String::new(),
+            slash_commands: Vec::new(),
             cwd: String::new(),
             chat: Vec::new(),
             streaming: String::new(),
@@ -218,6 +262,8 @@ impl Default for State {
             context_window: DEFAULT_WINDOW,
             pending: None,
             pending_ask: None,
+            queued: VecDeque::new(),
+            queued_asks: VecDeque::new(),
             frame: 0,
             asked: String::new(),
             said: String::new(),
@@ -499,6 +545,62 @@ impl State {
         self.streaming.clear();
     }
 
+    /// Antepone el historial de una sesión retomada al chat actual y recupera su último plan.
+    ///
+    /// @param history chat reconstruido desde el transcript.
+    pub fn restore(&mut self, history: crate::history::History) {
+        if history.chat.is_empty() && history.last_plan.is_none() {
+            return;
+        }
+        let mut chat = history.chat;
+        chat.push(ChatItem::Note("── historial retomado ──".into()));
+        chat.append(&mut self.chat);
+        self.chat = chat;
+        if self.plan.is_empty()
+            && let Some(plan) = history.last_plan.as_deref().and_then(parse_plan)
+        {
+            self.sync_phases(plan);
+        }
+        self.trim();
+    }
+
+    /// Muestra el permiso o lo encola si ya hay otro esperando.
+    fn push_permission(&mut self, req: PermissionRequest) {
+        if self.pending.is_some() {
+            self.queued.push_back(req);
+        } else {
+            self.pending = Some(req);
+        }
+    }
+
+    /// Muestra la pregunta o la encola si ya hay otra esperando.
+    fn push_ask(&mut self, form: AskForm) {
+        if self.pending_ask.is_some() {
+            self.queued_asks.push_back(form);
+        } else {
+            self.pending_ask = Some(form);
+        }
+    }
+
+    /// Saca el permiso visible y deja a la vista el siguiente de la cola.
+    pub fn take_permission(&mut self) -> Option<PermissionRequest> {
+        let req = self.pending.take();
+        self.pending = self.queued.pop_front();
+        req
+    }
+
+    /// Saca la pregunta visible y deja a la vista la siguiente de la cola.
+    pub fn take_ask(&mut self) -> Option<AskForm> {
+        let form = self.pending_ask.take();
+        self.pending_ask = self.queued_asks.pop_front();
+        form
+    }
+
+    /// Peticiones esperando respuesta (visibles y en cola).
+    pub fn waiting_count(&self) -> usize {
+        usize::from(self.pending.is_some()) + usize::from(self.pending_ask.is_some()) + self.queued.len() + self.queued_asks.len()
+    }
+
     /// Aplica un evento al estado.
     pub fn apply(&mut self, event: Event) {
         match event {
@@ -507,6 +609,20 @@ impl State {
                 self.model = model;
                 self.permission_mode = permission_mode;
             }
+            Event::PermissionMode(mode) => self.permission_mode = mode,
+            // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
+            Event::SlashCommands(commands) => {
+                if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {
+                    self.slash_commands = commands;
+                }
+            }
+            Event::Reset => {
+                let mode = std::mem::take(&mut self.permission_mode);
+                let commands = std::mem::take(&mut self.slash_commands);
+                *self = State { permission_mode: mode, slash_commands: commands, ..State::new(&self.cwd) };
+                self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
+            }
+            Event::ControlError { message, .. } => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
@@ -541,13 +657,13 @@ impl State {
                 }
             }
             Event::TaskDone { task_id, status, summary } => self.task_done(&task_id, status, summary),
-            Event::Permission { request_id, tool, input } => self.pending = Some(PermissionRequest { request_id, tool, input }),
+            Event::Permission { request_id, tool, input, suggestions, description } => self.push_permission(PermissionRequest { request_id, tool, input, suggestions, description }),
             Event::Ask { request_id, input } => match AskForm::from_input(&request_id, &input) {
-                Some(form) => self.pending_ask = Some(form),
-                None => self.pending = Some(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input }),
+                Some(form) => self.push_ask(form),
+                None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
-            Event::Status(_) | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
+            Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
         }
         self.trim();
     }
@@ -678,6 +794,67 @@ mod tests {
         let mut t = State::default();
         t.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({}) });
         assert!(t.pending_ask.is_none() && t.pending.is_some());
+    }
+
+    fn permission(id: &str) -> Event {
+        Event::Permission { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() }
+    }
+
+    #[test]
+    fn clear_vacia_el_estado_pero_conserva_carpeta_y_modo() {
+        let mut s = State::new("/proyecto");
+        s.apply(Event::Init { session_id: "viejo".into(), model: "opus".into(), permission_mode: "auto".into() });
+        s.user_sent("hola");
+        s.apply(text_event("```plan\n- [~] Construir\n```"));
+        s.apply(Event::Reset);
+        assert!(s.plan.is_empty() && s.session_id.is_empty() && s.asked.is_empty());
+        assert_eq!((s.cwd.as_str(), s.permission_mode.as_str()), ("/proyecto", "auto"));
+        assert_eq!(s.chat.len(), 1, "solo queda el aviso");
+    }
+
+    #[test]
+    fn el_historial_va_antes_del_chat_y_recupera_el_plan() {
+        let mut s = State::default();
+        s.chat.push(ChatItem::Note("nuevo".into()));
+        let history = crate::history::History { chat: vec![ChatItem::User("antes".into())], last_plan: Some("```plan\n- [x] A\n- [~] B\n```".into()) };
+        s.restore(history);
+        assert_eq!(s.chat.first(), Some(&ChatItem::User("antes".into())));
+        assert_eq!(s.chat.last(), Some(&ChatItem::Note("nuevo".into())));
+        assert_eq!(s.plan.len(), 2);
+        assert_eq!(s.phases[1].status, PlanStatus::InProgress);
+    }
+
+    #[test]
+    fn los_permisos_simultaneos_se_encolan_en_orden() {
+        let mut s = State::default();
+        s.apply(permission("r1"));
+        s.apply(permission("r2"));
+        s.apply(permission("r3"));
+        assert_eq!(s.waiting_count(), 3);
+        assert_eq!(s.take_permission().map(|r| r.request_id).as_deref(), Some("r1"));
+        assert_eq!(s.pending.as_ref().map(|r| r.request_id.as_str()), Some("r2"), "el siguiente queda a la vista");
+        s.take_permission();
+        s.take_permission();
+        assert!(s.pending.is_none() && s.take_permission().is_none());
+        assert_eq!(s.waiting_count(), 0);
+    }
+
+    #[test]
+    fn las_reglas_se_separan_por_destino_y_sin_cambios_de_modo() {
+        let req = PermissionRequest {
+            request_id: "r".into(),
+            tool: "Bash".into(),
+            input: serde_json::json!({}),
+            suggestions: vec![
+                serde_json::json!({"type": "addRules", "destination": "localSettings"}),
+                serde_json::json!({"type": "addDirectories", "destination": "session"}),
+                serde_json::json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"}),
+            ],
+            description: String::new(),
+        };
+        assert_eq!(req.rules_for(true), vec![serde_json::json!({"type": "addDirectories", "destination": "session"})]);
+        assert_eq!(req.rules_for(false), vec![serde_json::json!({"type": "addRules", "destination": "localSettings"})]);
+        assert!(!req.is_plan());
     }
 
     #[test]
