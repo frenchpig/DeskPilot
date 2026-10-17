@@ -46,6 +46,8 @@ fn codex(paths: &Paths, command: &str, plan: &mut Plan) {
         ("command".to_string(), toml::Value::from(command)),
         ("args".to_string(), toml::Value::from(vec!["mcp"])),
         ("tool_timeout_sec".to_string(), toml::Value::from(CODEX_TOOL_TIMEOUT_SECS)),
+        // Sin esto `codex exec` (aprobación `never`) bloquea las herramientas; son de solo lectura.
+        ("default_tools_approval_mode".to_string(), toml::Value::from("approve")),
     ]);
     let body = toml::to_string(&table).unwrap_or_default();
     let sep = if text.is_empty() || text.ends_with("\n\n") { "" } else if text.ends_with('\n') { "\n" } else { "\n\n" };
