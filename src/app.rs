@@ -42,6 +42,8 @@ pub enum Modal {
     ConfirmClose,
     /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
     Plans(PlansModal),
+    /// Historial de todas las rondas del swarm de la pestaña activa, con su desplazamiento.
+    Swarm { scroll: u16 },
 }
 
 impl Modal {
@@ -444,6 +446,7 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::Swarm) => self.modal = Some(Modal::Swarm { scroll: 0 }),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -754,7 +757,22 @@ impl App {
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
             Modal::Plans(plans) => self.plans_key(key, plans),
+            Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
         };
+    }
+
+    /// Teclas del historial del swarm: desplazar o cerrar.
+    fn swarm_key(key: KeyEvent, scroll: u16) -> Option<Modal> {
+        let scroll = match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => return None,
+            KeyCode::Up => scroll.saturating_sub(1),
+            KeyCode::Down => scroll.saturating_add(1),
+            KeyCode::PageUp => scroll.saturating_sub(PAGE_STEP as u16),
+            KeyCode::PageDown => scroll.saturating_add(PAGE_STEP as u16),
+            KeyCode::Home => 0,
+            _ => scroll,
+        };
+        Some(Modal::Swarm { scroll })
     }
 
     /// Abre el selector de planes guardados.
@@ -992,6 +1010,7 @@ impl App {
                 hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
                 ..ModalView::default()
             },
+            Modal::Swarm { .. } => return None,
         })
     }
 
@@ -1047,8 +1066,14 @@ impl App {
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
-                ui::plans::draw(f, &title, text, scroll, &theme, &ui::md_theme(&theme));
+                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("i", "pedir que lo implemente")), "volver a la lista", &theme);
             }
+        }
+        if let Some(Modal::Swarm { scroll }) = &mut self.modal {
+            let state = self.sessions.get(self.active).map_or(&self.empty_state, |s| &s.state);
+            let text = ui::swarm::history_md(state, Instant::now());
+            let title = format!("HISTORIAL DEL SWARM · {} rondas", state.swarm_round() - usize::from(state.agents.is_empty()));
+            ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }
     }
 }
@@ -1345,6 +1370,16 @@ mod tests {
         assert!(s.contains("PLAN · Migrar a Postgres") && s.contains("paso uno"), "{s}");
         press(&mut app, KeyCode::Esc);
         assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn f12_abre_el_historial_del_swarm_y_esc_lo_cierra() {
+        let mut app = app_with_cat(None);
+        app.on_key(KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE));
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("HISTORIAL DEL SWARM · 0 rondas") && s.contains("Aún no se lanzaron"), "{s}");
         press(&mut app, KeyCode::Esc);
         assert!(app.modal.is_none());
     }

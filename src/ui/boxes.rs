@@ -375,11 +375,12 @@ pub fn swarm(c: &Ctx) -> BoxSpec {
     }
     for a in s.agents.iter().rev().take(SWARM_SHOWN) {
         let running = a.done.is_none();
-        let (status, color) = match (&a.done, running) {
-            (_, true) => (RobotStatus::Running, t.accent),
-            (Some(d), _) if d == "completed" => (RobotStatus::Completed, t.info),
-            (Some(d), _) if d == "killed" || d == "stopped" => (RobotStatus::Killed, t.dim),
-            _ => (RobotStatus::Failed, t.error),
+        let status = a.status();
+        let color = match status {
+            RobotStatus::Running | RobotStatus::Waiting => t.accent,
+            RobotStatus::Completed => t.info,
+            RobotStatus::Killed => t.dim,
+            RobotStatus::Failed => t.error,
         };
         let art = match (running, a.last_kind) {
             (true, Some(kind)) => action_art(kind.pose(), s.frame),
@@ -397,7 +398,8 @@ pub fn swarm(c: &Ctx) -> BoxSpec {
     }
     lines.pop_if(|l| l.spans.iter().all(|sp| sp.content.is_empty()));
     let running = s.working_agents();
-    BoxSpec::new(&format!("SWARM {running}/{}", s.agents.len()), t.dim, lines)
+    let round = if s.past_rounds.is_empty() { String::new() } else { format!(" · ronda {}", s.swarm_round()) };
+    BoxSpec::new(&format!("SWARM {running}/{}{round}", s.agents.len()), t.dim, lines)
 }
 
 /// Actividad por tipo, archivos más tocados y líneas de código.

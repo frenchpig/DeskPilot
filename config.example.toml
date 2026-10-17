@@ -60,6 +60,7 @@ perm_mode = "shift+tab"     # siguiente modo de permisos
 restart = "f4"              # relanza claude si terminó
 model = "f7"                # siguiente modelo
 plans = "f8"                # planes guardados
+swarm = "f12"               # historial de todas las rondas del swarm
 paste_image = "alt+v"       # adjunta la imagen del portapapeles
 copy_last = "alt+c"         # copia la última respuesta
 search = "ctrl+f"           # busca en el chat

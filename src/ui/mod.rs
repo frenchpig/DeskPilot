@@ -8,6 +8,7 @@ mod permission;
 pub mod picker;
 pub mod plans;
 mod popup;
+pub mod swarm;
 
 use std::time::Instant;
 
