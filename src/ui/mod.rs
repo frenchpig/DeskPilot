@@ -6,6 +6,7 @@ pub mod chat;
 pub mod panel;
 mod permission;
 pub mod picker;
+pub mod plans;
 
 use std::time::Instant;
 

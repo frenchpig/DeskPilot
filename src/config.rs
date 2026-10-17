@@ -83,6 +83,8 @@ pub struct KeysCfg {
     pub restart: String,
     /// Pasa al siguiente modelo de `claude.model_cycle`.
     pub model: String,
+    /// Abre los planes guardados (`~/.claude/plans`).
+    pub plans: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -107,6 +109,7 @@ impl Default for KeysCfg {
             perm_mode: s("shift+tab"),
             restart: s("f4"),
             model: s("f7"),
+            plans: s("f8"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),

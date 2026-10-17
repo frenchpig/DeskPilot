@@ -1,0 +1,144 @@
+//! Planes guardados por el modo plan de Claude (`<claude_home>/plans/*.md`): listado, búsqueda y visor.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use crate::fuzzy;
+
+/// Bytes que se leen de cada plan para sacar su título.
+const TITLE_PROBE_BYTES: u64 = 4096;
+const PLANS_SUBDIR: &str = "plans";
+
+/// Un plan guardado.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanFile {
+    pub path: PathBuf,
+    /// Primer encabezado del Markdown, o el nombre del archivo si no tiene.
+    pub title: String,
+    /// Última modificación, en segundos Unix.
+    pub modified: u64,
+}
+
+/// Carpeta de planes de Claude.
+pub fn plans_dir(claude_home: &Path) -> PathBuf {
+    claude_home.join(PLANS_SUBDIR)
+}
+
+/// Primer encabezado (`# …`) de los primeros bytes del archivo.
+fn title_of(path: &Path) -> Option<String> {
+    let mut head = String::new();
+    fs::File::open(path).ok()?.take(TITLE_PROBE_BYTES).read_to_string(&mut head).ok()?;
+    head.lines().find_map(|l| l.trim_start().strip_prefix('#')).map(|t| t.trim_start_matches('#').trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// Lista los planes `.md` de `dir`, el más reciente primero.
+///
+/// @param dir carpeta de planes.
+/// @returns los planes; vacío si la carpeta no existe o no se puede leer.
+pub fn list_plans(dir: &Path) -> Vec<PlanFile> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut plans: Vec<PlanFile> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .map(|path| {
+            let modified = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            PlanFile { title: title_of(&path).unwrap_or(name), path, modified }
+        })
+        .collect();
+    plans.sort_by_key(|p| std::cmp::Reverse(p.modified));
+    plans
+}
+
+/// Estado del selector/visor de planes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlansModal {
+    pub items: Vec<PlanFile>,
+    pub query: String,
+    /// Fila elegida entre las que coinciden con la búsqueda.
+    pub sel: usize,
+    /// `Some((texto, desplazamiento))` mientras se lee un plan.
+    pub viewing: Option<(String, u16)>,
+}
+
+impl PlansModal {
+    pub fn new(items: Vec<PlanFile>) -> PlansModal {
+        PlansModal { items, query: String::new(), sel: 0, viewing: None }
+    }
+
+    /// Índices en `items` de los planes que coinciden con la búsqueda.
+    pub fn matches(&self) -> Vec<usize> {
+        let texts: Vec<String> = self.items.iter().map(|p| format!("{} {}", p.title, p.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).collect();
+        fuzzy::filter(&self.query, &texts)
+    }
+
+    /// Plan elegido, si hay alguno visible.
+    pub fn selected(&self) -> Option<&PlanFile> {
+        self.matches().get(self.sel).map(|i| &self.items[*i])
+    }
+
+    /// Abre el plan elegido en el visor.
+    ///
+    /// @returns `Err` legible si no hay plan elegido o no se puede leer.
+    pub fn open_selected(&mut self) -> Result<(), String> {
+        let plan = self.selected().ok_or("no hay ningún plan elegido")?;
+        let text = fs::read_to_string(&plan.path).map_err(|e| format!("no se pudo leer {}: {e}", plan.path.display()))?;
+        self.viewing = Some((text, 0));
+        Ok(())
+    }
+
+    /// Mueve la selección o el desplazamiento del visor.
+    pub fn move_by(&mut self, delta: isize) {
+        match &mut self.viewing {
+            Some((_, scroll)) => *scroll = scroll.saturating_add_signed(delta as i16),
+            None => self.sel = self.sel.saturating_add_signed(delta).min(self.matches().len().saturating_sub(1)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("atc-plans-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).expect("dir");
+        d
+    }
+
+    #[test]
+    fn lista_md_con_titulo_y_orden_por_fecha() {
+        let d = dir("lista");
+        fs::write(d.join("viejo.md"), "intro\n## Migrar la base\n").expect("viejo");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(d.join("nuevo-plan.md"), "sin encabezado").expect("nuevo");
+        fs::write(d.join("nota.txt"), "# no es plan").expect("txt");
+        let plans = list_plans(&d);
+        assert_eq!(plans.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["nuevo-plan", "Migrar la base"]);
+        assert!(list_plans(Path::new("/no/existe")).is_empty());
+    }
+
+    #[test]
+    fn busca_abre_y_desplaza() {
+        let d = dir("visor");
+        fs::write(d.join("a.md"), "# Login con OAuth\npaso").expect("a");
+        fs::write(d.join("b.md"), "# Caché de imágenes").expect("b");
+        let mut m = PlansModal::new(list_plans(&d));
+        m.query = "oauth".into();
+        assert_eq!(m.selected().map(|p| p.title.as_str()), Some("Login con OAuth"));
+        m.move_by(5);
+        assert_eq!(m.sel, 0, "no pasa de la última fila");
+        m.open_selected().expect("abre");
+        assert!(m.viewing.as_ref().is_some_and(|(t, s)| t.contains("paso") && *s == 0));
+        m.move_by(3);
+        m.move_by(-10);
+        assert_eq!(m.viewing.as_ref().map(|v| v.1), Some(0));
+        m.query = "zzz".into();
+        m.viewing = None;
+        assert!(m.open_selected().is_err());
+    }
+}

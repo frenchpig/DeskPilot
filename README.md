@@ -24,6 +24,7 @@ cargo build --release
 | Modo de permisos (default → acceptEdits → plan → auto, en caliente; también el botón «⇄ modo») | `Shift+Tab` |
 | Modo del chat (zen → hacker → original) | `F3` |
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
+| Planes guardados (`~/.claude/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
 | Reiniciar `claude` si terminó (retoma la conversación; el chat muestra el motivo de la salida) | `F4` |
 | Interrumpir el turno | `Ctrl+C` |
 | Salir (guarda las sesiones) | `F10` |

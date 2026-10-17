@@ -10,6 +10,7 @@ mod insights;
 mod keys;
 mod markdown;
 mod model;
+mod plans;
 mod robots;
 mod session;
 mod store;

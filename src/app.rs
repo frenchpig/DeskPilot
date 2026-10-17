@@ -14,6 +14,7 @@ use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
 use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
+use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::session::Session;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
@@ -23,6 +24,7 @@ use crate::workflows::WorkflowRun;
 const PREVIOUS_LIMIT: usize = 30;
 const WHEEL_STEP: usize = 3;
 const PAGE_STEP: usize = 8;
+const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
 
 /// Ventana modal abierta.
 pub enum Modal {
@@ -33,6 +35,8 @@ pub enum Modal {
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
+    /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
+    Plans(PlansModal),
 }
 
 impl Modal {
@@ -290,6 +294,7 @@ impl App {
             Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
+            Some(Cmd::Plans) => self.open_plans(),
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
@@ -493,6 +498,11 @@ impl App {
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
+            Some(Modal::Plans(m)) if m.viewing.is_none() => {
+                m.sel = i;
+                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                true
+            }
             _ => false,
         }
     }
@@ -512,7 +522,57 @@ impl App {
             Modal::Rename { index, editor } => self.rename_key(key, index, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
+            Modal::Plans(plans) => self.plans_key(key, plans),
         };
+    }
+
+    /// Abre el selector de planes guardados.
+    fn open_plans(&mut self) {
+        let items = store::claude_home().map(|h| list_plans(&plans_dir(&h))).unwrap_or_default();
+        self.modal = Some(Modal::Plans(PlansModal::new(items)));
+    }
+
+    /// Teclas del selector y del visor de planes.
+    fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
+        if m.viewing.is_some() {
+            match key.code {
+                KeyCode::Esc => m.viewing = None,
+                KeyCode::Up => m.move_by(-1),
+                KeyCode::Down => m.move_by(1),
+                KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
+                KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
+                KeyCode::Char('i') => {
+                    let path = m.selected().map(|p| p.path.display().to_string()).unwrap_or_default();
+                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
+                        s.send(&format!("{IMPLEMENT_PLAN_TEXT} {path}"));
+                        return None;
+                    }
+                    self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
+                }
+                _ => {}
+            }
+            return Some(Modal::Plans(m));
+        }
+        match key.code {
+            KeyCode::Esc if !m.query.is_empty() => {
+                m.query.clear();
+                m.sel = 0;
+            }
+            KeyCode::Esc => return None,
+            KeyCode::Up => m.move_by(-1),
+            KeyCode::Down | KeyCode::Tab => m.move_by(1),
+            KeyCode::Enter => {
+                if let Err(e) = m.open_selected() {
+                    self.notice = Some(e);
+                }
+            }
+            _ => {
+                if Self::edit_query(&mut m.query, &key) {
+                    m.sel = 0;
+                }
+            }
+        }
+        Some(Modal::Plans(m))
     }
 
     /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
@@ -633,6 +693,9 @@ impl App {
 
     fn modal_view(&self) -> Option<ModalView> {
         let now = store::now_secs();
+        if matches!(&self.modal, Some(Modal::Plans(m)) if m.viewing.is_some()) {
+            return None;
+        }
         Some(match self.modal.as_ref()? {
             Modal::Projects { query, sel } => {
                 let matches = self.project_matches(query);
@@ -683,6 +746,16 @@ impl App {
                 }
             }
             Modal::ConfirmClose => ModalView { title: "CERRAR SESIÓN".into(), message: Some("La sesión está trabajando. ¿Cerrarla igualmente?".into()), hint: "y sí · n no".into(), ..ModalView::default() },
+            Modal::Plans(m) => ModalView {
+                title: format!("PLANES GUARDADOS · {}", m.items.len()),
+                rows: m.matches().into_iter().map(|i| format!("{}  ·  {}", m.items[i].title, ago(now, m.items[i].modified))).collect(),
+                selected: Some(m.sel),
+                input_label: "buscar: ".into(),
+                input: Some((m.query.clone(), m.query.chars().count())),
+                message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
+                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
+                ..ModalView::default()
+            },
         })
     }
 
@@ -735,6 +808,12 @@ impl App {
             Some(view) => picker::draw(f, &view, &theme),
             None => Vec::new(),
         };
+        if let Some(Modal::Plans(m)) = &mut self.modal {
+            let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
+            if let Some((text, scroll)) = &mut m.viewing {
+                ui::plans::draw(f, &title, text, scroll, &theme, &ui::md_theme(&theme));
+            }
+        }
     }
 }
 
@@ -985,6 +1064,22 @@ mod tests {
         assert!(app.sessions[0].state.pending.is_none(), "Enter envía el motivo");
         assert_eq!(app.sessions[0].editor.text(), "borrador", "vuelve lo que había escrito");
         assert!(app.sessions[0].ui.deny_draft.is_none());
+    }
+
+    #[test]
+    fn los_planes_guardados_se_buscan_se_leen_y_se_cierran() {
+        let dir = temp("planes");
+        std::fs::write(dir.join("p.md"), "# Migrar a Postgres\n\n- **paso uno**\n").expect("plan");
+        let mut app = app_with_cat(None);
+        app.modal = Some(Modal::Plans(PlansModal::new(list_plans(&dir))));
+        assert!(screen(&mut app, 120, 30).contains("Migrar a Postgres"));
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("PLAN · Migrar a Postgres") && s.contains("paso uno"), "{s}");
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
     }
 
     #[test]
