@@ -365,6 +365,10 @@ impl App {
     }
 
     fn do_action(&mut self, action: Action) {
+        if action == Action::SwarmHistory {
+            self.modal = Some(Modal::Swarm { scroll: 0 });
+            return;
+        }
         let ship_text = self.cfg.claude.ship_text.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
@@ -379,6 +383,7 @@ impl App {
             Action::Interrupt => s.interrupt(),
             Action::ToggleSaid => s.ui.said_open = !s.ui.said_open,
             Action::ToggleChatMode => s.ui.chat_mode = s.ui.chat_mode.next(),
+            Action::SwarmHistory => {}
         }
     }
 
@@ -446,7 +451,7 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
-            Some(Cmd::Swarm) => self.modal = Some(Modal::Swarm { scroll: 0 }),
+            Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -1072,7 +1077,7 @@ impl App {
         if let Some(Modal::Swarm { scroll }) = &mut self.modal {
             let state = self.sessions.get(self.active).map_or(&self.empty_state, |s| &s.state);
             let text = ui::swarm::history_md(state, Instant::now());
-            let title = format!("HISTORIAL DEL SWARM · {} rondas", state.swarm_round() - usize::from(state.agents.is_empty()));
+            let title = format!("HISTORIAL DEL SWARM · rondas: {}", state.swarm_rounds());
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }
     }
@@ -1379,9 +1384,11 @@ mod tests {
         let mut app = app_with_cat(None);
         app.on_key(KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE));
         let s = screen(&mut app, 120, 30);
-        assert!(s.contains("HISTORIAL DEL SWARM · 0 rondas") && s.contains("Aún no se lanzaron"), "{s}");
+        assert!(s.contains("HISTORIAL DEL SWARM · rondas: 0") &&s.contains("Aún no se lanzaron"), "{s}");
         press(&mut app, KeyCode::Esc);
         assert!(app.modal.is_none());
+        app.do_action(Action::SwarmHistory);
+        assert!(matches!(app.modal, Some(Modal::Swarm { .. })), "el botón de la caja SWARM también lo abre");
     }
 
     #[test]

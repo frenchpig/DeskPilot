@@ -533,6 +533,11 @@ impl State {
         self.past_rounds.len() + 1
     }
 
+    /// Rondas del swarm que hubo en la conversación, contando la actual si tiene agentes.
+    pub fn swarm_rounds(&self) -> usize {
+        self.past_rounds.len() + usize::from(!self.agents.is_empty())
+    }
+
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
         let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
         let tool_use_id = agent.tool_use_id.clone();
