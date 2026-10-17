@@ -27,6 +27,7 @@ cargo build --release
 | Planes guardados (`~/.claude/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
 | Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Copiar la última respuesta al portapapeles | `Alt+C` |
+| Buscar en el chat (resalta, `↑`/`Enter` anterior, `↓` siguiente, `Esc` cierra) | `Ctrl+F` |
 | Modo selección: suelta el ratón para seleccionar y copiar texto con la terminal (otra vez para volver) | `F9` |
 | Reiniciar `claude` si terminó (retoma la conversación; el chat muestra el motivo de la salida) | `F4` |
 | Interrumpir el turno | `Ctrl+C` |

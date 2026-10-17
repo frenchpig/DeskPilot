@@ -89,6 +89,8 @@ pub struct KeysCfg {
     pub paste_image: String,
     /// Copia la última respuesta al portapapeles.
     pub copy_last: String,
+    /// Abre y cierra la búsqueda en el chat.
+    pub search: String,
     /// Suelta el ratón para seleccionar y copiar texto con la terminal (y lo recupera).
     pub select_mode: String,
     pub chat_up: String,
@@ -118,6 +120,7 @@ impl Default for KeysCfg {
             plans: s("f8"),
             paste_image: s("alt+v"),
             copy_last: s("alt+c"),
+            search: s("ctrl+f"),
             select_mode: s("f9"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),

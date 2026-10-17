@@ -44,6 +44,7 @@ model = "f7"                # siguiente modelo
 plans = "f8"                # planes guardados
 paste_image = "alt+v"       # adjunta la imagen del portapapeles
 copy_last = "alt+c"         # copia la última respuesta
+search = "ctrl+f"           # busca en el chat
 select_mode = "f9"          # suelta el ratón para seleccionar texto con la terminal
 chat_up = "pageup"
 chat_down = "pagedown"

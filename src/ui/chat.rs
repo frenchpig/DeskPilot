@@ -74,6 +74,47 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
     }
 }
 
+/// Búsqueda en el chat abierta con `keys.search`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChatSearch {
+    pub query: String,
+    /// Coincidencia elegida contando desde la más reciente (0 = la última).
+    pub back: usize,
+    /// Si hay que desplazar el chat hasta la coincidencia elegida en el próximo cuadro.
+    pub jump: bool,
+    /// Coincidencias del último cuadro (para el pie: «2/5»).
+    pub total: usize,
+}
+
+/// Texto plano de una línea.
+fn plain(line: &Line) -> String {
+    line.spans.iter().map(|s| s.content.as_ref()).collect()
+}
+
+/// Índices de las líneas que contienen `query` (sin distinguir mayúsculas).
+pub fn search_hits(lines: &[Line], query: &str) -> Vec<usize> {
+    let wanted = query.trim().to_lowercase();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    lines.iter().enumerate().filter(|(_, l)| plain(l).to_lowercase().contains(&wanted)).map(|(i, _)| i).collect()
+}
+
+/// Resalta las líneas que coinciden; la elegida, más fuerte.
+///
+/// @param hits líneas que coinciden, en orden.
+/// @param current línea elegida.
+pub fn highlight(lines: &mut [Line<'static>], hits: &[usize], current: Option<usize>, t: &Theme) {
+    for &i in hits {
+        let style = if Some(i) == current { Style::default().fg(t.warn).add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { Style::default().add_modifier(Modifier::UNDERLINED) };
+        if let Some(line) = lines.get_mut(i) {
+            for span in &mut line.spans {
+                span.style = span.style.patch(style);
+            }
+        }
+    }
+}
+
 /// Respuestas ya convertidas a líneas, para no reinterpretar el Markdown en cada cuadro.
 ///
 /// La clave es un hash del texto; se vacía si cambian el ancho o el modo y solo conserva las respuestas que siguen en el chat.

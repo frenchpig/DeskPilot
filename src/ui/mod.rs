@@ -55,6 +55,8 @@ pub struct SessionUi {
     pub popup: Option<crate::complete::Popup>,
     /// Palabra cuyas sugerencias se cerraron con Esc: `(fila, inicio, palabra)`.
     pub popup_dismissed: Option<(usize, usize, String)>,
+    /// Búsqueda en el chat, si está abierta.
+    pub search: Option<chat::ChatSearch>,
 }
 
 impl SessionUi {
@@ -72,6 +74,7 @@ impl SessionUi {
             chat_cache: chat::ChatCache::default(),
             popup: None,
             popup_dismissed: None,
+            search: None,
         }
     }
 }
@@ -163,9 +166,21 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdT
         .border_style(fg(t.dim))
         .title(Span::styled(format!("┤ CHAT · {} ├", ui.chat_mode.label()), fg(t.accent).add_modifier(Modifier::BOLD)));
     let inner = block.inner(area);
-    let lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
+    let mut lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
     let height = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(height);
+    if let Some(search) = ui.search.as_mut() {
+        let hits = chat::search_hits(&lines, &search.query);
+        search.total = hits.len();
+        search.back = search.back.min(hits.len().saturating_sub(1));
+        let current = hits.len().checked_sub(search.back + 1).map(|i| hits[i]);
+        if let Some(line) = current.filter(|_| search.jump) {
+            // Deja la coincidencia a media altura.
+            ui.chat_scroll = (lines.len() + height / 2).saturating_sub(line + height).min(max_scroll);
+            search.jump = false;
+        }
+        chat::highlight(&mut lines, &hits, current, t);
+    }
     let scroll = ui.chat_scroll.min(max_scroll);
     let start = lines.len().saturating_sub(height + scroll);
     let shown: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
@@ -175,6 +190,12 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdT
         let mut sb = ScrollbarState::new(max_scroll).position(max_scroll - scroll);
         f.render_stateful_widget(Scrollbar::new(ScrollbarOrientation::VerticalRight).style(fg(t.dim)), area, &mut sb);
     }
+}
+
+/// Pie mientras se busca: `buscar en el chat: texto█ · 2/5 · …`.
+fn search_footer(search: &chat::ChatSearch) -> String {
+    let pos = if search.total == 0 { "sin coincidencias".to_string() } else { format!("{}/{}", search.total - search.back.min(search.total - 1), search.total) };
+    format!("buscar en el chat: {}█ · {pos} · ↑/Enter anterior · ↓ siguiente · Esc cierra", search.query)
 }
 
 fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
@@ -238,7 +259,12 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     if let Some(p) = &ui.popup {
         popup::draw(f, rows[2], p, s.theme);
     }
-    f.render_widget(Paragraph::new(Span::styled(s.footer.to_string(), fg(s.theme.dim))), rows[3]);
+    // La búsqueda va después del chat: así el pie ya sabe cuántas coincidencias hay.
+    let footer = match &ui.search {
+        Some(search) => Span::styled(search_footer(search), fg(s.theme.warn)),
+        None => Span::styled(s.footer.to_string(), fg(s.theme.dim)),
+    };
+    f.render_widget(Paragraph::new(footer), rows[3]);
     permission::draw(f, area, s.state, ui, s.theme, &md);
     tab_hits
 }

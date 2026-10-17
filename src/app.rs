@@ -380,6 +380,10 @@ impl App {
             self.permission_key(key);
             return true;
         }
+        if cmd != Some(Cmd::Search) && self.sessions.get(self.active).is_some_and(|s| s.ui.search.is_some()) {
+            self.search_key(key);
+            return true;
+        }
         if let Some(tab) = self.keys.goto_tab(&key) {
             self.switch(tab);
             return true;
@@ -394,6 +398,7 @@ impl App {
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
+            Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
             Some(Cmd::PasteImage) => {
                 if let Some(s) = self.sessions.get_mut(self.active) {
@@ -454,6 +459,44 @@ impl App {
         };
         if let Some(reply) = reply {
             s.answer_permission(reply);
+        }
+    }
+
+    /// Abre la búsqueda en el chat (o la cierra si ya estaba abierta).
+    fn toggle_search(&mut self) {
+        if let Some(s) = self.sessions.get_mut(self.active) {
+            s.ui.search = match s.ui.search.take() {
+                Some(_) => None,
+                None => Some(crate::ui::chat::ChatSearch::default()),
+            };
+        }
+    }
+
+    /// Teclas de la búsqueda: escribir filtra, ↑/Enter van a la coincidencia anterior, ↓ a la siguiente, Esc cierra.
+    fn search_key(&mut self, key: KeyEvent) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        let Some(search) = s.ui.search.as_mut() else { return };
+        match key.code {
+            KeyCode::Esc => s.ui.search = None,
+            KeyCode::Up | KeyCode::Enter => {
+                search.back = (search.back + 1).min(search.total.saturating_sub(1));
+                search.jump = true;
+            }
+            KeyCode::Down => {
+                search.back = search.back.saturating_sub(1);
+                search.jump = true;
+            }
+            KeyCode::Backspace => {
+                search.query.pop();
+                search.back = 0;
+                search.jump = true;
+            }
+            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                search.query.push(c);
+                search.back = 0;
+                search.jump = true;
+            }
+            _ => {}
         }
     }
 
@@ -1333,6 +1376,32 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         assert!(app.sessions[0].editor.is_empty(), "se envió sin pasar por completar");
         assert!(app.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t == "/compact")));
+    }
+
+    #[test]
+    fn ctrl_f_busca_en_el_chat_y_salta_entre_coincidencias() {
+        let proj = temp("proj-buscar");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        for i in 0..60 {
+            let text = if i == 5 || i == 40 { format!("mensaje {i} con la AGUJA") } else { format!("mensaje {i}") };
+            app.sessions[0].state.chat.push(crate::model::ChatItem::User(text));
+        }
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        for c in "aguja".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let s = screen(&mut app, 140, 30);
+        assert!(s.contains("mensaje 40 con la AGUJA") && s.contains("2/2"), "salta a la más reciente");
+        assert!(app.sessions[0].editor.is_empty(), "lo tecleado va a la búsqueda, no a la entrada");
+        press(&mut app, KeyCode::Up);
+        let s = screen(&mut app, 140, 30);
+        assert!(s.contains("mensaje 5 con la AGUJA") && s.contains("1/2"), "↑ va a la anterior");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].ui.search.is_none());
+        press(&mut app, KeyCode::Char('x'));
+        assert_eq!(app.sessions[0].editor.text(), "x", "al cerrar vuelve a escribir en la entrada");
     }
 
     #[test]
