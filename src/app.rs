@@ -1,6 +1,7 @@
 //! Aplicación: pestañas de sesiones, selector de proyectos, atajos y ratón.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -60,6 +61,8 @@ pub struct App {
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
+    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo: (proyecto, receptor).
+    previous_rx: Option<(usize, Receiver<Vec<PreviousSession>>)>,
     ask_hits: Vec<(Rect, usize)>,
     home: Option<String>,
     empty_state: State,
@@ -108,6 +111,7 @@ impl App {
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
+            previous_rx: None,
             ask_hits: Vec::new(),
             home: std::env::var("HOME").ok(),
             empty_state: State::default(),
@@ -192,10 +196,39 @@ impl App {
         }
     }
 
+    /// Empieza a leer en otro hilo las sesiones anteriores del proyecto (leer los transcripts puede tardar).
+    fn load_previous(&mut self, project: usize) {
+        let (Some(p), Some(home)) = (self.projects.projects.get(project), store::claude_home()) else { return };
+        let path = p.path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(store::list_previous(&home, &path, PREVIOUS_LIMIT));
+        });
+        self.previous_rx = Some((project, rx));
+    }
+
+    /// Pasa al selector las sesiones anteriores si ya se leyeron; true si cambió algo.
+    fn poll_previous(&mut self) -> bool {
+        let Some((project, rx)) = &self.previous_rx else { return false };
+        let items = match rx.try_recv() {
+            Ok(items) => items,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Vec::new(),
+        };
+        let project = *project;
+        self.previous_rx = None;
+        if let Some(Modal::Sessions { project: shown, items: slot, .. }) = &mut self.modal
+            && *shown == project
+        {
+            *slot = items;
+        }
+        true
+    }
+
     /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
-        let mut changed = false;
+        let mut changed = self.poll_previous();
         for s in &mut self.sessions {
             changed |= s.drain();
             s.state.tick(now);
@@ -611,8 +644,8 @@ impl App {
             KeyCode::Enter if on_add => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
             KeyCode::Enter => {
                 let project = matches[sel];
-                let items = self.projects.projects.get(project).and_then(|p| store::claude_home().map(|h| store::list_previous(&h, &p.path, PREVIOUS_LIMIT))).unwrap_or_default();
-                return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 });
+                self.load_previous(project);
+                return Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 });
             }
             _ => {}
         }
@@ -631,6 +664,7 @@ impl App {
                 Ok(_) => {
                     self.save_projects();
                     let project = self.projects.projects.len() - 1;
+                    self.load_previous(project);
                     Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
                 }
                 Err(e) => Some(Modal::AddPath { editor, error: Some(e.to_string()) }),
@@ -742,6 +776,7 @@ impl App {
                     input_label: "buscar: ".into(),
                     input: Some((query.clone(), query.chars().count())),
                     hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
+                    message: self.previous_rx.as_ref().is_some_and(|(p, _)| p == project).then(|| "cargando sesiones anteriores…".to_string()),
                     ..ModalView::default()
                 }
             }
@@ -1064,6 +1099,21 @@ mod tests {
         assert!(app.sessions[0].state.pending.is_none(), "Enter envía el motivo");
         assert_eq!(app.sessions[0].editor.text(), "borrador", "vuelve lo que había escrito");
         assert!(app.sessions[0].ui.deny_draft.is_none());
+    }
+
+    #[test]
+    fn las_sesiones_anteriores_llegan_sin_bloquear_el_selector() {
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.previous_rx = Some((0, rx));
+        app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
+        assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
+        assert!(!app.tick(false), "sin resultados todavía no cambia nada");
+        tx.send(vec![PreviousSession { session_id: "abc12345".into(), title: "Arreglar login".into(), modified: 0, messages_hint: 3 }]).expect("send");
+        assert!(app.tick(false));
+        assert!(matches!(&app.modal, Some(Modal::Sessions { items, .. }) if items.len() == 1));
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("Arreglar login") && !s.contains("cargando"));
     }
 
     #[test]
