@@ -379,8 +379,16 @@ impl CodexHost {
 
     /// Envía un mensaje; si el thread aún no existe se manda en cuanto esté.
     pub fn send_user(&mut self, text: &str, images: &[Attachment]) -> io::Result<()> {
-        let mut input = vec![json!({ "type": "text", "text": text })];
-        input.extend(write_images(images)?.into_iter().map(|p| json!({ "type": "localImage", "path": p })));
+        // Las imágenes van como `localImage`; los PDF, por ruta en el texto para que Codex los lea.
+        let paths = write_images(images)?;
+        let (docs, pics): (Vec<_>, Vec<_>) = images.iter().zip(paths).partition(|(a, _)| a.is_pdf());
+        let mut prompt = text.to_string();
+        if !docs.is_empty() {
+            let list = docs.iter().map(|(_, p)| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
+            prompt.push_str(&format!("\n\nDocumentos adjuntos (léelos desde estas rutas):\n{list}"));
+        }
+        let mut input = vec![json!({ "type": "text", "text": prompt })];
+        input.extend(pics.into_iter().map(|(_, p)| json!({ "type": "localImage", "path": p })));
         lock(&self.inner)?.start_turn(input)
     }
 

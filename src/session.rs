@@ -430,7 +430,9 @@ impl Session {
             self.ui.popup_dismissed = None;
         }
         let dismissed = self.ui.popup_dismissed.is_some();
-        self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &self.state.slash_commands, &self.files) };
+        let local = crate::export::LOCAL_COMMANDS.iter().map(|(n, d)| crate::event::SlashCommand { name: n.to_string(), description: d.to_string() });
+        let commands: Vec<crate::event::SlashCommand> = self.state.slash_commands.iter().cloned().chain(local).collect();
+        self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &commands, &self.files) };
     }
 
     /// Escribe la sugerencia elegida en lugar de la palabra.

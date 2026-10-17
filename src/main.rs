@@ -8,6 +8,7 @@ mod cursor;
 mod complete;
 mod config;
 mod diff;
+mod export;
 mod event;
 mod fuzzy;
 mod history;
@@ -161,6 +162,8 @@ fn main() -> ExitCode {
     };
     let mut app = App::new(cfg, theme, keys, store::state_dir());
     app.start_sync();
+    // Los adjuntos de sesiones anteriores ya se leyeron: se borran en segundo plano.
+    std::thread::spawn(backend::clean_attachments);
     if args.no_restore {
         app.modal = Some(app::Modal::start());
     } else {

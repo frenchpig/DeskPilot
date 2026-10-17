@@ -220,7 +220,7 @@ impl CursorHost {
         let mut prompt = text.to_string();
         if !paths.is_empty() {
             let list = paths.iter().map(|p| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
-            prompt.push_str(&format!("\n\nImágenes adjuntas (ábrelas con tu herramienta de lectura):\n{list}"));
+            prompt.push_str(&format!("\n\nArchivos adjuntos, imágenes o PDF (ábrelos con tu herramienta de lectura):\n{list}"));
         }
         let resume = self.session.lock().ok().and_then(|s| s.clone()).filter(|s| !s.is_empty());
         let image_dir = paths.first().and_then(|p| p.parent()).map(|d| d.to_string_lossy().into_owned());

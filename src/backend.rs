@@ -19,8 +19,9 @@ use crate::event::Event;
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::model::PermissionReply;
 
-/// Subcarpeta del directorio temporal donde se escriben las imágenes que van por ruta.
-const IMAGE_DIR: &str = "agent-team-imagenes";
+/// Subcarpeta del estado de la app donde se escriben los adjuntos que van por ruta, y cuánto se guardan.
+const ATTACH_DIR: &str = "adjuntos";
+const ATTACH_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
 /// Con qué CLI habla una pestaña.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -163,23 +164,49 @@ pub fn emit(tx: &Sender<HostMsg>, events: Vec<Event>) {
     let _ = tx.send(HostMsg::Events(events));
 }
 
-/// Escribe las imágenes adjuntas en el directorio temporal, para los CLIs que las reciben por ruta.
+/// Carpeta privada (0700) de los adjuntos que se pasan por ruta: bajo el estado de la app, o en el temporal si no hay HOME.
+fn attachments_dir() -> io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = crate::store::state_dir().unwrap_or_else(std::env::temp_dir).join(ATTACH_DIR);
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    // Si ya existía con otros permisos, se cierran.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
+}
+
+/// Borra los adjuntos escritos hace más de `ATTACH_MAX_AGE` (los CLIs ya los leyeron).
+///
+/// @returns cuántos archivos se borraron.
+pub fn clean_attachments() -> usize {
+    let Ok(dir) = attachments_dir() else { return 0 };
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > ATTACH_MAX_AGE))
+        .filter(|e| fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+/// Escribe los adjuntos en la carpeta privada, para los CLIs que los reciben por ruta.
+///
+/// Nombres imposibles de adivinar y creación exclusiva: no se pisa ni se sigue un enlace ajeno.
 ///
 /// @param images adjuntos en base64.
 /// @returns las rutas escritas, en el mismo orden.
 /// @throws `io::Error` si no se puede crear la carpeta o escribir un archivo.
 pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
-    let dir = std::env::temp_dir().join(IMAGE_DIR);
-    fs::create_dir_all(&dir)?;
-    let stamp = crate::store::now_secs();
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = attachments_dir()?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     images
         .iter()
         .enumerate()
         .map(|(i, img)| {
             let raw = base64::engine::general_purpose::STANDARD.decode(&img.data).map_err(io::Error::other)?;
-            let ext = img.media_type.rsplit('/').next().unwrap_or("png");
-            let path = dir.join(format!("{}-{stamp}-{i}.{ext}", std::process::id()));
-            fs::write(&path, raw)?;
+            let ext = if img.is_pdf() { "pdf" } else { img.media_type.rsplit('/').next().unwrap_or("png") };
+            let path = dir.join(format!("{}-{nanos:x}-{i}.{ext}", std::process::id()));
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&raw)?;
             Ok(path)
         })
         .collect()
@@ -356,6 +383,10 @@ mod tests {
         let paths = write_images(&[png]).expect("escribe");
         assert!(paths[0].extension().is_some_and(|e| e == "png"));
         assert_eq!(fs::read(&paths[0]).expect("lee"), b"\x89PNG\r\n\x1a\nresto");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&paths[0]).expect("meta").permissions().mode() & 0o777, 0o600, "solo el usuario la lee");
+        let dir = paths[0].parent().expect("carpeta");
+        assert_eq!(fs::metadata(dir).expect("meta").permissions().mode() & 0o777, 0o700);
         fs::remove_file(&paths[0]).expect("borra");
     }
 }

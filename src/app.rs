@@ -776,6 +776,9 @@ impl App {
         };
         s.refresh_popup();
         let Some(text) = submitted else { return };
+        if let Some((name, arg)) = crate::export::local_command(&text) {
+            return Self::run_local(s, name, &arg);
+        }
         if s.exited {
             let restart = self.keys.label(Cmd::Restart);
             s.state.chat.push(crate::model::ChatItem::Note(format!("la sesión terminó: {restart} la reinicia · el texto sigue en la entrada")));
@@ -783,6 +786,21 @@ impl App {
         } else {
             s.ui.chat_scroll = 0;
             s.submit(&text);
+        }
+    }
+
+    /// Ejecuta un comando `/` local de la app (no llega al agente).
+    fn run_local(s: &mut Session, name: &str, arg: &str) {
+        match name {
+            "export" => {
+                let path = crate::export::target_path(&s.cwd, arg, store::now_secs());
+                let note = match crate::export::write_chat(&s.state, &format!("{} · {}", s.project, s.name), &path) {
+                    Ok(p) => crate::model::ChatItem::Note(format!("conversación exportada a {}", p.display())),
+                    Err(e) => crate::model::ChatItem::Error(format!("no se pudo exportar: {e}")),
+                };
+                s.state.chat.push(note);
+            }
+            _ => s.state.chat.push(crate::model::ChatItem::Error(format!("comando local desconocido: /{name}"))),
         }
     }
 
@@ -1630,6 +1648,22 @@ mod tests {
         app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({})));
         app.tick(false);
         assert!(app.alert.is_none(), "con notify = off no suena");
+    }
+
+    #[test]
+    fn export_guarda_el_chat_sin_mandarlo_al_agente() {
+        let proj = temp("exportar");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.chat.push(crate::model::ChatItem::Assistant("respuesta guardable".into()));
+        type_text(&mut app, "/export mio.md");
+        app.sessions[0].ui.popup = None;
+        press(&mut app, KeyCode::Enter);
+        assert!(!app.sessions[0].state.busy, "no se envió al agente");
+        let saved = std::fs::read_to_string(proj.join("mio.md")).expect("exportado");
+        assert!(saved.contains("respuesta guardable"));
+        assert!(app.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::Note(n) if n.contains("mio.md"))));
     }
 
     #[test]
