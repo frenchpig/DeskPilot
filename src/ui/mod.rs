@@ -46,6 +46,8 @@ pub struct SessionUi {
     pub deny_draft: Option<String>,
     /// Desplazamiento del plan en el diálogo de aprobación.
     pub perm_scroll: u16,
+    /// Respuestas del chat ya convertidas a líneas.
+    pub chat_cache: chat::ChatCache,
 }
 
 impl SessionUi {
@@ -60,6 +62,7 @@ impl SessionUi {
             chat_area: Rect::default(),
             deny_draft: None,
             perm_scroll: 0,
+            chat_cache: chat::ChatCache::default(),
         }
     }
 }
@@ -141,7 +144,7 @@ fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
     hits
 }
 
-fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &SessionUi, md: &MdTheme) {
+fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
     let t = s.theme;
     let block = Block::default()
         .borders(Borders::ALL)
@@ -149,7 +152,7 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &SessionUi, md: &MdTheme
         .border_style(fg(t.dim))
         .title(Span::styled(format!("┤ CHAT · {} ├", ui.chat_mode.label()), fg(t.accent).add_modifier(Modifier::BOLD)));
     let inner = block.inner(area);
-    let lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize);
+    let lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
     let height = inner.height as usize;
     let max_scroll = lines.len().saturating_sub(height);
     let scroll = ui.chat_scroll.min(max_scroll);

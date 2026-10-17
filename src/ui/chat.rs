@@ -1,5 +1,8 @@
 //! Chat de la sesión (columna izquierda) en tres modos, como `/chat` del mod v1.0.
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -71,6 +74,24 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
     }
 }
 
+/// Respuestas ya convertidas a líneas, para no reinterpretar el Markdown en cada cuadro.
+///
+/// La clave es un hash del texto; se vacía si cambian el ancho o el modo y solo conserva las respuestas que siguen en el chat.
+#[derive(Debug, Default)]
+pub struct ChatCache {
+    width: usize,
+    mode: Option<ChatMode>,
+    entries: HashMap<u64, Vec<Line<'static>>>,
+}
+
+impl ChatCache {
+    fn hash(text: &str) -> u64 {
+        let mut h = DefaultHasher::new();
+        text.hash(&mut h);
+        h.finish()
+    }
+}
+
 /// Líneas del chat listas para dibujar.
 ///
 /// @param state estado de la sesión.
@@ -78,7 +99,14 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
 /// @param t colores.
 /// @param md estilos de Markdown.
 /// @param width ancho disponible.
-pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) -> Vec<Line<'static>> {
+/// @param cache respuestas ya convertidas; se actualiza.
+pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize, cache: &mut ChatCache) -> Vec<Line<'static>> {
+    let mut previous = std::mem::take(&mut cache.entries);
+    if cache.width != width || cache.mode != Some(mode) {
+        previous.clear();
+        cache.width = width;
+        cache.mode = Some(mode);
+    }
     let mut out: Vec<Line<'static>> = Vec::new();
     for item in &state.chat {
         match item {
@@ -87,7 +115,16 @@ pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
                 out.push(Line::from(""));
             }
             ChatItem::Assistant(text) => {
-                out.extend(assistant(text, mode, t, md, width));
+                let key = ChatCache::hash(text);
+                let rendered = match cache.entries.get(&key) {
+                    Some(lines) => lines.clone(),
+                    None => {
+                        let lines = previous.remove(&key).unwrap_or_else(|| assistant(text, mode, t, md, width));
+                        cache.entries.insert(key, lines.clone());
+                        lines
+                    }
+                };
+                out.extend(rendered);
                 out.push(Line::from(""));
             }
             ChatItem::Tool { label, kind, status, .. } => {
@@ -115,4 +152,38 @@ pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
         out.push(Line::from(vec![Span::styled(format!("{robot} "), fg(t.accent)), Span::styled("trabajando…", fg(t.dim).add_modifier(Modifier::ITALIC))]));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_of(lines: &[Line]) -> String {
+        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn la_cache_da_lo_mismo_se_poda_y_se_invalida_con_el_ancho() {
+        let t = Theme::mono();
+        let md = super::super::md_theme(&t);
+        let mut s = State::default();
+        for i in 0..300 {
+            s.chat.push(ChatItem::Assistant(format!("## Respuesta {i}\n\n- **uno** `código`\n- dos\n\n```rust\nfn f() {{}}\n```")));
+        }
+        let mut cache = ChatCache::default();
+        let start = std::time::Instant::now();
+        let first = lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let cold = start.elapsed();
+        let start = std::time::Instant::now();
+        let second = lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let warm = start.elapsed();
+        println!("en frío {cold:?} · con caché {warm:?}");
+        assert_eq!(text_of(&first), text_of(&second));
+        assert_eq!(cache.entries.len(), 300);
+        s.chat.drain(..200);
+        lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        assert_eq!(cache.entries.len(), 100, "solo guarda lo que sigue en el chat");
+        let narrow = lines(&s, ChatMode::Hacker, &t, &md, 40, &mut cache);
+        assert_eq!(text_of(&narrow), text_of(&lines(&s, ChatMode::Hacker, &t, &md, 40, &mut ChatCache::default())));
+    }
 }
