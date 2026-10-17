@@ -45,6 +45,18 @@ pub struct ThemeCfg {
     pub error: String,
     pub info: String,
     pub magenta: String,
+    /// Bordes de las cajas; vacío = `dim`.
+    pub border: String,
+    /// Borde del panel que recibe teclado y rueda; vacío = `accent`.
+    pub focus: String,
+    /// Texto secundario legible (rutas, cuerpo del log); vacío = `dim` aclarado.
+    pub muted: String,
+    /// Fondo de los bloques de código; vacío = `accent` casi negro.
+    pub code_bg: String,
+    /// Fondo de las líneas añadidas en un diff; vacío = `accent` oscurecido.
+    pub add_bg: String,
+    /// Fondo de las líneas quitadas en un diff; vacío = `error` oscurecido.
+    pub del_bg: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -68,6 +80,10 @@ pub struct UiCfg {
     pub context_hot_pct: f64,
     /// Modo inicial del chat: zen, hacker u original.
     pub chat_mode: String,
+    /// Cabecera compacta (sin robot): `auto` con poca altura, `on` siempre, `off` nunca.
+    pub compact: String,
+    /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
+    pub notify: String,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -265,7 +281,20 @@ impl Default for ClaudeCfg {
 
 impl Default for ThemeCfg {
     fn default() -> Self {
-        ThemeCfg { accent: "#00ff9c".into(), dim: "#1f8f63".into(), warn: "#ffb000".into(), error: "#ff3860".into(), info: "#00d4ff".into(), magenta: "#ff4fd8".into() }
+        ThemeCfg {
+            accent: "#00ff9c".into(),
+            dim: "#1f8f63".into(),
+            warn: "#ffb000".into(),
+            error: "#ff3860".into(),
+            info: "#00d4ff".into(),
+            magenta: "#ff4fd8".into(),
+            border: String::new(),
+            focus: String::new(),
+            muted: String::new(),
+            code_bg: String::new(),
+            add_bg: String::new(),
+            del_bg: String::new(),
+        }
     }
 }
 
@@ -277,11 +306,13 @@ impl Default for LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into(), compact: "auto".into(), notify: "bell".into() }
     }
 }
 
 /// Colores ya resueltos para pintar.
+///
+/// Los seis básicos dan identidad; los roles (`border`, `focus`, `muted` y fondos) se derivan de ellos si el TOML no los fija.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub accent: Color,
@@ -290,7 +321,28 @@ pub struct Theme {
     pub error: Color,
     pub info: Color,
     pub magenta: Color,
+    pub border: Color,
+    pub focus: Color,
+    pub muted: Color,
+    pub code_bg: Color,
+    pub add_bg: Color,
+    pub del_bg: Color,
 }
+
+/// Mezcla dos colores RGB: `amount` 0 = `a`, 1 = `b`. Si alguno no es RGB devuelve `a`.
+fn mix(a: Color, b: Color, amount: f32) -> Color {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else { return a };
+    let blend = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * amount).round() as u8;
+    Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
+}
+
+/// Color de un campo opcional del tema: el escrito si es válido, si no el derivado.
+fn role(value: &str, derived: Color) -> Color {
+    if value.trim().is_empty() { derived } else { hex(value, derived) }
+}
+
+const BLACK: Color = Color::Rgb(0, 0, 0);
+const WHITE: Color = Color::Rgb(255, 255, 255);
 
 /// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
 fn hex(value: &str, fallback: Color) -> Color {
@@ -308,18 +360,28 @@ fn hex(value: &str, fallback: Color) -> Color {
 impl Theme {
     /// Tema sin colores, para `NO_COLOR`.
     pub fn mono() -> Theme {
-        Theme { accent: Color::Reset, dim: Color::Reset, warn: Color::Reset, error: Color::Reset, info: Color::Reset, magenta: Color::Reset }
+        let r = Color::Reset;
+        Theme { accent: r, dim: r, warn: r, error: r, info: r, magenta: r, border: r, focus: r, muted: r, code_bg: r, add_bg: r, del_bg: r }
     }
 
-    /// Resuelve los colores del TOML.
+    /// Resuelve los colores del TOML; los roles vacíos se derivan de los básicos.
     pub fn from_cfg(cfg: &ThemeCfg) -> Theme {
+        let accent = hex(&cfg.accent, Color::Green);
+        let dim = hex(&cfg.dim, Color::DarkGray);
+        let error = hex(&cfg.error, Color::Red);
         Theme {
-            accent: hex(&cfg.accent, Color::Green),
-            dim: hex(&cfg.dim, Color::DarkGray),
+            accent,
+            dim,
             warn: hex(&cfg.warn, Color::Yellow),
-            error: hex(&cfg.error, Color::Red),
+            error,
             info: hex(&cfg.info, Color::Cyan),
             magenta: hex(&cfg.magenta, Color::Magenta),
+            border: role(&cfg.border, dim),
+            focus: role(&cfg.focus, accent),
+            muted: role(&cfg.muted, mix(dim, WHITE, 0.35)),
+            code_bg: role(&cfg.code_bg, mix(accent, BLACK, 0.93)),
+            add_bg: role(&cfg.add_bg, mix(accent, BLACK, 0.82)),
+            del_bg: role(&cfg.del_bg, mix(error, BLACK, 0.8)),
         }
     }
 }
@@ -415,6 +477,19 @@ mod tests {
         assert_eq!(cfg.layout.side_width_pct, 70);
         assert_eq!(cfg.layout.modules, vec!["log"]);
         assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn los_roles_del_tema_se_derivan_salvo_que_se_fijen() {
+        let t = Theme::from_cfg(&ThemeCfg::default());
+        assert_eq!(t.border, t.dim);
+        assert_eq!(t.focus, t.accent);
+        assert!(matches!(t.code_bg, Color::Rgb(r, g, b) if r < 20 && g < 30 && b < 20), "fondo casi negro: {:?}", t.code_bg);
+        assert!(matches!(t.muted, Color::Rgb(_, g, _) if g > 0x8f), "muted es más legible que dim");
+        let cfg = Config::parse("[theme]\nfocus = \"#ff0000\"\nborder = \"no-es-color\"\n").expect("parse");
+        let t = Theme::from_cfg(&cfg.theme);
+        assert_eq!(t.focus, Color::Rgb(255, 0, 0));
+        assert_eq!(t.border, t.dim, "un rol inválido cae al derivado");
     }
 
     #[test]

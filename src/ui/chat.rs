@@ -74,6 +74,21 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
     }
 }
 
+/// Bienvenida de un chat vacío: con qué se habla, dónde y cómo empezar.
+fn welcome(state: &State, t: &Theme) -> Vec<Line<'static>> {
+    let model = if state.model.is_empty() { "iniciando…".to_string() } else { state.model.strip_prefix("claude-").unwrap_or(&state.model).to_string() };
+    let tip = |key: &str, what: &str| vec![Span::styled(format!("  {key} "), fg(t.accent).add_modifier(Modifier::BOLD)), Span::styled(what.to_string(), fg(t.muted))];
+    vec![
+        Line::from(vec![Span::styled("◇ sesión lista · ", fg(t.accent)), Span::styled(model, fg(t.magenta).add_modifier(Modifier::BOLD)), Span::styled(format!(" · {}", state.cwd), fg(t.muted))]),
+        Line::from(""),
+        Line::from(tip("Enter", "envía · Ctrl+J salto de línea · ↑ repite lo anterior")),
+        Line::from(tip("/", "comandos y skills de la sesión")),
+        Line::from(tip("@", "menciona un archivo del proyecto")),
+        Line::from(tip("📎", "arrastra o pega una imagen para adjuntarla")),
+        Line::from(""),
+    ]
+}
+
 /// Búsqueda en el chat abierta con `keys.search`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatSearch {
@@ -149,6 +164,12 @@ pub fn lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
         cache.mode = Some(mode);
     }
     let mut out: Vec<Line<'static>> = Vec::new();
+    if state.trimmed > 0 {
+        out.push(Line::from(Span::styled(format!("· {} mensajes anteriores no se muestran (tope de {})", state.trimmed, crate::model::MAX_CHAT), fg(t.muted))));
+    }
+    if state.chat.is_empty() && state.streaming.is_empty() && !state.busy {
+        out.extend(welcome(state, t));
+    }
     for item in &state.chat {
         match item {
             ChatItem::User(text) => {

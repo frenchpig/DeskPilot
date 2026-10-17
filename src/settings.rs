@@ -24,7 +24,9 @@ const SECTIONS: [(&str, &str); 7] = [
 ];
 
 /// Opciones con valores cerrados: Enter y ←/→ rotan entre ellos.
-const CHOICES: [(&str, &str, &[&str]); 6] = [
+const CHOICES: [(&str, &str, &[&str]); 8] = [
+    ("ui", "compact", &["auto", "on", "off"]),
+    ("ui", "notify", &["bell", "osc9", "off"]),
     ("claude", "permission_mode", &["default", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"]),
     ("claude", "plan_approve_mode", &["auto", "acceptEdits", "default"]),
     ("codex", "permission_mode", &["untrusted", "on-request", "never"]),
@@ -37,7 +39,10 @@ const CHOICES: [(&str, &str, &[&str]); 6] = [
 const HIDDEN: [(&str, &str); 1] = [("cursor", "sandbox")];
 
 /// Ayuda de las opciones menos obvias.
-const HELP: [(&str, &str, &str); 14] = [
+const HELP: [(&str, &str, &str); 17] = [
+    ("ui", "notify", "aviso cuando una pestaña de fondo termina o pide permiso: campana, notificación OSC 9 o nada"),
+    ("ui", "compact", "cabecera compacta: auto (con menos de 36 filas) · on siempre · off nunca"),
+    ("theme", "border", "roles vacíos se derivan de los colores básicos"),
     ("claude", "model", "vacío = el predeterminado de claude; alias opus / sonnet / haiku o id completo"),
     ("claude", "permission_mode", "modo con que arranca cada sesión nueva de Claude"),
     ("claude", "context_window", "ventana inicial antes de que Claude informe la real"),

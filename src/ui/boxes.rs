@@ -5,9 +5,10 @@ use std::time::Instant;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::panel::{Action, BoxSpec, button_line, inner_width, mini_box};
+use super::gauge;
+use super::panel::{Action, BoxSpec, button_line, button_rows, inner_width, mini_box, truncate_line};
 use crate::config::{Config, Theme};
-use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, sparkline, typed_window, typing_progress};
+use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress};
 use crate::markdown::{MdTheme, render, wrap_spans};
 use crate::model::{FRESH, Kind, State};
 use crate::robots::{RobotStatus, action_art, activity_bar, noise, robot_art, status_label};
@@ -24,8 +25,19 @@ const SAID_FOLDED_MAX: usize = 40;
 const FLOW_SAID_LINES: usize = 2;
 const THOUGHT_MAX_LINES: usize = 3;
 const SWARM_SHOWN: usize = 12;
-const BAR_WIDTH: usize = 20;
 const ORIGIN_ROWS: usize = 4;
+/// Columnas de etiqueta y porcentaje alrededor de una barra de la cabecera, y sus límites de ancho.
+const GAUGE_LABEL_COLS: usize = 9;
+const GAUGE_MIN: usize = 6;
+const GAUGE_MAX: usize = 48;
+/// Con menos filas que esto, la cabecera `auto` va compacta.
+const COMPACT_ROWS: usize = 36;
+const WEEK_SECS: u64 = 7 * 86_400;
+const FIVE_HOURS_SECS: u64 = 5 * 3600;
+/// Desvío del ritmo (puntos porcentuales) que no se considera ni adelanto ni atraso.
+const PACE_SLACK: f64 = 5.0;
+/// Segundos que cubre la franja temporal de ACTIVIDAD.
+const TIMELINE_SECS: u64 = 60;
 
 /// Todo lo que las cajas necesitan para dibujarse.
 pub struct Ctx<'a> {
@@ -96,90 +108,157 @@ fn until(now: u64, then: u64) -> String {
     }
 }
 
-/// Línea de uso de la cuenta: `SEM ▓▓░ 74% · reinicia en 1 d 3 h · 5H 29%`; nada si aún no se conoce.
-///
-/// @param u uso de la cuenta.
-/// @param now epoch actual en segundos.
-/// @returns cero o una línea.
-fn usage_line(u: &AccountUsage, now: u64, cfg: &Config, t: &Theme) -> Option<Line<'static>> {
-    let week = u.seven_day?;
-    // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
-    if week.resets_at > 0 && now >= week.resets_at {
-        return Some(one("SEM sin dato · la semana se reinició, llega con el próximo mensaje", fg(t.dim)));
-    }
-    let pct = week.percent();
-    let mut spans = vec![Span::styled(format!("SEM {} {pct:.0}% ", meter(pct, BAR_WIDTH)), fg(context_color(pct, cfg, t)))];
-    if week.resets_at > 0 {
-        spans.push(Span::styled(format!("· reinicia en {} ", until(now, week.resets_at)), fg(t.dim)));
-    }
-    if let Some(five) = u.five_hour.filter(|w: &Window| w.resets_at == 0 || now < w.resets_at) {
-        let p = five.percent();
-        spans.push(Span::styled(format!("· 5H {p:.0}%"), fg(context_color(p, cfg, t))));
-    }
-    Some(Line::from(spans))
+/// Ancho de una barra de la cabecera: lo que deja la etiqueta (`CTX `) y el porcentaje (` 100%`).
+fn gauge_width(inner: usize) -> usize {
+    inner.saturating_sub(GAUGE_LABEL_COLS).clamp(GAUGE_MIN, GAUGE_MAX)
 }
 
-/// Cabecera: título, carpeta, robot, prompt, barra, comentario, contexto y botones.
-pub fn header(c: &Ctx) -> BoxSpec {
+/// Fila de medidor: `CTX ████▌░░┊░ 42%`.
+fn gauge_row(label: &str, pct: f64, color: Color, marks: &[(f64, bool)], c: &Ctx) -> Line<'static> {
+    let mut spans = vec![Span::styled(format!("{label:<4}"), fg(color).add_modifier(Modifier::BOLD))];
+    spans.extend(gauge::bar(pct, gauge_width(c.inner()), color, marks, c.theme));
+    spans.push(Span::styled(format!(" {pct:>3.0}%"), fg(color).add_modifier(Modifier::BOLD)));
+    Line::from(spans)
+}
+
+/// Contexto: barra con marcas en los umbrales de aviso y detalle de tokens y costo.
+fn context_rows(c: &Ctx) -> Vec<Line<'static>> {
     let (s, t) = (c.state, c.theme);
+    let pct = s.context_percent();
+    let marks = [(c.cfg.ui.context_warn_pct, false), (c.cfg.ui.context_hot_pct, false)];
+    let mut detail = vec![Span::styled(format!("    {}/{} tokens · ", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.muted)), Span::styled(format!("${:.4}", s.cost_usd), fg(t.warn))];
+    if let Some(last) = s.recap.last().filter(|r| r.cost_usd > 0.0) {
+        detail.push(Span::styled(format!(" · turno ${:.3}", last.cost_usd), fg(t.muted)));
+    }
+    vec![gauge_row("CTX", pct, context_color(pct, c.cfg, t), &marks, c), truncate_line(Line::from(detail), c.inner())]
+}
+
+/// Una ventana de uso de la cuenta: barra con la marca del ritmo parejo y, debajo, reinicio y desvío del ritmo.
+///
+/// @param label `SEM` o `5H`.
+/// @param w ventana (porcentaje y reinicio).
+/// @param window_secs duración de la ventana, para calcular el ritmo.
+/// @param now epoch actual en segundos.
+fn window_rows(label: &str, w: Window, window_secs: u64, now: u64, c: &Ctx) -> Vec<Line<'static>> {
+    let t = c.theme;
+    let pct = w.percent();
+    let color = context_color(pct, c.cfg, t);
+    let elapsed = gauge::elapsed_pct(window_secs, w.resets_at, now);
+    let marks: Vec<(f64, bool)> = elapsed.map(|e| (e, true)).into_iter().collect();
+    let mut detail = vec![Span::styled(format!("    ↻ {}", until(now, w.resets_at)), fg(t.muted))];
+    if let Some(e) = elapsed {
+        let delta = gauge::pace_delta(pct, e);
+        let (text, tone) = match delta {
+            d if d > PACE_SLACK => (format!(" · {d:+.0} % sobre ritmo"), t.warn),
+            d if d < -PACE_SLACK => (format!(" · {d:+.0} % bajo ritmo"), t.accent),
+            _ => (" · a ritmo".to_string(), t.muted),
+        };
+        detail.push(Span::styled(text, fg(tone)));
+    }
+    vec![gauge_row(label, pct, color, &marks, c), truncate_line(Line::from(detail), c.inner())]
+}
+
+/// Uso de la cuenta (semana y 5 h); nada si aún no se conoce.
+fn usage_rows(c: &Ctx, now: u64) -> Vec<Line<'static>> {
+    let u = c.usage;
+    let Some(week) = u.seven_day else { return Vec::new() };
+    // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
+    if week.resets_at > 0 && now >= week.resets_at {
+        return vec![one("SEM sin dato · la semana se reinició, llega con el próximo mensaje", fg(c.theme.muted))];
+    }
+    let mut rows = window_rows("SEM", week, WEEK_SECS, now, c);
+    if let Some(five) = u.five_hour.filter(|w: &Window| w.resets_at == 0 || now < w.resets_at) {
+        rows.extend(window_rows("5H", five, FIVE_HOURS_SECS, now, c));
+    }
+    rows
+}
+
+/// La cabecera va compacta (sin robot ni ruido) si se pide o, en `auto`, si el panel es bajo.
+fn is_compact(c: &Ctx, rows: usize) -> bool {
+    match c.cfg.ui.compact.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => rows < COMPACT_ROWS,
+    }
+}
+
+/// Qué hace el orquestador ahora: arte del robot y texto.
+fn activity_now(s: &State) -> ([String; 3], String) {
     let frame = s.frame;
-    let live = s.busy || s.working_agents() > 0;
-    let lead_color = if live { t.accent } else { t.info };
-    let action = s.current_action();
-    let (art, label) = match action {
+    match s.current_action() {
         _ if s.pending.is_some() => (robot_art(RobotStatus::Waiting, frame), "esperando tu permiso".to_string()),
         Some((kind, label)) => (action_art(kind.pose(), frame), label.to_string()),
         None if s.busy => (action_art(crate::robots::Pose::Think, frame), "pensando".to_string()),
         None => (action_art(crate::robots::Pose::Ready, frame), "esperando input".to_string()),
-    };
-    let cursor = if frame.is_multiple_of(2) { "█" } else { " " };
-    let working = s.working_agents();
-    let right = [
-        format!("root@orquestador:~$ {label}{cursor}"),
-        format!("{} {working}/{} nodos", activity_bar(frame, 18, live || working > 0), s.agents.len()),
-        if live || working > 0 { format!("0x{}", noise(frame, 12)) } else { "0x············".to_string() },
-    ];
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled("▓▒░ AGENT://TEAM ░▒▓ ", fg(lead_color).add_modifier(Modifier::BOLD)),
-            Span::styled(if live { "[ACTIVE]" } else { "[STANDBY]" }, fg(if live { t.warn } else { t.dim })),
-        ]),
-        one(format!("📁 {}", short_path(&s.cwd, c.home)), fg(t.dim)),
-    ];
-    let styles = [fg(t.accent), fg(t.dim), fg(t.dim)];
-    for i in 0..3 {
-        lines.push(Line::from(vec![Span::styled(art[i].clone(), fg(lead_color)), Span::raw(" "), Span::styled(right[i].clone(), styles[i])]));
     }
-    if s.busy && !s.thought.is_empty() {
-        let mut thought = wrapped(&format!("💭 {}", s.thought), fg(t.info), c.inner());
-        thought.truncate(THOUGHT_MAX_LINES);
-        lines.extend(thought);
-    }
-    let pct = s.context_percent();
-    let color = context_color(pct, c.cfg, t);
-    lines.push(Line::from(vec![
-        Span::styled(format!("CTX {} {pct:.0}% ", meter(pct, BAR_WIDTH)), fg(color)),
-        Span::styled(format!("({}/{}) ", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.dim)),
-        Span::styled(format!("${:.4}", s.cost_usd), fg(t.warn)),
-    ]));
-    lines.extend(usage_line(c.usage, crate::store::now_secs(), c.cfg, t));
-    if let Some((text, _)) = &s.notice {
-        lines.push(one(text.clone(), fg(t.warn).add_modifier(Modifier::BOLD)));
-    }
+}
+
+/// Botones de modo, modelo y CONFIG, y de compactar, ship it e interrumpir.
+fn header_buttons(c: &Ctx, first_row: usize) -> (Vec<Line<'static>>, Vec<super::panel::ButtonHit>) {
+    let (s, t) = (c.state, c.theme);
     let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?" } else { "🚀 ship it" };
     let mode = if s.permission_mode.is_empty() { "…" } else { &s.permission_mode };
     let model = if s.model.is_empty() { "…" } else { s.model.strip_prefix("claude-").unwrap_or(&s.model) };
-    let (mode_row, mut hits) = button_line(
-        lines.len(),
+    let (mut rows, mut hits) = button_rows(
+        first_row,
         &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("◆ {model}"), fg(t.magenta), Action::CycleModel), ("⚙ config".to_string(), fg(t.info), Action::Settings)],
+        c.inner(),
     );
-    lines.push(mode_row);
-    let (button_row, action_hits) = button_line(
-        lines.len(),
+    let (action_rows, action_hits) = button_rows(
+        first_row + rows.len(),
         &[("⇣ compactar".to_string(), fg(t.info), Action::Compact), (ship.to_string(), fg(t.warn), Action::Ship), ("■ interrumpir".to_string(), fg(t.error), Action::Interrupt)],
+        c.inner(),
     );
-    lines.push(button_row);
+    rows.extend(action_rows);
     hits.extend(action_hits);
+    (rows, hits)
+}
+
+/// Cabecera: estado (título, carpeta, contexto, límites), acciones y, si hay altura, el robot con su actividad.
+///
+/// @param rows alto del panel, para decidir el modo compacto.
+pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
+    let (s, t) = (c.state, c.theme);
+    let frame = s.frame;
+    let live = s.busy || s.working_agents() > 0;
+    let lead_color = if live { t.accent } else { t.info };
+    let compact = is_compact(c, rows);
+    let (art, label) = activity_now(s);
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("▓▒░ AGENT://TEAM ░▒▓ ", fg(lead_color).add_modifier(Modifier::BOLD)),
+            Span::styled(if live { "[ACTIVE]" } else { "[STANDBY]" }, fg(if live { t.warn } else { t.muted })),
+        ]),
+        one(format!("📁 {}", short_path(&s.cwd, c.home)), fg(t.muted)),
+    ];
+    lines.extend(context_rows(c));
+    lines.extend(usage_rows(c, crate::store::now_secs()));
+    if let Some((text, _)) = &s.notice {
+        lines.push(one(text.clone(), fg(t.warn).add_modifier(Modifier::BOLD)));
+    }
+    let (buttons, hits) = header_buttons(c, lines.len());
+    lines.extend(buttons);
+    let cursor = if frame.is_multiple_of(2) { "█" } else { " " };
+    if compact {
+        let icon = if live { crate::robots::mini_robot(frame, s.current_action().is_some()) } else { "◇".to_string() };
+        lines.push(truncate_line(Line::from(vec![Span::styled(format!("{icon} "), fg(lead_color)), Span::styled(format!("{label}{cursor}"), fg(t.accent))]), c.inner()));
+    } else {
+        let working = s.working_agents();
+        let right = [
+            format!("root@orquestador:~$ {label}{cursor}"),
+            format!("{} {working}/{} nodos", activity_bar(frame, 18, live || working > 0), s.agents.len()),
+            if live || working > 0 { format!("0x{}", noise(frame, 12)) } else { "0x············".to_string() },
+        ];
+        let styles = [fg(t.accent), fg(t.muted), fg(t.border)];
+        for i in 0..3 {
+            lines.push(Line::from(vec![Span::styled(art[i].clone(), fg(lead_color)), Span::raw(" "), Span::styled(right[i].clone(), styles[i])]));
+        }
+    }
+    if s.busy && !s.thought.is_empty() {
+        let mut thought = wrapped(&format!("💭 {}", s.thought), fg(t.info), c.inner());
+        thought.truncate(if compact { 1 } else { THOUGHT_MAX_LINES });
+        lines.extend(thought);
+    }
     let mut spec = BoxSpec::double("AGENT", lead_color, lines);
     spec.title = if s.model.is_empty() { "iniciando…".to_string() } else { s.model.clone() };
     spec.buttons = hits;
@@ -253,19 +332,20 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     Some(BoxSpec::new(&title, t.dim, lines))
 }
 
-/// Última edición: líneas quitadas y añadidas.
+/// Última edición: diff con contexto, fondo tintado y recuento de líneas.
 pub fn diff(c: &Ctx) -> Option<BoxSpec> {
     let d = c.state.diff.as_ref()?;
     let t = c.theme;
-    let mut lines: Vec<Line> = d.minus.iter().map(|l| one(format!("- {l}"), fg(t.error))).collect();
-    lines.extend(d.plus.iter().map(|l| one(format!("+ {l}"), fg(t.accent))));
-    Some(BoxSpec::new(&format!("DIFF ├ ✎ {}", d.file), t.dim, lines))
+    let mut lines = vec![super::diffview::header(&d.file, d.added, d.removed, t)];
+    lines.extend(super::diffview::body(&d.lines, d.hidden, c.inner(), t));
+    Some(BoxSpec::new("DIFF", t.border, lines))
 }
 
 /// Simulador de tecleo del último código escrito.
 pub fn code(c: &Ctx) -> Option<BoxSpec> {
     let ty = c.state.typing.as_ref()?;
-    let frames = c.state.frame.saturating_sub(ty.start_frame);
+    // Sin animación no hay cuadros que avancen el tecleo: se muestra el texto completo.
+    let frames = if c.cfg.ui.motion { c.state.frame.saturating_sub(ty.start_frame) } else { (ty.text.chars().count() / crate::insights::TYPING_CHARS_PER_FRAME) as u64 + 1 };
     let lines = typed_window(&ty.text, frames).into_iter().map(|l| one(l, fg(c.theme.accent))).collect();
     Some(BoxSpec::new(&format!("CODE ├ ✎ {} {}", ty.file, typing_progress(&ty.text, frames)), c.theme.dim, lines))
 }
@@ -411,6 +491,13 @@ pub fn activity(c: &Ctx) -> BoxSpec {
     let t = c.theme;
     let max = s.stats.values().copied().max().unwrap_or(1).max(1);
     let mut lines = Vec::new();
+    if !s.log.is_empty() {
+        let label = format!("⏱ {}s ", TIMELINE_SECS);
+        let mut spans = vec![Span::styled(label.clone(), fg(t.muted))];
+        spans.extend(gauge::timeline(&s.log, c.now, std::time::Duration::from_secs(TIMELINE_SECS), c.inner().saturating_sub(label.chars().count() + 4), t));
+        spans.push(Span::styled(" ahora", fg(t.muted)));
+        lines.push(Line::from(spans));
+    }
     for kind in [Kind::Edit, Kind::Shell, Kind::Search, Kind::Spawn, Kind::Web] {
         let n = s.stats.get(&kind).copied().unwrap_or(0);
         if n == 0 {
@@ -442,15 +529,34 @@ pub fn activity(c: &Ctx) -> BoxSpec {
     BoxSpec::new("ACTIVIDAD", t.dim, lines)
 }
 
-/// Últimos turnos con sparkline de duración, herramientas y tokens.
+/// Tendencias de los últimos turnos: una sparkline por métrica con su último valor.
+fn recap_trends(c: &Ctx) -> Vec<Line<'static>> {
+    let (s, t) = (c.state, c.theme);
+    let series = |f: &dyn Fn(&crate::model::Recap) -> f64| s.recap.iter().map(f).collect::<Vec<f64>>();
+    let last = s.recap.last();
+    let rows: [(&str, Vec<f64>, String, Color); 4] = [
+        ("tiempo", series(&|r| r.ms as f64), last.map(|r| long_elapsed(r.ms)).unwrap_or_default(), t.info),
+        ("tokens", series(&|r| (r.tokens_in + r.tokens_out) as f64), last.map(|r| short_tokens(r.tokens_in + r.tokens_out)).unwrap_or_default(), t.accent),
+        ("tools ", series(&|r| r.tools as f64), last.map(|r| r.tools.to_string()).unwrap_or_default(), t.warn),
+        ("costo ", series(&|r| r.cost_usd), last.filter(|r| r.cost_usd > 0.0).map(|r| format!("${:.3}", r.cost_usd)).unwrap_or_default(), t.magenta),
+    ];
+    rows.into_iter()
+        .filter(|(_, values, _, _)| values.iter().any(|v| *v > 0.0))
+        .map(|(label, values, now, color)| Line::from(vec![Span::styled(format!("{label} "), fg(t.muted)), Span::styled(gauge::spark(&values), fg(color)), Span::styled(format!(" {now}"), fg(color).add_modifier(Modifier::BOLD))]))
+        .collect()
+}
+
+/// Últimos turnos: tendencias de tiempo, tokens, herramientas y costo, y el resumen de cada turno.
 pub fn recap(c: &Ctx) -> BoxSpec {
     let s = c.state;
     let t = c.theme;
     let w = c.inner();
-    let durations: Vec<u64> = s.recap.iter().map(|r| r.ms).collect();
     let mut lines = Vec::new();
     if s.recap.is_empty() {
         lines.push(one("// aún sin turnos", fg(t.dim)));
+    } else {
+        lines.extend(recap_trends(c));
+        lines.push(Line::from(""));
     }
     for r in s.recap.iter().rev().take(RECAP_SHOWN) {
         let asked: String = r.asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_ASK_CHARS).collect();
@@ -466,7 +572,7 @@ pub fn recap(c: &Ctx) -> BoxSpec {
             w,
         ));
     }
-    BoxSpec::new(&format!("RECAP ├ {} duración de los últimos {} turnos", sparkline(&durations), s.recap.len()), t.dim, lines)
+    BoxSpec::new(&format!("RECAP · {} turnos", s.recap.len()), t.border, lines)
 }
 
 /// Eventos recientes con icono y etiqueta; los de los últimos segundos se destacan.
@@ -495,9 +601,10 @@ pub fn log(c: &Ctx) -> BoxSpec {
             w,
         ));
     }
-    let dot = if s.frame.is_multiple_of(2) { t.error } else { t.dim };
-    let mut spec = BoxSpec::new(&format!("LOG ├ {total} eventos"), t.dim, lines);
-    spec.color = if fresh_any(s, c.now) { dot } else { t.dim };
+    // Un evento nuevo hace latir el borde en el color de acento (rojo queda para los errores).
+    let pulse = if s.frame.is_multiple_of(2) { t.accent } else { t.border };
+    let mut spec = BoxSpec::new(&format!("LOG ├ {total} eventos"), t.border, lines);
+    spec.color = if fresh_any(s, c.now) { pulse } else { t.border };
     spec
 }
 
@@ -510,7 +617,7 @@ pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
     let mut out = Vec::new();
     for name in &c.cfg.layout.modules {
         match name.as_str() {
-            "header" => out.push(header(c)),
+            "header" => out.push(header(c, rows)),
             "plan" => out.extend(plan(c)),
             "diff" => out.extend(diff(c)),
             "code" => out.extend(code(c)),

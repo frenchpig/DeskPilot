@@ -58,6 +58,18 @@ pub struct Session {
     files_task: Option<Task<Vec<String>>>,
     /// Mensajes escritos con el turno en marcha (Codex y Cursor no los aceptan hasta que termina).
     outbox: VecDeque<(String, Vec<Attachment>)>,
+    /// Terminó un turno sin que la pestaña estuviera a la vista.
+    pub unseen: bool,
+    /// Lo que se vio en la última comprobación: trabajando y esperando respuesta.
+    seen_busy: bool,
+    seen_waiting: bool,
+}
+
+/// Algo que merece avisar al usuario desde una pestaña de fondo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attention {
+    TurnDone,
+    NeedsAnswer,
 }
 
 /// Indexa los archivos del proyecto en otro hilo.
@@ -184,6 +196,9 @@ impl Session {
             files: Vec::new(),
             files_task: Some(index_files_async(cwd)),
             outbox: VecDeque::new(),
+            unseen: false,
+            seen_busy: false,
+            seen_waiting: false,
         })
     }
 
@@ -532,6 +547,31 @@ impl Session {
         }
     }
 
+    /// Compara con la última comprobación y dice si pasó algo que merezca avisar (si la pestaña no está a la vista).
+    ///
+    /// @param visible si es la pestaña activa; al verla se borra la marca de «no visto».
+    /// @returns lo ocurrido, o `None`.
+    pub fn attention(&mut self, visible: bool) -> Option<Attention> {
+        let busy = self.is_busy();
+        let waiting = self.state.pending.is_some() || self.state.pending_ask.is_some();
+        let finished = self.seen_busy && !busy;
+        let asked = waiting && !self.seen_waiting;
+        self.seen_busy = busy;
+        self.seen_waiting = waiting;
+        if visible {
+            self.unseen = false;
+            return None;
+        }
+        if finished {
+            self.unseen = true;
+        }
+        match (asked, finished) {
+            (true, _) => Some(Attention::NeedsAnswer),
+            (false, true) => Some(Attention::TurnDone),
+            _ => None,
+        }
+    }
+
     /// Estado para la barra de pestañas.
     pub fn tab_info(&self) -> TabInfo {
         let status = if self.exited {
@@ -540,6 +580,8 @@ impl Session {
             TabStatus::Permission
         } else if self.state.busy {
             TabStatus::Busy
+        } else if self.unseen {
+            TabStatus::Done
         } else {
             TabStatus::Idle
         };

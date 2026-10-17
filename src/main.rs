@@ -7,6 +7,7 @@ mod codex;
 mod cursor;
 mod complete;
 mod config;
+mod diff;
 mod event;
 mod fuzzy;
 mod history;
@@ -86,6 +87,10 @@ fn run(app: &mut App) -> Result<(), String> {
         if let Some(text) = app.osc52.take() {
             let mut out = std::io::stdout();
             let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
+        }
+        if let Some(seq) = app.alert.take() {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(seq.as_bytes()).and_then(|()| out.flush());
         }
         if dirty {
             if let Err(e) = terminal.draw(|f| app.draw(f)) {

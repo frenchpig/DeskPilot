@@ -8,6 +8,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use crate::ask::{AskForm, Row};
 use crate::config::Theme;
+use crate::markdown::wrap_spans;
 
 const MAX_WIDTH: u16 = 100;
 
@@ -15,12 +16,25 @@ fn fg(color: ratatui::style::Color) -> Style {
     Style::default().fg(color)
 }
 
+/// Añade `text` envuelto al ancho; si es una fila elegible, cada línea envuelta es clicable.
+fn push_wrapped(lines: &mut Vec<Line<'static>>, hits: &mut Vec<(usize, usize)>, text: String, style: Style, width: usize, row: Option<usize>) {
+    for line in wrap_spans(&[Span::styled(text, style)], width) {
+        if let Some(r) = row {
+            hits.push((lines.len(), r));
+        }
+        lines.push(line);
+    }
+}
+
 /// Dibuja el formulario centrado y devuelve las zonas clicables de cada fila (índice en `AskForm::rows`).
+///
+/// Las preguntas y opciones largas se envuelven; si no cabe todo, se desplaza para que la fila elegida se vea.
 pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
     let area = f.area();
     let width = MAX_WIDTH.min(area.width.saturating_sub(4)).max(24);
+    let text_w = width.saturating_sub(2) as usize;
     let rows = form.rows();
-    let mut lines: Vec<Line> = Vec::new();
+    let mut lines: Vec<Line<'static>> = Vec::new();
     let mut hit_lines: Vec<(usize, usize)> = Vec::new();
     let mut row_index = 0;
     for (q, question) in form.questions.iter().enumerate() {
@@ -28,7 +42,7 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
             lines.push(Line::from(""));
         }
         let header = if question.header.is_empty() { String::new() } else { format!("[{}] ", question.header) };
-        lines.push(Line::from(Span::styled(format!("{header}{}", question.question), fg(t.accent).add_modifier(Modifier::BOLD))));
+        push_wrapped(&mut lines, &mut hit_lines, format!("{header}{}", question.question), fg(t.accent).add_modifier(Modifier::BOLD), text_w, None);
         for (o, option) in question.options.iter().enumerate() {
             let on = form.picks[q].contains(&option.label);
             let mark = match (question.multi, on) {
@@ -40,16 +54,14 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
             let selected = form.cursor == row_index;
             let style = if selected { fg(t.accent).add_modifier(Modifier::REVERSED | Modifier::BOLD) } else if on { fg(t.accent) } else { fg(t.dim) };
             let desc = if option.description.is_empty() { String::new() } else { format!(" — {}", option.description) };
-            hit_lines.push((lines.len(), row_index));
-            lines.push(Line::from(Span::styled(format!("  {mark} {}{desc}", option.label), style)));
+            push_wrapped(&mut lines, &mut hit_lines, format!("  {mark} {}{desc}", option.label), style, text_w, Some(row_index));
             debug_assert_eq!(rows[row_index], Row::Option { q, o });
             row_index += 1;
         }
         let selected = form.cursor == row_index;
         let typing = if selected { "█" } else { "" };
         let style = if selected { fg(t.info).add_modifier(Modifier::REVERSED) } else { fg(t.info) };
-        hit_lines.push((lines.len(), row_index));
-        lines.push(Line::from(Span::styled(format!("  {}: {}{typing}", AskForm::other_label(), form.others[q]), style)));
+        push_wrapped(&mut lines, &mut hit_lines, format!("  {}: {}{typing}", AskForm::other_label(), form.others[q]), style, text_w, Some(row_index));
         row_index += 1;
     }
     lines.push(Line::from(""));
@@ -57,20 +69,28 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
     let send_style = if form.cursor == row_index { fg(if complete { t.accent } else { t.dim }).add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { fg(if complete { t.accent } else { t.dim }).add_modifier(Modifier::BOLD) };
     hit_lines.push((lines.len(), row_index));
     lines.push(Line::from(vec![Span::styled("  [ ENVIAR ▶ ]", send_style), Span::styled(if complete { "" } else { "  (responde todas las preguntas)" }, fg(t.dim))]));
-    lines.push(Line::from(Span::styled("↑↓ mover · Enter/Espacio elegir · escribe en «otra» · Enter envía · Esc cancela", fg(t.dim))));
+    lines.extend(wrap_spans(&[Span::styled("↑↓ mover · Enter/Espacio elegir · escribe en «otra» · Enter envía · Esc cancela", fg(t.dim))], text_w));
 
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + area.height.saturating_sub(height) / 2, width, height };
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.warn)).title(Span::styled("┤ !! INPUT REQUERIDO ├", fg(t.warn).add_modifier(Modifier::BOLD)));
     let inner = block.inner(rect);
+    let offset = scroll_for_cursor(&hit_lines, form.cursor, inner.height as usize, lines.len());
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);
-    f.render_widget(Paragraph::new(lines), inner);
+    f.render_widget(Paragraph::new(lines.into_iter().skip(offset).collect::<Vec<_>>()), inner);
     hit_lines
         .into_iter()
-        .filter(|(line, _)| (*line as u16) < inner.height)
-        .map(|(line, idx)| (Rect::new(inner.x, inner.y + line as u16, inner.width.min(width), 1), idx))
+        .filter(|(line, _)| *line >= offset && line - offset < inner.height as usize)
+        .map(|(line, idx)| (Rect::new(inner.x, inner.y + (line - offset) as u16, inner.width.min(width), 1), idx))
         .collect()
+}
+
+/// Primera línea visible para que la fila elegida quepa en `room` líneas.
+fn scroll_for_cursor(hits: &[(usize, usize)], cursor: usize, room: usize, total: usize) -> usize {
+    let Some(last) = hits.iter().filter(|(_, r)| *r == cursor).map(|(l, _)| *l).max() else { return 0 };
+    let max = total.saturating_sub(room);
+    (last + 1).saturating_sub(room).min(max)
 }
 
 #[cfg(test)]
@@ -97,6 +117,24 @@ mod tests {
             assert!(s.contains(expected), "falta {expected}");
         }
         assert_eq!(hits.len(), 4, "dos opciones, otra y enviar");
+    }
+
+    #[test]
+    fn las_opciones_largas_se_envuelven_y_cada_linea_es_clicable() {
+        let long = "una descripción muy larga ".repeat(8);
+        let f = AskForm::from_input("r", &json!({"questions": [{"question": "¿Cuál?", "options": [{"label": "A", "description": long}, {"label": "B"}]}]})).expect("form");
+        let (s, hits) = render(&f);
+        assert!(s.contains("( ) B") && s.contains("ENVIAR"), "nada queda fuera: {s}");
+        assert!(hits.iter().filter(|(_, row)| *row == 0).count() >= 2, "la opción envuelta ocupa varias líneas clicables");
+    }
+
+    #[test]
+    fn con_muchas_opciones_la_elegida_siempre_se_ve() {
+        let options: Vec<_> = (0..60).map(|i| json!({"label": format!("opción {i}")})).collect();
+        let mut f = AskForm::from_input("r", &json!({"questions": [{"question": "¿Cuál?", "options": options}]})).expect("form");
+        f.cursor = 55;
+        let (s, hits) = render(&f);
+        assert!(s.contains("opción 55") && hits.iter().any(|(_, row)| *row == 55), "{s}");
     }
 
     #[test]

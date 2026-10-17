@@ -18,7 +18,7 @@ use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
 use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::backend::BackendKind;
-use crate::session::{self, Session};
+use crate::session::{self, Attention, Session};
 use crate::settings::{self, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::task::{Task, take_ready};
@@ -72,6 +72,8 @@ pub struct App {
     pub mouse_capture: bool,
     /// Texto que la terminal debe copiar por OSC 52 (si no hubo programa de portapapeles); lo emite el bucle principal.
     pub osc52: Option<String>,
+    /// Secuencia de aviso (campana u OSC 9) pendiente de escribir en la terminal; la emite el bucle principal.
+    pub alert: Option<String>,
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
     copy_task: Option<Task<(String, Result<bool, String>)>>,
     /// Encabezado del aviso cuando termina la copia en curso.
@@ -145,6 +147,7 @@ impl App {
             notice,
             mouse_capture: true,
             osc52: None,
+            alert: None,
             copy_task: None,
             copy_label: "",
             sync_task: None,
@@ -337,17 +340,39 @@ impl App {
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync();
-        for s in &mut self.sessions {
+        let mut alerts = Vec::new();
+        for (i, s) in self.sessions.iter_mut().enumerate() {
             changed |= s.drain();
             s.state.tick(now);
             if animate && s.is_busy() {
                 s.state.frame += 1;
                 changed = true;
             }
+            if let Some(what) = s.attention(i == self.active) {
+                alerts.push((s.name.clone(), what));
+                changed = true;
+            }
         }
+        self.notify(&alerts);
         self.collect_usage();
         self.autosave();
         changed
+    }
+
+    /// Deja para el bucle principal la secuencia de aviso (campana u OSC 9) según `ui.notify`.
+    ///
+    /// @param alerts pestañas de fondo que terminaron un turno o esperan respuesta.
+    fn notify(&mut self, alerts: &[(String, Attention)]) {
+        let Some((name, what)) = alerts.first() else { return };
+        let text = match what {
+            Attention::NeedsAnswer => format!("{name}: espera tu respuesta"),
+            Attention::TurnDone => format!("{name}: terminó"),
+        };
+        self.alert = match self.cfg.ui.notify.as_str() {
+            "off" => None,
+            "osc9" => Some(format!("\x1b]9;agent-team · {}\x07", text.replace(['\x07', '\x1b'], ""))),
+            _ => Some("\x07".to_string()),
+        };
     }
 
     /// Lanza en segundo plano la sincronización de `~/.claude` hacia Codex y Cursor si `[sync] on_start`.
@@ -577,7 +602,8 @@ impl App {
     ///
     /// Permiso: `y`/Enter permite, `s` permite y recuerda en la sesión, `a` permite siempre (se guarda en el proyecto),
     /// `n`/Esc deniega, `d` deniega con motivo. Plan: `y`/Enter aprueba en `claude.plan_approve_mode`, `e` en acceptEdits,
-    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan.
+    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan. En un permiso, ↑↓ desplazan
+    /// el diff o el comando si no caben.
     fn permission_key(&mut self, key: KeyEvent) {
         let approve_mode = self.cfg.claude.plan_approve_mode.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
@@ -592,11 +618,11 @@ impl App {
             (true, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(vec![set_mode_update(&approve_mode)])),
             (true, KeyCode::Char('e')) => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
             (true, KeyCode::Char('m')) => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
-            (true, KeyCode::Up) => {
+            (_, KeyCode::Up) => {
                 s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(1);
                 None
             }
-            (true, KeyCode::Down) => {
+            (_, KeyCode::Down) => {
                 s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(1);
                 None
             }
@@ -1261,44 +1287,58 @@ impl App {
         }
     }
 
-    /// Pie de pantalla con los atajos configurados.
+    /// Texto del pie que reemplaza a los atajos en situaciones especiales (motivo de denegación); vacío si no hay.
     fn footer(&self) -> String {
+        match self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
+            Some(s) => {
+                let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
+                format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo")
+            }
+            None => String::new(),
+        }
+    }
+
+    /// Atajos del pie según lo que pasa en la pestaña activa, del más útil al menos; el pie muestra los que caben.
+    fn hints(&self) -> Vec<(String, String)> {
         let k = &self.keys;
-        if self.sessions.get(self.active).is_some_and(|s| s.exited) {
-            return format!("claude terminó en esta pestaña · {} reinicia y retoma · {} cierra · {} sale", k.label(Cmd::Restart), k.label(Cmd::CloseTab), k.label(Cmd::Quit));
+        let pair = |cmd: Cmd, label: &str| (k.label(cmd), label.to_string());
+        let active = self.sessions.get(self.active);
+        if active.is_some_and(|s| s.exited) {
+            return vec![pair(Cmd::Restart, "reinicia y retoma"), pair(Cmd::CloseTab, "cierra"), pair(Cmd::NewSession, "nueva"), pair(Cmd::Quit, "sale")];
         }
-        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
-            let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
-            return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
+        let mut hints = Vec::new();
+        if active.is_none() {
+            hints.push(pair(Cmd::NewSession, "nueva sesión"));
+        } else if active.is_some_and(|s| s.is_busy()) {
+            hints.push(pair(Cmd::Interrupt, "interrumpe"));
+            hints.push(("Enter".into(), "encola".into()));
+        } else {
+            hints.push(("Enter".into(), "envía".into()));
+            hints.push(("Ctrl+J".into(), "salto".into()));
         }
-        format!(
-            "Enter envía · Ctrl+J salto · {} modo · {} nueva (Claude/Codex/Cursor) · {} config · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
-            k.label(Cmd::PermMode),
-            k.label(Cmd::NewSession),
-            k.label(Cmd::Settings),
-            k.label(Cmd::CloseTab),
-            k.label(Cmd::PrevTab),
-            k.label(Cmd::NextTab),
-            k.goto_label(),
-            k.label(Cmd::ChatMode),
-            k.label(Cmd::Interrupt),
-            k.label(Cmd::Quit)
-        )
+        hints.push(pair(Cmd::Quit, "sale"));
+        hints.extend([pair(Cmd::NewSession, "nueva"), pair(Cmd::PermMode, "modo"), pair(Cmd::Model, "modelo"), pair(Cmd::Search, "busca"), pair(Cmd::Settings, "config")]);
+        if self.sessions.len() > 1 {
+            hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
+        }
+        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Plans, "planes"), pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
+        hints
     }
 
     /// Dibuja la pantalla completa.
     pub fn draw(&mut self, f: &mut Frame) {
         let tabs: Vec<_> = self.sessions.iter().map(Session::tab_info).collect();
         let footer = self.notice.clone().unwrap_or_else(|| self.footer());
+        let hints = self.hints();
         let theme = self.theme;
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1565,6 +1605,31 @@ mod tests {
     }
 
     #[test]
+    fn una_pestana_de_fondo_que_termina_avisa_y_queda_marcada_hasta_verla() {
+        let proj = temp("aviso-fondo");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.open_project(0, None);
+        app.sessions[0].state.busy = true;
+        app.tick(false);
+        assert!(app.alert.is_none(), "trabajar no avisa");
+        app.sessions[0].state.busy = false;
+        app.tick(false);
+        assert_eq!(app.alert.take().as_deref(), Some("\x07"));
+        assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Done);
+        app.tick(false);
+        assert!(app.alert.is_none(), "una sola vez");
+        press(&mut app, KeyCode::F(5));
+        app.tick(false);
+        assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Idle, "al verla se borra");
+        app.cfg.ui.notify = "off".into();
+        app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({})));
+        app.tick(false);
+        assert!(app.alert.is_none(), "con notify = off no suena");
+    }
+
+    #[test]
     fn salir_con_un_turno_en_marcha_pide_confirmacion() {
         let proj = temp("salir-ocupado");
         let mut app = app_with_cat(None);
@@ -1614,8 +1679,9 @@ mod tests {
         cfg.claude.bin = fake_claude();
         let keys = cfg.keymap().expect("atajos");
         let app = App::new(cfg, Theme::mono(), keys, None);
-        let footer = app.footer();
-        assert!(footer.contains("Ctrl+B nueva") && footer.contains("F10 sale") && footer.contains("Alt+1..9"), "{footer}");
+        let hints = app.hints();
+        assert_eq!(hints[0], ("Ctrl+B".to_string(), "nueva sesión".to_string()), "sin sesiones lo primero es abrir una");
+        assert!(hints.iter().any(|(k, l)| k == "F10" && l == "sale"), "{hints:?}");
     }
 
     #[test]

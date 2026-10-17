@@ -1,8 +1,11 @@
 //! Funciones puras de presentación y análisis, portadas del mod v1.0 (`insights.ts`, `wrap.ts`, `session.ts`, `inputs.ts`).
 
-const SPARK: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-const DIFF_MAX_LINES: usize = 4;
+use crate::diff::{DiffLine, counts as diff_counts, hunks, line_diff};
+
+const DIFF_MAX_LINES: usize = 8;
 const DIFF_LINE_CHARS: usize = 90;
+/// Líneas iguales que acompañan a cada cambio en la vista previa.
+const DIFF_CONTEXT: usize = 1;
 const ALERT_ON_PERCENT: f64 = 85.0;
 const ALERT_OFF_PERCENT: f64 = 70.0;
 /// Caracteres "tecleados" por cuadro de animación.
@@ -43,11 +46,6 @@ pub fn long_elapsed(ms: u64) -> String {
     }
 }
 
-/// Sparkline `▁…█` de valores; vacío si no hay datos.
-pub fn sparkline(values: &[u64]) -> String {
-    let max = values.iter().copied().max().unwrap_or(0).max(1);
-    values.iter().map(|v| SPARK[(((*v as f64 / max as f64) * 7.0).round() as usize).min(7)]).collect()
-}
 
 /// Acorta una ruta: el home pasa a `~` y, si sigue larga, deja los últimos segmentos.
 ///
@@ -65,25 +63,31 @@ pub fn short_path(path: &str, home: Option<&str>) -> String {
     format!("…/{}", parts[parts.len() - PATH_KEEP_SEGMENTS..].join("/"))
 }
 
-/// Vista previa mínima de una edición.
+/// Vista previa de una edición: los cambios con una línea de contexto, recortados.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DiffPreview {
     pub file: String,
-    pub minus: Vec<String>,
-    pub plus: Vec<String>,
+    /// Líneas visibles; `None` es un salto entre tramos.
+    pub lines: Vec<Option<DiffLine>>,
+    pub added: usize,
+    pub removed: usize,
+    /// Líneas que no entraron en la vista previa.
+    pub hidden: usize,
 }
 
-fn head(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .take(DIFF_MAX_LINES)
-        .map(|l| if l.chars().count() > DIFF_LINE_CHARS { format!("{}…", l.chars().take(DIFF_LINE_CHARS - 1).collect::<String>()) } else { l.to_string() })
-        .collect()
+fn clip_line(l: &DiffLine) -> DiffLine {
+    let text = if l.text.chars().count() > DIFF_LINE_CHARS { format!("{}…", l.text.chars().take(DIFF_LINE_CHARS - 1).collect::<String>()) } else { l.text.clone() };
+    DiffLine { op: l.op, text }
 }
 
-/// Líneas quitadas y añadidas de una edición, recortadas a cuatro y 90 caracteres.
+/// Vista previa de una edición con diff por líneas, hasta `DIFF_MAX_LINES` líneas de `DIFF_LINE_CHARS` caracteres.
 pub fn diff_preview(file: &str, old: &str, new: &str) -> DiffPreview {
-    DiffPreview { file: file.to_string(), minus: head(old), plus: head(new) }
+    let diff = line_diff(old, new);
+    let (added, removed) = diff_counts(&diff);
+    let shown = hunks(&diff, DIFF_CONTEXT);
+    let hidden = shown.len().saturating_sub(DIFF_MAX_LINES);
+    let lines = shown.into_iter().take(DIFF_MAX_LINES).map(|l| l.map(clip_line)).collect();
+    DiffPreview { file: file.to_string(), lines, added, removed, hidden }
 }
 
 /// Decide si avisar de contexto casi lleno, con histéresis.
@@ -239,8 +243,6 @@ mod tests {
         assert_eq!(long_elapsed(45_000), "45s");
         assert_eq!(long_elapsed(12 * 60_000), "12m");
         assert_eq!(long_elapsed(125 * 60_000), "2h05m");
-        assert_eq!(sparkline(&[]), "");
-        assert_eq!(sparkline(&[0, 8]), "▁█");
     }
 
     #[test]
@@ -254,7 +256,10 @@ mod tests {
     #[test]
     fn diff_y_alertas() {
         let d = diff_preview("a.rs", "uno\n\ndos", "tres");
-        assert_eq!((d.minus.len(), d.plus.len()), (2, 1));
+        assert_eq!((d.removed, d.added), (3, 1));
+        let long: String = (0..30).map(|i| format!("v{i}\n")).collect();
+        let d = diff_preview("b.rs", "", &long);
+        assert_eq!((d.lines.len(), d.hidden), (8, 22), "se recorta y se cuenta lo oculto");
         assert_eq!(context_alert(90.0, false), (true, true));
         assert_eq!(context_alert(90.0, true), (false, true));
         assert_eq!(context_alert(75.0, true), (false, true));
