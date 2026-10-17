@@ -58,6 +58,49 @@ pub struct UiCfg {
     pub chat_mode: String,
 }
 
+/// Atajos de teclado; los valores por defecto evitan los de Zellij.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct KeysCfg {
+    pub new_session: String,
+    pub close_tab: String,
+    pub next_tab: String,
+    pub prev_tab: String,
+    pub chat_mode: String,
+    pub quit: String,
+    pub interrupt: String,
+    pub perm_allow: String,
+    pub perm_deny: String,
+    pub chat_up: String,
+    pub chat_down: String,
+    pub panel_up: String,
+    pub panel_down: String,
+    /// Modificador que, junto a un dígito 1-9, salta a esa pestaña.
+    pub goto_tab_modifier: String,
+}
+
+impl Default for KeysCfg {
+    fn default() -> Self {
+        let s = |v: &str| v.to_string();
+        KeysCfg {
+            new_session: s("f2"),
+            close_tab: s("ctrl+w"),
+            next_tab: s("f6"),
+            prev_tab: s("f5"),
+            chat_mode: s("f3"),
+            quit: s("f10"),
+            interrupt: s("ctrl+c"),
+            perm_allow: s("alt+y"),
+            perm_deny: s("alt+d"),
+            chat_up: s("pageup"),
+            chat_down: s("pagedown"),
+            panel_up: s("alt+pageup"),
+            panel_down: s("alt+pagedown"),
+            goto_tab_modifier: s("alt"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -65,6 +108,7 @@ pub struct Config {
     pub theme: ThemeCfg,
     pub layout: LayoutCfg,
     pub ui: UiCfg,
+    pub keys: KeysCfg,
 }
 
 impl Default for ClaudeCfg {
@@ -162,6 +206,13 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Valida los atajos y devuelve el mapa ya listo.
+    ///
+    /// @returns el mapa de atajos, o el error legible con el nombre del campo.
+    pub fn keymap(&self) -> Result<crate::keys::Keymap, String> {
+        crate::keys::Keymap::from_cfg(&self.keys)
+    }
+
     /// Carga el archivo si existe; si no existe usa los valores por defecto.
     ///
     /// @param path ruta explícita o la de por defecto.
@@ -197,6 +248,8 @@ mod tests {
         assert_eq!(example.claude.max_sessions, default.claude.max_sessions);
         assert_eq!(example.ui.chat_mode, default.ui.chat_mode);
         assert_eq!(example.theme.accent, default.theme.accent);
+        assert_eq!(example.keys.new_session, default.keys.new_session);
+        assert!(example.keymap().is_ok(), "los atajos del ejemplo son válidos y no se repiten");
     }
 
     #[test]

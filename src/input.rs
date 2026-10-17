@@ -315,9 +315,12 @@ impl Editor {
         KeyOutcome::Handled
     }
 
-    /// Atajos con Ctrl: A (inicio), E (fin) y U (borrar la línea actual).
+    /// Atajos con Ctrl: A (inicio), E (fin), U (borrar la línea actual) y J (salto de línea).
+    ///
+    /// Ctrl+J existe porque Windows Terminal se queda con Alt+Enter (pantalla completa) y no distingue Shift+Enter.
     fn handle_ctrl(&mut self, code: KeyCode) -> KeyOutcome {
         match code {
+            KeyCode::Char('j') => self.newline(),
             KeyCode::Char('a') => self.home(),
             KeyCode::Char('e') => self.end(),
             KeyCode::Char('u') => self.kill_line(),
@@ -1056,6 +1059,15 @@ mod tests {
     }
 
     #[test]
+    fn tecla_ctrl_j_hace_salto_de_linea_sin_enviar() {
+        let mut editor = with_text("hola");
+        let outcome = editor.handle_key(press_mod(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        assert_eq!(outcome, KeyOutcome::Handled);
+        editor.insert_str("mundo");
+        assert_eq!(editor.text(), "hola\nmundo");
+    }
+
+    #[test]
     fn tecla_ctrl_u_borra_solo_la_linea_actual() {
         let mut editor = with_text("uno\ndos\ntres");
         editor.up();
@@ -1072,7 +1084,7 @@ mod tests {
     fn tecla_ctrl_c_y_otras_combinaciones_se_ignoran() {
         let mut editor = with_text("x");
         let ctrl = KeyModifiers::CONTROL;
-        for code in [KeyCode::Char('c'), KeyCode::Char('j'), KeyCode::Enter, KeyCode::Left, KeyCode::Backspace] {
+        for code in [KeyCode::Char('c'), KeyCode::Char('k'), KeyCode::Enter, KeyCode::Left, KeyCode::Backspace] {
             assert_eq!(editor.handle_key(press_mod(code, ctrl)), KeyOutcome::Ignored);
         }
         assert_eq!(editor.text(), "x");

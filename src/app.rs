@@ -9,8 +9,10 @@ use ratatui::layout::Rect;
 
 use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
+use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
+use crate::keys::{Cmd, Keymap};
 use crate::model::State;
 use crate::session::Session;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
@@ -21,21 +23,30 @@ use crate::workflows::WorkflowRun;
 const PREVIOUS_LIMIT: usize = 30;
 const WHEEL_STEP: usize = 3;
 const PAGE_STEP: usize = 8;
-const FOOTER: &str = "Enter envía · Alt+Enter salto · Ctrl+N nueva · Ctrl+W cierra · Alt+←/→ pestañas · Ctrl+T chat · Ctrl+C interrumpe · Ctrl+Q sale";
 
 /// Ventana modal abierta.
 pub enum Modal {
-    Projects { sel: usize },
+    /// Lista de proyectos con buscador: `query` filtra, `sel` indexa las filas visibles (la última es «agregar»).
+    Projects { query: String, sel: usize },
     AddPath { editor: Editor, error: Option<String> },
     Rename { index: usize, editor: Editor },
-    Sessions { project: usize, items: Vec<PreviousSession>, sel: usize },
+    /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
+    Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
+}
+
+impl Modal {
+    /// Selector de proyectos sin filtro.
+    pub fn start() -> Modal {
+        Modal::Projects { query: String::new(), sel: 0 }
+    }
 }
 
 /// La aplicación completa.
 pub struct App {
     pub cfg: Config,
     pub theme: Theme,
+    keys: Keymap,
     pub sessions: Vec<Session>,
     pub active: usize,
     pub modal: Option<Modal>,
@@ -68,8 +79,9 @@ impl App {
     ///
     /// @param cfg configuración.
     /// @param theme colores.
+    /// @param keys atajos ya validados.
     /// @param state_dir directorio de estado (proyectos y sesiones guardadas); None desactiva la persistencia.
-    pub fn new(cfg: Config, theme: Theme, state_dir: Option<PathBuf>) -> App {
+    pub fn new(cfg: Config, theme: Theme, keys: Keymap, state_dir: Option<PathBuf>) -> App {
         let mut notice = None;
         let projects = match &state_dir {
             Some(dir) => Projects::load(dir).unwrap_or_else(|e| {
@@ -82,6 +94,7 @@ impl App {
         App {
             cfg,
             theme,
+            keys,
             sessions: Vec::new(),
             active: 0,
             modal: None,
@@ -113,7 +126,7 @@ impl App {
         }
         self.active = saved.active.min(self.sessions.len().saturating_sub(1));
         if self.sessions.is_empty() {
-            self.modal = Some(Modal::Projects { sel: 0 });
+            self.modal = Some(Modal::start());
         }
     }
 
@@ -171,7 +184,7 @@ impl App {
         self.sessions.remove(self.active);
         self.active = self.active.min(self.sessions.len().saturating_sub(1));
         if self.sessions.is_empty() {
-            self.modal = Some(Modal::Projects { sel: 0 });
+            self.modal = Some(Modal::start());
         }
     }
 
@@ -235,15 +248,18 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return false;
         }
+        let cmd = self.keys.cmd(&key);
+        if cmd == Some(Cmd::Quit) {
+            self.quit = true;
+            return true;
+        }
         if self.modal.is_some() {
             self.modal_key(key);
             return true;
         }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if alt && let KeyCode::Char(c @ ('y' | 'n')) = key.code {
+        if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
-                self.sessions[i].answer_permission(c == 'y');
+                self.sessions[i].answer_permission(cmd == Some(Cmd::PermAllow));
             }
             return true;
         }
@@ -255,25 +271,28 @@ impl App {
             match key.code {
                 KeyCode::Char('y') | KeyCode::Enter => self.sessions[self.active].answer_permission(true),
                 KeyCode::Char('n') | KeyCode::Esc => self.sessions[self.active].answer_permission(false),
-                KeyCode::Char('q') if ctrl => self.quit = true,
+                _ if cmd == Some(Cmd::Quit) => self.quit = true,
                 _ => {}
             }
             return true;
         }
-        match (key.code, ctrl, alt) {
-            (KeyCode::Char('q'), true, _) => self.quit = true,
-            (KeyCode::Char('n'), true, _) => self.modal = Some(Modal::Projects { sel: 0 }),
-            (KeyCode::Char('w'), true, _) => self.request_close(),
-            (KeyCode::Char('t'), true, _) => self.do_action(Action::ToggleChatMode),
-            (KeyCode::Char('c'), true, _) => self.do_action(Action::Interrupt),
-            (KeyCode::Left, _, true) => self.cycle(-1),
-            (KeyCode::Right, _, true) => self.cycle(1),
-            (KeyCode::Char(d @ '1'..='9'), _, true) => self.switch(d as usize - '1' as usize),
-            (KeyCode::PageUp, _, true) => self.scroll_panel(PAGE_STEP as isize),
-            (KeyCode::PageDown, _, true) => self.scroll_panel(-(PAGE_STEP as isize)),
-            (KeyCode::PageUp, _, _) => self.scroll_chat(PAGE_STEP as isize),
-            (KeyCode::PageDown, _, _) => self.scroll_chat(-(PAGE_STEP as isize)),
-            _ => self.editor_key(key),
+        if let Some(tab) = self.keys.goto_tab(&key) {
+            self.switch(tab);
+            return true;
+        }
+        match cmd {
+            Some(Cmd::Quit) => self.quit = true,
+            Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
+            Some(Cmd::CloseTab) => self.request_close(),
+            Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
+            Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
+            Some(Cmd::PrevTab) => self.cycle(-1),
+            Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::PanelUp) => self.scroll_panel(PAGE_STEP as isize),
+            Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
+            Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
+            Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
+            Some(Cmd::PermAllow | Cmd::PermDeny) | None => self.editor_key(key),
         }
         true
     }
@@ -393,7 +412,7 @@ impl App {
         let hit = self.modal_hits.iter().find(|(r, _)| col >= r.x && col < r.x + r.width && row == r.y).map(|(_, i)| *i);
         let Some(i) = hit else { return false };
         match &mut self.modal {
-            Some(Modal::Projects { sel } | Modal::Sessions { sel, .. }) => {
+            Some(Modal::Projects { sel, .. } | Modal::Sessions { sel, .. }) => {
                 *sel = i;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
@@ -402,61 +421,81 @@ impl App {
         }
     }
 
-    fn project_order(&self) -> Vec<usize> {
-        self.projects.sorted_by_recent()
+    /// Proyectos que coinciden con la búsqueda, como índices en `projects.projects` (más recientes primero si no hay búsqueda).
+    fn project_matches(&self, query: &str) -> Vec<usize> {
+        let order = self.projects.sorted_by_recent();
+        let texts: Vec<String> = order.iter().map(|i| format!("{} {}", self.projects.projects[*i].name, self.projects.projects[*i].path)).collect();
+        fuzzy::filter(query, &texts).into_iter().map(|i| order[i]).collect()
     }
 
     fn modal_key(&mut self, key: KeyEvent) {
         let Some(modal) = self.modal.take() else { return };
         self.modal = match modal {
-            Modal::Projects { sel } => self.projects_key(key, sel),
+            Modal::Projects { query, sel } => self.projects_key(key, query, sel),
             Modal::AddPath { editor, error } => self.add_path_key(key, editor, error),
             Modal::Rename { index, editor } => self.rename_key(key, index, editor),
-            Modal::Sessions { project, items, sel } => self.sessions_key(key, project, items, sel),
+            Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
         };
     }
 
-    fn projects_key(&mut self, key: KeyEvent, sel: usize) -> Option<Modal> {
-        let order = self.project_order();
-        let rows = order.len() + 1;
+    /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
+    fn edit_query(query: &mut String, key: &KeyEvent) -> bool {
         match key.code {
-            KeyCode::Esc => return if self.sessions.is_empty() { Some(Modal::Projects { sel }) } else { None },
-            KeyCode::Up => return Some(Modal::Projects { sel: sel.saturating_sub(1) }),
-            KeyCode::Down => return Some(Modal::Projects { sel: (sel + 1).min(rows - 1) }),
-            KeyCode::Char('a') if key.modifiers.is_empty() => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
-            KeyCode::Delete | KeyCode::Char('d') if sel < order.len() => {
-                self.projects.remove(order[sel]);
+            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+                query.push(c);
+                true
+            }
+            KeyCode::Backspace => query.pop().is_some(),
+            _ => false,
+        }
+    }
+
+    fn projects_key(&mut self, key: KeyEvent, mut query: String, sel: usize) -> Option<Modal> {
+        let matches = self.project_matches(&query);
+        let rows = matches.len() + 1;
+        let on_add = sel >= matches.len();
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc if !query.is_empty() => return Some(Modal::Projects { query: String::new(), sel: 0 }),
+            KeyCode::Esc => return if self.sessions.is_empty() { Some(Modal::Projects { query, sel }) } else { None },
+            KeyCode::Up => return Some(Modal::Projects { query, sel: sel.saturating_sub(1) }),
+            KeyCode::Down | KeyCode::Tab => return Some(Modal::Projects { query, sel: (sel + 1).min(rows - 1) }),
+            KeyCode::Char('a') if ctrl => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
+            KeyCode::Delete if !on_add => {
+                self.projects.remove(matches[sel]);
                 self.save_projects();
-                return Some(Modal::Projects { sel: sel.saturating_sub(1) });
+                return Some(Modal::Projects { query, sel: sel.saturating_sub(1) });
             }
-            KeyCode::F(2) | KeyCode::Char('r') if sel < order.len() => {
+            KeyCode::Char('r') if ctrl && !on_add => {
                 let mut editor = Editor::new();
-                editor.set_text(&self.projects.projects[order[sel]].name);
-                return Some(Modal::Rename { index: order[sel], editor });
+                editor.set_text(&self.projects.projects[matches[sel]].name);
+                return Some(Modal::Rename { index: matches[sel], editor });
             }
-            KeyCode::Enter if sel == order.len() => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
+            KeyCode::Enter if on_add => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
             KeyCode::Enter => {
-                let project = order[sel];
+                let project = matches[sel];
                 let items = self.projects.projects.get(project).and_then(|p| store::claude_home().map(|h| store::list_previous(&h, &p.path, PREVIOUS_LIMIT))).unwrap_or_default();
-                return Some(Modal::Sessions { project, items, sel: 0 });
+                return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 });
             }
             _ => {}
         }
-        Some(Modal::Projects { sel })
+        if Self::edit_query(&mut query, &key) {
+            return Some(Modal::Projects { query, sel: 0 });
+        }
+        Some(Modal::Projects { query, sel })
     }
 
     fn add_path_key(&mut self, key: KeyEvent, mut editor: Editor, error: Option<String>) -> Option<Modal> {
         if key.code == KeyCode::Esc {
-            return Some(Modal::Projects { sel: 0 });
+            return Some(Modal::start());
         }
         match editor.handle_key(key) {
             KeyOutcome::Submit(text) => match self.projects.add(&text, None) {
                 Ok(_) => {
                     self.save_projects();
-                    let order = self.project_order();
-                    let project = self.projects.projects.iter().position(|p| p.path == self.projects.projects.last().map(|l| l.path.clone()).unwrap_or_default()).unwrap_or(order.first().copied().unwrap_or(0));
-                    Some(Modal::Sessions { project, items: Vec::new(), sel: 0 })
+                    let project = self.projects.projects.len() - 1;
+                    Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
                 }
                 Err(e) => Some(Modal::AddPath { editor, error: Some(e.to_string()) }),
             },
@@ -466,32 +505,43 @@ impl App {
 
     fn rename_key(&mut self, key: KeyEvent, index: usize, mut editor: Editor) -> Option<Modal> {
         if key.code == KeyCode::Esc {
-            return Some(Modal::Projects { sel: 0 });
+            return Some(Modal::start());
         }
         match editor.handle_key(key) {
             KeyOutcome::Submit(name) => {
                 self.projects.rename(index, &name);
                 self.save_projects();
-                Some(Modal::Projects { sel: 0 })
+                Some(Modal::start())
             }
             _ => Some(Modal::Rename { index, editor }),
         }
     }
 
-    fn sessions_key(&mut self, key: KeyEvent, project: usize, items: Vec<PreviousSession>, sel: usize) -> Option<Modal> {
-        let rows = items.len() + 1;
+    /// Sesiones anteriores que coinciden con la búsqueda, como índices en `items`.
+    fn session_matches(items: &[PreviousSession], query: &str) -> Vec<usize> {
+        let titles: Vec<&str> = items.iter().map(|p| p.title.as_str()).collect();
+        fuzzy::filter(query, &titles)
+    }
+
+    fn sessions_key(&mut self, key: KeyEvent, project: usize, items: Vec<PreviousSession>, mut query: String, sel: usize) -> Option<Modal> {
+        let matches = Self::session_matches(&items, &query);
+        let rows = matches.len() + 1;
         match key.code {
-            KeyCode::Esc => return Some(Modal::Projects { sel: 0 }),
-            KeyCode::Up => return Some(Modal::Sessions { project, items, sel: sel.saturating_sub(1) }),
-            KeyCode::Down => return Some(Modal::Sessions { project, items, sel: (sel + 1).min(rows - 1) }),
+            KeyCode::Esc if !query.is_empty() => return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 }),
+            KeyCode::Esc => return Some(Modal::start()),
+            KeyCode::Up => return Some(Modal::Sessions { project, items, query, sel: sel.saturating_sub(1) }),
+            KeyCode::Down | KeyCode::Tab => return Some(Modal::Sessions { project, items, query, sel: (sel + 1).min(rows - 1) }),
             KeyCode::Enter => {
-                let resume = (sel > 0).then(|| items[sel - 1].clone());
+                let resume = (sel > 0).then(|| items[matches[sel - 1]].clone());
                 self.open_project(project, resume);
                 return self.modal.take();
             }
             _ => {}
         }
-        Some(Modal::Sessions { project, items, sel })
+        if Self::edit_query(&mut query, &key) {
+            return Some(Modal::Sessions { project, items, query, sel: 0 });
+        }
+        Some(Modal::Sessions { project, items, query, sel })
     }
 
     fn confirm_key(&mut self, key: KeyEvent) -> Option<Modal> {
@@ -508,40 +558,78 @@ impl App {
     fn modal_view(&self) -> Option<ModalView> {
         let now = store::now_secs();
         Some(match self.modal.as_ref()? {
-            Modal::Projects { sel } => {
-                let mut rows: Vec<String> = self.project_order().iter().map(|i| format!("{}  ·  {}", self.projects.projects[*i].name, short_path(&self.projects.projects[*i].path, self.home.as_deref()))).collect();
+            Modal::Projects { query, sel } => {
+                let matches = self.project_matches(query);
+                let mut rows: Vec<String> = matches.iter().map(|i| format!("{}  ·  {}", self.projects.projects[*i].name, short_path(&self.projects.projects[*i].path, self.home.as_deref()))).collect();
                 rows.push("＋ agregar proyecto".to_string());
+                let message = if self.projects.projects.is_empty() {
+                    Some("Aún no hay proyectos: agrega uno con la ruta de su carpeta.".to_string())
+                } else if matches.is_empty() {
+                    Some(format!("Ningún proyecto coincide con «{query}»."))
+                } else {
+                    None
+                };
                 ModalView {
-                    title: "PROYECTOS".into(),
+                    title: format!("PROYECTOS {}/{}", matches.len(), self.projects.projects.len()),
                     rows,
                     selected: Some(*sel),
-                    hint: "↑↓ elegir · Enter abrir · a agregar · d quitar de la lista · r renombrar · Esc cerrar".into(),
-                    message: self.projects.projects.is_empty().then(|| "Aún no hay proyectos: agrega uno con la ruta de su carpeta.".to_string()),
+                    input_label: "buscar: ".into(),
+                    input: Some((query.clone(), query.chars().count())),
+                    hint: "escribe para buscar · ↑↓ elegir · Enter abre · Supr quita de la lista · Ctrl+R renombra · Ctrl+A agrega · Esc limpia/cierra".into(),
+                    message,
                     ..ModalView::default()
                 }
             }
             Modal::AddPath { editor, error } => ModalView {
                 title: "AGREGAR PROYECTO".into(),
+                input_label: "ruta: ".into(),
                 input: Some((editor.text(), editor.cursor().1)),
                 error: error.clone(),
                 hint: "Enter agrega (acepta ~) · Esc vuelve".into(),
                 ..ModalView::default()
             },
-            Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
-            Modal::Sessions { project, items, sel } => {
+            Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
+            Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
                 let mut rows = vec!["＋ nueva sesión".to_string()];
-                rows.extend(items.iter().map(|p| format!("{}  ·  {}  ·  {}", p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())));
-                ModalView { title: format!("SESIONES · {name}"), rows, selected: Some(*sel), hint: "↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc vuelve".into(), ..ModalView::default() }
+                rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
+                    let p = &items[i];
+                    format!("{}  ·  {}  ·  {}", p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
+                }));
+                ModalView {
+                    title: format!("SESIONES · {name}"),
+                    rows,
+                    selected: Some(*sel),
+                    input_label: "buscar: ".into(),
+                    input: Some((query.clone(), query.chars().count())),
+                    hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
+                    ..ModalView::default()
+                }
             }
             Modal::ConfirmClose => ModalView { title: "CERRAR SESIÓN".into(), message: Some("La sesión está trabajando. ¿Cerrarla igualmente?".into()), hint: "y sí · n no".into(), ..ModalView::default() },
         })
     }
 
+    /// Pie de pantalla con los atajos configurados.
+    fn footer(&self) -> String {
+        let k = &self.keys;
+        format!(
+            "Enter envía · Ctrl+J salto · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            k.label(Cmd::NewSession),
+            k.label(Cmd::CloseTab),
+            k.label(Cmd::PrevTab),
+            k.label(Cmd::NextTab),
+            k.goto_label(),
+            k.label(Cmd::ChatMode),
+            k.label(Cmd::Interrupt),
+            k.label(Cmd::Quit)
+        )
+    }
+
     /// Dibuja la pantalla completa.
     pub fn draw(&mut self, f: &mut Frame) {
         let tabs: Vec<_> = self.sessions.iter().map(Session::tab_info).collect();
-        let footer = self.notice.clone().unwrap_or_else(|| FOOTER.to_string());
+        let footer = self.notice.clone().unwrap_or_else(|| self.footer());
         let theme = self.theme;
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
@@ -596,7 +684,8 @@ mod tests {
     fn app_with_cat(dir: Option<PathBuf>) -> App {
         let mut cfg = Config::default();
         cfg.claude.bin = fake_claude();
-        App::new(cfg, Theme::mono(), dir)
+        let keys = cfg.keymap().expect("atajos por defecto");
+        App::new(cfg, Theme::mono(), keys, dir)
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -629,7 +718,7 @@ mod tests {
         let mut app = app_with_cat(Some(state.clone()));
         app.restore();
         for p in [&proj_a, &proj_b] {
-            app.on_key(key(KeyCode::Char('a')));
+            app.on_key(ctrl('a'));
             for c in p.to_string_lossy().chars() {
                 app.on_key(key(KeyCode::Char(c)));
             }
@@ -637,13 +726,17 @@ mod tests {
             assert!(matches!(app.modal, Some(Modal::Sessions { .. })), "tras agregar elige sesión");
             app.on_key(key(KeyCode::Enter));
             assert!(app.modal.is_none());
-            app.on_key(ctrl('n'));
+            app.on_key(key(KeyCode::F(2)));
         }
         app.modal = None;
         assert_eq!(app.sessions.len(), 2);
         assert_eq!(app.active, 1);
-        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+        app.on_key(key(KeyCode::F(5)));
         assert_eq!(app.active, 0);
+        app.on_key(key(KeyCode::F(6)));
+        assert_eq!(app.active, 1);
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+        assert_eq!(app.active, 1, "Alt+flecha es de Zellij: la app no lo toma");
         app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT));
         assert_eq!(app.active, 1);
         let s = screen(&mut app, 140, 40);
@@ -652,6 +745,86 @@ mod tests {
         let saved = SavedSessions::load(&state).expect("guardado");
         assert_eq!(saved.sessions.len(), 2);
         let _ = std::fs::remove_dir_all(&state);
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for c in text.chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+    }
+
+    #[test]
+    fn el_buscador_filtra_proyectos_y_abre_el_elegido() {
+        let alpha = temp("buscar-alpha");
+        let beta = temp("buscar-beta");
+        let mut app = app_with_cat(None);
+        app.projects.add(&alpha.to_string_lossy(), Some("Alfa Facturas")).expect("alfa");
+        app.projects.add(&beta.to_string_lossy(), Some("Beta Pueblos")).expect("beta");
+        app.on_key(key(KeyCode::F(2)));
+        let s = screen(&mut app, 120, 40);
+        assert!(s.contains("PROYECTOS 2/2") && s.contains("buscar:"));
+        type_text(&mut app, "pueb");
+        let s = screen(&mut app, 120, 40);
+        assert!(s.contains("PROYECTOS 1/2") && s.contains("Beta Pueblos") && !s.contains("Alfa Facturas"));
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(&app.modal, Some(Modal::Projects { query, .. }) if query.is_empty()), "Esc limpia la búsqueda");
+        type_text(&mut app, "alf");
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(Modal::Sessions { .. })));
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.sessions.len(), 1);
+        assert_eq!(app.sessions[0].project, "Alfa Facturas");
+    }
+
+    #[test]
+    fn las_letras_del_buscador_no_disparan_comandos_y_sin_resultados_se_avisa() {
+        let proj = temp("buscar-gamma");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), Some("Gamma")).expect("gamma");
+        app.on_key(key(KeyCode::F(2)));
+        type_text(&mut app, "ard");
+        assert!(matches!(&app.modal, Some(Modal::Projects { query, .. }) if query == "ard"), "a, r y d se escriben, no son comandos");
+        let s = screen(&mut app, 120, 40);
+        assert!(s.contains("Ningún proyecto coincide") && s.contains("agregar proyecto"));
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(&app.modal, Some(Modal::Projects { query, .. }) if query == "ar"));
+        assert!(!screen(&mut app, 120, 40).contains("Ningún proyecto coincide"), "«ar» sí coincide con la ruta");
+        type_text(&mut app, "zz");
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(Modal::AddPath { .. })), "sin coincidencias Enter cae en «agregar proyecto»");
+    }
+
+    #[test]
+    fn el_buscador_de_sesiones_filtra_por_titulo() {
+        let proj = temp("buscar-sesiones");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), Some("P")).expect("p");
+        let mk = |id: &str, title: &str| PreviousSession { session_id: id.into(), title: title.into(), modified: 0, messages_hint: 1 };
+        app.modal = Some(Modal::Sessions { project: 0, items: vec![mk("a1", "Arreglar login"), mk("b2", "Migración de base")], query: String::new(), sel: 0 });
+        type_text(&mut app, "migra");
+        let view = app.modal_view().expect("vista");
+        assert_eq!(view.rows.len(), 2, "nueva sesión + una coincidencia");
+        assert!(view.rows[1].contains("Migración"));
+    }
+
+    #[test]
+    fn salir_funciona_tambien_con_una_ventana_abierta_y_sin_sesiones() {
+        let mut app = app_with_cat(None);
+        app.restore();
+        assert!(app.modal.is_some() && app.sessions.is_empty());
+        app.on_key(key(KeyCode::F(10)));
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn el_pie_muestra_los_atajos_configurados() {
+        let mut cfg = Config::default();
+        cfg.keys.new_session = "ctrl+b".into();
+        cfg.claude.bin = fake_claude();
+        let keys = cfg.keymap().expect("atajos");
+        let app = App::new(cfg, Theme::mono(), keys, None);
+        let footer = app.footer();
+        assert!(footer.contains("Ctrl+B nueva") && footer.contains("F10 sale") && footer.contains("Alt+1..9"), "{footer}");
     }
 
     #[test]

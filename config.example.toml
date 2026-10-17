@@ -3,7 +3,7 @@
 [claude]
 bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
-permission_mode = "default" # default | acceptEdits | plan | bypassPermissions
+permission_mode = "default" # default | manual | acceptEdits | auto | dontAsk | plan | bypassPermissions
 extra_args = []             # p. ej. ["--add-dir", "/ruta"]
 plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno (así no corre el panel v1.0)
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan
@@ -22,6 +22,24 @@ magenta = "#ff4fd8"
 side_width_pct = 38         # 10-70
 # Cajas del panel, de arriba abajo; quita o reordena a gusto.
 modules = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
+
+# Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
+# Los de por defecto evitan los de Zellij (Ctrl+p/t/n/h/s/o/g/q, Alt+n/f/i/o/h/j/k/l/flechas).
+[keys]
+new_session = "f2"
+close_tab = "ctrl+w"
+prev_tab = "f5"
+next_tab = "f6"
+chat_mode = "f3"
+quit = "f10"
+interrupt = "ctrl+c"
+perm_allow = "alt+y"
+perm_deny = "alt+d"
+chat_up = "pageup"
+chat_down = "pagedown"
+panel_up = "alt+pageup"
+panel_down = "alt+pagedown"
+goto_tab_modifier = "alt"   # con un dígito 1-9
 
 [ui]
 busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaja

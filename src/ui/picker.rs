@@ -22,6 +22,8 @@ pub struct ModalView {
     pub hint: String,
     /// Campo de texto: (valor, posición del cursor en celdas).
     pub input: Option<(String, usize)>,
+    /// Etiqueta delante del campo de texto (`buscar: `, `ruta: `…).
+    pub input_label: String,
     pub error: Option<String>,
     pub message: Option<String>,
 }
@@ -48,7 +50,7 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
         lines.push(Line::from(""));
     }
     if let Some((value, _)) = &view.input {
-        lines.push(Line::from(vec![Span::styled("ruta/nombre: ", fg(t.dim)), Span::raw(value.clone())]));
+        lines.push(Line::from(vec![Span::styled(view.input_label.clone(), fg(t.dim)), Span::raw(value.clone())]));
         lines.push(Line::from(""));
     }
     let start = view.selected.map_or(0, |s| s.saturating_sub(shown_rows.saturating_sub(1)));
@@ -65,7 +67,7 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     lines.push(Line::from(Span::styled(view.hint.clone(), fg(t.dim))));
     f.render_widget(Paragraph::new(lines), inner);
     if let Some((value, cursor)) = &view.input {
-        let prefix = "ruta/nombre: ".width() as u16;
+        let prefix = view.input_label.width() as u16;
         let x = inner.x + prefix + (*cursor).min(value.width()) as u16;
         let y = inner.y + u16::from(view.message.is_some()) * 2;
         if x < inner.x + inner.width && y < inner.y + inner.height {

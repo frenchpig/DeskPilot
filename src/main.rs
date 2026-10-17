@@ -2,9 +2,11 @@ mod app;
 mod ask;
 mod config;
 mod event;
+mod fuzzy;
 mod host;
 mod input;
 mod insights;
+mod keys;
 mod markdown;
 mod model;
 mod robots;
@@ -24,7 +26,7 @@ use app::App;
 use config::{Config, Theme};
 
 const IDLE_POLL: Duration = Duration::from_millis(250);
-const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas: Ctrl+N nueva sesión · Ctrl+W cierra · Alt+←/→ pestañas · Ctrl+Q sale";
+const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas (configurables en [keys], sin chocar con Zellij): F2 nueva sesión · Ctrl+W cierra · F5/F6 pestañas · F10 sale";
 
 /// Opciones de la línea de comandos.
 #[derive(Debug, Default, PartialEq)]
@@ -117,9 +119,16 @@ fn main() -> ExitCode {
         cfg.claude.model = model;
     }
     let theme = if std::env::var_os("NO_COLOR").is_some() { Theme::mono() } else { Theme::from_cfg(&cfg.theme) };
-    let mut app = App::new(cfg, theme, store::state_dir());
+    let keys = match cfg.keymap() {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("config inválida: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut app = App::new(cfg, theme, keys, store::state_dir());
     if args.no_restore {
-        app.modal = Some(app::Modal::Projects { sel: 0 });
+        app.modal = Some(app::Modal::start());
     } else {
         app.restore();
     }

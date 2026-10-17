@@ -11,9 +11,26 @@ cargo build --release
 ./target/release/agent-team-claude --model haiku --no-motion --config otra.toml
 ```
 
-**Teclas:** `Ctrl+N` nueva sesión (selector de proyectos) · `Ctrl+W` cierra la pestaña · `Alt+←/→` o `Alt+1..9` cambian de pestaña · `Enter` envía · `Alt+Enter` salto de línea · `Ctrl+T` modo del chat (zen → hacker → original) · `Ctrl+C` interrumpe el turno · `Ctrl+Q` sale (guarda las sesiones) · `PgUp/PgDn` chat · `Alt+PgUp/PgDn` panel · `Alt+y/n` responde un permiso de cualquier pestaña. Ratón: clic en pestañas y botones, rueda sobre el chat o el panel. Permisos: `y`/`Enter` permite, `n`/`Esc` deniega.
+**Abrirla como una app de Windows** (sin Zellij ni pestañas de terminal de por medio, igual que el gestor): el acceso directo «Agent Team» del menú Inicio abre una ventana propia de Windows Terminal en modo enfoque, con paleta hacker y icono propio. Se crea con `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w scripts/install-wsl.ps1)" -Distro "$WSL_DISTRO_NAME" -Binary "$HOME/.local/bin/agent-claude" -Icon "$(wslpath -w res/agent-team.ico)"` (añade `-Desktop` para un acceso directo en el escritorio). No instala ningún .exe: llama a `wt.exe` y `wsl.exe`, y el perfil va en un fragmento de Windows Terminal que no toca tu configuración. Windows Terminal se queda con `Alt+Enter` (pantalla completa) y `F11`, por eso el salto de línea es `Ctrl+J`.
 
-**Proyectos:** la lista es tuya. En el selector, `a` agrega una ruta (acepta `~`), `d` la quita de la lista (no borra nada del disco), `r` la renombra. Al elegir un proyecto puedes abrir una sesión nueva o retomar una anterior (se listan leyendo los transcripts de `~/.claude/projects`). Al salir se guardan las pestañas abiertas y al volver se retoman con `--resume`, conservando el contexto.
+**Teclas** (todas se pueden cambiar en `[keys]` del config; los valores por defecto evitan los de Zellij):
+
+| Acción | Tecla |
+|---|---|
+| Nueva sesión (selector de proyectos) | `F2` |
+| Cerrar pestaña | `Ctrl+W` |
+| Pestaña anterior / siguiente | `F5` / `F6` |
+| Ir a la pestaña N | `Alt+1..9` |
+| Modo del chat (zen → hacker → original) | `F3` |
+| Interrumpir el turno | `Ctrl+C` |
+| Salir (guarda las sesiones) | `F10` |
+| Responder un permiso de cualquier pestaña | `Alt+y` permite · `Alt+d` deniega |
+| Desplazar chat / panel | `PgUp`/`PgDn` · `Alt+PgUp`/`Alt+PgDn` |
+| Enviar / salto de línea | `Enter` / `Ctrl+J` (también `Shift+Enter` o `Alt+Enter` donde el terminal los distinga) |
+
+Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. Permisos en la pestaña activa: `y`/`Enter` permite, `n`/`Esc` deniega. Si un atajo de tu config repite otro o taparía el tecleo normal (una letra sola), la app avisa con el nombre del campo y no arranca.
+
+**Proyectos:** la lista es tuya y el selector tiene buscador: escribe y se filtra al instante (difuso, sin importar mayúsculas ni acentos; `pp` encuentra «Primeros Pueblos»). `↑↓` eligen, `Enter` abre, `Esc` limpia la búsqueda y luego cierra. `Ctrl+A` agrega una ruta (acepta `~`; también está la fila «＋ agregar proyecto»), `Supr` quita el elegido de la lista (no borra nada del disco), `Ctrl+R` lo renombra. Al elegir un proyecto ves sus sesiones anteriores, también con buscador por título, o abres una nueva (se listan leyendo los transcripts de `~/.claude/projects`). Al salir se guardan las pestañas abiertas y al volver se retoman con `--resume`, conservando el contexto.
 
 Estado en `~/.local/state/agent-team-claude/` (`projects.toml`, `sessions.toml`). Configuración en `~/.config/agent-team-claude/config.toml` (ver `config.example.toml`). `NO_COLOR` apaga los colores.
 
