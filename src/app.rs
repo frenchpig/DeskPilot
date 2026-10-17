@@ -20,6 +20,7 @@ use crate::model::{PermissionReply, State, set_mode_update};
 use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::backend::BackendKind;
 use crate::session::{self, Session};
+use crate::settings::{self, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
@@ -42,6 +43,8 @@ pub enum Modal {
     ConfirmClose,
     /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
     Plans(PlansModal),
+    /// Panel CONFIG: todas las opciones de `config.toml`.
+    Settings(SettingsModal),
 }
 
 impl Modal {
@@ -70,6 +73,8 @@ pub struct App {
     projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
+    /// Archivo donde el panel CONFIG guarda los cambios; `None` lo deja de solo lectura.
+    pub config_path: Option<PathBuf>,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
@@ -131,6 +136,7 @@ impl App {
             copy_rx: None,
             projects,
             usage,
+            config_path: crate::config::default_path(),
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
@@ -364,8 +370,13 @@ impl App {
 
     fn do_action(&mut self, action: Action) {
         let ship_text = self.cfg.claude.ship_text.clone();
+        // El panel CONFIG no necesita una sesión abierta.
+        if action == Action::Settings {
+            return self.open_settings();
+        }
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
+            Action::Settings => {}
             Action::CycleMode => s.cycle_permission_mode(&session::cycles(&self.cfg, s.backend).0),
             Action::CycleModel => s.cycle_model(&session::cycles(&self.cfg, s.backend).1),
             Action::Compact => s.compact(),
@@ -398,6 +409,11 @@ impl App {
         let cmd = self.keys.cmd(&key);
         if cmd == Some(Cmd::Quit) {
             self.quit = true;
+            return true;
+        }
+        // CONFIG se abre también desde otras ventanas (p. ej. el selector de proyectos al arrancar).
+        if cmd == Some(Cmd::Settings) && !matches!(self.modal, Some(Modal::Settings(_))) {
+            self.open_settings();
             return true;
         }
         if self.modal.is_some() {
@@ -444,6 +460,7 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -700,6 +717,7 @@ impl App {
     pub fn on_paste(&mut self, text: &str) -> bool {
         match &mut self.modal {
             Some(Modal::AddPath { editor, .. } | Modal::Rename { editor, .. }) => editor.insert_str(text),
+            Some(Modal::Settings(SettingsModal { editing: Some(editor), .. })) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
                 Some(s) => {
@@ -734,6 +752,11 @@ impl App {
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
+            Some(Modal::Settings(m)) if m.editing.is_none() => {
+                m.sel = i;
+                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                true
+            }
             _ => false,
         }
     }
@@ -754,7 +777,92 @@ impl App {
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
             Modal::Plans(plans) => self.plans_key(key, plans),
+            Modal::Settings(m) => self.settings_key(key, m),
         };
+    }
+
+    /// Abre el panel CONFIG.
+    fn open_settings(&mut self) {
+        let path = self.config_path.clone().unwrap_or_default();
+        self.modal = Some(Modal::Settings(SettingsModal::new(path, &self.cfg)));
+    }
+
+    /// Guarda un cambio del panel y, si es válido, lo aplica en caliente (colores, atajos, interfaz y panel;
+    /// lo de los agentes vale para las sesiones nuevas).
+    ///
+    /// @param value valor nuevo, o `None` para volver al valor por defecto.
+    fn apply_setting(&mut self, m: &mut SettingsModal, value: Option<toml::Value>) {
+        let Some(field) = m.selected().cloned() else { return };
+        if self.config_path.is_none() {
+            m.error = Some("no hay ruta de configuración (falta HOME)".into());
+            return;
+        }
+        match settings::save(&m.path, field.section, &field.key, value) {
+            Ok(cfg) => {
+                let keys = cfg.keymap();
+                if std::env::var_os("NO_COLOR").is_none() {
+                    self.theme = Theme::from_cfg(&cfg.theme);
+                }
+                if let Ok(keys) = keys {
+                    self.keys = keys;
+                }
+                self.cfg = cfg;
+                m.refresh(&self.cfg);
+            }
+            Err(e) => m.error = Some(e),
+        }
+    }
+
+    /// Teclas del panel CONFIG: buscar, moverse, rotar o editar, y restaurar con Supr.
+    fn settings_key(&mut self, key: KeyEvent, mut m: SettingsModal) -> Option<Modal> {
+        if let Some(mut editor) = m.editing.take() {
+            match key.code {
+                KeyCode::Esc => m.error = None,
+                KeyCode::Enter => {
+                    let kind = m.selected().map(|f| f.kind.clone());
+                    match kind.map(|k| settings::parse_value(&k, &editor.text())) {
+                        Some(Ok(value)) => self.apply_setting(&mut m, Some(value)),
+                        Some(Err(e)) => {
+                            m.error = Some(e);
+                            m.editing = Some(editor);
+                        }
+                        None => {}
+                    }
+                }
+                _ => {
+                    editor.handle_key(key);
+                    m.editing = Some(editor);
+                }
+            }
+            return Some(Modal::Settings(m));
+        }
+        m.error = None;
+        match key.code {
+            KeyCode::Esc if !m.query.is_empty() => {
+                m.query.clear();
+                m.sel = 0;
+            }
+            KeyCode::Esc => return None,
+            KeyCode::Up => m.move_by(-1),
+            KeyCode::Down | KeyCode::Tab => m.move_by(1),
+            KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
+            KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
+            KeyCode::Left | KeyCode::Right | KeyCode::Enter => {
+                let forward = key.code != KeyCode::Left;
+                match m.selected().map(|f| settings::step(f, forward)) {
+                    Some(Some(value)) => self.apply_setting(&mut m, Some(value)),
+                    Some(None) if key.code == KeyCode::Enter => m.start_edit(),
+                    _ => {}
+                }
+            }
+            KeyCode::Delete => self.apply_setting(&mut m, None),
+            _ => {
+                if Self::edit_query(&mut m.query, &key) {
+                    m.sel = 0;
+                }
+            }
+        }
+        Some(Modal::Settings(m))
     }
 
     /// Abre el selector de planes guardados.
@@ -992,7 +1100,34 @@ impl App {
                 hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
                 ..ModalView::default()
             },
+            Modal::Settings(m) => Self::settings_view(m),
         })
+    }
+
+    /// Vista del panel CONFIG: buscador (o editor de la opción), filas, ayuda de la opción y dónde se guarda.
+    fn settings_view(m: &SettingsModal) -> ModalView {
+        let field = m.selected();
+        let (input_label, input, hint) = match (&m.editing, field) {
+            (Some(editor), Some(f)) => (format!("{}.{} = ", f.section, f.key), Some((editor.text(), editor.cursor().1)), "Enter guarda · Esc cancela · listas separadas por comas"),
+            _ => ("buscar: ".to_string(), Some((m.query.clone(), m.query.chars().count())), "escribe para buscar · ↑↓ elegir · Enter edita · ←→ opciones · Supr por defecto · Esc cierra"),
+        };
+        let help = field.map(|f| {
+            let applies = if matches!(f.section, "claude" | "codex" | "cursor") { "se aplica a las sesiones nuevas" } else { "se aplica al momento" };
+            match f.help() {
+                Some(h) => format!("{h} · {applies}"),
+                None => applies.to_string(),
+            }
+        });
+        ModalView {
+            title: format!("CONFIG · {}", m.path.display()),
+            rows: m.rows(),
+            selected: Some(m.sel),
+            input_label,
+            input,
+            error: m.error.clone(),
+            message: help,
+            hint: hint.into(),
+        }
     }
 
     /// Pie de pantalla con los atajos configurados.
@@ -1006,9 +1141,10 @@ impl App {
             return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
         }
         format!(
-            "Enter envía · Ctrl+J salto · {} modo · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
+            "Enter envía · Ctrl+J salto · {} modo · {} nueva (Claude/Codex/Cursor) · {} config · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
             k.label(Cmd::PermMode),
             k.label(Cmd::NewSession),
+            k.label(Cmd::Settings),
             k.label(Cmd::CloseTab),
             k.label(Cmd::PrevTab),
             k.label(Cmd::NextTab),
@@ -1191,6 +1327,48 @@ mod tests {
         type_text(&mut app, "zz");
         app.on_key(key(KeyCode::Enter));
         assert!(matches!(app.modal, Some(Modal::AddPath { .. })), "sin coincidencias Enter cae en «agregar proyecto»");
+    }
+
+    #[test]
+    fn config_cambia_opciones_las_guarda_y_las_aplica_al_momento() {
+        let dir = temp("config-panel");
+        let mut app = app_with_cat(None);
+        app.config_path = Some(dir.join("config.toml"));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        assert!(matches!(app.modal, Some(Modal::Settings(_))), "Alt+S abre CONFIG");
+        type_text(&mut app, "ui chat_mode");
+        app.on_key(key(KeyCode::Right));
+        assert_eq!(app.cfg.ui.chat_mode, "original", "hacker → original, aplicado en caliente");
+        assert!(std::fs::read_to_string(dir.join("config.toml")).expect("guardado").contains("chat_mode = \"original\""));
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "codex model");
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Up));
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(&app.modal, Some(Modal::Settings(m)) if m.editing.is_some()), "el texto se edita");
+        type_text(&mut app, "gpt-6-sol");
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cfg.codex().model, "gpt-6-sol");
+        app.on_key(key(KeyCode::Delete));
+        assert_eq!(app.cfg.codex().model, "", "Supr vuelve al valor por defecto");
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn el_panel_config_se_dibuja_con_secciones_y_ayuda() {
+        let mut app = app_with_cat(None);
+        app.config_path = Some(PathBuf::from("/tmp/config.toml"));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "sandbox");
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).expect("terminal");
+        t.draw(|f| app.draw(f)).expect("dibuja");
+        let rows: Vec<String> = t.backend().buffer().content().chunks(120).map(|r| r.iter().map(|c| c.symbol()).collect::<String>()).collect();
+        let screen = rows.join("\n");
+        assert!(screen.contains("CONFIG") && screen.contains("Codex") && screen.contains("workspace-write"), "{screen}");
+        assert!(screen.contains("sesiones nuevas"), "{screen}");
+        assert!(!screen.contains("(vacío)"), "el sandbox no se ofrece para Cursor: {screen}");
     }
 
     #[test]

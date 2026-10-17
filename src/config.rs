@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 
 use ratatui::style::Color;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Ventana de contexto con la que arranca una sesión hasta que Claude informa la real.
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
 
 const DEFAULT_MODULES: [&str; 12] = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ClaudeCfg {
     pub bin: String,
@@ -35,7 +35,7 @@ pub struct ClaudeCfg {
     pub context_window: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ThemeCfg {
     pub accent: String,
@@ -46,7 +46,7 @@ pub struct ThemeCfg {
     pub magenta: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct LayoutCfg {
     /// Ancho del panel lateral en % de la pantalla (10-70).
@@ -55,7 +55,7 @@ pub struct LayoutCfg {
     pub modules: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct UiCfg {
     /// Milisegundos entre cuadros mientras Claude trabaja.
@@ -70,7 +70,7 @@ pub struct UiCfg {
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct KeysCfg {
     pub new_session: String,
@@ -102,6 +102,8 @@ pub struct KeysCfg {
     pub chat_down: String,
     pub panel_up: String,
     pub panel_down: String,
+    /// Abre el panel CONFIG con todas las opciones.
+    pub settings: String,
     /// Modificador que, junto a un dígito 1-9, salta a esa pestaña.
     pub goto_tab_modifier: String,
 }
@@ -131,13 +133,14 @@ impl Default for KeysCfg {
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),
             panel_down: s("alt+pagedown"),
+            settings: s("alt+s"),
             goto_tab_modifier: s("alt"),
         }
     }
 }
 
 /// Cómo se lanza otro agente principal (Codex o Cursor Agent). Un campo vacío toma el valor por defecto de ese agente.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgentCfg {
     pub bin: String,
@@ -193,7 +196,7 @@ impl AgentCfg {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
     pub claude: ClaudeCfg,

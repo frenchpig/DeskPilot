@@ -68,6 +68,7 @@ chat_up = "pageup"
 chat_down = "pagedown"
 panel_up = "alt+pageup"
 panel_down = "alt+pagedown"
+settings = "alt+s"          # panel CONFIG (también el botón ⚙ config de la cabecera)
 goto_tab_modifier = "alt"   # con un dígito 1-9
 
 [ui]
