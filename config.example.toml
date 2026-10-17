@@ -38,6 +38,13 @@ warn = "#ffb000"
 error = "#ff3860"
 info = "#00d4ff"
 magenta = "#ff4fd8"
+# Roles derivados: vacío = se calculan de los colores de arriba.
+border = ""                 # bordes de las cajas (= dim)
+focus = ""                  # borde del panel con el foco (= accent)
+muted = ""                  # texto secundario legible (dim aclarado)
+code_bg = ""                # fondo de los bloques de código
+add_bg = ""                 # fondo de las líneas añadidas en un diff
+del_bg = ""                 # fondo de las líneas quitadas en un diff
 
 [layout]
 side_width_pct = 38         # 10-70
@@ -77,12 +84,14 @@ busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaj
 motion = true
 context_warn_pct = 70.0
 context_hot_pct = 85.0
-chat_mode = "hacker"        # zen | hacker | original (Ctrl+T lo cambia al vuelo)
+chat_mode = "hacker"        # zen | hacker | original (F3 lo cambia al vuelo)
+compact = "auto"            # cabecera sin robot: auto (menos de 36 filas) | on | off
+notify = "bell"             # pestaña de fondo terminó o pide permiso: bell | osc9 | off
 
 # Copia reglas, skills, agentes, hooks y el MCP agent-team de ~/.claude a Codex y Cursor
 # (ver docs/sync.md). A mano: `agent-claude sync --dry-run` / `agent-claude sync`.
 [sync]
-on_start = true                       # sincroniza en segundo plano al arrancar
+on_start = "verify"                   # verify: pantalla que verifica y sincroniza solo lo que difiere · background · off
 exclude_skills = []                   # skills de ~/.claude/skills que no se comparten
 exclude_agents = ["codex", "cursor"]  # los agentes puente los sustituye el MCP agent-team
 mcp_command = ""                      # vacío = ~/.local/bin/agent-claude o este ejecutable

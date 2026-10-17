@@ -21,14 +21,44 @@ pub struct History {
     pub first_user: Option<String>,
 }
 
+impl History {
+    /// Lo que escribió el usuario, en orden, para sembrar el historial ↑ del editor (sin marcas de imagen).
+    pub fn prompts(&self) -> Vec<String> {
+        self.chat
+            .iter()
+            .filter_map(|c| match c {
+                ChatItem::User(t) => Some(t.lines().filter(|l| !l.starts_with("📎 ")).collect::<Vec<_>>().join("\n")),
+                _ => None,
+            })
+            .filter(|t| !t.trim().is_empty())
+            .collect()
+    }
+}
+
 /// Ruta del transcript de una sesión: `<claude_home>/projects/<cwd>/<id>.jsonl`.
 pub fn transcript_path(claude_home: &Path, cwd: &str, session_id: &str) -> PathBuf {
     claude_home.join("projects").join(mangle_cwd(cwd)).join(format!("{session_id}.jsonl"))
 }
 
+/// Etiquetas con las que Claude Code envuelve lo que no escribió el usuario.
+const INTERNAL_TAGS: [&str; 8] = ["<command-name>", "<command-message>", "<command-args>", "<local-command-", "<system-reminder>", "<task-notification>", "<user-prompt-submit-hook>", "<bash-"];
+
 /// Si el texto de usuario es una orden interna (`<command-name>`, `<local-command-stdout>`, recordatorios…).
+///
+/// Solo cuentan las etiquetas conocidas: un mensaje que empieza con HTML o XML pegado sí es del usuario.
 fn is_internal(text: &str) -> bool {
-    text.trim_start().starts_with('<')
+    let t = text.trim_start();
+    INTERNAL_TAGS.iter().any(|tag| t.starts_with(tag))
+}
+
+/// Mensaje de usuario de un contenido en bloques: sus textos y una marca por cada imagen.
+fn user_blocks(blocks: &[Value]) -> Option<ChatItem> {
+    let mut texts: Vec<String> = blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).filter(|t| !is_internal(t)).map(str::to_string).collect();
+    let images = blocks.iter().filter(|b| b["type"] == "image").count();
+    if images > 0 {
+        texts.push(if images == 1 { "📎 imagen".to_string() } else { format!("📎 {images} imágenes") });
+    }
+    (!texts.is_empty()).then(|| ChatItem::User(texts.join("\n")))
 }
 
 /// Elementos de chat de una línea del transcript (vacío si no es un mensaje visible de la conversación principal).
@@ -36,16 +66,13 @@ fn items_of(v: &Value, last_plan: &mut Option<String>) -> Vec<ChatItem> {
     if v["isSidechain"].as_bool().unwrap_or(false) || v["isMeta"].as_bool().unwrap_or(false) {
         return Vec::new();
     }
+    if v["isCompactSummary"].as_bool().unwrap_or(false) {
+        return vec![ChatItem::Note("contexto compactado: lo anterior se resumió".into())];
+    }
     let content = &v["message"]["content"];
     match (v["type"].as_str(), content) {
         (Some("user"), Value::String(text)) if !is_internal(text) => vec![ChatItem::User(text.clone())],
-        (Some("user"), Value::Array(blocks)) => blocks
-            .iter()
-            .filter(|b| b["type"] == "text")
-            .filter_map(|b| b["text"].as_str())
-            .filter(|t| !is_internal(t))
-            .map(|t| ChatItem::User(t.to_string()))
-            .collect(),
+        (Some("user"), Value::Array(blocks)) => user_blocks(blocks).into_iter().collect(),
         (Some("assistant"), Value::Array(blocks)) => blocks.iter().filter_map(|b| assistant_item(b, last_plan)).collect(),
         _ => Vec::new(),
     }
@@ -64,10 +91,25 @@ fn assistant_item(block: &Value, last_plan: &mut Option<String>) -> Option<ChatI
         "tool_use" => {
             let tool = ToolUse { id: block["id"].as_str().unwrap_or_default().to_string(), name: block["name"].as_str().unwrap_or_default().to_string(), input: block["input"].clone() };
             let (kind, label) = describe(&tool);
-            Some(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Done })
+            Some(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Done, detail: String::new() })
         }
         _ => None,
     }
+}
+
+/// Campos que deciden si una línea del transcript puede dar algo al chat.
+#[derive(serde::Deserialize)]
+struct Probe {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(rename = "isSidechain", default)]
+    sidechain: bool,
+}
+
+/// Lectura tipada y barata de la línea: solo vale la pena construir el `Value` completo si es un mensaje
+/// de la conversación principal. Las demás (instantáneas, avances, subagentes) pueden ser enormes.
+fn worth_parsing(line: &str) -> bool {
+    serde_json::from_str::<Probe>(line).is_ok_and(|p| !p.sidechain && matches!(p.kind.as_deref(), Some("user" | "assistant")))
 }
 
 /// Lee el transcript y se queda con los últimos `limit` elementos de chat.
@@ -81,6 +123,9 @@ pub fn load(path: &Path, limit: usize) -> History {
     let mut last_plan = None;
     let mut first_user = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
+        if !worth_parsing(&line) {
+            continue;
+        }
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         for item in items_of(&v, &mut last_plan) {
             if first_user.is_none()
@@ -127,6 +172,20 @@ no es json
         assert!(matches!(&h.chat[2], ChatItem::Tool { name, status: ToolStatus::Done, .. } if name == "Bash"));
         assert_eq!(h.chat[3], ChatItem::Assistant("Listo.".into()));
         assert!(h.last_plan.as_deref().is_some_and(|p| p.contains("[~] Arreglar")));
+    }
+
+    #[test]
+    fn conserva_html_pegado_marca_imagenes_y_resume_la_compactacion() {
+        let t = r#"{"type":"user","message":{"content":"<div>mi componente</div> ¿por qué no centra?"}}
+{"type":"user","message":{"content":[{"type":"text","text":"mira esto"},{"type":"image","source":{"type":"base64","data":"AAA"}}]}}
+{"type":"user","message":{"content":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}}
+{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued..."}}"#;
+        let h = load(&write("html", t), 100);
+        assert_eq!(h.chat[0], ChatItem::User("<div>mi componente</div> ¿por qué no centra?".into()));
+        assert_eq!(h.chat[1], ChatItem::User("mira esto\n📎 imagen".into()));
+        assert!(matches!(&h.chat[2], ChatItem::Note(n) if n.contains("compactado")), "{:?}", h.chat);
+        assert_eq!(h.chat.len(), 3, "el recordatorio interno no aparece");
+        assert_eq!(h.prompts(), vec!["<div>mi componente</div> ¿por qué no centra?".to_string(), "mira esto".to_string()]);
     }
 
     #[test]

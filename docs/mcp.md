@@ -8,6 +8,12 @@
 | `ask_agent {target, prompt, cwd?, session_id?, timeout_s?}` | Un turno headless con ese agente en **solo lectura** (Claude `plan`, Codex `read-only` + `never`, Cursor `--mode ask`); toda petición de permiso se deniega. Devuelve la respuesta y `session_id` para seguir la conversación. Timeout por defecto 600 s (máx. 1800). |
 | `memory_path {cwd?}` | Ruta de la memoria compartida del proyecto (`memoria-proyecto locate`). |
 
-Anidación: cada servidor pasa `AGENT_TEAM_DEPTH+1` a sus hijos y `ask_agent` se rechaza desde profundidad 2, para que dos agentes no se consulten en bucle.
+Límites:
+- **Anidación**: la profundidad es el mayor valor entre `AGENT_TEAM_DEPTH` (cada servidor pasa +1 a sus hijos) y la cantidad de servidores `agent-claude mcp` que hay entre los procesos antecesores. Así no depende de que Codex pase el entorno a sus MCP. `ask_agent` se rechaza desde profundidad 2, para que dos agentes no se consulten en bucle.
+- **Carpetas**: `cwd` debe estar dentro de la carpeta desde la que se lanzó el servidor o de un proyecto de agent-claude. Se compara la ruta real, así que un enlace no sirve para salir.
+- **Solo lectura de verdad**: los `extra_args` del usuario no se pasan (podrían cambiar el modo o forzar escrituras) y Cursor en `ask` no aprueba MCP de antemano.
+- **`session_id`**: solo letras, dígitos, `-` y `_`.
+
+Codex registra el servidor con `default_tools_approval_mode = "approve"`, porque sin eso `codex exec` (aprobación `never`) bloquea las herramientas. Las tres herramientas son de solo lectura.
 
 Pendiente: conectar con la instancia viva del TUI (socket) para enviar mensajes a una pestaña abierta (`send_to_tab`).

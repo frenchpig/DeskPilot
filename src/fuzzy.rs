@@ -23,6 +23,20 @@ fn is_separator(c: char) -> bool {
     !c.is_alphanumeric()
 }
 
+/// Si los caracteres de `wanted` aparecen en orden en `text` (sin mayúsculas ni acentos).
+fn is_subsequence(wanted: &[char], text: &str) -> bool {
+    let mut rest = wanted.iter();
+    let mut next = rest.next();
+    for c in text.chars() {
+        match next {
+            Some(w) if fold(c) == *w => next = rest.next(),
+            None => return true,
+            _ => {}
+        }
+    }
+    next.is_none()
+}
+
 /// Puntaje de `text` para `query`, o `None` si los caracteres de la búsqueda no aparecen en orden.
 ///
 /// Reglas: subsecuencia sin importar mayúsculas ni acentos; suman las coincidencias al inicio de
@@ -34,6 +48,10 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
     let wanted: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).map(fold).collect();
     if wanted.is_empty() {
         return Some(0);
+    }
+    // Descarte rápido sin reservar memoria: la mayoría de los candidatos no contienen la búsqueda.
+    if !is_subsequence(&wanted, text) {
+        return None;
     }
     let hay: Vec<char> = text.chars().collect();
     let mut total = 0;

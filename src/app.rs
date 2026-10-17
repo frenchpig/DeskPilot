@@ -1,7 +1,8 @@
 //! Aplicación: pestañas de sesiones, selector de proyectos, atajos y ratón.
 
+mod modals;
+
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -12,17 +13,17 @@ use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
 use crate::attach;
 use crate::clipboard;
-use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
-use crate::insights::short_path;
 use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
-use crate::plans::{PlansModal, list_plans, plans_dir};
+use crate::plans::PlansModal;
 use crate::backend::BackendKind;
-use crate::session::{self, Session};
-use crate::settings::{self, SettingsModal};
+use crate::session::{self, Attention, Awaiting, Session};
+use crate::startup::Startup;
+use crate::settings::SettingsModal;
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
-use crate::ui::picker::{self, ModalView};
+use crate::task::{Task, take_ready};
+use crate::ui::picker;
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
 use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
@@ -41,6 +42,8 @@ pub enum Modal {
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
+    /// Salir con turnos en marcha.
+    ConfirmQuit,
     /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
     Plans(PlansModal),
     /// Historial de todas las rondas del swarm de la pestaña activa, con su desplazamiento.
@@ -70,10 +73,19 @@ pub struct App {
     pub mouse_capture: bool,
     /// Texto que la terminal debe copiar por OSC 52 (si no hubo programa de portapapeles); lo emite el bucle principal.
     pub osc52: Option<String>,
+    /// Secuencia de aviso (campana u OSC 9) pendiente de escribir en la terminal; la emite el bucle principal.
+    pub alert: Option<String>,
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
-    copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
-    /// Sincronización de `~/.claude` hacia Codex y Cursor en curso (resumen al terminar).
-    sync_rx: Option<Receiver<Option<String>>>,
+    copy_task: Option<Task<(String, Result<bool, String>)>>,
+    /// Encabezado del aviso cuando termina la copia en curso.
+    copy_label: &'static str,
+    /// Sincronización de `~/.claude` hacia Codex y Cursor en curso sin pantalla (resumen al terminar).
+    sync_task: Option<Task<Option<String>>>,
+    /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
+    pub startup: Option<Startup>,
+    startup_frame: u64,
+    /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
+    last_saved: Option<SavedSessions>,
     projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
@@ -82,8 +94,10 @@ pub struct App {
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
-    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo: (proyecto, receptor).
-    previous_rx: Option<(usize, Receiver<Vec<PreviousSession>>)>,
+    /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo.
+    previous_task: Option<Task<Vec<PreviousSession>>>,
+    /// Proyecto cuya lista de sesiones anteriores se está leyendo.
+    previous_for: Option<usize>,
     ask_hits: Vec<(Rect, usize)>,
     home: Option<String>,
     empty_state: State,
@@ -137,15 +151,21 @@ impl App {
             notice,
             mouse_capture: true,
             osc52: None,
-            copy_rx: None,
-            sync_rx: None,
+            alert: None,
+            copy_task: None,
+            copy_label: "",
+            sync_task: None,
+            startup: None,
+            startup_frame: 0,
+            last_saved: None,
             projects,
             usage,
             config_path: crate::config::default_path(),
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
-            previous_rx: None,
+            previous_task: None,
+            previous_for: None,
             ask_hits: Vec::new(),
             home: std::env::var("HOME").ok(),
             empty_state: State::default(),
@@ -172,13 +192,28 @@ impl App {
         }
     }
 
+    /// Sesiones abiertas tal como se guardan.
+    fn saved_sessions(&self) -> SavedSessions {
+        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
+        SavedSessions { active: self.active, sessions }
+    }
+
     /// Guarda las sesiones abiertas para restaurarlas la próxima vez.
     pub fn save(&mut self) {
         let Some(dir) = &self.state_dir else { return };
-        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.claude_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
-        if let Err(e) = (SavedSessions { active: self.active, sessions }).save(dir) {
-            self.notice = Some(e.to_string());
+        let saved = self.saved_sessions();
+        match saved.save(dir) {
+            Ok(()) => self.last_saved = Some(saved),
+            Err(e) => self.notice = Some(e.to_string()),
         }
+    }
+
+    /// Guarda solo si cambió algo desde la última vez (pestañas, ids o la activa), para no perderlo si la app muere.
+    fn autosave(&mut self) {
+        if self.state_dir.is_none() || self.last_saved.as_ref() == Some(&self.saved_sessions()) {
+            return;
+        }
+        self.save();
     }
 
     fn save_projects(&mut self) {
@@ -241,23 +276,15 @@ impl App {
     fn load_previous(&mut self, project: usize) {
         let (Some(p), Some(home)) = (self.projects.projects.get(project), store::claude_home()) else { return };
         let path = p.path.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(store::list_previous(&home, &path, PREVIOUS_LIMIT));
-        });
-        self.previous_rx = Some((project, rx));
+        self.previous_task = Some(Task::spawn(move || store::list_previous(&home, &path, PREVIOUS_LIMIT)));
+        self.previous_for = Some(project);
     }
 
     /// Pasa al selector las sesiones anteriores si ya se leyeron; true si cambió algo.
     fn poll_previous(&mut self) -> bool {
-        let Some((project, rx)) = &self.previous_rx else { return false };
-        let items = match rx.try_recv() {
-            Ok(items) => items,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Vec::new(),
-        };
-        let project = *project;
-        self.previous_rx = None;
+        let Some(result) = take_ready(&mut self.previous_task) else { return false };
+        let items = result.unwrap_or_default();
+        let Some(project) = self.previous_for.take() else { return true };
         if let Some(Modal::Sessions { project: shown, items: slot, .. }) = &mut self.modal
             && *shown == project
         {
@@ -268,7 +295,7 @@ impl App {
 
     /// Copia la última respuesta de la pestaña activa al portapapeles (en otro hilo).
     fn copy_last_answer(&mut self) {
-        if self.copy_rx.is_some() {
+        if self.copy_task.is_some() {
             return;
         }
         let last = self.sessions.get(self.active).and_then(|s| {
@@ -281,31 +308,30 @@ impl App {
             self.notice = Some("todavía no hay ninguna respuesta que copiar".into());
             return;
         };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let copy = text.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(clipboard::copy_with_tool(&copy));
-        });
-        self.copy_rx = Some((text, rx));
+        self.start_copy(text, "última respuesta copiada");
+    }
+
+    /// Copia un texto al portapapeles en otro hilo; `done` encabeza el aviso al terminar.
+    fn start_copy(&mut self, text: String, done: &'static str) {
+        self.copy_task = Some(Task::spawn(move || {
+            let result = clipboard::copy_with_tool(&text);
+            (text, result)
+        }));
+        self.copy_label = done;
     }
 
     /// Recoge el resultado de la copia; si no hubo programa de portapapeles, la deja para OSC 52.
     fn poll_copy(&mut self) -> bool {
-        let Some((text, rx)) = &self.copy_rx else { return false };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("no se pudo copiar".into()),
-        };
+        let Some(result) = take_ready(&mut self.copy_task) else { return false };
+        let (text, result) = result.unwrap_or_else(|()| (String::new(), Err("no se pudo copiar".into())));
         let chars = text.chars().count();
         if matches!(result, Ok(false)) {
-            self.osc52 = Some(text.clone());
+            self.osc52 = Some(text);
         }
         self.notice = Some(match result {
-            Ok(_) => format!("última respuesta copiada ({chars} caracteres)"),
+            Ok(_) => format!("{} ({chars} caracteres)", self.copy_label),
             Err(e) => format!("no se pudo copiar: {e}"),
         });
-        self.copy_rx = None;
         true
     }
 
@@ -320,43 +346,98 @@ impl App {
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync();
-        for s in &mut self.sessions {
+        let mut alerts = Vec::new();
+        for (i, s) in self.sessions.iter_mut().enumerate() {
             changed |= s.drain();
             s.state.tick(now);
             if animate && s.is_busy() {
                 s.state.frame += 1;
                 changed = true;
             }
+            if let Some(what) = s.attention(i == self.active) {
+                alerts.push((s.name.clone(), what));
+                changed = true;
+            }
+            if i != self.active {
+                s.ui.chat_cache.release();
+            }
         }
+        self.notify(&alerts);
         self.collect_usage();
+        self.autosave();
         changed
     }
 
-    /// Lanza en segundo plano la sincronización de `~/.claude` hacia Codex y Cursor si `[sync] on_start`.
+    /// Deja para el bucle principal la secuencia de aviso (campana u OSC 9) según `ui.notify`.
+    ///
+    /// @param alerts pestañas de fondo que terminaron un turno o esperan respuesta.
+    fn notify(&mut self, alerts: &[(String, Attention)]) {
+        let Some((name, what)) = alerts.first() else { return };
+        let text = match what {
+            Attention::NeedsAnswer => format!("{name}: espera tu respuesta"),
+            Attention::TurnDone => format!("{name}: terminó"),
+        };
+        self.alert = match self.cfg.ui.notify.as_str() {
+            "off" => None,
+            "osc9" => Some(format!("\x1b]9;agent-team · {}\x07", text.chars().filter(|c| !c.is_control()).collect::<String>())),
+            _ => Some("\x07".to_string()),
+        };
+    }
+
+    /// Verifica la instalación compartida con Codex y Cursor según `[sync] on_start`:
+    /// `verify` con pantalla de carga, `background` sin ella, `off` nada.
     pub fn start_sync(&mut self) {
-        if self.cfg.sync.on_start {
-            self.sync_rx = Some(crate::sync::spawn_background(self.cfg.sync.clone()));
+        match self.cfg.sync.on_start.as_str() {
+            "off" => {}
+            "background" => self.sync_task = Some(Task::from_receiver(crate::sync::spawn_background(self.cfg.sync.clone()))),
+            _ => self.startup = Some(Startup::new(crate::sync::spawn_verify(self.cfg.sync.clone()))),
         }
     }
 
-    /// Muestra el resumen de la sincronización cuando termina.
+    /// Recoge el avance de la sincronización; la pantalla de verificación se cierra sola si todo estaba al día.
     fn poll_sync(&mut self) -> bool {
-        let Some(rx) = &self.sync_rx else { return false };
-        match rx.try_recv() {
-            Ok(text) => {
-                self.sync_rx = None;
-                let changed = text.is_some();
-                if changed {
-                    self.notice = text;
-                }
-                changed
+        let mut changed = match take_ready(&mut self.sync_task) {
+            Some(Ok(Some(text))) => {
+                self.notice = Some(text);
+                true
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.sync_rx = None;
-                false
+            _ => false,
+        };
+        if let Some(s) = self.startup.as_mut() {
+            changed |= s.poll();
+            if s.can_auto_close(Instant::now()) || (s.hidden && s.finished) {
+                self.close_startup();
+                changed = true;
             }
         }
+        changed
+    }
+
+    /// Cierra la pantalla de verificación dejando su resumen como aviso.
+    fn close_startup(&mut self) {
+        if let Some(s) = self.startup.take()
+            && let Some(text) = s.summary()
+        {
+            self.notice = Some(text);
+        }
+    }
+
+    /// Teclas con la pantalla de verificación a la vista: terminada, cualquier tecla sigue; en curso, Esc la oculta.
+    ///
+    /// @returns true si la tecla fue para la pantalla.
+    fn startup_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(s) = self.startup.as_mut().filter(|s| !s.hidden) else { return false };
+        if s.finished {
+            self.close_startup();
+        } else if key.code == KeyCode::Esc {
+            s.hidden = true;
+        }
+        true
+    }
+
+    /// Si la pantalla de verificación está a la vista (para animarla).
+    pub fn startup_visible(&self) -> bool {
+        self.startup.as_ref().is_some_and(|s| !s.hidden)
     }
 
     /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.
@@ -400,31 +481,26 @@ impl App {
         }
     }
 
+    /// Ejecuta una acción de botón o atajo. El historial del swarm y CONFIG no necesitan una sesión abierta.
     fn do_action(&mut self, action: Action) {
-        if action == Action::SwarmHistory {
-            self.modal = Some(Modal::Swarm { scroll: 0 });
-            return;
-        }
         let ship_text = self.cfg.claude.ship_text.clone();
-        // El panel CONFIG no necesita una sesión abierta.
-        if action == Action::Settings {
-            return self.open_settings();
-        }
-        let Some(s) = self.sessions.get_mut(self.active) else { return };
-        match action {
-            Action::Settings => {}
-            Action::CycleMode => s.cycle_permission_mode(&session::cycles(&self.cfg, s.backend).0),
-            Action::CycleModel => s.cycle_model(&session::cycles(&self.cfg, s.backend).1),
-            Action::Compact => s.compact(),
-            Action::Ship => {
+        let cycles = self.sessions.get(self.active).map(|s| session::cycles(&self.cfg, s.backend)).unwrap_or_default();
+        let s = self.sessions.get_mut(self.active);
+        match (action, s) {
+            (Action::SwarmHistory, _) => self.modal = Some(Modal::Swarm { scroll: 0 }),
+            (Action::Settings, _) => self.open_settings(),
+            (_, None) => {}
+            (Action::CycleMode, Some(s)) => s.cycle_permission_mode(&cycles.0),
+            (Action::CycleModel, Some(s)) => s.cycle_model(&cycles.1),
+            (Action::Compact, Some(s)) => s.compact(),
+            (Action::Ship, Some(s)) => {
                 if s.state.press_ship(Instant::now()) {
                     s.send(&ship_text);
                 }
             }
-            Action::Interrupt => s.interrupt(),
-            Action::ToggleSaid => s.ui.said_open = !s.ui.said_open,
-            Action::ToggleChatMode => s.ui.chat_mode = s.ui.chat_mode.next(),
-            Action::SwarmHistory => {}
+            (Action::Interrupt, Some(s)) => s.interrupt(),
+            (Action::ToggleSaid, Some(s)) => s.ui.said_open = !s.ui.said_open,
+            (Action::ToggleChatMode, Some(s)) => s.ui.chat_mode = s.ui.chat_mode.next(),
         }
     }
 
@@ -444,8 +520,15 @@ impl App {
             self.notice = None;
         }
         let cmd = self.keys.cmd(&key);
+        if cmd != Some(Cmd::Quit) && self.startup_key(&key) {
+            return true;
+        }
         if cmd == Some(Cmd::Quit) {
-            self.quit = true;
+            match self.modal {
+                Some(Modal::ConfirmQuit) => self.quit = true,
+                _ if self.any_busy() => self.modal = Some(Modal::ConfirmQuit),
+                _ => self.quit = true,
+            }
             return true;
         }
         // CONFIG se abre también desde otras ventanas (p. ej. el selector de proyectos al arrancar).
@@ -457,6 +540,9 @@ impl App {
             self.modal_key(key);
             return true;
         }
+        if self.dialog_open() && self.passes_dialog(cmd, &key) {
+            return self.navigate(cmd, &key);
+        }
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
                 if cmd == Some(Cmd::PermAllow) {
@@ -467,18 +553,18 @@ impl App {
             }
             return true;
         }
-        if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some() && s.ui.deny_draft.is_some()) {
-            self.deny_reason_key(key);
-            return true;
+        // Lo que espera respuesta en la pestaña activa recibe la tecla, en este orden de prioridad.
+        match self.sessions.get(self.active).map_or(Awaiting::Nothing, Session::awaiting) {
+            Awaiting::DenyReason => self.deny_reason_key(key),
+            Awaiting::Ask => self.ask_key(key),
+            Awaiting::Permission => self.permission_key(key),
+            Awaiting::Nothing => return self.route_key(cmd, key),
         }
-        if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some()) {
-            self.ask_key(key);
-            return true;
-        }
-        if self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some()) {
-            self.permission_key(key);
-            return true;
-        }
+        true
+    }
+
+    /// Teclas sin nada esperando respuesta: búsqueda, pestañas, atajos y editor.
+    fn route_key(&mut self, cmd: Option<Cmd>, key: KeyEvent) -> bool {
         // La búsqueda recibe el tecleo; los atajos (interrumpir, desplazar, Ctrl+F…) siguen funcionando.
         if cmd.is_none() && self.sessions.get(self.active).is_some_and(|s| s.ui.search.is_some()) {
             self.search_key(key);
@@ -519,11 +605,50 @@ impl App {
         true
     }
 
+    /// La pestaña activa muestra un diálogo de permiso o pregunta.
+    fn dialog_open(&self) -> bool {
+        self.sessions.get(self.active).is_some_and(|s| s.state.pending.is_some() || s.state.pending_ask.is_some())
+    }
+
+    /// Atajos de navegación que siguen funcionando con un diálogo abierto, para decidir con contexto.
+    ///
+    /// Re Pág/Av Pág desplazan el chat salvo en la aprobación de un plan, donde desplazan el plan.
+    fn passes_dialog(&self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
+        let plan = self.sessions.get(self.active).and_then(|s| s.state.pending.as_ref()).is_some_and(|r| r.is_plan());
+        match cmd {
+            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings) => true,
+            Some(Cmd::ChatUp | Cmd::ChatDown) => !plan,
+            _ => self.keys.goto_tab(key).is_some(),
+        }
+    }
+
+    /// Ejecuta un atajo de navegación; true siempre (hay que redibujar).
+    fn navigate(&mut self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
+        if let Some(tab) = self.keys.goto_tab(key) {
+            self.switch(tab);
+            return true;
+        }
+        match cmd {
+            Some(Cmd::PrevTab) => self.cycle(-1),
+            Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
+            Some(Cmd::PanelUp) => self.scroll_panel(PAGE_STEP as isize),
+            Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
+            Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
+            Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
+            Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
+            Some(Cmd::Settings) => self.open_settings(),
+            _ => {}
+        }
+        true
+    }
+
     /// Teclas del diálogo de permiso (o de aprobación de plan) de la pestaña activa.
     ///
     /// Permiso: `y`/Enter permite, `s` permite y recuerda en la sesión, `a` permite siempre (se guarda en el proyecto),
     /// `n`/Esc deniega, `d` deniega con motivo. Plan: `y`/Enter aprueba en `claude.plan_approve_mode`, `e` en acceptEdits,
-    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan.
+    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan. En un permiso, ↑↓ desplazan
+    /// el diff o el comando si no caben.
     fn permission_key(&mut self, key: KeyEvent) {
         let approve_mode = self.cfg.claude.plan_approve_mode.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
@@ -538,11 +663,11 @@ impl App {
             (true, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(vec![set_mode_update(&approve_mode)])),
             (true, KeyCode::Char('e')) => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
             (true, KeyCode::Char('m')) => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
-            (true, KeyCode::Up) => {
+            (_, KeyCode::Up) => {
                 s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(1);
                 None
             }
-            (true, KeyCode::Down) => {
+            (_, KeyCode::Down) => {
                 s.ui.perm_scroll = s.ui.perm_scroll.saturating_add(1);
                 None
             }
@@ -693,11 +818,31 @@ impl App {
         };
         s.refresh_popup();
         let Some(text) = submitted else { return };
+        if let Some((name, arg)) = crate::export::local_command(&text) {
+            return Self::run_local(s, name, &arg);
+        }
         if s.exited {
-            s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
+            let restart = self.keys.label(Cmd::Restart);
+            s.state.chat.push(crate::model::ChatItem::Note(format!("la sesión terminó: {restart} la reinicia · el texto sigue en la entrada")));
+            s.editor.set_text(&text);
         } else {
             s.ui.chat_scroll = 0;
             s.submit(&text);
+        }
+    }
+
+    /// Ejecuta un comando `/` local de la app (no llega al agente).
+    fn run_local(s: &mut Session, name: &str, arg: &str) {
+        match name {
+            "export" => {
+                let path = crate::export::target_path(&s.cwd, arg, store::now_secs());
+                let note = match crate::export::write_chat(&s.state, &format!("{} · {}", s.project, s.name), &path) {
+                    Ok(p) => crate::model::ChatItem::Note(format!("conversación exportada a {}", p.display())),
+                    Err(e) => crate::model::ChatItem::Error(format!("no se pudo exportar: {e}")),
+                };
+                s.state.chat.push(note);
+            }
+            _ => s.state.chat.push(crate::model::ChatItem::Error(format!("comando local desconocido: /{name}"))),
         }
     }
 
@@ -776,452 +921,58 @@ impl App {
         true
     }
 
-    fn click_modal(&mut self, row: u16, col: u16) -> bool {
-        let hit = self.modal_hits.iter().find(|(r, _)| col >= r.x && col < r.x + r.width && row == r.y).map(|(_, i)| *i);
-        let Some(i) = hit else { return false };
-        match &mut self.modal {
-            Some(Modal::Projects { sel, .. } | Modal::Sessions { sel, .. }) => {
-                *sel = i;
-                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-                true
-            }
-            Some(Modal::Plans(m)) if m.viewing.is_none() => {
-                m.sel = i;
-                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-                true
-            }
-            Some(Modal::Settings(m)) if m.editing.is_none() => {
-                m.sel = i;
-                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Proyectos que coinciden con la búsqueda, como índices en `projects.projects` (más recientes primero si no hay búsqueda).
-    fn project_matches(&self, query: &str) -> Vec<usize> {
-        let order = self.projects.sorted_by_recent();
-        let texts: Vec<String> = order.iter().map(|i| format!("{} {}", self.projects.projects[*i].name, self.projects.projects[*i].path)).collect();
-        fuzzy::filter(query, &texts).into_iter().map(|i| order[i]).collect()
-    }
-
-    fn modal_key(&mut self, key: KeyEvent) {
-        let Some(modal) = self.modal.take() else { return };
-        self.modal = match modal {
-            Modal::Projects { query, sel } => self.projects_key(key, query, sel),
-            Modal::AddPath { editor, error } => self.add_path_key(key, editor, error),
-            Modal::Rename { index, editor } => self.rename_key(key, index, editor),
-            Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
-            Modal::ConfirmClose => self.confirm_key(key),
-            Modal::Plans(plans) => self.plans_key(key, plans),
-            Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
-            Modal::Settings(m) => self.settings_key(key, m),
-        };
-    }
-
-    /// Teclas del historial del swarm: desplazar o cerrar.
-    fn swarm_key(key: KeyEvent, scroll: u16) -> Option<Modal> {
-        let scroll = match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => return None,
-            KeyCode::Up => scroll.saturating_sub(1),
-            KeyCode::Down => scroll.saturating_add(1),
-            KeyCode::PageUp => scroll.saturating_sub(PAGE_STEP as u16),
-            KeyCode::PageDown => scroll.saturating_add(PAGE_STEP as u16),
-            KeyCode::Home => 0,
-            _ => scroll,
-        };
-        Some(Modal::Swarm { scroll })
-    }
-
-    /// Abre el panel CONFIG.
-    fn open_settings(&mut self) {
-        let path = self.config_path.clone().unwrap_or_default();
-        self.modal = Some(Modal::Settings(SettingsModal::new(path, &self.cfg)));
-    }
-
-    /// Guarda un cambio del panel y, si es válido, lo aplica en caliente (colores, atajos, interfaz y panel;
-    /// lo de los agentes vale para las sesiones nuevas).
-    ///
-    /// @param value valor nuevo, o `None` para volver al valor por defecto.
-    fn apply_setting(&mut self, m: &mut SettingsModal, value: Option<toml::Value>) {
-        let Some(field) = m.selected().cloned() else { return };
-        if self.config_path.is_none() {
-            m.error = Some("no hay ruta de configuración (falta HOME)".into());
-            return;
-        }
-        match settings::save(&m.path, field.section, &field.key, value) {
-            Ok(cfg) => {
-                let keys = cfg.keymap();
-                if std::env::var_os("NO_COLOR").is_none() {
-                    self.theme = Theme::from_cfg(&cfg.theme);
-                }
-                if let Ok(keys) = keys {
-                    self.keys = keys;
-                }
-                self.cfg = cfg;
-                m.refresh(&self.cfg);
-            }
-            Err(e) => m.error = Some(e),
-        }
-    }
-
-    /// Teclas del panel CONFIG: buscar, moverse, rotar o editar, y restaurar con Supr.
-    fn settings_key(&mut self, key: KeyEvent, mut m: SettingsModal) -> Option<Modal> {
-        if let Some(mut editor) = m.editing.take() {
-            match key.code {
-                KeyCode::Esc => m.error = None,
-                KeyCode::Enter => {
-                    let kind = m.selected().map(|f| f.kind.clone());
-                    match kind.map(|k| settings::parse_value(&k, &editor.text())) {
-                        Some(Ok(value)) => self.apply_setting(&mut m, Some(value)),
-                        Some(Err(e)) => {
-                            m.error = Some(e);
-                            m.editing = Some(editor);
-                        }
-                        None => {}
-                    }
-                }
-                _ => {
-                    editor.handle_key(key);
-                    m.editing = Some(editor);
-                }
-            }
-            return Some(Modal::Settings(m));
-        }
-        m.error = None;
-        match key.code {
-            KeyCode::Esc if !m.query.is_empty() => {
-                m.query.clear();
-                m.sel = 0;
-            }
-            KeyCode::Esc => return None,
-            KeyCode::Up => m.move_by(-1),
-            KeyCode::Down | KeyCode::Tab => m.move_by(1),
-            KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
-            KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
-            KeyCode::Left | KeyCode::Right | KeyCode::Enter => {
-                let forward = key.code != KeyCode::Left;
-                match m.selected().map(|f| settings::step(f, forward)) {
-                    Some(Some(value)) => self.apply_setting(&mut m, Some(value)),
-                    Some(None) if key.code == KeyCode::Enter => m.start_edit(),
-                    _ => {}
-                }
-            }
-            KeyCode::Delete => self.apply_setting(&mut m, None),
-            _ => {
-                if Self::edit_query(&mut m.query, &key) {
-                    m.sel = 0;
-                }
-            }
-        }
-        Some(Modal::Settings(m))
-    }
-
-    /// Abre el selector de planes guardados.
-    fn open_plans(&mut self) {
-        let items = store::claude_home().map(|h| list_plans(&plans_dir(&h))).unwrap_or_default();
-        self.modal = Some(Modal::Plans(PlansModal::new(items)));
-    }
-
-    /// Teclas del selector y del visor de planes.
-    fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
-        if m.viewing.is_some() {
-            match key.code {
-                KeyCode::Esc => m.viewing = None,
-                KeyCode::Up => m.move_by(-1),
-                KeyCode::Down => m.move_by(1),
-                KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
-                KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
-                KeyCode::Char('i') => {
-                    let path = m.selected().map(|p| p.path.display().to_string()).unwrap_or_default();
-                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
-                        s.send(&format!("{IMPLEMENT_PLAN_TEXT} {path}"));
-                        return None;
-                    }
-                    self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
-                }
-                _ => {}
-            }
-            return Some(Modal::Plans(m));
-        }
-        match key.code {
-            KeyCode::Esc if !m.query.is_empty() => {
-                m.query.clear();
-                m.sel = 0;
-            }
-            KeyCode::Esc => return None,
-            KeyCode::Up => m.move_by(-1),
-            KeyCode::Down | KeyCode::Tab => m.move_by(1),
-            KeyCode::Enter => {
-                if let Err(e) = m.open_selected() {
-                    self.notice = Some(e);
-                }
-            }
-            _ => {
-                if Self::edit_query(&mut m.query, &key) {
-                    m.sel = 0;
-                }
-            }
-        }
-        Some(Modal::Plans(m))
-    }
-
-    /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
-    fn edit_query(query: &mut String, key: &KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
-                query.push(c);
-                true
-            }
-            KeyCode::Backspace => query.pop().is_some(),
-            _ => false,
-        }
-    }
-
-    fn projects_key(&mut self, key: KeyEvent, mut query: String, sel: usize) -> Option<Modal> {
-        let matches = self.project_matches(&query);
-        let rows = matches.len() + 1;
-        let on_add = sel >= matches.len();
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Esc if !query.is_empty() => return Some(Modal::Projects { query: String::new(), sel: 0 }),
-            KeyCode::Esc => return if self.sessions.is_empty() { Some(Modal::Projects { query, sel }) } else { None },
-            KeyCode::Up => return Some(Modal::Projects { query, sel: sel.saturating_sub(1) }),
-            KeyCode::Down | KeyCode::Tab => return Some(Modal::Projects { query, sel: (sel + 1).min(rows - 1) }),
-            KeyCode::Char('a') if ctrl => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
-            KeyCode::Delete if !on_add => {
-                self.projects.remove(matches[sel]);
-                self.save_projects();
-                return Some(Modal::Projects { query, sel: sel.saturating_sub(1) });
-            }
-            KeyCode::Char('r') if ctrl && !on_add => {
-                let mut editor = Editor::new();
-                editor.set_text(&self.projects.projects[matches[sel]].name);
-                return Some(Modal::Rename { index: matches[sel], editor });
-            }
-            KeyCode::Enter if on_add => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
-            KeyCode::Enter => {
-                let project = matches[sel];
-                self.load_previous(project);
-                return Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 });
-            }
-            _ => {}
-        }
-        if Self::edit_query(&mut query, &key) {
-            return Some(Modal::Projects { query, sel: 0 });
-        }
-        Some(Modal::Projects { query, sel })
-    }
-
-    fn add_path_key(&mut self, key: KeyEvent, mut editor: Editor, error: Option<String>) -> Option<Modal> {
-        if key.code == KeyCode::Esc {
-            return Some(Modal::start());
-        }
-        match editor.handle_key(key) {
-            KeyOutcome::Submit(text) => match self.projects.add(&text, None) {
-                Ok(_) => {
-                    self.save_projects();
-                    let project = self.projects.projects.len() - 1;
-                    self.load_previous(project);
-                    Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
-                }
-                Err(e) => Some(Modal::AddPath { editor, error: Some(e.to_string()) }),
-            },
-            _ => Some(Modal::AddPath { editor, error }),
-        }
-    }
-
-    fn rename_key(&mut self, key: KeyEvent, index: usize, mut editor: Editor) -> Option<Modal> {
-        if key.code == KeyCode::Esc {
-            return Some(Modal::start());
-        }
-        match editor.handle_key(key) {
-            KeyOutcome::Submit(name) => {
-                self.projects.rename(index, &name);
-                self.save_projects();
-                Some(Modal::start())
-            }
-            _ => Some(Modal::Rename { index, editor }),
-        }
-    }
-
-    /// Sesiones anteriores que coinciden con la búsqueda, como índices en `items`.
-    fn session_matches(items: &[PreviousSession], query: &str) -> Vec<usize> {
-        let titles: Vec<&str> = items.iter().map(|p| p.title.as_str()).collect();
-        fuzzy::filter(query, &titles)
-    }
-
-    fn sessions_key(&mut self, key: KeyEvent, project: usize, items: Vec<PreviousSession>, mut query: String, sel: usize) -> Option<Modal> {
-        let matches = Self::session_matches(&items, &query);
-        let new_rows = BackendKind::ALL.len();
-        let rows = matches.len() + new_rows;
-        match key.code {
-            KeyCode::Esc if !query.is_empty() => return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 }),
-            KeyCode::Esc => return Some(Modal::start()),
-            KeyCode::Up => return Some(Modal::Sessions { project, items, query, sel: sel.saturating_sub(1) }),
-            KeyCode::Down | KeyCode::Tab => return Some(Modal::Sessions { project, items, query, sel: (sel + 1).min(rows - 1) }),
-            KeyCode::Enter => {
-                match BackendKind::ALL.get(sel) {
-                    Some(&kind) => self.open_project_with(project, kind, None),
-                    None => self.open_project(project, Some(items[matches[sel - new_rows]].clone())),
-                }
-                return self.modal.take();
-            }
-            _ => {}
-        }
-        if Self::edit_query(&mut query, &key) {
-            return Some(Modal::Sessions { project, items, query, sel: 0 });
-        }
-        Some(Modal::Sessions { project, items, query, sel })
-    }
-
-    fn confirm_key(&mut self, key: KeyEvent) -> Option<Modal> {
-        match key.code {
-            KeyCode::Char('y') | KeyCode::Enter => {
-                self.close_active();
-                self.modal.take()
-            }
-            KeyCode::Char('n') | KeyCode::Esc => None,
-            _ => Some(Modal::ConfirmClose),
-        }
-    }
-
-    fn modal_view(&self) -> Option<ModalView> {
-        let now = store::now_secs();
-        if matches!(&self.modal, Some(Modal::Plans(m)) if m.viewing.is_some()) {
-            return None;
-        }
-        Some(match self.modal.as_ref()? {
-            Modal::Projects { query, sel } => {
-                let matches = self.project_matches(query);
-                let mut rows: Vec<String> = matches.iter().map(|i| format!("{}  ·  {}", self.projects.projects[*i].name, short_path(&self.projects.projects[*i].path, self.home.as_deref()))).collect();
-                rows.push("＋ agregar proyecto".to_string());
-                let message = if self.projects.projects.is_empty() {
-                    Some("Aún no hay proyectos: agrega uno con la ruta de su carpeta.".to_string())
-                } else if matches.is_empty() {
-                    Some(format!("Ningún proyecto coincide con «{query}»."))
-                } else {
-                    None
-                };
-                ModalView {
-                    title: format!("PROYECTOS {}/{}", matches.len(), self.projects.projects.len()),
-                    rows,
-                    selected: Some(*sel),
-                    input_label: "buscar: ".into(),
-                    input: Some((query.clone(), query.chars().count())),
-                    hint: "escribe para buscar · ↑↓ elegir · Enter abre · Supr quita de la lista · Ctrl+R renombra · Ctrl+A agrega · Esc limpia/cierra".into(),
-                    message,
-                    ..ModalView::default()
-                }
-            }
-            Modal::AddPath { editor, error } => ModalView {
-                title: "AGREGAR PROYECTO".into(),
-                input_label: "ruta: ".into(),
-                input: Some((editor.text(), editor.cursor().1)),
-                error: error.clone(),
-                hint: "Enter agrega (acepta ~) · Esc vuelve".into(),
-                ..ModalView::default()
-            },
-            Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
-            Modal::Sessions { project, items, query, sel } => {
-                let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
-                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
-                rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
-                    let p = &items[i];
-                    format!("{}  ·  {}  ·  {}", p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
-                }));
-                ModalView {
-                    title: format!("SESIONES · {name}"),
-                    rows,
-                    selected: Some(*sel),
-                    input_label: "buscar: ".into(),
-                    input: Some((query.clone(), query.chars().count())),
-                    hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
-                    message: self.previous_rx.as_ref().is_some_and(|(p, _)| p == project).then(|| "cargando sesiones anteriores…".to_string()),
-                    ..ModalView::default()
-                }
-            }
-            Modal::ConfirmClose => ModalView { title: "CERRAR SESIÓN".into(), message: Some("La sesión está trabajando. ¿Cerrarla igualmente?".into()), hint: "y sí · n no".into(), ..ModalView::default() },
-            Modal::Plans(m) => ModalView {
-                title: format!("PLANES GUARDADOS · {}", m.items.len()),
-                rows: m.matches().into_iter().map(|i| format!("{}  ·  {}", m.items[i].title, ago(now, m.items[i].modified))).collect(),
-                selected: Some(m.sel),
-                input_label: "buscar: ".into(),
-                input: Some((m.query.clone(), m.query.chars().count())),
-                message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
-                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
-                ..ModalView::default()
-            },
-            Modal::Swarm { .. } => return None,
-            Modal::Settings(m) => Self::settings_view(m),
-        })
-    }
-
-    /// Vista del panel CONFIG: buscador (o editor de la opción), filas, ayuda de la opción y dónde se guarda.
-    fn settings_view(m: &SettingsModal) -> ModalView {
-        let field = m.selected();
-        let (input_label, input, hint) = match (&m.editing, field) {
-            (Some(editor), Some(f)) => (format!("{}.{} = ", f.section, f.key), Some((editor.text(), editor.cursor().1)), "Enter guarda · Esc cancela · listas separadas por comas"),
-            _ => ("buscar: ".to_string(), Some((m.query.clone(), m.query.chars().count())), "escribe para buscar · ↑↓ elegir · Enter edita · ←→ opciones · Supr por defecto · Esc cierra"),
-        };
-        let help = field.map(|f| {
-            let applies = if matches!(f.section, "claude" | "codex" | "cursor") { "se aplica a las sesiones nuevas" } else { "se aplica al momento" };
-            match f.help() {
-                Some(h) => format!("{h} · {applies}"),
-                None => applies.to_string(),
-            }
-        });
-        ModalView {
-            title: format!("CONFIG · {}", m.path.display()),
-            rows: m.rows(),
-            selected: Some(m.sel),
-            input_label,
-            input,
-            error: m.error.clone(),
-            message: help,
-            hint: hint.into(),
-        }
-    }
-
-    /// Pie de pantalla con los atajos configurados.
+    /// Texto del pie que reemplaza a los atajos en situaciones especiales (motivo de denegación); vacío si no hay.
     fn footer(&self) -> String {
+        match self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
+            Some(s) => {
+                let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
+                format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo")
+            }
+            None => String::new(),
+        }
+    }
+
+    /// Atajos del pie según lo que pasa en la pestaña activa, del más útil al menos; el pie muestra los que caben.
+    fn hints(&self) -> Vec<(String, String)> {
         let k = &self.keys;
-        if self.sessions.get(self.active).is_some_and(|s| s.exited) {
-            return format!("claude terminó en esta pestaña · {} reinicia y retoma · {} cierra · {} sale", k.label(Cmd::Restart), k.label(Cmd::CloseTab), k.label(Cmd::Quit));
+        let pair = |cmd: Cmd, label: &str| (k.label(cmd), label.to_string());
+        let active = self.sessions.get(self.active);
+        if active.is_some_and(|s| s.exited) {
+            return vec![pair(Cmd::Restart, "reinicia y retoma"), pair(Cmd::CloseTab, "cierra"), pair(Cmd::NewSession, "nueva"), pair(Cmd::Quit, "sale")];
         }
-        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
-            let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
-            return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
+        let mut hints = Vec::new();
+        if active.is_none() {
+            hints.push(pair(Cmd::NewSession, "nueva sesión"));
+        } else if active.is_some_and(|s| s.is_busy()) {
+            hints.push(pair(Cmd::Interrupt, "interrumpe"));
+            hints.push(("Enter".into(), "encola".into()));
+        } else {
+            hints.push(("Enter".into(), "envía".into()));
+            hints.push(("Ctrl+J".into(), "salto".into()));
         }
-        format!(
-            "Enter envía · Ctrl+J salto · {} modo · {} nueva (Claude/Codex/Cursor) · {} config · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
-            k.label(Cmd::PermMode),
-            k.label(Cmd::NewSession),
-            k.label(Cmd::Settings),
-            k.label(Cmd::CloseTab),
-            k.label(Cmd::PrevTab),
-            k.label(Cmd::NextTab),
-            k.goto_label(),
-            k.label(Cmd::ChatMode),
-            k.label(Cmd::Interrupt),
-            k.label(Cmd::Quit)
-        )
+        hints.push(pair(Cmd::Quit, "sale"));
+        hints.extend([pair(Cmd::NewSession, "nueva"), pair(Cmd::PermMode, "modo"), pair(Cmd::Model, "modelo"), pair(Cmd::Search, "busca"), pair(Cmd::Settings, "config")]);
+        if self.sessions.len() > 1 {
+            hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
+        }
+        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Plans, "planes"), pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
+        hints
     }
 
     /// Dibuja la pantalla completa.
     pub fn draw(&mut self, f: &mut Frame) {
         let tabs: Vec<_> = self.sessions.iter().map(Session::tab_info).collect();
         let footer = self.notice.clone().unwrap_or_else(|| self.footer());
+        let hints = self.hints();
         let theme = self.theme;
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1246,12 +997,17 @@ impl App {
             let title = format!("HISTORIAL DEL SWARM · rondas: {}", state.swarm_rounds());
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }
+        if let Some(s) = self.startup.as_ref().filter(|s| !s.hidden) {
+            self.startup_frame += 1;
+            ui::startup::draw(f, s, self.startup_frame, &theme);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plans::list_plans;
     use ratatui::{Terminal, backend::TestBackend};
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -1470,14 +1226,154 @@ mod tests {
     }
 
     #[test]
+    fn con_un_permiso_abierto_se_puede_cambiar_de_pestana_y_leer_el_chat() {
+        let proj = temp("permiso-navega");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.open_project(0, None);
+        app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        press(&mut app, KeyCode::PageUp);
+        assert!(app.sessions[1].ui.chat_scroll > 0, "Re Pág desplaza el chat");
+        press(&mut app, KeyCode::F(5));
+        assert_eq!(app.active, 0, "F5 cambia de pestaña");
+        assert!(app.sessions[1].state.pending.is_some(), "el permiso sigue esperando");
+        app.sessions[0].state.pending = Some(request("ExitPlanMode", serde_json::json!({"plan": "x"})));
+        press(&mut app, KeyCode::PageDown);
+        assert!(app.sessions[0].ui.perm_scroll > 0, "en un plan, Av Pág desplaza el plan");
+    }
+
+    #[test]
+    fn una_pestana_de_fondo_que_termina_avisa_y_queda_marcada_hasta_verla() {
+        let proj = temp("aviso-fondo");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.open_project(0, None);
+        app.sessions[0].state.busy = true;
+        app.tick(false);
+        assert!(app.alert.is_none(), "trabajar no avisa");
+        app.sessions[0].state.busy = false;
+        app.tick(false);
+        assert_eq!(app.alert.take().as_deref(), Some("\x07"));
+        assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Done);
+        app.tick(false);
+        assert!(app.alert.is_none(), "una sola vez");
+        press(&mut app, KeyCode::F(5));
+        app.tick(false);
+        assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Idle, "al verla se borra");
+        app.cfg.ui.notify = "off".into();
+        app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({})));
+        app.tick(false);
+        assert!(app.alert.is_none(), "con notify = off no suena");
+    }
+
+    #[test]
+    fn la_pantalla_de_verificacion_se_ve_y_se_cierra_sola_si_todo_esta_al_dia() {
+        use crate::sync::{COMPONENTS, Progress};
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.startup = Some(Startup::new(rx));
+        tx.send(Progress::Checking(0)).expect("send");
+        app.tick(false);
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("verificando la instalación") && s.contains("skills") && s.contains("verificando…"), "{s}");
+        for i in 0..COMPONENTS.len() {
+            tx.send(Progress::Done { index: i, applied: 0, foreign: Vec::new(), errors: Vec::new(), notes: Vec::new() }).expect("send");
+        }
+        tx.send(Progress::Finished).expect("send");
+        if let Some(st) = app.startup.as_mut() {
+            st.started -= crate::startup::MIN_SHOWN;
+        }
+        app.tick(false);
+        assert!(app.startup.is_none(), "al día: se cierra sola");
+    }
+
+    #[test]
+    fn con_cambios_la_pantalla_espera_una_tecla_y_deja_el_resumen() {
+        use crate::sync::Progress;
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.startup = Some(Startup::new(rx));
+        tx.send(Progress::Done { index: 1, applied: 2, foreign: vec!["escribir ~/.codex/AGENTS.md".into()], errors: Vec::new(), notes: Vec::new() }).expect("send");
+        tx.send(Progress::Finished).expect("send");
+        app.tick(false);
+        assert!(screen(&mut app, 120, 30).contains("ajeno, sin tocar"));
+        assert!(app.startup.is_some(), "espera a que se lea");
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.startup.is_none() && app.notice.as_deref().is_some_and(|n| n.contains("ajenos")));
+        assert!(app.sessions.is_empty() && app.modal.is_none(), "la tecla no hizo nada más");
+    }
+
+    #[test]
+    fn export_guarda_el_chat_sin_mandarlo_al_agente() {
+        let proj = temp("exportar");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.chat.push(crate::model::ChatItem::Assistant("respuesta guardable".into()));
+        type_text(&mut app, "/export mio.md");
+        app.sessions[0].ui.popup = None;
+        press(&mut app, KeyCode::Enter);
+        assert!(!app.sessions[0].state.busy, "no se envió al agente");
+        let saved = std::fs::read_to_string(proj.join("mio.md")).expect("exportado");
+        assert!(saved.contains("respuesta guardable"));
+        assert!(app.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::Note(n) if n.contains("mio.md"))));
+    }
+
+    #[test]
+    fn salir_con_un_turno_en_marcha_pide_confirmacion() {
+        let proj = temp("salir-ocupado");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.busy = true;
+        press(&mut app, KeyCode::F(10));
+        assert!(!app.quit && matches!(app.modal, Some(Modal::ConfirmQuit)));
+        assert!(screen(&mut app, 120, 30).contains("turnos en marcha"));
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.quit && app.modal.is_none(), "Esc sigue");
+        press(&mut app, KeyCode::F(10));
+        press(&mut app, KeyCode::F(10));
+        assert!(app.quit, "F10 dos veces sale");
+    }
+
+    #[test]
+    fn las_sesiones_se_guardan_solas_al_cambiar() {
+        let state = temp("autosave");
+        let proj = temp("autosave-proj");
+        let mut app = app_with_cat(Some(state.clone()));
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.tick(false);
+        assert_eq!(SavedSessions::load(&state).expect("guardado").sessions.len(), 1, "sin salir de la app");
+        app.sessions[0].state.session_id = "abc".into();
+        app.tick(false);
+        assert_eq!(SavedSessions::load(&state).expect("guardado").sessions[0].session_id.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn si_la_sesion_termino_el_texto_no_se_pierde() {
+        let proj = temp("texto-terminada");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].exited = true;
+        type_text(&mut app, "no me pierdas");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.sessions[0].editor.text(), "no me pierdas");
+    }
+
+    #[test]
     fn el_pie_muestra_los_atajos_configurados() {
         let mut cfg = Config::default();
         cfg.keys.new_session = "ctrl+b".into();
         cfg.claude.bin = fake_claude();
         let keys = cfg.keymap().expect("atajos");
         let app = App::new(cfg, Theme::mono(), keys, None);
-        let footer = app.footer();
-        assert!(footer.contains("Ctrl+B nueva") && footer.contains("F10 sale") && footer.contains("Alt+1..9"), "{footer}");
+        let hints = app.hints();
+        assert_eq!(hints[0], ("Ctrl+B".to_string(), "nueva sesión".to_string()), "sin sesiones lo primero es abrir una");
+        assert!(hints.iter().any(|(k, l)| k == "F10" && l == "sale"), "{hints:?}");
     }
 
     #[test]
@@ -1560,7 +1456,8 @@ mod tests {
     fn las_sesiones_anteriores_llegan_sin_bloquear_el_selector() {
         let mut app = app_with_cat(None);
         let (tx, rx) = std::sync::mpsc::channel();
-        app.previous_rx = Some((0, rx));
+        app.previous_task = Some(Task::from_receiver(rx));
+        app.previous_for = Some(0);
         app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
         assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
         assert!(!app.tick(false), "sin resultados todavía no cambia nada");
@@ -1625,13 +1522,22 @@ mod tests {
         let mut app = app_with_cat(None);
         app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
         app.open_project(0, None);
+        let wait_attached = |app: &mut App| {
+            let start = Instant::now();
+            while app.sessions[0].attachments.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
+                app.tick(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
         app.on_paste(&format!("\"{}\"", img.display()));
-        assert_eq!(app.sessions[0].attachments.len(), 1);
         assert!(app.sessions[0].editor.is_empty(), "la ruta no se escribe como texto");
+        wait_attached(&mut app);
+        assert_eq!(app.sessions[0].attachments.len(), 1, "se lee en otro hilo y llega");
         assert!(screen(&mut app, 140, 30).contains("captura 1.png · 8 B"));
         press(&mut app, KeyCode::Backspace);
         assert!(app.sessions[0].attachments.is_empty(), "Retroceso con la entrada vacía la quita");
         app.on_paste(&img.display().to_string());
+        wait_attached(&mut app);
         press(&mut app, KeyCode::Enter);
         assert!(app.sessions[0].attachments.is_empty(), "se envió");
         let chat = &app.sessions[0].state.chat;

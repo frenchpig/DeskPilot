@@ -416,7 +416,7 @@ pub fn list_previous(claude_home: &Path, cwd: &str, limit: usize) -> Vec<Previou
         .into_iter()
         .take(limit)
         .map(|(session_id, modified, path)| {
-            let summary = summarize_transcript(&path);
+            let summary = cached_summary(&path);
             PreviousSession {
                 session_id,
                 title: summary.title,
@@ -428,9 +428,36 @@ pub fn list_previous(claude_home: &Path, cwd: &str, limit: usize) -> Vec<Previou
 }
 
 /// Resumen extraído de un transcript.
+#[derive(Clone)]
 struct TranscriptSummary {
     title: String,
     messages: usize,
+}
+
+/// Resúmenes ya calculados por (ruta, fecha de modificación, tamaño): abrir el selector otra vez no relee los transcripts que no cambiaron.
+type SummaryCache = Vec<(PathBuf, std::time::SystemTime, u64, TranscriptSummary)>;
+static SUMMARIES: std::sync::Mutex<SummaryCache> = std::sync::Mutex::new(Vec::new());
+/// Resúmenes que se recuerdan como mucho.
+const SUMMARY_CACHE_MAX: usize = 256;
+
+/// `summarize_transcript` con memoria: solo relee si el archivo cambió.
+fn cached_summary(path: &Path) -> TranscriptSummary {
+    let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+    let Some((modified, len)) = stamp else { return summarize_transcript(path) };
+    if let Ok(cache) = SUMMARIES.lock()
+        && let Some((.., s)) = cache.iter().find(|(p, m, l, _)| p == path && *m == modified && *l == len)
+    {
+        return s.clone();
+    }
+    let summary = summarize_transcript(path);
+    if let Ok(mut cache) = SUMMARIES.lock() {
+        cache.retain(|(p, ..)| p != path);
+        if cache.len() >= SUMMARY_CACHE_MAX {
+            cache.remove(0);
+        }
+        cache.push((path.to_path_buf(), modified, len, summary.clone()));
+    }
+    summary
 }
 
 /// Campos mínimos de cada línea del transcript.

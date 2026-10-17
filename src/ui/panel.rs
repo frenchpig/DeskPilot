@@ -116,6 +116,37 @@ pub fn button_line(line_index: usize, buttons: &[(String, Style, Action)]) -> (L
     (Line::from(spans), hits)
 }
 
+/// Botones repartidos en tantas filas como hagan falta para no pasar de `width`.
+///
+/// @param first_line índice de línea (dentro de la caja) de la primera fila.
+/// @param buttons (etiqueta, estilo, acción) en orden.
+/// @param width ancho interior disponible.
+/// @returns las filas y las zonas clicables de todos los botones.
+pub fn button_rows(first_line: usize, buttons: &[(String, Style, Action)], width: usize) -> (Vec<Line<'static>>, Vec<ButtonHit>) {
+    let mut groups: Vec<Vec<(String, Style, Action)>> = vec![Vec::new()];
+    let mut used = 0;
+    for b in buttons {
+        let w = format!("[ {} ]", b.0).width();
+        let current = groups.last_mut().expect("siempre hay un grupo");
+        let extra = if current.is_empty() { w } else { w + 2 };
+        if !current.is_empty() && used + extra > width {
+            groups.push(vec![b.clone()]);
+            used = w;
+        } else {
+            current.push(b.clone());
+            used += extra;
+        }
+    }
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    for group in groups.iter().filter(|g| !g.is_empty()) {
+        let (line, h) = button_line(first_line + lines.len(), group);
+        lines.push(line);
+        hits.extend(h);
+    }
+    (lines, hits)
+}
+
 /// Caja con marco redondeado dibujada con caracteres, para anidar dentro de otra caja.
 ///
 /// @param title texto del título (ya con icono).

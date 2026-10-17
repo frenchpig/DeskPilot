@@ -1,8 +1,11 @@
 //! Autocompletado de la entrada: `/comando` al principio del mensaje y `@archivo` en cualquier parte.
 
 use std::collections::BTreeSet;
-use std::path::Path;
-use std::process::Command;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::event::SlashCommand;
 use crate::fuzzy;
@@ -66,7 +69,7 @@ impl Popup {
 /// @param root carpeta del proyecto.
 /// @param limit máximo de archivos.
 pub fn file_index(root: &Path, limit: usize) -> Vec<String> {
-    let files = git_files(root).unwrap_or_else(|| walk(root, limit));
+    let files = git_files(root, limit).unwrap_or_else(|| walk(root, limit));
     let mut all: BTreeSet<String> = BTreeSet::new();
     for file in files.into_iter().take(limit) {
         let mut dir = Path::new(&file).parent();
@@ -81,12 +84,55 @@ pub fn file_index(root: &Path, limit: usize) -> Vec<String> {
     out
 }
 
-fn git_files(root: &Path) -> Option<Vec<String>> {
+/// Archivos de un repositorio según git; deja de leer (y corta git) al llegar a `limit`.
+fn git_files(root: &Path, limit: usize) -> Option<Vec<String>> {
     if !root.join(".git").exists() {
         return None;
     }
-    let out = Command::new("git").arg("-C").arg(root).args(["ls-files", "--cached", "--others", "--exclude-standard"]).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().map(String::from).collect())
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let files: Vec<String> = BufReader::new(stdout).lines().map_while(Result::ok).take(limit).collect();
+    let full = files.len() >= limit;
+    if full {
+        let _ = child.kill();
+    }
+    let ok = child.wait().ok()?.success();
+    (ok || full).then_some(files)
+}
+
+/// Cuánto vale un índice ya hecho antes de volver a leer el proyecto.
+const INDEX_TTL: Duration = Duration::from_secs(120);
+
+type SharedIndex = Arc<Vec<String>>;
+
+static INDEXES: Mutex<Vec<(PathBuf, Instant, SharedIndex)>> = Mutex::new(Vec::new());
+
+/// Índice de archivos del proyecto compartido entre pestañas: si otra lo leyó hace poco, se reutiliza.
+///
+/// Bloquea la primera vez (llamarlo fuera del hilo de la interfaz).
+///
+/// @param root carpeta del proyecto.
+/// @returns el índice, compartido.
+pub fn shared_index(root: &Path) -> SharedIndex {
+    let fresh = |at: &Instant| at.elapsed() < INDEX_TTL;
+    if let Ok(cache) = INDEXES.lock()
+        && let Some((_, _, index)) = cache.iter().find(|(p, at, _)| p == root && fresh(at))
+    {
+        return Arc::clone(index);
+    }
+    let index = Arc::new(file_index(root, MAX_FILES));
+    if let Ok(mut cache) = INDEXES.lock() {
+        cache.retain(|(p, at, _)| p != root && fresh(at));
+        cache.push((root.to_path_buf(), Instant::now(), Arc::clone(&index)));
+    }
+    index
 }
 
 fn walk(root: &Path, limit: usize) -> Vec<String> {
@@ -197,5 +243,31 @@ mod tests {
         let index = file_index(&root, 100);
         assert_eq!(index, ["README.md", "src/", "src/ui/", "src/ui/mod.rs"]);
         assert_eq!(file_index(&root, 1).len(), 1, "respeta el límite");
+    }
+
+    #[test]
+    fn el_indice_se_comparte_entre_pestanas_del_mismo_proyecto() {
+        let root = std::env::temp_dir().join(format!("atc-indice-compartido-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("dir");
+        std::fs::write(root.join("a.txt"), "x").expect("archivo");
+        let first = shared_index(&root);
+        let second = shared_index(&root);
+        assert!(Arc::ptr_eq(&first, &second), "la segunda pestaña no vuelve a leer el disco");
+        assert_eq!(first.as_slice(), ["a.txt"]);
+    }
+
+    #[test]
+    fn git_se_corta_al_llegar_al_limite() {
+        let root = std::env::temp_dir().join(format!("atc-git-limite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("dir");
+        if !Command::new("git").arg("-C").arg(&root).args(["init", "-q"]).status().is_ok_and(|s| s.success()) {
+            return;
+        }
+        for i in 0..30 {
+            std::fs::write(root.join(format!("f{i}.txt")), "x").expect("archivo");
+        }
+        assert_eq!(git_files(&root, 10).map(|f| f.len()), Some(10));
+        assert_eq!(git_files(&root, 100).map(|f| f.len()), Some(30));
     }
 }

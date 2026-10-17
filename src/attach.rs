@@ -1,5 +1,8 @@
-//! Imágenes adjuntas: desde el portapapeles (Windows vía PowerShell, Wayland o X11) o desde rutas pegadas/arrastradas.
+//! Adjuntos: imágenes y PDF desde el portapapeles (Windows vía PowerShell, Wayland o X11) o desde rutas pegadas/arrastradas.
+//!
+//! Una imagen que pasa del límite de la API o es muy grande se reduce y se recomprime en JPEG en vez de rechazarse.
 
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,7 +12,20 @@ use crate::clipboard::which;
 
 /// Límite de la API de Anthropic por imagen (5 MB en base64 ≈ 3,75 MB de bytes).
 pub const MAX_IMAGE_BYTES: usize = 3_750_000;
-const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+/// Límite de un PDF adjunto (la petición entera no puede pasar de 32 MB en base64).
+pub const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
+/// Archivos más grandes que esto no se intentan leer.
+const MAX_SOURCE_BYTES: u64 = 60 * 1024 * 1024;
+/// Lado más largo con que se envía una imagen reducida (la API no usa más resolución que esta).
+pub const MAX_SIDE: u32 = 1568;
+/// Una imagen dentro del límite de bytes se reduce igual si su lado más largo pasa de esto.
+const RESIZE_ABOVE: u32 = MAX_SIDE * 2;
+/// Lado máximo y memoria máxima al decodificar una imagen para reducirla.
+const MAX_DECODE_SIDE: u32 = 16_384;
+const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
+/// Calidades JPEG que se prueban, de mejor a peor, hasta entrar en el límite.
+const JPEG_QUALITIES: [u8; 3] = [85, 70, 55];
+const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "pdf"];
 
 /// Script de PowerShell que vuelca el portapapeles de Windows: `IMG <ruta>` (imagen guardada como PNG en %TEMP%),
 /// `FILE <ruta>` por cada archivo copiado en el Explorador, o `NONE`.
@@ -25,7 +41,7 @@ if ($c::ContainsImage()) {
   $c::GetFileDropList() | ForEach-Object { 'FILE ' + $_ }
 } else { 'NONE' }"#;
 
-/// Una imagen lista para enviar.
+/// Un adjunto listo para enviar: una imagen o un PDF.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attachment {
     /// Nombre visible (archivo o «portapapeles-N.png»).
@@ -33,45 +49,110 @@ pub struct Attachment {
     pub media_type: &'static str,
     /// Contenido en base64.
     pub data: String,
-    /// Tamaño original en bytes.
+    /// Tamaño en bytes de lo que se envía.
     pub bytes: usize,
+    /// Dimensiones si es una imagen legible, y si se redujo para enviarla.
+    pub size: Option<(u32, u32)>,
+    pub resized: bool,
 }
 
+const PDF: &str = "application/pdf";
+
 impl Attachment {
-    /// Arma el adjunto validando formato (por los primeros bytes) y tamaño.
+    /// Arma el adjunto validando formato (por los primeros bytes); una imagen grande se reduce en vez de rechazarse.
     ///
     /// @param name nombre visible.
     /// @param raw contenido del archivo.
-    /// @returns el adjunto, o el motivo legible si no es una imagen admitida o pasa del límite.
+    /// @returns el adjunto, o el motivo legible si no es una imagen o PDF admitido, o no entra ni reducido.
     pub fn from_bytes(name: &str, raw: &[u8]) -> Result<Attachment, String> {
-        let media_type = media_type(raw).ok_or_else(|| format!("{name}: no es PNG, JPEG, GIF ni WebP"))?;
-        if raw.len() > MAX_IMAGE_BYTES {
-            return Err(format!("{name}: pesa {} y el máximo es {} (recórtala o guárdala como JPEG)", human_size(raw.len()), human_size(MAX_IMAGE_BYTES)));
+        let media_type = media_type(raw).ok_or_else(|| format!("{name}: no es una imagen (PNG, JPEG, GIF, WebP) ni un PDF"))?;
+        if media_type == PDF {
+            if raw.len() > MAX_PDF_BYTES {
+                return Err(format!("{name}: pesa {} y el máximo para un PDF es {}", human_size(raw.len()), human_size(MAX_PDF_BYTES)));
+            }
+            return Ok(Attachment::encode(name, PDF, raw, None, false));
         }
-        Ok(Attachment { name: name.to_string(), media_type, data: base64::engine::general_purpose::STANDARD.encode(raw), bytes: raw.len() })
+        let dims = dimensions(raw);
+        let too_big = raw.len() > MAX_IMAGE_BYTES || dims.is_some_and(|(w, h)| w.max(h) > RESIZE_ABOVE);
+        if !too_big {
+            return Ok(Attachment::encode(name, media_type, raw, dims, false));
+        }
+        let (jpeg, size) = shrink(raw).map_err(|e| format!("{name}: pesa {} y no se pudo reducir ({e})", human_size(raw.len())))?;
+        Ok(Attachment::encode(&jpeg_name(name), "image/jpeg", &jpeg, Some(size), true))
     }
 
-    /// Lee y valida una imagen del disco.
+    fn encode(name: &str, media_type: &'static str, raw: &[u8], size: Option<(u32, u32)>, resized: bool) -> Attachment {
+        Attachment { name: name.to_string(), media_type, data: base64::engine::general_purpose::STANDARD.encode(raw), bytes: raw.len(), size, resized }
+    }
+
+    /// Lee y valida un adjunto del disco.
     pub fn from_path(path: &Path) -> Result<Attachment, String> {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
-        // Mira el tamaño antes de leer: un archivo enorme no se carga entero.
-        let len = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?.len() as usize;
-        if len > MAX_IMAGE_BYTES {
-            return Err(format!("{name}: pesa {} y el máximo es {} (recórtala o guárdala como JPEG)", human_size(len), human_size(MAX_IMAGE_BYTES)));
+        // Mira el tamaño antes de leer: un archivo desmesurado no se carga entero.
+        let len = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?.len();
+        if len > MAX_SOURCE_BYTES {
+            return Err(format!("{name}: pesa {} y no se adjuntan archivos de más de {}", human_size(len as usize), human_size(MAX_SOURCE_BYTES as usize)));
         }
         let raw = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
         Attachment::from_bytes(&name, &raw)
     }
 
-    /// Bloque `image` del mensaje de usuario.
-    pub fn content_block(&self) -> serde_json::Value {
-        serde_json::json!({ "type": "image", "source": { "type": "base64", "media_type": self.media_type, "data": self.data } })
+    pub fn is_pdf(&self) -> bool {
+        self.media_type == PDF
     }
 
-    /// Etiqueta corta: `captura.png · 230 KB`.
-    pub fn label(&self) -> String {
-        format!("{} · {}", self.name, human_size(self.bytes))
+    /// Bloque del mensaje de usuario: `image` o `document` (PDF).
+    pub fn content_block(&self) -> serde_json::Value {
+        let kind = if self.is_pdf() { "document" } else { "image" };
+        serde_json::json!({ "type": kind, "source": { "type": "base64", "media_type": self.media_type, "data": self.data } })
     }
+
+    /// Etiqueta corta: `captura.png · 1920×1080 · 230 KB`, con `reducida` si se achicó.
+    pub fn label(&self) -> String {
+        let dims = self.size.map(|(w, h)| format!(" · {w}×{h}")).unwrap_or_default();
+        let resized = if self.resized { " · reducida" } else { "" };
+        format!("{}{dims} · {}{resized}", self.name, human_size(self.bytes))
+    }
+}
+
+/// Dimensiones de una imagen leyendo solo su cabecera.
+fn dimensions(raw: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(Cursor::new(raw)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// Reduce la imagen a `MAX_SIDE` de lado y la recomprime en JPEG, bajando la calidad hasta entrar en `MAX_IMAGE_BYTES`.
+///
+/// @returns los bytes JPEG y las dimensiones finales.
+/// @throws el motivo si no se puede decodificar o ni la peor calidad entra.
+fn shrink(raw: &[u8]) -> Result<(Vec<u8>, (u32, u32)), String> {
+    let img = decode(raw)?;
+    let img = if img.width().max(img.height()) > MAX_SIDE { img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle) } else { img };
+    let rgb = img.to_rgb8();
+    for quality in JPEG_QUALITIES {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&rgb).map_err(|e| e.to_string())?;
+        if out.len() <= MAX_IMAGE_BYTES {
+            return Ok((out, (rgb.width(), rgb.height())));
+        }
+    }
+    Err("sigue pasando del límite".into())
+}
+
+/// Decodifica con límites de tamaño y memoria: una «bomba» (archivo chico con dimensiones enormes) se rechaza en vez de agotar la RAM.
+fn decode(raw: &[u8]) -> Result<image::DynamicImage, String> {
+    let mut reader = image::ImageReader::new(Cursor::new(raw)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    reader.decode().map_err(|e| e.to_string())
+}
+
+/// Nombre con extensión `.jpg` para una imagen recomprimida.
+fn jpeg_name(name: &str) -> String {
+    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| name.to_string());
+    format!("{stem}.jpg")
 }
 
 /// Tipo MIME según la firma del archivo.
@@ -81,6 +162,7 @@ fn media_type(raw: &[u8]) -> Option<&'static str> {
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
         [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'%', b'P', b'D', b'F', b'-', ..] => Some(PDF),
         _ => None,
     }
 }
@@ -166,16 +248,41 @@ pub fn capture_clipboard(index: usize) -> Result<Vec<Attachment>, String> {
     if which("powershell.exe") {
         return windows_clipboard(index);
     }
-    for (bin, args) in [("wl-paste", &["--no-newline", "--type", "image/png"][..]), ("xclip", &["-selection", "clipboard", "-t", "image/png", "-o"][..])] {
-        if which(bin) {
-            let out = Command::new(bin).args(args).output().map_err(|e| format!("{bin}: {e}"))?;
-            if !out.status.success() || out.stdout.is_empty() {
-                return Err("el portapapeles no tiene una imagen".into());
-            }
-            return Ok(vec![Attachment::from_bytes(&format!("portapapeles-{index}.png"), &out.stdout)?]);
-        }
+    if which("wl-paste") {
+        return unix_clipboard(index, "wl-paste", &["--list-types"], |t| vec!["--no-newline".into(), "--type".into(), t.into()]);
+    }
+    if which("xclip") {
+        let base = ["-selection", "clipboard", "-o", "-t"];
+        return unix_clipboard(index, "xclip", &["-selection", "clipboard", "-o", "-t", "TARGETS"], |t| base.iter().map(|s| s.to_string()).chain([t.to_string()]).collect());
     }
     Err("no hay herramienta de portapapeles (powershell.exe, wl-paste o xclip)".into())
+}
+
+/// Tipos de imagen del portapapeles en orden de preferencia (sin pérdida primero).
+const CLIPBOARD_TYPES: [&str; 5] = ["image/png", "image/webp", "image/jpeg", "image/gif", "image/bmp"];
+
+/// Lee la imagen del portapapeles de Wayland o X11 eligiendo el mejor tipo que ofrezca.
+///
+/// @param list_args argumentos que listan los tipos disponibles.
+/// @param read_args argumentos que leen un tipo concreto.
+fn unix_clipboard(index: usize, bin: &str, list_args: &[&str], read_args: impl Fn(&str) -> Vec<String>) -> Result<Vec<Attachment>, String> {
+    let listed = Command::new(bin).args(list_args).output().map_err(|e| format!("{bin}: {e}"))?;
+    let types = String::from_utf8_lossy(&listed.stdout).to_string();
+    let wanted = CLIPBOARD_TYPES.iter().find(|t| types.lines().any(|l| l.trim() == **t)).ok_or("el portapapeles no tiene una imagen")?;
+    let out = Command::new(bin).args(read_args(wanted)).output().map_err(|e| format!("{bin}: {e}"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err("el portapapeles no tiene una imagen".into());
+    }
+    let raw = if *wanted == "image/bmp" { to_png(&out.stdout)? } else { out.stdout };
+    Ok(vec![Attachment::from_bytes(&format!("portapapeles-{index}.png"), &raw)?])
+}
+
+/// Convierte a PNG una imagen en un formato que la API no acepta (p. ej. BMP).
+fn to_png(raw: &[u8]) -> Result<Vec<u8>, String> {
+    let img = decode(raw).map_err(|e| format!("formato de imagen no admitido: {e}"))?;
+    let mut out = Vec::new();
+    img.write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 fn windows_clipboard(index: usize) -> Result<Vec<Attachment>, String> {
@@ -185,19 +292,25 @@ fn windows_clipboard(index: usize) -> Result<Vec<Attachment>, String> {
         .map_err(|e| format!("powershell.exe: {e}"))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut found = Vec::new();
+    let mut skipped = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(path) = line.strip_prefix("IMG ").and_then(windows_to_wsl) {
             let raw = std::fs::read(&path).map_err(|e| format!("no se pudo leer la captura: {e}"));
             let _ = std::fs::remove_file(&path);
             found.push(Attachment::from_bytes(&format!("portapapeles-{index}.png"), &raw?)?);
-        } else if let Some(path) = line.strip_prefix("FILE ").and_then(windows_to_wsl).filter(|p| has_image_extension(p)) {
-            found.push(Attachment::from_path(&path)?);
+        } else if let Some(path) = line.strip_prefix("FILE ").and_then(windows_to_wsl) {
+            if has_image_extension(&path) {
+                found.push(Attachment::from_path(&path)?);
+            } else {
+                skipped.push(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            }
         }
     }
-    if found.is_empty() {
-        return Err("el portapapeles no tiene una imagen (copia una captura o un archivo de imagen)".into());
+    match (found.is_empty(), skipped.is_empty()) {
+        (true, true) => Err("el portapapeles no tiene una imagen (copia una captura, una imagen o un PDF)".into()),
+        (true, false) => Err(format!("solo se adjuntan imágenes y PDF; se omitió: {}", skipped.join(", "))),
+        _ => Ok(found),
     }
-    Ok(found)
 }
 
 #[cfg(test)]
@@ -216,7 +329,36 @@ mod tests {
         assert!(Attachment::from_bytes("x.txt", b"hola").is_err());
         let mut big = PNG_1X1.to_vec();
         big.resize(MAX_IMAGE_BYTES + 1, 0);
-        assert!(Attachment::from_bytes("big.png", &big).unwrap_err().contains("máximo"));
+        assert!(Attachment::from_bytes("big.png", &big).unwrap_err().contains("no se pudo reducir"), "una imagen grande y corrupta no se manda");
+    }
+
+    /// PNG real de `w`×`h` con ruido (para que no se comprima a casi nada).
+    fn noisy_png(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([((x * 31) ^ (y * 17)) as u8, (x * y) as u8, (x + y * 7) as u8]));
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).expect("png");
+        out
+    }
+
+    #[test]
+    fn una_imagen_grande_se_reduce_en_vez_de_rechazarse() {
+        let raw = noisy_png(4000, 1200);
+        let a = Attachment::from_bytes("enorme.png", &raw).expect("se reduce");
+        assert!(a.resized && a.media_type == "image/jpeg" && a.name == "enorme.jpg");
+        assert_eq!(a.size, Some((MAX_SIDE, 470)), "conserva la proporción");
+        assert!(a.bytes <= MAX_IMAGE_BYTES);
+        assert!(a.label().contains("1568×470") && a.label().contains("reducida"), "{}", a.label());
+        let small = Attachment::from_bytes("chica.png", &noisy_png(200, 100)).expect("chica");
+        assert!(!small.resized && small.media_type == "image/png" && small.size == Some((200, 100)));
+    }
+
+    #[test]
+    fn un_pdf_va_como_documento() {
+        let a = Attachment::from_bytes("informe.pdf", b"%PDF-1.7\n...").expect("pdf");
+        assert!(a.is_pdf());
+        assert_eq!(a.content_block()["type"], "document");
+        assert_eq!(a.content_block()["source"]["media_type"], "application/pdf");
+        assert!(Attachment::from_bytes("x.docx", b"PK\x03\x04").unwrap_err().contains("ni un PDF"));
     }
 
     #[test]

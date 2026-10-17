@@ -29,9 +29,11 @@ pub fn plan(paths: &Paths, plan: &mut Plan) {
 }
 
 /// Comando que ejecuta impeccable solo si está instalado.
+///
+/// La ruta va entre comillas simples con las comillas simples escapadas (`'\''`): un `HOME` raro no rompe ni inyecta.
 fn impeccable_cmd(bin: &Path, sub: &str) -> String {
-    let bin = bin.display();
-    format!("[ ! -f '{bin}' ] || '{bin}' {sub}")
+    let quoted = format!("'{}'", bin.display().to_string().replace('\'', r"'\''"));
+    format!("[ ! -f {quoted} ] || {quoted} {sub}")
 }
 
 fn codex_wanted(impeccable: &Path) -> Vec<Wanted> {
@@ -108,6 +110,12 @@ mod tests {
     use super::super::testutil::{home, put};
     use super::super::Action;
     use super::*;
+
+    #[test]
+    fn la_ruta_del_hook_se_escapa_para_el_shell() {
+        let cmd = impeccable_cmd(Path::new("/home/o'brien/x"), "hook");
+        assert_eq!(cmd, r"[ ! -f '/home/o'\''brien/x' ] || '/home/o'\''brien/x' hook");
+    }
 
     #[test]
     fn anade_rtk_a_codex_al_final_sin_tocar_lo_ajeno() {

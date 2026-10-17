@@ -5,7 +5,7 @@
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,7 +13,7 @@ use std::thread;
 use serde_json::{Value, json};
 
 use crate::attach::Attachment;
-use crate::backend::{emit, forward_stderr, write_images};
+use crate::backend::{emit, forward_stderr, spawn_piped, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 
@@ -130,6 +130,39 @@ fn mode_args(mode: &str) -> &'static [&'static str] {
     }
 }
 
+/// Modos en los que Cursor no debe escribir: ahí no se aprueban MCP de antemano (podrían escribir por su cuenta).
+fn is_readonly_mode(mode: &str) -> bool {
+    matches!(mode, "ask" | "plan")
+}
+
+/// Argumentos de `cursor-agent` para un turno.
+///
+/// @param cfg modelo, modo, carpeta y argumentos extra.
+/// @param resume conversación a continuar, si hay.
+/// @param image_dir carpeta de las imágenes adjuntas, que se le permite leer.
+/// @returns la línea de argumentos completa (sin el binario).
+pub(crate) fn launch_args(cfg: &HostConfig, resume: Option<&str>, image_dir: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust"].map(String::from).to_vec();
+    if !is_readonly_mode(&cfg.permission_mode) {
+        args.push("--approve-mcps".into());
+    }
+    args.extend(mode_args(&cfg.permission_mode).iter().map(|s| s.to_string()));
+    if let Some(dir) = &cfg.cwd {
+        args.extend(["--workspace".into(), dir.clone()]);
+    }
+    if let Some(dir) = image_dir {
+        args.extend(["--add-dir".into(), dir.to_string()]);
+    }
+    if !cfg.model.is_empty() {
+        args.extend(["--model".into(), cfg.model.clone()]);
+    }
+    if let Some(id) = resume {
+        args.extend(["--resume".into(), id.to_string()]);
+    }
+    args.extend(cfg.extra_args.iter().cloned());
+    args
+}
+
 /// Cursor Agent de una pestaña: lanza un proceso por mensaje.
 pub struct CursorHost {
     cfg: HostConfig,
@@ -187,27 +220,16 @@ impl CursorHost {
         let mut prompt = text.to_string();
         if !paths.is_empty() {
             let list = paths.iter().map(|p| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
-            prompt.push_str(&format!("\n\nImágenes adjuntas (ábrelas con tu herramienta de lectura):\n{list}"));
+            prompt.push_str(&format!("\n\nArchivos adjuntos, imágenes o PDF (ábrelos con tu herramienta de lectura):\n{list}"));
         }
+        let resume = self.session.lock().ok().and_then(|s| s.clone()).filter(|s| !s.is_empty());
+        let image_dir = paths.first().and_then(|p| p.parent()).map(|d| d.to_string_lossy().into_owned());
         let mut command = Command::new(&self.cfg.bin);
-        command.args(["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust", "--approve-mcps"]).args(mode_args(&self.cfg.permission_mode));
+        command.args(launch_args(&self.cfg, resume.as_deref(), image_dir.as_deref()));
         if let Some(dir) = &self.cfg.cwd {
-            command.args(["--workspace", dir]).current_dir(dir);
+            command.current_dir(dir);
         }
-        if let Some(dir) = paths.first().and_then(|p| p.parent()) {
-            command.arg("--add-dir").arg(dir);
-        }
-        if !self.cfg.model.is_empty() {
-            command.args(["--model", &self.cfg.model]);
-        }
-        if let Some(id) = self.session.lock().ok().and_then(|s| s.clone()).filter(|s| !s.is_empty()) {
-            command.args(["--resume", &id]);
-        }
-        command.args(&self.cfg.extra_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn()?;
-        let mut stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
-        let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+        let (child, mut stdin, stdout, stderr) = spawn_piped(&mut command)?;
         stdin.write_all(prompt.as_bytes())?;
         drop(stdin);
         forward_stderr(stderr, self.tx.clone());

@@ -7,6 +7,8 @@ mod codex;
 mod cursor;
 mod complete;
 mod config;
+mod diff;
+mod export;
 mod event;
 mod fuzzy;
 mod history;
@@ -21,8 +23,10 @@ mod plans;
 mod robots;
 mod session;
 mod settings;
+mod startup;
 mod store;
 mod sync;
+mod task;
 mod ui;
 mod usage;
 mod workflows;
@@ -86,6 +90,10 @@ fn run(app: &mut App) -> Result<(), String> {
             let mut out = std::io::stdout();
             let _ = out.write_all(clipboard::osc52(&text).as_bytes()).and_then(|()| out.flush());
         }
+        if let Some(seq) = app.alert.take() {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(seq.as_bytes()).and_then(|()| out.flush());
+        }
         if dirty {
             if let Err(e) = terminal.draw(|f| app.draw(f)) {
                 break Err(e.to_string());
@@ -95,7 +103,11 @@ fn run(app: &mut App) -> Result<(), String> {
         if app.quit {
             break Ok(());
         }
-        let wait = if app.any_busy() && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
+        // La pantalla de verificación anima su indicador y se cierra sola: necesita cuadros aunque nada trabaje.
+        if app.startup_visible() {
+            dirty = true;
+        }
+        let wait = if (app.any_busy() || app.startup_visible()) && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
         match term::poll(wait) {
             Ok(true) => match term::read() {
                 Ok(TermEvent::Key(key)) => dirty |= app.on_key(key),
@@ -155,6 +167,8 @@ fn main() -> ExitCode {
     };
     let mut app = App::new(cfg, theme, keys, store::state_dir());
     app.start_sync();
+    // Los adjuntos de sesiones anteriores ya se leyeron: se borran en segundo plano.
+    std::thread::spawn(backend::clean_attachments);
     if args.no_restore {
         app.modal = Some(app::Modal::start());
     } else {

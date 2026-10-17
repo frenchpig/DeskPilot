@@ -27,6 +27,8 @@ const ELLIPSIS: char = '…';
 const MAX_ORDERED_DIGITS: usize = 3;
 /// Espacios que sustituyen a cada tabulador.
 const TAB_SPACES: &str = "    ";
+/// Barra lateral de los bloques de código y de su etiqueta de lenguaje.
+const CODE_GUTTER: &str = "▎ ";
 
 /// Estilos usados al renderizar Markdown.
 #[derive(Debug, Clone)]
@@ -47,6 +49,13 @@ pub struct MdTheme {
     pub bullet: Style,
     /// Elementos secundarios (reglas, URLs, separadores de tabla).
     pub dim: Style,
+    /// Resaltado de los bloques de código: palabras clave, cadenas, comentarios y números.
+    pub code_kw: Style,
+    pub code_str: Style,
+    pub code_comment: Style,
+    pub code_num: Style,
+    /// Fondo de los bloques de código.
+    pub code_bg: Color,
 }
 
 impl MdTheme {
@@ -68,8 +77,87 @@ impl MdTheme {
             quote: Style::default().fg(dim).add_modifier(Modifier::ITALIC),
             bullet: Style::default().fg(accent),
             dim: Style::default().fg(dim),
+            code_kw: Style::default().fg(accent).add_modifier(Modifier::BOLD),
+            code_str: Style::default().fg(warn),
+            code_comment: Style::default().fg(dim).add_modifier(Modifier::ITALIC),
+            code_num: Style::default().fg(warn),
+            code_bg: Color::Reset,
         }
     }
+}
+
+/// Palabras clave comunes a los lenguajes que más aparecen en el chat (Rust, TS/JS, Python, Go, shell, SQL).
+const KEYWORDS: [&str; 64] = [
+    "fn", "let", "mut", "const", "static", "if", "else", "for", "while", "loop", "return", "match", "struct", "enum", "impl", "trait", "pub", "use", "mod", "crate", "self", "Self", "super", "async",
+    "await", "move", "where", "type", "def", "class", "import", "from", "as", "function", "var", "export", "default", "new", "this", "true", "false", "null", "None", "True", "False", "nil", "func",
+    "package", "interface", "in", "of", "do", "done", "then", "fi", "elif", "case", "esac", "select", "insert", "update", "delete", "lambda", "try",
+];
+
+/// Prefijo de comentario de línea según el lenguaje del bloque.
+fn comment_prefix(lang: &str) -> &'static str {
+    match lang {
+        "python" | "py" | "sh" | "bash" | "zsh" | "shell" | "toml" | "yaml" | "yml" | "ruby" | "rb" | "dockerfile" | "make" => "#",
+        "sql" | "lua" | "haskell" => "--",
+        _ => "//",
+    }
+}
+
+/// Resalta una línea de código con un tokenizador mínimo: comentarios, cadenas, números y palabras clave.
+///
+/// @param line línea ya sin tabuladores.
+/// @param lang etiqueta del bloque (puede ir vacía).
+/// @param theme estilos.
+/// @returns spans de la línea (sin fondo).
+fn highlight(line: &str, lang: &str, theme: &MdTheme) -> Vec<Span<'static>> {
+    let comment = comment_prefix(lang);
+    let chars: Vec<char> = line.chars().collect();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut plain = String::new();
+    let flush = |plain: &mut String, spans: &mut Vec<Span<'static>>| {
+        if !plain.is_empty() {
+            spans.push(Span::styled(std::mem::take(plain), theme.code_block));
+        }
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if chars[i..].iter().copied().take(comment.len()).eq(comment.chars()) {
+            flush(&mut plain, &mut spans);
+            spans.push(Span::styled(chars[i..].iter().collect::<String>(), theme.code_comment));
+            break;
+        }
+        if matches!(c, '"' | '\'' | '`') {
+            flush(&mut plain, &mut spans);
+            let end = chars[i + 1..].iter().position(|x| *x == c).map_or(chars.len(), |p| i + 2 + p);
+            spans.push(Span::styled(chars[i..end].iter().collect::<String>(), theme.code_str));
+            i = end;
+            continue;
+        }
+        if c.is_alphanumeric() || c == '_' {
+            let end = chars[i..].iter().position(|x| !(x.is_alphanumeric() || *x == '_')).map_or(chars.len(), |p| i + p);
+            let word: String = chars[i..end].iter().collect();
+            let style = if word.chars().next().is_some_and(|d| d.is_ascii_digit()) {
+                Some(theme.code_num)
+            } else if KEYWORDS.contains(&word.as_str()) {
+                Some(theme.code_kw)
+            } else {
+                None
+            };
+            match style {
+                Some(s) => {
+                    flush(&mut plain, &mut spans);
+                    spans.push(Span::styled(word, s));
+                }
+                None => plain.push_str(&word),
+            }
+            i = end;
+            continue;
+        }
+        plain.push(c);
+        i += 1;
+    }
+    flush(&mut plain, &mut spans);
+    spans
 }
 
 /// Carácter con el estilo de su span de origen.
@@ -104,21 +192,26 @@ pub fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Line<'static>> {
 pub fn render(text: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
     let width = width.max(MIN_WIDTH);
     let mut doc = Doc::default();
-    let mut in_code = false;
+    // `Some(lenguaje)` dentro de un bloque de código.
+    let mut code: Option<String> = None;
     let mut list_stack: Vec<usize> = Vec::new();
 
     for raw in text.lines() {
         let line = raw.replace('\t', TAB_SPACES);
-        if in_code {
+        if let Some(lang) = &code {
             if is_fence(&line) {
-                in_code = false;
+                code = None;
             } else {
-                doc.push(vec![code_line(&line, width, theme)]);
+                doc.push(vec![code_line(&line, lang, width, theme)]);
             }
             continue;
         }
         if is_fence(&line) {
-            in_code = true;
+            let lang = line.trim_start().trim_start_matches('`').trim().to_lowercase();
+            if !lang.is_empty() {
+                doc.push(vec![Line::from(vec![Span::styled(CODE_GUTTER, theme.dim), Span::styled(lang.clone(), theme.dim.add_modifier(Modifier::ITALIC))])]);
+            }
+            code = Some(lang);
             list_stack.clear();
             continue;
         }
@@ -412,9 +505,19 @@ fn table_lines(line: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> 
     wrap_exact(&spans, width)
 }
 
-/// Renderiza una línea de bloque de código recortada al ancho con `…`.
-fn code_line(line: &str, width: usize, theme: &MdTheme) -> Line<'static> {
-    Line::from(Span::styled(truncate_to_width(line, width), theme.code_block))
+/// Renderiza una línea de bloque de código: barra lateral, resaltado y fondo, recortada al ancho con `…`.
+fn code_line(line: &str, lang: &str, width: usize, theme: &MdTheme) -> Line<'static> {
+    let room = width.saturating_sub(CODE_GUTTER.width());
+    let clipped = truncate_to_width(line, room);
+    let mut spans = vec![Span::styled(CODE_GUTTER, theme.dim)];
+    spans.extend(highlight(&clipped, lang, theme));
+    // Sin color de fondo (p. ej. NO_COLOR) no se rellena: el bloque se distingue por la barra.
+    if theme.code_bg == Color::Reset {
+        return Line::from(spans);
+    }
+    let used: usize = spans.iter().map(|s| s.content.width()).sum();
+    spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
+    Line::from(spans.into_iter().map(|s| s.patch_style(Style::default().bg(theme.code_bg))).collect::<Vec<_>>())
 }
 
 /// Recorta `text` a `width` celdas añadiendo `…` si hubo recorte.
@@ -886,11 +989,22 @@ mod tests {
         let lines = render(md, 40, &t);
         assert_eq!(
             texts(&lines),
-            vec!["antes", "fn main() {", "    let x = **1**;", "}", "después", "plano"]
+            vec!["antes", "▎ rust", "▎ fn main() {", "▎     let x = **1**;", "▎ }", "después", "▎ plano"]
         );
-        for idx in [1, 2, 3, 5] {
-            assert_eq!(lines[idx].spans[0].style, t.code_block);
-        }
+        assert_eq!(span_with(&lines, "fn").map(|s| s.style), Some(t.code_kw), "palabra clave resaltada");
+        assert_eq!(span_with(&lines, "1").map(|s| s.style), Some(t.code_num), "el Markdown no se interpreta dentro del código");
+        assert_eq!(span_with(&lines, "plano").map(|s| s.style), Some(t.code_block));
+    }
+
+    #[test]
+    fn el_resaltado_reconoce_cadenas_y_comentarios_segun_el_lenguaje() {
+        let t = theme();
+        let lines = render("```python\nx = \"hola # no\"  # nota\n```\n```rust\nlet s = 'a'; // fin\n```", 60, &t);
+        assert_eq!(span_with(&lines, "\"hola # no\"").map(|s| s.style), Some(t.code_str), "el # dentro de una cadena no es comentario");
+        assert_eq!(span_with(&lines, "# nota").map(|s| s.style), Some(t.code_comment));
+        assert_eq!(span_with(&lines, "// fin").map(|s| s.style), Some(t.code_comment));
+        let open = render("```\nprint(\"sin cerrar\n```", 60, &t);
+        assert_eq!(span_with(&open, "\"sin cerrar").map(|s| s.style), Some(t.code_str), "una cadena sin cerrar llega al final");
     }
 
     #[test]
@@ -902,13 +1016,13 @@ mod tests {
         let text = text_of(&lines[0]);
         assert_eq!(text.width(), 20);
         assert!(text.ends_with('…'));
-        assert_eq!(text, format!("{}…", "x".repeat(19)));
+        assert_eq!(text, format!("▎ {}…", "x".repeat(17)));
     }
 
     #[test]
     fn bloque_de_codigo_ancho_exacto_no_se_recorta() {
-        let md = format!("```\n{}\n```", "y".repeat(20));
-        assert_eq!(texts(&render(&md, 20, &theme())), vec!["y".repeat(20)]);
+        let md = format!("```\n{}\n```", "y".repeat(18));
+        assert_eq!(texts(&render(&md, 20, &theme())), vec![format!("▎ {}", "y".repeat(18))], "18 + la barra = 20");
     }
 
     #[test]
@@ -922,13 +1036,22 @@ mod tests {
     #[test]
     fn bloque_de_codigo_sin_cerrar_llega_al_final() {
         let lines = render("```\na\n\nb", 40, &theme());
-        assert_eq!(texts(&lines), vec!["a", "", "b"]);
+        assert_eq!(texts(&lines), vec!["▎ a", "▎ ", "▎ b"]);
     }
 
     #[test]
     fn bloque_de_codigo_conserva_lineas_vacias_consecutivas() {
         let lines = render("```\na\n\n\nb\n```", 40, &theme());
-        assert_eq!(texts(&lines), vec!["a", "", "", "b"]);
+        assert_eq!(texts(&lines), vec!["▎ a", "▎ ", "▎ ", "▎ b"]);
+    }
+
+    #[test]
+    fn con_fondo_el_bloque_ocupa_todo_el_ancho() {
+        let mut t = theme();
+        t.code_bg = Color::Rgb(0, 20, 10);
+        let lines = render("```\nab\n```", 12, &t);
+        assert_eq!(text_of(&lines[0]).width(), 12);
+        assert!(lines[0].spans.iter().all(|s| s.style.bg == Some(Color::Rgb(0, 20, 10))));
     }
 
     #[test]

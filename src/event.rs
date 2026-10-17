@@ -65,6 +65,10 @@ pub enum Event {
     /// Pregunta del modelo con la herramienta AskUserQuestion.
     Ask { request_id: String, input: Value },
     TurnResult { cost_usd: f64, is_error: bool, stop_reason: String, duration_ms: u64, context_window: u64, usage: Usage },
+    /// Motivo legible de un turno fallido (API caída, sin créditos, prompt demasiado largo…); llega justo antes de su `TurnResult`.
+    TurnError(String),
+    /// Claude retiró una petición de permiso o pregunta que seguía sin responder.
+    ControlCancel { request_id: String },
     /// Mensaje de usuario que Claude reemite (`--replay-user-messages`): sirve para reconocer notificaciones del sistema.
     UserText { parent: Option<String>, text: String },
     /// Uso de los límites de la cuenta (5 h y semanal).
@@ -184,17 +188,41 @@ fn system(v: &Value) -> Vec<Event> {
     }
 }
 
-/// Resultado final del turno, con costo real y ventana de contexto.
+/// Máximo de caracteres del motivo de error que se muestra.
+const ERROR_MAX_CHARS: usize = 600;
+
+/// Motivo de un `result` con error: el texto del resultado, la lista `errors` o el subtipo, en ese orden.
+///
+/// Una interrupción (`terminal_reason` abortado) no tiene motivo: devuelve vacío. Los diagnósticos internos `[ede_…]` se omiten.
+fn error_message(v: &Value) -> String {
+    if v["terminal_reason"].as_str().is_some_and(|r| r.starts_with("aborted")) {
+        return String::new();
+    }
+    let errors = v["errors"].as_array().map(|e| e.iter().filter_map(Value::as_str).filter(|m| !m.starts_with("[ede_")).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
+    let message = [text(v, "result"), errors, text(v, "subtype")].into_iter().find(|m| !m.trim().is_empty()).unwrap_or_default();
+    message.trim().chars().take(ERROR_MAX_CHARS).collect()
+}
+
+/// Resultado final del turno, con costo real y ventana de contexto (precedido de su motivo si falló).
 fn result(v: &Value) -> Vec<Event> {
     let window = v["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64()).max()).unwrap_or(0);
-    vec![Event::TurnResult {
+    let is_error = v["is_error"].as_bool().unwrap_or(false);
+    let mut events = Vec::with_capacity(2);
+    if is_error {
+        let message = error_message(v);
+        if !message.is_empty() {
+            events.push(Event::TurnError(message));
+        }
+    }
+    events.push(Event::TurnResult {
         cost_usd: v["total_cost_usd"].as_f64().unwrap_or(0.0),
         usage: usage_of(&v["usage"]),
-        is_error: v["is_error"].as_bool().unwrap_or(false),
+        is_error,
         stop_reason: text(v, "stop_reason"),
         duration_ms: num(v, "duration_ms"),
         context_window: window,
-    }]
+    });
+    events
 }
 
 /// Una ventana de `unifiedWindows`, si trae utilización.
@@ -265,6 +293,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("stream_event") => stream(&v),
         Some("result") => result(&v),
         Some("control_request") => control(&v),
+        Some("control_cancel_request") => vec![Event::ControlCancel { request_id: text(&v, "request_id") }],
         Some("conversation_reset") => vec![Event::Reset],
         Some("rate_limit_event") => rate_limit(&v),
         Some("control_response") if v["response"]["subtype"] == "error" => {
@@ -289,6 +318,20 @@ mod tests {
         assert_eq!(limit.five_hour, Some(Window { utilization: 0.29, resets_at: 1_792_189_200 }));
         assert_eq!(limit.seven_day, Some(Window { utilization: 0.73, resets_at: 1_792_299_600 }));
         assert!(parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#).is_empty());
+    }
+
+    #[test]
+    fn un_turno_fallido_trae_su_motivo_y_la_cancelacion_se_reconoce() {
+        let ev = parse_line(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Credit balance is too low","total_cost_usd":0}"#);
+        assert_eq!(ev[0], Event::TurnError("Credit balance is too low".into()));
+        assert!(matches!(ev[1], Event::TurnResult { is_error: true, .. }));
+        let ev = parse_line(r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#);
+        assert_eq!(ev[0], Event::TurnError("error_max_turns".into()), "sin texto, el subtipo");
+        let ok = parse_line(r#"{"type":"result","subtype":"success","is_error":false,"result":"Listo."}"#);
+        assert_eq!(ok.len(), 1, "un turno correcto no trae motivo");
+        let cut = parse_line(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","errors":["[ede_diagnostic] x"]}"#);
+        assert_eq!(cut.len(), 1, "una interrupción no es un error con motivo");
+        assert_eq!(parse_line(r#"{"type":"control_cancel_request","request_id":"r9"}"#), vec![Event::ControlCancel { request_id: "r9".into() }]);
     }
 
     #[test]

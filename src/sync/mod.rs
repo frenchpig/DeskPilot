@@ -18,8 +18,9 @@ use std::sync::mpsc::{self, Receiver};
 use crate::config::{Config, SyncCfg};
 use crate::store;
 
-/// Copias de respaldo que se conservan; las más antiguas se borran.
+/// Copias de respaldo que se conservan siempre; las más antiguas se borran solo si además pasaron `KEEP_BACKUP_DAYS`.
 const KEEP_BACKUPS: usize = 10;
+const KEEP_BACKUP_DAYS: u64 = 30;
 /// Un lock más viejo que esto se considera abandonado.
 const STALE_LOCK_SECS: u64 = 600;
 /// Permisos de un archivo nuevo (reglas, agentes).
@@ -79,6 +80,8 @@ pub enum Action {
 pub struct Plan {
     pub actions: Vec<Action>,
     pub notes: Vec<String>,
+    /// Acciones que pisarían algo que no generó la sincronización: no se aplican sin `--force`.
+    pub foreign: Vec<Action>,
 }
 
 impl Plan {
@@ -93,19 +96,105 @@ impl Plan {
     }
 }
 
+/// Partes de la instalación que se verifican, en orden, con su nombre visible.
+pub const COMPONENTS: [&str; 5] = ["skills", "reglas", "agentes", "hooks", "MCP agent-team"];
+
+/// Plan de una sola parte de la instalación (índice en `COMPONENTS`), ya filtrado por propiedad.
+///
+/// @param index parte a verificar.
+/// @param paths rutas raíz.
+/// @param cfg opciones `[sync]`.
+/// @returns el plan (vacío si esa parte está al día).
+pub fn component_plan(index: usize, paths: &Paths, cfg: &SyncCfg) -> Plan {
+    let mut plan = Plan::default();
+    match index {
+        0 => skills::plan(paths, cfg, &mut plan),
+        1 => rules::plan(paths, &mut plan),
+        2 => agents::plan(paths, cfg, &mut plan),
+        3 => hooks::plan(paths, &mut plan),
+        _ => mcp_reg::plan(paths, &mcp_command(paths, cfg), &mut plan),
+    }
+    guard(&mut plan, paths);
+    plan
+}
+
 /// Calcula todo lo que falta para que Codex y Cursor reflejen `~/.claude`.
 ///
 /// @param paths rutas raíz.
 /// @param cfg opciones `[sync]`.
-/// @returns el plan (vacío si ya está todo al día).
+/// @returns el plan (vacío si ya está todo al día); lo ajeno queda en `foreign`.
 pub fn build_plan(paths: &Paths, cfg: &SyncCfg) -> Plan {
     let mut plan = Plan::default();
-    skills::plan(paths, cfg, &mut plan);
-    rules::plan(paths, &mut plan);
-    agents::plan(paths, cfg, &mut plan);
-    hooks::plan(paths, &mut plan);
-    mcp_reg::plan(paths, &mcp_command(paths, cfg), &mut plan);
+    for i in 0..COMPONENTS.len() {
+        let part = component_plan(i, paths, cfg);
+        plan.actions.extend(part.actions);
+        plan.notes.extend(part.notes);
+        plan.foreign.extend(part.foreign);
+    }
     plan
+}
+
+/// Texto que identifica un archivo generado por la sincronización.
+pub const GENERATED_MARK: &str = "agent-claude sync";
+
+/// Si `path` es algo que la sincronización puede reemplazar sin preguntar.
+///
+/// - Lo que no existe, o un symlink que apunta dentro de `~/.claude` o está roto.
+/// - Un archivo con el marcador de generado (si se escribe a través de un symlink, cuenta su destino).
+/// - Una carpeta de skill duplicada cuyo `SKILL.md` es idéntico al de `~/.claude` (es una copia, no una skill propia).
+/// - Los archivos que se fusionan (`hooks.json`) o que se generan uno por agente de Claude (la fuente manda).
+fn is_ours(path: &Path, paths: &Paths, action: &Action) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else { return true };
+    if meta.file_type().is_symlink() {
+        if matches!(action, Action::Write { .. }) {
+            return fs::canonicalize(path).is_ok_and(|real| is_ours(&real, paths, action));
+        }
+        let target = fs::read_link(path).ok();
+        let broken = fs::metadata(path).is_err();
+        return broken || target.is_some_and(|t| t.starts_with(&paths.claude));
+    }
+    if meta.is_dir() {
+        let name = path.file_name().unwrap_or_default();
+        let original = read(&paths.claude.join("skills").join(name).join("SKILL.md"));
+        return original.is_some() && read(&path.join("SKILL.md")) == original;
+    }
+    match action {
+        Action::Write { contents, .. } if contents.contains(GENERATED_MARK) => read(path).is_some_and(|t| t.contains(GENERATED_MARK)),
+        Action::Write { .. } => true,
+        Action::Remove { .. } => path.extension().is_some_and(|e| e == "mdc") && read(path).is_some_and(|t| t.contains(GENERATED_MARK)),
+        Action::Link { .. } | Action::Run { .. } => false,
+    }
+}
+
+/// Si la ruta real de `path` (resolviendo carpetas intermedias enlazadas y el propio enlace al escribir) cae dentro de `~/.claude`.
+///
+/// Pasa cuando, p. ej., `~/.codex/skills` o `~/.cursor/agents` es un enlace a `~/.claude`: actuar ahí borraría o
+/// reescribiría la fuente.
+fn lands_in_source(path: &Path, paths: &Paths, action: &Action) -> bool {
+    let Ok(source) = paths.claude.canonicalize() else { return false };
+    let parent = path.parent().and_then(|p| p.canonicalize().ok());
+    let resolved = match action {
+        Action::Write { .. } => path.canonicalize().ok().or_else(|| parent.map(|p| p.join(path.file_name().unwrap_or_default()))),
+        _ => parent,
+    };
+    resolved.is_some_and(|r| r.starts_with(&source))
+}
+
+/// Aparta a `plan.foreign` las acciones que pisarían algo ajeno y descarta, con un aviso, las que tocarían `~/.claude`.
+fn guard(plan: &mut Plan, paths: &Paths) {
+    let mut ours = Vec::new();
+    for action in std::mem::take(&mut plan.actions) {
+        let path = match &action {
+            Action::Link { path, .. } | Action::Write { path, .. } | Action::Remove { path } => Some(path.clone()),
+            Action::Run { .. } => None,
+        };
+        match path {
+            Some(p) if lands_in_source(&p, paths, &action) => plan.notes.push(format!("{} apunta dentro de ~/.claude: no se toca", paths.show(&p))),
+            Some(p) if !is_ours(&p, paths, &action) => plan.foreign.push(action),
+            _ => ours.push(action),
+        }
+    }
+    plan.actions = ours;
 }
 
 /// Comando con el que las CLIs lanzan el servidor MCP `agent-team`.
@@ -159,10 +248,12 @@ fn apply_one(action: &Action, paths: &Paths, backup_dir: &Path, report: &mut Rep
             std::os::unix::fs::symlink(target, path).map_err(|e| e.to_string())
         }
         Action::Write { path, contents } => {
-            let mode = file_mode(path).unwrap_or(NEW_FILE_MODE);
-            backup(path, paths, backup_dir, report, false)?;
-            store::write_atomic(path, contents).map_err(|e| e.to_string())?;
-            set_mode(path, mode)
+            // Si es un enlace (p. ej. dotfiles gestionados), se escribe en su destino y el enlace sigue intacto.
+            let real = if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) { fs::canonicalize(path).map_err(|e| e.to_string())? } else { path.clone() };
+            let mode = file_mode(&real).unwrap_or(NEW_FILE_MODE);
+            backup(&real, paths, backup_dir, report, false)?;
+            store::write_atomic(&real, contents).map_err(|e| e.to_string())?;
+            set_mode(&real, mode)
         }
         Action::Remove { path } => backup(path, paths, backup_dir, report, true),
         Action::Run { program, args } => run_program(program, args),
@@ -234,14 +325,29 @@ impl Lock {
     fn acquire(dir: &Path) -> Result<Lock, String> {
         fs::create_dir_all(dir).map_err(|e| format!("crear {}: {e}", dir.display()))?;
         let path = dir.join("sync.lock");
-        let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-        if age.is_some_and(|a| a.as_secs() > STALE_LOCK_SECS) {
+        if Self::is_stale(&path) {
             let _ = fs::remove_file(&path);
         }
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => Ok(Lock(path)),
+            Ok(mut file) => {
+                use std::io::Write;
+                let _ = write!(file, "{}", std::process::id());
+                Ok(Lock(path))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err("otra sincronización está en curso".into()),
             Err(e) => Err(format!("lock {}: {e}", path.display())),
+        }
+    }
+
+    /// Un lock está abandonado si el proceso que lo tomó ya no existe o, sin PID legible, si es muy viejo.
+    fn is_stale(path: &Path) -> bool {
+        let Ok(meta) = fs::metadata(path) else { return false };
+        let pid = fs::read_to_string(path).ok().and_then(|s| s.trim().parse::<u32>().ok());
+        let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > STALE_LOCK_SECS);
+        // Un PID vivo pero con un lock muy viejo es otro proceso que reutilizó el número.
+        match pid {
+            Some(pid) => old || !Path::new(&format!("/proc/{pid}")).exists(),
+            None => old,
         }
     }
 }
@@ -252,13 +358,14 @@ impl Drop for Lock {
     }
 }
 
-/// Borra los respaldos más antiguos dejando `KEEP_BACKUPS`.
+/// Borra los respaldos más antiguos dejando los `KEEP_BACKUPS` más nuevos y todos los de los últimos `KEEP_BACKUP_DAYS` días.
 fn prune_backups(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else { return };
     let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     let excess = dirs.len().saturating_sub(KEEP_BACKUPS);
-    for dir in dirs.into_iter().take(excess) {
+    let recent = |dir: &Path| fs::metadata(dir).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < KEEP_BACKUP_DAYS * 86_400);
+    for dir in dirs.into_iter().take(excess).filter(|d| !recent(d)) {
         let _ = fs::remove_dir_all(dir);
     }
 }
@@ -267,13 +374,18 @@ fn prune_backups(root: &Path) {
 ///
 /// @param cfg opciones `[sync]`.
 /// @param dry_run solo calcula el plan.
+/// @param force aplica también lo que pisaría archivos ajenos (con respaldo).
 /// @returns plan e informe (vacío en `dry_run`).
 /// @throws si faltan `HOME`/estado o hay otra sincronización en curso.
-pub fn run(cfg: &SyncCfg, dry_run: bool) -> Result<(Plan, Paths, Report), String> {
+pub fn run(cfg: &SyncCfg, dry_run: bool, force: bool) -> Result<(Plan, Paths, Report), String> {
     let paths = Paths::from_env().ok_or("sin HOME")?;
     let state = store::state_dir().ok_or("sin directorio de estado")?;
     let _lock = Lock::acquire(&state)?;
-    let plan = build_plan(&paths, cfg);
+    let mut plan = build_plan(&paths, cfg);
+    if force {
+        let foreign = std::mem::take(&mut plan.foreign);
+        plan.actions.extend(foreign);
+    }
     if dry_run || plan.actions.is_empty() {
         return Ok((plan, paths, Report::default()));
     }
@@ -281,6 +393,56 @@ pub fn run(cfg: &SyncCfg, dry_run: bool) -> Result<(Plan, Paths, Report), String
     let report = apply(&plan, &paths, &backups.join(store::now_secs().to_string()));
     prune_backups(&backups);
     Ok((plan, paths, report))
+}
+
+/// Avance de la verificación al arrancar, parte por parte (índices de `COMPONENTS`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Progress {
+    Checking(usize),
+    /// Una parte terminó: cambios aplicados, cosas ajenas omitidas, fallos y avisos.
+    Done { index: usize, applied: usize, foreign: Vec<String>, errors: Vec<String>, notes: Vec<String> },
+    /// La verificación no pudo hacerse (sin HOME, otra en curso…).
+    Failed(String),
+    Finished,
+}
+
+/// Verifica la instalación parte por parte y sincroniza solo lo que difiere, contando el avance por `tx`.
+///
+/// Lo ajeno nunca se toca aquí: se informa para hacerlo a mano con `agent-claude sync --force`.
+///
+/// @param cfg opciones `[sync]`.
+/// @param tx canal del avance; si se cierra, se sigue sin informar.
+pub fn verify(cfg: &SyncCfg, tx: &mpsc::Sender<Progress>) {
+    let send = |p: Progress| {
+        let _ = tx.send(p);
+    };
+    let (Some(paths), Some(state)) = (Paths::from_env(), store::state_dir()) else {
+        return send(Progress::Failed("sin HOME o sin directorio de estado".into()));
+    };
+    let _lock = match Lock::acquire(&state) {
+        Ok(lock) => lock,
+        Err(e) => return send(Progress::Failed(e)),
+    };
+    let backups = state.join("backups");
+    let backup_dir = backups.join(store::now_secs().to_string());
+    for index in 0..COMPONENTS.len() {
+        send(Progress::Checking(index));
+        let plan = component_plan(index, &paths, cfg);
+        let report = if plan.actions.is_empty() { Report::default() } else { apply(&plan, &paths, &backup_dir) };
+        let foreign = plan.foreign.iter().map(|a| plan.describe(a, &paths)).collect();
+        send(Progress::Done { index, applied: report.applied.len(), foreign, errors: report.errors, notes: plan.notes });
+    }
+    prune_backups(&backups);
+    send(Progress::Finished);
+}
+
+/// Lanza `verify` en otro hilo.
+///
+/// @returns el receptor del avance.
+pub fn spawn_verify(cfg: SyncCfg) -> Receiver<Progress> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || verify(&cfg, &tx));
+    rx
 }
 
 /// Resumen de una línea para el aviso de la app.
@@ -304,7 +466,7 @@ fn summary(plan: &Plan, report: &Report) -> String {
 pub fn spawn_background(cfg: SyncCfg) -> Receiver<Option<String>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let text = match run(&cfg, false) {
+        let text = match run(&cfg, false, false) {
             Ok((plan, _, _)) if plan.actions.is_empty() && plan.notes.is_empty() => None,
             Ok((plan, _, report)) => Some(summary(&plan, &report)),
             Err(e) => Some(format!("sync: {e}")),
@@ -320,14 +482,16 @@ pub fn spawn_background(cfg: SyncCfg) -> Receiver<Option<String>> {
 /// @returns 0 si todo se aplicó, 1 si hubo fallos, 2 si los argumentos son inválidos.
 pub fn run_cli(args: &[String]) -> ExitCode {
     let mut dry_run = false;
+    let mut force = false;
     let mut config = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--dry-run" | "-n" => dry_run = true,
+            "--force" => force = true,
             "--config" => config = it.next().map(PathBuf::from),
             other => {
-                eprintln!("sync: opción desconocida: {other}\nUso: agent-team-claude sync [--dry-run] [--config RUTA]");
+                eprintln!("sync: opción desconocida: {other}\nUso: agent-team-claude sync [--dry-run] [--force] [--config RUTA]");
                 return ExitCode::from(2);
             }
         }
@@ -339,7 +503,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(&cfg, dry_run) {
+    match run(&cfg, dry_run, force) {
         Ok((plan, paths, report)) => print_result(&plan, &paths, &report, dry_run),
         Err(e) => {
             eprintln!("sync: {e}");
@@ -369,6 +533,9 @@ fn print_result(plan: &Plan, paths: &Paths, report: &Report, dry_run: bool) -> E
     }
     for note in &plan.notes {
         println!("! {note}");
+    }
+    for action in &plan.foreign {
+        println!("~ ajeno, omitido: {} (--force lo aplica con respaldo)", plan.describe(action, paths));
     }
     if report.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
@@ -409,21 +576,99 @@ mod tests {
         p
     }
 
+    fn without_runs(actions: Vec<Action>) -> Vec<Action> {
+        actions.into_iter().filter(|a| !matches!(a, Action::Run { .. })).collect()
+    }
+
     #[test]
-    fn segunda_pasada_no_cambia_nada() {
+    fn segunda_pasada_no_cambia_nada_y_lo_ajeno_solo_con_force() {
         let p = sample("idem");
         let cfg = SyncCfg { mcp_command: "/bin/true".into(), ..SyncCfg::default() };
         let mut plan = build_plan(&p, &cfg);
         plan.actions.retain(|a| !matches!(a, Action::Run { .. }));
         assert!(!plan.actions.is_empty());
+        assert!(plan.foreign.iter().any(|a| matches!(a, Action::Link { path, .. } if path.ends_with(".agents/skills/commit"))), "una skill propia distinta no se pisa: {:?}", plan.foreign);
         let backup = p.home.join("bk");
         let report = apply(&plan, &p, &backup);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
-        assert!(backup.join(".agents/skills/commit/SKILL.md").exists(), "respaldó la copia vieja");
-        let again: Vec<Action> = build_plan(&p, &cfg).actions.into_iter().filter(|a| !matches!(a, Action::Run { .. })).collect();
-        assert!(again.is_empty(), "{again:?}");
+        assert_eq!(read(&p.agents_skills().join("commit/SKILL.md")).as_deref(), Some("copia vieja"), "sin --force sigue intacta");
+        let again = build_plan(&p, &cfg);
+        assert!(without_runs(again.actions).is_empty());
+        assert_eq!(again.foreign.len(), 1, "lo ajeno se sigue informando");
+        let forced = apply(&Plan { actions: again.foreign, ..Plan::default() }, &p, &backup);
+        assert!(forced.errors.is_empty(), "{:?}", forced.errors);
+        assert!(backup.join(".agents/skills/commit/SKILL.md").exists(), "con --force se respalda antes");
+        assert!(build_plan(&p, &cfg).foreign.is_empty());
         assert!(p.codex().join("skills/.system/x/SKILL.md").exists());
         assert!(p.cursor().join("skills-cursor/y/SKILL.md").exists());
+    }
+
+    #[test]
+    fn verificar_con_todo_al_dia_no_escribe_nada() {
+        let p = sample("al-dia");
+        std::fs::remove_dir_all(p.agents_skills().join("commit")).expect("quitar la copia");
+        let cfg = SyncCfg { mcp_command: "/bin/true".into(), ..SyncCfg::default() };
+        apply(&Plan { actions: without_runs(build_plan(&p, &cfg).actions), ..Plan::default() }, &p, &p.home.join("bk"));
+        let plan = build_plan(&p, &cfg);
+        assert!(without_runs(plan.actions).is_empty() && plan.foreign.is_empty());
+    }
+
+    #[test]
+    fn falta_un_enlace_y_se_crea() {
+        let p = sample("enlace");
+        std::fs::remove_dir_all(p.agents_skills().join("commit")).expect("quitar");
+        let plan = component_plan(0, &p, &SyncCfg::default());
+        assert!(plan.foreign.is_empty());
+        apply(&plan, &p, &p.home.join("bk"));
+        assert_eq!(std::fs::read_link(p.agents_skills().join("commit")).ok(), Some(p.claude.join("skills/commit")));
+    }
+
+    #[test]
+    fn si_una_carpeta_destino_es_un_enlace_a_claude_no_se_toca_la_fuente() {
+        let p = sample("enlace-a-fuente");
+        std::fs::remove_dir_all(p.codex().join("skills")).expect("quitar skills de Codex");
+        std::os::unix::fs::symlink(p.claude.join("skills"), p.codex().join("skills")).expect("enlace");
+        std::fs::create_dir_all(p.cursor()).expect("cursor");
+        std::os::unix::fs::symlink(p.claude.join("agents"), p.cursor().join("agents")).expect("enlace");
+        let plan = build_plan(&p, &SyncCfg { mcp_command: "/bin/true".into(), ..SyncCfg::default() });
+        let touches = |a: &Action| matches!(a, Action::Remove { path } | Action::Link { path, .. } | Action::Write { path, .. } if path.starts_with(p.codex().join("skills")) || path.starts_with(p.cursor().join("agents")));
+        assert!(!plan.actions.iter().any(touches) && !plan.foreign.iter().any(touches), "{:?}", plan.actions);
+        assert!(plan.notes.iter().any(|n| n.contains("dentro de ~/.claude")));
+        apply(&plan, &p, &p.home.join("bk"));
+        assert!(p.claude.join("skills/commit/SKILL.md").exists(), "la skill fuente sigue en su sitio");
+    }
+
+    #[test]
+    fn una_regla_mdc_escrita_a_mano_no_se_retira() {
+        let p = sample("mdc-propio");
+        put(&p.cursor().join("rules/instrucciones-globales.mdc"), "mis reglas\n");
+        let plan = component_plan(1, &p, &SyncCfg::default());
+        assert!(plan.foreign.iter().any(|a| matches!(a, Action::Remove { .. })));
+    }
+
+    #[test]
+    fn un_agents_md_escrito_a_mano_no_se_pisa() {
+        let p = sample("reglas-propias");
+        put(&p.codex().join("AGENTS.md"), "# mis reglas de Codex, escritas a mano\n");
+        let plan = component_plan(1, &p, &SyncCfg::default());
+        assert!(plan.foreign.iter().any(|a| matches!(a, Action::Write { path, .. } if path.ends_with(".codex/AGENTS.md"))));
+        apply(&plan, &p, &p.home.join("bk"));
+        assert_eq!(read(&p.codex().join("AGENTS.md")).as_deref(), Some("# mis reglas de Codex, escritas a mano\n"));
+    }
+
+    #[test]
+    fn escribir_a_traves_de_un_enlace_de_dotfiles_no_lo_rompe() {
+        let p = sample("dotfiles");
+        let real = p.home.join("dotfiles/AGENTS.md");
+        put(&real, &format!("viejo {GENERATED_MARK}\n"));
+        std::fs::create_dir_all(p.codex()).expect("codex");
+        std::os::unix::fs::symlink(&real, p.codex().join("AGENTS.md")).expect("enlace");
+        let plan = component_plan(1, &p, &SyncCfg::default());
+        assert!(plan.foreign.is_empty(), "{:?}", plan.foreign);
+        let report = apply(&plan, &p, &p.home.join("bk"));
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(std::fs::symlink_metadata(p.codex().join("AGENTS.md")).expect("meta").file_type().is_symlink(), "el enlace sigue siendo enlace");
+        assert!(read(&real).is_some_and(|t| t.contains("Sistema compartido")), "se actualizó el destino");
     }
 
     #[test]
@@ -441,7 +686,7 @@ mod tests {
         let file = p.home.join("secreto.json");
         put(&file, "{}");
         set_mode(&file, 0o600).expect("chmod");
-        let plan = Plan { actions: vec![Action::Write { path: file.clone(), contents: "{\"a\":1}".into() }], notes: Vec::new() };
+        let plan = Plan { actions: vec![Action::Write { path: file.clone(), contents: "{\"a\":1}".into() }], ..Plan::default() };
         apply(&plan, &p, &p.home.join("bk"));
         assert_eq!(file_mode(&file), Some(0o600));
         assert_eq!(read(&p.home.join("bk/secreto.json")).as_deref(), Some("{}"));
@@ -454,5 +699,15 @@ mod tests {
         assert!(Lock::acquire(&p.home).is_err());
         drop(first);
         assert!(Lock::acquire(&p.home).is_ok());
+    }
+
+    #[test]
+    fn el_lock_de_un_proceso_muerto_se_descarta() {
+        let p = home("lock-muerto");
+        std::fs::write(p.home.join("sync.lock"), "999999999").expect("lock viejo");
+        assert!(Lock::acquire(&p.home).is_ok(), "ese PID no existe");
+        let p = home("lock-vivo");
+        std::fs::write(p.home.join("sync.lock"), "1").expect("lock de init");
+        assert!(Lock::acquire(&p.home).is_err(), "el PID 1 siempre vive");
     }
 }

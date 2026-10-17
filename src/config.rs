@@ -45,6 +45,18 @@ pub struct ThemeCfg {
     pub error: String,
     pub info: String,
     pub magenta: String,
+    /// Bordes de las cajas; vacío = `dim`.
+    pub border: String,
+    /// Borde del panel que recibe teclado y rueda; vacío = `accent`.
+    pub focus: String,
+    /// Texto secundario legible (rutas, cuerpo del log); vacío = `dim` aclarado.
+    pub muted: String,
+    /// Fondo de los bloques de código; vacío = `accent` casi negro.
+    pub code_bg: String,
+    /// Fondo de las líneas añadidas en un diff; vacío = `accent` oscurecido.
+    pub add_bg: String,
+    /// Fondo de las líneas quitadas en un diff; vacío = `error` oscurecido.
+    pub del_bg: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -68,6 +80,10 @@ pub struct UiCfg {
     pub context_hot_pct: f64,
     /// Modo inicial del chat: zen, hacker u original.
     pub chat_mode: String,
+    /// Cabecera compacta (sin robot): `auto` con poca altura, `on` siempre, `off` nunca.
+    pub compact: String,
+    /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
+    pub notify: String,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -215,12 +231,29 @@ pub struct Config {
     pub sync: SyncCfg,
 }
 
+/// Lee `sync.on_start` como texto o como el booleano de versiones anteriores.
+fn on_start_compat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Flag(bool),
+        Mode(String),
+    }
+    Ok(match Raw::deserialize(d)? {
+        Raw::Flag(true) => "verify".into(),
+        Raw::Flag(false) => "off".into(),
+        Raw::Mode(m) => m,
+    })
+}
+
 /// `[sync]`: copia de reglas, skills, agentes y hooks de `~/.claude` a Codex y Cursor.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SyncCfg {
-    /// Sincroniza al arrancar la app (en segundo plano).
-    pub on_start: bool,
+    /// Al arrancar: `verify` (pantalla de verificación; sincroniza solo lo que difiere), `background` (sin pantalla) u `off`.
+    /// Por compatibilidad, `true` equivale a `verify` y `false` a `off`.
+    #[serde(deserialize_with = "on_start_compat")]
+    pub on_start: String,
     /// Modelo de Codex para cada familia de Claude (`haiku`, `sonnet`, `opus`) al traducir agentes.
     pub codex_models: BTreeMap<String, String>,
     /// Skills de `~/.claude/skills` que no se comparten.
@@ -235,7 +268,7 @@ impl Default for SyncCfg {
     fn default() -> Self {
         let codex_models = [("haiku", "gpt-6-luna"), ("sonnet", "gpt-6-sol"), ("opus", "gpt-6-astra")];
         SyncCfg {
-            on_start: true,
+            on_start: "verify".into(),
             codex_models: codex_models.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             exclude_skills: Vec::new(),
             exclude_agents: vec!["codex".into(), "cursor".into()],
@@ -265,7 +298,20 @@ impl Default for ClaudeCfg {
 
 impl Default for ThemeCfg {
     fn default() -> Self {
-        ThemeCfg { accent: "#00ff9c".into(), dim: "#1f8f63".into(), warn: "#ffb000".into(), error: "#ff3860".into(), info: "#00d4ff".into(), magenta: "#ff4fd8".into() }
+        ThemeCfg {
+            accent: "#00ff9c".into(),
+            dim: "#1f8f63".into(),
+            warn: "#ffb000".into(),
+            error: "#ff3860".into(),
+            info: "#00d4ff".into(),
+            magenta: "#ff4fd8".into(),
+            border: String::new(),
+            focus: String::new(),
+            muted: String::new(),
+            code_bg: String::new(),
+            add_bg: String::new(),
+            del_bg: String::new(),
+        }
     }
 }
 
@@ -277,11 +323,13 @@ impl Default for LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into(), compact: "auto".into(), notify: "bell".into() }
     }
 }
 
 /// Colores ya resueltos para pintar.
+///
+/// Los seis básicos dan identidad; los roles (`border`, `focus`, `muted` y fondos) se derivan de ellos si el TOML no los fija.
 #[derive(Debug, Clone, Copy)]
 pub struct Theme {
     pub accent: Color,
@@ -290,7 +338,28 @@ pub struct Theme {
     pub error: Color,
     pub info: Color,
     pub magenta: Color,
+    pub border: Color,
+    pub focus: Color,
+    pub muted: Color,
+    pub code_bg: Color,
+    pub add_bg: Color,
+    pub del_bg: Color,
 }
+
+/// Mezcla dos colores RGB: `amount` 0 = `a`, 1 = `b`. Si alguno no es RGB devuelve `a`.
+fn mix(a: Color, b: Color, amount: f32) -> Color {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else { return a };
+    let blend = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * amount).round() as u8;
+    Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
+}
+
+/// Color de un campo opcional del tema: el escrito si es válido, si no el derivado.
+fn role(value: &str, derived: Color) -> Color {
+    if value.trim().is_empty() { derived } else { hex(value, derived) }
+}
+
+const BLACK: Color = Color::Rgb(0, 0, 0);
+const WHITE: Color = Color::Rgb(255, 255, 255);
 
 /// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
 fn hex(value: &str, fallback: Color) -> Color {
@@ -308,18 +377,28 @@ fn hex(value: &str, fallback: Color) -> Color {
 impl Theme {
     /// Tema sin colores, para `NO_COLOR`.
     pub fn mono() -> Theme {
-        Theme { accent: Color::Reset, dim: Color::Reset, warn: Color::Reset, error: Color::Reset, info: Color::Reset, magenta: Color::Reset }
+        let r = Color::Reset;
+        Theme { accent: r, dim: r, warn: r, error: r, info: r, magenta: r, border: r, focus: r, muted: r, code_bg: r, add_bg: r, del_bg: r }
     }
 
-    /// Resuelve los colores del TOML.
+    /// Resuelve los colores del TOML; los roles vacíos se derivan de los básicos.
     pub fn from_cfg(cfg: &ThemeCfg) -> Theme {
+        let accent = hex(&cfg.accent, Color::Green);
+        let dim = hex(&cfg.dim, Color::DarkGray);
+        let error = hex(&cfg.error, Color::Red);
         Theme {
-            accent: hex(&cfg.accent, Color::Green),
-            dim: hex(&cfg.dim, Color::DarkGray),
+            accent,
+            dim,
             warn: hex(&cfg.warn, Color::Yellow),
-            error: hex(&cfg.error, Color::Red),
+            error,
             info: hex(&cfg.info, Color::Cyan),
             magenta: hex(&cfg.magenta, Color::Magenta),
+            border: role(&cfg.border, dim),
+            focus: role(&cfg.focus, accent),
+            muted: role(&cfg.muted, mix(dim, WHITE, 0.35)),
+            code_bg: role(&cfg.code_bg, mix(accent, BLACK, 0.93)),
+            add_bg: role(&cfg.add_bg, mix(accent, BLACK, 0.82)),
+            del_bg: role(&cfg.del_bg, mix(error, BLACK, 0.8)),
         }
     }
 }
@@ -331,6 +410,30 @@ pub fn default_path() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Configuración efectiva de un agente con la misma forma para los tres (lo propio de Claude queda en `claude`).
+    ///
+    /// @param kind agente.
+    /// @returns binario, modelo, modo, ciclos, sandbox y argumentos extra.
+    pub fn agent(&self, kind: crate::backend::BackendKind) -> AgentCfg {
+        use crate::backend::BackendKind;
+        match kind {
+            BackendKind::Claude => {
+                let c = &self.claude;
+                AgentCfg {
+                    bin: c.bin.clone(),
+                    model: c.model.clone(),
+                    permission_mode: c.permission_mode.clone(),
+                    mode_cycle: c.mode_cycle.clone(),
+                    model_cycle: c.model_cycle.clone(),
+                    sandbox: String::new(),
+                    extra_args: c.extra_args.clone(),
+                }
+            }
+            BackendKind::Codex => self.codex(),
+            BackendKind::Cursor => self.cursor(),
+        }
+    }
+
     /// Configuración efectiva de Codex.
     pub fn codex(&self) -> AgentCfg {
         self.codex.or(AgentCfg::codex())
@@ -415,6 +518,27 @@ mod tests {
         assert_eq!(cfg.layout.side_width_pct, 70);
         assert_eq!(cfg.layout.modules, vec!["log"]);
         assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn on_start_acepta_el_booleano_antiguo() {
+        assert_eq!(Config::parse("[sync]\non_start = true\n").expect("v").sync.on_start, "verify");
+        assert_eq!(Config::parse("[sync]\non_start = false\n").expect("v").sync.on_start, "off");
+        assert_eq!(Config::parse("[sync]\non_start = \"background\"\n").expect("v").sync.on_start, "background");
+        assert_eq!(Config::parse("").expect("v").sync.on_start, "verify");
+    }
+
+    #[test]
+    fn los_roles_del_tema_se_derivan_salvo_que_se_fijen() {
+        let t = Theme::from_cfg(&ThemeCfg::default());
+        assert_eq!(t.border, t.dim);
+        assert_eq!(t.focus, t.accent);
+        assert!(matches!(t.code_bg, Color::Rgb(r, g, b) if r < 20 && g < 30 && b < 20), "fondo casi negro: {:?}", t.code_bg);
+        assert!(matches!(t.muted, Color::Rgb(_, g, _) if g > 0x8f), "muted es más legible que dim");
+        let cfg = Config::parse("[theme]\nfocus = \"#ff0000\"\nborder = \"no-es-color\"\n").expect("parse");
+        let t = Theme::from_cfg(&cfg.theme);
+        assert_eq!(t.focus, Color::Rgb(255, 0, 0));
+        assert_eq!(t.border, t.dim, "un rol inválido cae al derivado");
     }
 
     #[test]

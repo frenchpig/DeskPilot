@@ -11,6 +11,9 @@ use crate::robots::{Pose, RobotStatus};
 pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
+/// Rondas del swarm que se guardan y largo máximo del resumen de un subagente.
+const MAX_ROUNDS: usize = 40;
+const SUMMARY_MAX_CHARS: usize = 4_000;
 const LABEL_MAX: usize = 60;
 const SAID_MAX_CHARS: usize = 20_000;
 const ASKED_MAX_CHARS: usize = 1_000;
@@ -18,6 +21,9 @@ const TYPING_MAX_CHARS: usize = 2_000;
 const LONG_TURN: Duration = Duration::from_secs(120);
 const NOTICE_TTL: Duration = Duration::from_secs(8);
 const SHIP_CONFIRM: Duration = Duration::from_secs(5);
+/// Líneas y caracteres de la salida de una herramienta fallida que se guardan.
+const DETAIL_LINES: usize = 6;
+const DETAIL_MAX_CHARS: usize = 500;
 /// Un evento del log se destaca este tiempo.
 pub const FRESH: Duration = Duration::from_millis(2500);
 
@@ -51,8 +57,11 @@ impl Kind {
 pub enum ChatItem {
     User(String),
     Assistant(String),
-    Tool { id: String, name: String, label: String, kind: Kind, status: ToolStatus },
+    /// `detail`: extracto de la salida si la herramienta falló (vacío si no).
+    Tool { id: String, name: String, label: String, kind: Kind, status: ToolStatus, detail: String },
     Note(String),
+    /// Error que el usuario debe ver (turno fallido, orden rechazada).
+    Error(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +164,9 @@ pub struct Recap {
     pub ms: u64,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// Costo de este turno en USD (0 en agentes que no lo informan).
+    pub cost_usd: f64,
+    pub failed: bool,
 }
 
 /// Entrada del log de eventos.
@@ -255,6 +267,12 @@ pub struct State {
     pub ctx_alerted: bool,
     pub long_alerted: bool,
     last_text: String,
+    /// Motivo del turno fallido que está por cerrar.
+    turn_error: Option<String>,
+    /// Elementos del chat descartados por el tope `MAX_CHAT`.
+    pub trimmed: usize,
+    /// Rondas del swarm descartadas por el tope `MAX_ROUNDS` (para numerar bien las que quedan).
+    pub rounds_dropped: usize,
 }
 
 impl Default for State {
@@ -302,8 +320,19 @@ impl Default for State {
             ctx_alerted: false,
             long_alerted: false,
             last_text: String::new(),
+            turn_error: None,
+            trimmed: 0,
+            rounds_dropped: 0,
         }
     }
+}
+
+/// Últimas `max_lines` líneas no vacías de un texto, con un tope de caracteres (para explicar un fallo).
+fn tail_excerpt(text: &str, max_lines: usize, max_chars: usize) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(max_lines)..].join("\n");
+    let total = tail.chars().count();
+    if total > max_chars { tail.chars().skip(total - max_chars).collect() } else { tail }
 }
 
 /// Recorta un texto a una línea de `max` caracteres.
@@ -407,7 +436,9 @@ impl State {
 
     fn trim(&mut self) {
         if self.chat.len() > MAX_CHAT {
-            self.chat.drain(..self.chat.len() - MAX_CHAT);
+            let extra = self.chat.len() - MAX_CHAT;
+            self.chat.drain(..extra);
+            self.trimmed += extra;
         }
         if self.log.len() > MAX_LOG {
             self.log.drain(..self.log.len() - MAX_LOG);
@@ -503,20 +534,36 @@ impl State {
                     agent.last_kind = Some(kind);
                 }
             }
-            None => self.chat.push(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Running }),
+            None => self.chat.push(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Running, detail: String::new() }),
         }
     }
 
-    fn tool_result(&mut self, id: &str, is_error: bool) {
+    /// Marca la herramienta como terminada; si falló guarda el final de su salida para explicar el fallo.
+    fn tool_result(&mut self, id: &str, is_error: bool, output: &str) {
         let status = if is_error { ToolStatus::Failed } else { ToolStatus::Done };
         for item in self.chat.iter_mut().rev() {
-            if let ChatItem::Tool { id: tid, status: s, .. } = item
+            if let ChatItem::Tool { id: tid, status: s, detail, .. } = item
                 && tid == id
             {
                 *s = status;
+                if is_error {
+                    *detail = tail_excerpt(output, DETAIL_LINES, DETAIL_MAX_CHARS);
+                }
                 break;
             }
         }
+    }
+
+    /// Quita una petición de permiso o pregunta que Claude retiró (visible o en cola).
+    fn cancel_request(&mut self, request_id: &str) {
+        if self.pending.as_ref().is_some_and(|r| r.request_id == request_id) {
+            self.take_permission();
+        }
+        self.queued.retain(|r| r.request_id != request_id);
+        if self.pending_ask.as_ref().is_some_and(|f| f.request_id == request_id) {
+            self.take_ask();
+        }
+        self.queued_asks.retain(|f| f.request_id != request_id);
     }
 
     /// Suma un subagente; si todos los de la ronda actual ya terminaron, la archiva y empieza otra.
@@ -524,25 +571,29 @@ impl State {
         if !self.agents.is_empty() && self.working_agents() == 0 {
             let round = std::mem::take(&mut self.agents);
             self.past_rounds.push(round);
+            if self.past_rounds.len() > MAX_ROUNDS {
+                self.past_rounds.remove(0);
+                self.rounds_dropped += 1;
+            }
         }
         self.agents.push(agent);
     }
 
-    /// Número de la ronda actual del swarm (1 la primera).
+    /// Número de la ronda actual del swarm (1 la primera), contando las que ya se descartaron.
     pub fn swarm_round(&self) -> usize {
-        self.past_rounds.len() + 1
+        self.rounds_dropped + self.past_rounds.len() + 1
     }
 
     /// Rondas del swarm que hubo en la conversación, contando la actual si tiene agentes.
     pub fn swarm_rounds(&self) -> usize {
-        self.past_rounds.len() + usize::from(!self.agents.is_empty())
+        self.rounds_dropped + self.past_rounds.len() + usize::from(!self.agents.is_empty())
     }
 
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
         let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
         let tool_use_id = agent.tool_use_id.clone();
         agent.done = Some(status);
-        agent.summary = summary.clone();
+        agent.summary = summary.chars().take(SUMMARY_MAX_CHARS).collect();
         agent.ended = Some(Instant::now());
         for phase in &mut self.phases {
             if let Some(a) = phase.agents.iter_mut().find(|a| a.tool_use_id == tool_use_id) {
@@ -578,13 +629,15 @@ impl State {
             self.context_window = context_window;
             self.window_report = Some(context_window);
         }
-        if is_error {
-            self.chat.push(ChatItem::Note(format!("turno terminado con error ({stop_reason})")));
+        match (is_error, self.turn_error.take()) {
+            (true, Some(why)) => self.chat.push(ChatItem::Error(format!("el turno terminó con error: {why}"))),
+            (true, None) => self.chat.push(ChatItem::Note(format!("turno interrumpido ({stop_reason})"))),
+            (false, _) => {}
         }
         let said: String = self.last_text.chars().take(SAID_MAX_CHARS).collect();
         if !self.asked.is_empty() {
             let n = self.recap.last().map_or(1, |r| r.n + 1);
-            self.recap.push(Recap { n, asked: self.asked.clone(), said: said.clone(), tools: self.turn_tools, ms: duration_ms, tokens_in: usage.context(), tokens_out: usage.output });
+            self.recap.push(Recap { n, asked: self.asked.clone(), said: said.clone(), tools: self.turn_tools, ms: duration_ms, tokens_in: usage.context(), tokens_out: usage.output, cost_usd, failed: is_error });
             if self.recap.len() > MAX_RECAP {
                 self.recap.remove(0);
             }
@@ -678,13 +731,15 @@ impl State {
                 *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
-            Event::ControlError { message, .. } => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
+            Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("Claude rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
             Event::AssistantUsage { parent: None, usage } => self.context_tokens = usage.context(),
             Event::RateLimit(limit) => self.rate_limit = Some(limit),
-            Event::ToolResult { parent: None, id, is_error, .. } => self.tool_result(&id, is_error),
+            Event::ToolResult { parent: None, id, is_error, text } => self.tool_result(&id, is_error, &text),
+            Event::TurnError(message) => self.turn_error = Some(message),
+            Event::ControlCancel { request_id } => self.cancel_request(&request_id),
             Event::UserText { parent: None, text } => {
                 if let Some(summary) = classify_notification(&text) {
                     self.log.push(LogEntry { kind: Kind::Other, label: summary, sub: false, at: Instant::now() });
@@ -983,5 +1038,46 @@ mod tests {
         assert!(!s.press_ship(now + Duration::from_secs(2)));
         s.tick(now + Duration::from_secs(10));
         assert!(s.ship_armed.is_none());
+    }
+
+    #[test]
+    fn el_error_de_turno_muestra_el_motivo_y_la_herramienta_fallida_su_salida() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(Event::ToolUse { parent: None, tool: ToolUse { id: "t1".into(), name: "Bash".into(), input: serde_json::json!({"command": "cargo test"}) } });
+        let output = (1..=10).map(|i| format!("línea {i}")).collect::<Vec<_>>().join("\n");
+        s.apply(Event::ToolResult { parent: None, id: "t1".into(), is_error: true, text: output });
+        let detail = s.chat.iter().find_map(|c| match c { ChatItem::Tool { detail, .. } => Some(detail.clone()), _ => None }).expect("tool");
+        assert!(detail.starts_with("línea 5") && detail.ends_with("línea 10"), "{detail}");
+        for e in parse_line(r#"{"type":"result","is_error":true,"result":"Prompt is too long","total_cost_usd":0.02}"#) {
+            s.apply(e);
+        }
+        assert!(matches!(s.chat.last(), Some(ChatItem::Error(m)) if m.contains("Prompt is too long")), "{:?}", s.chat.last());
+        assert!(s.recap.last().is_some_and(|r| r.failed && (r.cost_usd - 0.02).abs() < 1e-9));
+    }
+
+    #[test]
+    fn claude_puede_retirar_un_permiso_pendiente_o_en_cola() {
+        let mut s = State::default();
+        let req = |id: &str| Event::Permission { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() };
+        s.apply(req("a"));
+        s.apply(req("b"));
+        s.apply(req("c"));
+        s.apply(Event::ControlCancel { request_id: "b".into() });
+        assert_eq!(s.queued.len(), 1, "la de la cola se quita");
+        s.apply(Event::ControlCancel { request_id: "a".into() });
+        assert_eq!(s.pending.as_ref().map(|r| r.request_id.as_str()), Some("c"), "la visible deja paso a la siguiente");
+        s.apply(Event::ControlCancel { request_id: "zzz".into() });
+        assert!(s.pending.is_some());
+    }
+
+    #[test]
+    fn el_recorte_del_chat_se_cuenta() {
+        let mut s = State::default();
+        for i in 0..(MAX_CHAT + 7) {
+            s.chat.push(ChatItem::Note(format!("{i}")));
+        }
+        s.apply(Event::Status(String::new()));
+        assert_eq!(s.trimmed, 7);
     }
 }

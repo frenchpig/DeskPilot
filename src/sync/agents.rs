@@ -37,6 +37,11 @@ struct CodexAgent<'a> {
     developer_instructions: &'a str,
 }
 
+/// Nombre de agente utilizable como nombre de archivo: letras, dígitos, `.`, `_` y `-`, sin empezar por punto.
+fn is_safe_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 /// Añade al plan los agentes traducidos.
 pub fn plan(paths: &Paths, cfg: &SyncCfg, plan: &mut Plan) {
     let Ok(entries) = fs::read_dir(paths.claude.join("agents")) else { return };
@@ -48,6 +53,11 @@ pub fn plan(paths: &Paths, cfg: &SyncCfg, plan: &mut Plan) {
             continue;
         };
         if cfg.exclude_agents.contains(&agent.name) {
+            continue;
+        }
+        // El nombre forma la ruta de destino: nada de `/`, `..` ni caracteres raros.
+        if !is_safe_name(&agent.name) {
+            plan.notes.push(format!("agente con nombre no válido, omitido: {:?} ({})", agent.name, paths.show(&file)));
             continue;
         }
         match to_codex(&agent, &cfg.codex_models) {
@@ -122,6 +132,17 @@ fn to_cursor(agent: &ClaudeAgent) -> String {
 mod tests {
     use super::super::testutil::{home, put};
     use super::*;
+
+    #[test]
+    fn un_nombre_con_ruta_no_escribe_fuera_de_agents() {
+        let p = home("agente-malo");
+        put(&p.claude.join("agents/malo.md"), "---\nname: ../../fuera\ndescription: x\n---\ncuerpo\n");
+        let mut out = Plan::default();
+        plan(&p, &SyncCfg::default(), &mut out);
+        assert!(out.actions.is_empty(), "{:?}", out.actions);
+        assert!(out.notes.iter().any(|n| n.contains("no válido")));
+        assert!(is_safe_name("revisor-2.v1") && !is_safe_name("a/b") && !is_safe_name(".oculto") && !is_safe_name(""));
+    }
 
     fn agent(p: &Paths, name: &str, extra: &str) -> std::path::PathBuf {
         let path = p.claude.join(format!("agents/{name}.md"));

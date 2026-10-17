@@ -15,6 +15,7 @@ use crate::input::Editor;
 use crate::history::{self, History};
 use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
 use crate::store;
+use crate::task::{Task, take_ready};
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
 
@@ -38,12 +39,14 @@ pub struct Session {
     host: Option<Backend>,
     rx: Option<Receiver<HostMsg>>,
     watcher: Option<WorkflowWatcher>,
+    /// Sondeo de workflows en curso en otro hilo (se lleva el vigilante y lo devuelve).
+    watch_task: Option<Task<(WorkflowWatcher, Option<Vec<WorkflowRun>>)>>,
     last_poll: Instant,
     claude_home: Option<PathBuf>,
     /// Últimas líneas de stderr del hijo, para explicar una salida inesperada.
     stderr_tail: VecDeque<String>,
     /// Historial de la sesión retomada, que se lee en otro hilo.
-    history_rx: Option<Receiver<History>>,
+    history_task: Option<Task<History>>,
     /// Id con el que se retomó la pestaña al abrirla.
     resumed_from: Option<String>,
     /// `set_model` aún sin confirmar: su id y el modelo anterior (se repone si Claude lo rechaza).
@@ -51,78 +54,67 @@ pub struct Session {
     /// Imágenes que se mandan con el próximo mensaje.
     pub attachments: Vec<Attachment>,
     /// Lectura del portapapeles en curso.
-    clip_rx: Option<Receiver<Result<Vec<Attachment>, String>>>,
+    clip_task: Option<Task<Result<Vec<Attachment>, String>>>,
+    /// Archivos arrastrados o pegados que se están leyendo.
+    path_tasks: Vec<Task<Vec<Result<Attachment, String>>>>,
     /// Archivos del proyecto para las @menciones (se indexan en otro hilo).
-    pub files: Vec<String>,
-    files_rx: Option<Receiver<Vec<String>>>,
+    pub files: std::sync::Arc<Vec<String>>,
+    files_task: Option<Task<std::sync::Arc<Vec<String>>>>,
+    /// Mensajes escritos con el turno en marcha (Codex y Cursor no los aceptan hasta que termina).
+    outbox: VecDeque<(String, Vec<Attachment>)>,
+    /// Terminó un turno sin que la pestaña estuviera a la vista.
+    pub unseen: bool,
+    /// Lo que se vio en la última comprobación: trabajando y esperando respuesta.
+    seen_busy: bool,
+    seen_waiting: bool,
 }
 
-/// Indexa los archivos del proyecto en otro hilo.
-fn index_files_async(cwd: &str) -> Receiver<Vec<String>> {
-    let (tx, rx) = std::sync::mpsc::channel();
+/// Qué espera la pestaña del usuario antes que cualquier otra tecla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Awaiting {
+    Nothing,
+    /// El motivo de una denegación (o los cambios pedidos a un plan) se está escribiendo.
+    DenyReason,
+    /// Una pregunta del modelo.
+    Ask,
+    /// Un permiso o la aprobación de un plan.
+    Permission,
+}
+
+/// Algo que merece avisar al usuario desde una pestaña de fondo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attention {
+    TurnDone,
+    NeedsAnswer,
+}
+
+/// Indexa los archivos del proyecto en otro hilo (o reutiliza el de otra pestaña del mismo proyecto).
+fn index_files_async(cwd: &str) -> Task<std::sync::Arc<Vec<String>>> {
     let root = PathBuf::from(cwd);
-    std::thread::spawn(move || {
-        let _ = tx.send(complete::file_index(&root, complete::MAX_FILES));
-    });
-    rx
+    Task::spawn(move || complete::shared_index(&root))
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
-fn load_history_async(path: PathBuf) -> Receiver<History> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(history::load(&path, MAX_CHAT));
-    });
-    rx
+fn load_history_async(path: PathBuf) -> Task<History> {
+    Task::spawn(move || history::load(&path, MAX_CHAT))
 }
 
-/// Argumentos de lanzamiento de una sesión según su agente.
+/// Argumentos de lanzamiento de una sesión según su agente (a Claude se le añaden sus plugins y el pedido de plan por fases).
 fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> HostConfig {
-    let other = match kind {
-        BackendKind::Claude => {
-            return HostConfig {
-                bin: cfg.claude.bin.clone(),
-                model: cfg.claude.model.clone(),
-                permission_mode: cfg.claude.permission_mode.clone(),
-                resume,
-                cwd: Some(cwd.to_string()),
-                extra_args: cfg.claude.extra_args.clone(),
-                plugin_dirs: cfg.claude.plugin_dirs.clone(),
-                system_prompt: if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() },
-                sandbox: String::new(),
-            };
-        }
-        BackendKind::Codex => cfg.codex(),
-        BackendKind::Cursor => cfg.cursor(),
-    };
-    HostConfig {
-        bin: other.bin,
-        model: other.model,
-        permission_mode: other.permission_mode,
-        resume,
-        cwd: Some(cwd.to_string()),
-        extra_args: other.extra_args,
-        plugin_dirs: Vec::new(),
-        system_prompt: String::new(),
-        sandbox: other.sandbox,
+    let mut hc = HostConfig::from_agent(cfg.agent(kind), Some(cwd.to_string()), resume);
+    if kind == BackendKind::Claude {
+        hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
+        hc.system_prompt = if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() };
     }
+    hc
 }
 
 /// Modos y modelos por los que rotan los atajos, según el agente.
 ///
 /// @returns (modos, modelos).
 pub fn cycles(cfg: &Config, kind: BackendKind) -> (Vec<String>, Vec<String>) {
-    match kind {
-        BackendKind::Claude => (cfg.claude.mode_cycle.clone(), cfg.claude.model_cycle.clone()),
-        BackendKind::Codex => {
-            let c = cfg.codex();
-            (c.mode_cycle, c.model_cycle)
-        }
-        BackendKind::Cursor => {
-            let c = cfg.cursor();
-            (c.mode_cycle, c.model_cycle)
-        }
-    }
+    let a = cfg.agent(kind);
+    (a.mode_cycle, a.model_cycle)
 }
 
 /// Valor que sigue a `current` en `cycle` (el primero si `current` no está en la lista).
@@ -154,7 +146,7 @@ impl Session {
     pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
         let claude_home = store::claude_home();
         // Solo los transcripts de Claude se saben leer; Codex y Cursor retoman la conversación sin historial visible.
-        let history_rx = match (&resume, &claude_home, kind) {
+        let history_task = match (&resume, &claude_home, kind) {
             (Some(id), Some(home), BackendKind::Claude) => Some(load_history_async(history::transcript_path(home, cwd, id))),
             _ => None,
         };
@@ -178,33 +170,34 @@ impl Session {
             host: Some(host),
             rx: Some(rx),
             watcher: None,
+            watch_task: None,
             last_poll: Instant::now(),
             claude_home,
             stderr_tail: VecDeque::new(),
-            history_rx,
+            history_task,
             resumed_from,
             model_before: None,
             attachments: Vec::new(),
-            clip_rx: None,
-            files: Vec::new(),
-            files_rx: Some(index_files_async(cwd)),
+            clip_task: None,
+            path_tasks: Vec::new(),
+            files: std::sync::Arc::default(),
+            files_task: Some(index_files_async(cwd)),
+            outbox: VecDeque::new(),
+            unseen: false,
+            seen_busy: false,
+            seen_waiting: false,
         })
     }
 
     /// Antepone el historial de la sesión retomada en cuanto termina de leerse.
     fn poll_history(&mut self) -> bool {
-        let Some(rx) = &self.history_rx else { return false };
-        match rx.try_recv() {
-            Ok(history) => {
+        match take_ready(&mut self.history_task) {
+            Some(Ok(history)) => {
+                self.editor.seed_history(history.prompts());
                 self.state.restore(history);
-                self.history_rx = None;
                 true
             }
-            Err(TryRecvError::Empty) => false,
-            Err(TryRecvError::Disconnected) => {
-                self.history_rx = None;
-                false
-            }
+            _ => false,
         }
     }
 
@@ -219,10 +212,19 @@ impl Session {
                             match &event {
                                 Event::Reset => {
                                     self.watcher = None;
+                                    self.watch_task = None;
                                     self.flows.clear();
-                                    self.history_rx = None;
+                                    self.history_task = None;
                                     self.model_before = None;
                                     // Igual que `cancel_reason`, campo a campo: `self.rx` sigue prestado.
+                                    if let Some(draft) = self.ui.deny_draft.take() {
+                                        self.editor.set_text(&draft);
+                                    }
+                                    self.ui.perm_scroll = 0;
+                                }
+                                // Si Claude retira la petición visible mientras se escribe el motivo, el borrador vuelve al editor:
+                                // así el motivo no se aplica a la siguiente de la cola, que el usuario aún no vio.
+                                Event::ControlCancel { request_id } if self.state.pending.as_ref().is_some_and(|r| &r.request_id == request_id) => {
                                     if let Some(draft) = self.ui.deny_draft.take() {
                                         self.editor.set_text(&draft);
                                     }
@@ -255,7 +257,7 @@ impl Session {
                 }
             }
         }
-        changed | self.poll_history() | self.poll_clipboard() | self.poll_files() | self.poll_workflows()
+        changed | self.flush_outbox() | self.poll_history() | self.poll_clipboard() | self.poll_paths() | self.poll_files() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -277,6 +279,7 @@ impl Session {
             note.push_str(&format!(":\n{reason}"));
         }
         self.state.chat.push(ChatItem::Note(note));
+        self.return_outbox("el agente terminó");
     }
 
     /// Relanza `claude` en una pestaña cuyo proceso terminó, retomando la misma conversación.
@@ -299,67 +302,148 @@ impl Session {
         Ok(())
     }
 
+    /// Vigila los workflows en otro hilo cada `WORKFLOW_POLL`: leer el disco no frena la interfaz.
+    ///
+    /// El vigilante viaja al hilo y vuelve con las ejecuciones si algo cambió.
     fn poll_workflows(&mut self) -> bool {
-        if self.state.session_id.is_empty() || self.last_poll.elapsed() < WORKFLOW_POLL || !self.state.stats.contains_key(&crate::model::Kind::Spawn) {
-            return false;
+        let mut changed = false;
+        if let Some(Ok((watcher, runs))) = take_ready(&mut self.watch_task) {
+            self.watcher = Some(watcher);
+            if let Some(runs) = runs {
+                self.flows = runs;
+                changed = true;
+            }
+        }
+        if self.watch_task.is_some() || self.state.session_id.is_empty() || self.last_poll.elapsed() < WORKFLOW_POLL || !self.state.stats.contains_key(&crate::model::Kind::Spawn) {
+            return changed;
         }
         self.last_poll = Instant::now();
-        if self.watcher.is_none() {
-            let Some(home) = &self.claude_home else { return false };
-            self.watcher = Some(WorkflowWatcher::new(session_dir(home, &self.cwd, &self.state.session_id).join(WORKFLOWS_SUBDIR)));
-        }
-        let Some(watcher) = self.watcher.as_mut() else { return false };
-        if !watcher.poll() {
-            return false;
-        }
-        self.flows = watcher.runs().into_iter().cloned().collect();
-        true
+        let watcher = match (self.watcher.take(), &self.claude_home) {
+            (Some(w), _) => w,
+            (None, Some(home)) => WorkflowWatcher::new(session_dir(home, &self.cwd, &self.state.session_id).join(WORKFLOWS_SUBDIR)),
+            (None, None) => return changed,
+        };
+        self.watch_task = Some(Task::spawn(move || {
+            let mut watcher = watcher;
+            let runs = watcher.poll().then(|| watcher.runs().into_iter().cloned().collect());
+            (watcher, runs)
+        }));
+        changed
     }
 
     /// Envía lo escrito en la entrada junto con las imágenes adjuntas (y las quita de la entrada).
     ///
+    /// Codex y Cursor no aceptan un mensaje con el turno en marcha: se encola y sale al terminar el turno.
+    /// Si el envío falla, el texto vuelve al editor para no perderlo.
+    ///
     /// @param text texto del editor; puede ir vacío si hay imágenes.
     pub fn submit(&mut self, text: &str) {
-        if self.attachments.is_empty() {
-            self.send(text);
+        let images = std::mem::take(&mut self.attachments);
+        if !self.backend.accepts_while_busy() && self.state.busy {
+            self.outbox.push_back((text.to_string(), images));
+            self.state.chat.push(ChatItem::Note(format!("en cola ({}): sale cuando {} termine el turno", self.outbox.len(), self.backend.label())));
             return;
         }
-        let Some(host) = self.host.as_mut() else { return };
-        match host.send_user(text, &self.attachments) {
-            Ok(()) => {
-                let names = self.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
-                let shown = if text.trim().is_empty() { format!("📎 {names}") } else { format!("{text}\n📎 {names}") };
-                self.state.user_sent(&shown);
-                self.attachments.clear();
+        if let Err(e) = self.deliver(text, &images) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e} · el texto volvió a la entrada")));
+            if self.editor.is_empty() {
+                self.editor.set_text(text);
             }
-            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
+            self.attachments = images;
         }
+    }
+
+    /// Manda un mensaje al agente y lo apunta en el chat.
+    ///
+    /// @throws el error del backend (o «sesión terminada»); el estado no cambia.
+    fn deliver(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        let host = self.host.as_mut().ok_or_else(|| std::io::Error::other("la sesión terminó"))?;
+        host.send_user(text, images)?;
+        let names = images.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
+        let shown = match (images.is_empty(), text.trim().is_empty()) {
+            (true, _) => text.to_string(),
+            (false, true) => format!("📎 {names}"),
+            (false, false) => format!("{text}\n📎 {names}"),
+        };
+        self.state.user_sent(&shown);
+        Ok(())
+    }
+
+    /// Envía el siguiente mensaje encolado si el agente quedó libre; true si mandó alguno.
+    fn flush_outbox(&mut self) -> bool {
+        if self.state.busy || self.exited {
+            return false;
+        }
+        let Some((text, images)) = self.outbox.pop_front() else { return false };
+        if let Err(e) = self.deliver(&text, &images) {
+            // Sin reintentos en cada cuadro: la cola vuelve a la entrada para que el usuario decida.
+            self.outbox.push_front((text, images));
+            self.return_outbox(&format!("no se pudo enviar el mensaje en cola: {e}"));
+        }
+        true
+    }
+
+    /// Devuelve los mensajes en cola a la entrada (texto e imágenes) y deja una nota con el motivo.
+    fn return_outbox(&mut self, why: &str) {
+        if self.outbox.is_empty() {
+            return;
+        }
+        let mut texts: Vec<String> = Vec::new();
+        if !self.editor.is_empty() {
+            texts.push(self.editor.text());
+        }
+        for (text, images) in std::mem::take(&mut self.outbox) {
+            texts.push(text);
+            self.attachments.extend(images);
+        }
+        self.editor.set_text(&texts.into_iter().filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n"));
+        self.state.chat.push(ChatItem::Note(format!("{why} · los mensajes en cola volvieron a la entrada")));
+    }
+
+    /// Mensajes en cola esperando a que termine el turno.
+    pub fn queued_messages(&self) -> usize {
+        self.outbox.len()
     }
 
     /// Empieza a leer una imagen del portapapeles en otro hilo; llega a los adjuntos en `drain`.
     pub fn paste_image(&mut self) {
-        if self.clip_rx.is_some() {
+        if self.clip_task.is_some() {
             return;
         }
         let index = self.attachments.len() + 1;
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(attach::capture_clipboard(index));
-        });
-        self.clip_rx = Some(rx);
+        self.clip_task = Some(Task::spawn(move || attach::capture_clipboard(index)));
         self.state.chat.push(ChatItem::Note("leyendo el portapapeles…".into()));
     }
 
     /// Adjunta imágenes del disco (p. ej. arrastradas a la terminal).
     ///
     /// @param paths rutas de las imágenes.
+    ///
+    /// Se leen (y reducen si hace falta) en otro hilo: una imagen enorme no congela la interfaz.
     pub fn attach_paths(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            match Attachment::from_path(path) {
-                Ok(a) => self.attachments.push(a),
-                Err(e) => self.state.chat.push(ChatItem::Note(format!("no se adjuntó: {e}"))),
+        let paths = paths.to_vec();
+        self.path_tasks.push(Task::spawn(move || paths.iter().map(|p| Attachment::from_path(p)).collect()));
+    }
+
+    /// Recoge los adjuntos de rutas ya leídos, en el orden en que se pidieron.
+    fn poll_paths(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(task) = self.path_tasks.first() {
+            let results = match task.poll() {
+                crate::task::Poll::Pending => break,
+                crate::task::Poll::Ready(r) => r,
+                crate::task::Poll::Lost => vec![Err("no se pudo leer el archivo".into())],
+            };
+            self.path_tasks.remove(0);
+            for result in results {
+                match result {
+                    Ok(a) => self.attachments.push(a),
+                    Err(e) => self.state.chat.push(ChatItem::Note(format!("no se adjuntó: {e}"))),
+                }
             }
+            changed = true;
         }
+        changed
     }
 
     /// Quita la última imagen adjunta; devuelve si había alguna.
@@ -375,7 +459,9 @@ impl Session {
             self.ui.popup_dismissed = None;
         }
         let dismissed = self.ui.popup_dismissed.is_some();
-        self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &self.state.slash_commands, &self.files) };
+        let local = crate::export::LOCAL_COMMANDS.iter().map(|(n, d)| crate::event::SlashCommand { name: n.to_string(), description: d.to_string() });
+        let commands: Vec<crate::event::SlashCommand> = self.state.slash_commands.iter().cloned().chain(local).collect();
+        self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &commands, &self.files) };
     }
 
     /// Escribe la sugerencia elegida en lugar de la palabra.
@@ -399,25 +485,15 @@ impl Session {
     }
 
     fn poll_files(&mut self) -> bool {
-        let Some(rx) = &self.files_rx else { return false };
-        match rx.try_recv() {
-            Ok(files) => self.files = files,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => {}
+        if let Some(Ok(files)) = take_ready(&mut self.files_task) {
+            self.files = files;
         }
-        self.files_rx = None;
         false
     }
 
     fn poll_clipboard(&mut self) -> bool {
-        let Some(rx) = &self.clip_rx else { return false };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("no se pudo leer el portapapeles".into()),
-        };
-        self.clip_rx = None;
-        match result {
+        let Some(result) = take_ready(&mut self.clip_task) else { return false };
+        match result.unwrap_or_else(|()| Err("no se pudo leer el portapapeles".into())) {
             Ok(images) => {
                 let names = images.iter().map(Attachment::label).collect::<Vec<_>>().join(", ");
                 self.state.chat.push(ChatItem::Note(format!("imagen adjunta: {names}")));
@@ -430,16 +506,14 @@ impl Session {
 
     /// Envía un texto como mensaje de usuario (sin las imágenes adjuntas).
     pub fn send(&mut self, text: &str) {
-        let Some(host) = self.host.as_mut() else { return };
-        match host.send_user(text, &[]) {
-            Ok(()) => self.state.user_sent(text),
-            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
+        if let Err(e) = self.deliver(text, &[]) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}")));
         }
     }
 
     /// Pide a Claude que compacte el contexto.
     pub fn compact(&mut self) {
-        if self.backend != BackendKind::Claude {
+        if !self.backend.can_compact() {
             self.state.chat.push(ChatItem::Note(format!("compactar solo existe en Claude; {} gestiona su contexto solo", self.backend.label())));
             return;
         }
@@ -520,6 +594,41 @@ impl Session {
         }
     }
 
+    /// Qué espera respuesta, en orden de prioridad: motivo en curso, pregunta, permiso.
+    pub fn awaiting(&self) -> Awaiting {
+        match (&self.state.pending, &self.state.pending_ask, &self.ui.deny_draft) {
+            (Some(_), _, Some(_)) => Awaiting::DenyReason,
+            (_, Some(_), _) => Awaiting::Ask,
+            (Some(_), None, None) => Awaiting::Permission,
+            _ => Awaiting::Nothing,
+        }
+    }
+
+    /// Compara con la última comprobación y dice si pasó algo que merezca avisar (si la pestaña no está a la vista).
+    ///
+    /// @param visible si es la pestaña activa; al verla se borra la marca de «no visto».
+    /// @returns lo ocurrido, o `None`.
+    pub fn attention(&mut self, visible: bool) -> Option<Attention> {
+        let busy = self.is_busy();
+        let waiting = self.state.pending.is_some() || self.state.pending_ask.is_some();
+        let finished = self.seen_busy && !busy;
+        let asked = waiting && !self.seen_waiting;
+        self.seen_busy = busy;
+        self.seen_waiting = waiting;
+        if visible {
+            self.unseen = false;
+            return None;
+        }
+        if finished {
+            self.unseen = true;
+        }
+        match (asked, finished) {
+            (true, _) => Some(Attention::NeedsAnswer),
+            (false, true) => Some(Attention::TurnDone),
+            _ => None,
+        }
+    }
+
     /// Estado para la barra de pestañas.
     pub fn tab_info(&self) -> TabInfo {
         let status = if self.exited {
@@ -528,15 +637,26 @@ impl Session {
             TabStatus::Permission
         } else if self.state.busy {
             TabStatus::Busy
+        } else if self.unseen {
+            TabStatus::Done
         } else {
             TabStatus::Idle
         };
-        TabInfo { title: format!("{} · {}", self.project, self.name), status, cost_usd: self.state.cost_usd, ctx_percent: self.state.context_percent() }
+        let queued = match self.queued_messages() {
+            0 => String::new(),
+            n => format!(" ⧗{n}"),
+        };
+        TabInfo { title: format!("{} · {}{queued}", self.project, self.name), status, cost_usd: self.state.cost_usd, ctx_percent: self.state.context_percent() }
     }
 
     /// Id de sesión de Claude (vacío hasta el primer `init`).
     pub fn claude_id(&self) -> Option<String> {
         (!self.state.session_id.is_empty()).then(|| self.state.session_id.clone())
+    }
+
+    /// Id con el que retomar la conversación: el de su `init`, o con el que se abrió si aún no llegó.
+    pub fn resume_id(&self) -> Option<String> {
+        self.claude_id().or_else(|| self.resumed_from.clone())
     }
 
     pub fn is_busy(&self) -> bool {
@@ -585,6 +705,54 @@ mod tests {
             s.drain();
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn con_cursor_ocupado_el_mensaje_se_encola_y_sale_al_terminar() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("atc-quiet-cursor-{}.sh", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\ncat >/dev/null\n").expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("permisos");
+        let cfg = Config::parse(&format!("[cursor]\nbin = {:?}\n", path.to_string_lossy())).expect("config");
+        let mut s = Session::spawn(&cfg, BackendKind::Cursor, "s", "p", &std::env::temp_dir().to_string_lossy(), None).expect("spawn");
+        s.state.busy = true;
+        s.submit("segundo mensaje");
+        assert_eq!(s.queued_messages(), 1);
+        assert!(!s.state.chat.iter().any(|c| matches!(c, ChatItem::User(_))), "aún no se envió");
+        s.state.busy = false;
+        s.drain();
+        assert_eq!(s.queued_messages(), 0);
+        assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::User(t) if t == "segundo mensaje")));
+    }
+
+    #[test]
+    fn si_el_agente_cae_la_cola_vuelve_a_la_entrada() {
+        let (mut s, _) = failing_session();
+        // Con el turno en marcha la cola espera; el agente cae antes de que termine.
+        s.state.busy = true;
+        s.outbox.push_back(("uno".into(), Vec::new()));
+        s.outbox.push_back(("dos".into(), Vec::new()));
+        wait_exit(&mut s);
+        assert_eq!(s.queued_messages(), 0);
+        assert_eq!(s.editor.text(), "uno\n\ndos");
+        assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("volvieron a la entrada"))));
+    }
+
+    #[test]
+    fn si_claude_retira_el_permiso_mientras_se_escribe_el_motivo_el_borrador_vuelve() {
+        let (mut s, _) = failing_session();
+        let req = |id: &str| crate::model::PermissionRequest { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() };
+        s.state.pending = Some(req("a"));
+        s.state.queued.push_back(req("b"));
+        s.ui.deny_draft = Some("lo que escribía".into());
+        s.editor.set_text("motivo a medias");
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.rx = Some(rx);
+        tx.send(HostMsg::Events(vec![Event::ControlCancel { request_id: "a".into() }])).expect("send");
+        s.drain();
+        assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("b"));
+        assert!(s.ui.deny_draft.is_none() && s.awaiting() == Awaiting::Permission, "la siguiente no hereda el motivo");
+        assert_eq!(s.editor.text(), "lo que escribía");
     }
 
     #[test]

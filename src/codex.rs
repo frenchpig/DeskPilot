@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -14,7 +14,7 @@ use std::thread;
 use serde_json::{Value, json};
 
 use crate::attach::Attachment;
-use crate::backend::{emit, forward_stderr, write_images};
+use crate::backend::{ChildProc, emit, forward_stderr, spawn_owned, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 use crate::model::PermissionReply;
@@ -322,7 +322,8 @@ fn write_loop(mut stdin: ChildStdin, rx: Receiver<String>) {
 
 /// `codex app-server` vivo de una pestaña.
 pub struct CodexHost {
-    child: Child,
+    /// Se conserva para matarlo y recogerlo al cerrar la pestaña.
+    _child: ChildProc,
     inner: Arc<Mutex<Inner>>,
     tx: Sender<HostMsg>,
     next_control: u64,
@@ -357,14 +358,11 @@ impl CodexHost {
     /// @throws `io::Error` si el ejecutable no arranca o no acepta la escritura inicial.
     pub fn spawn(cfg: &HostConfig) -> io::Result<(CodexHost, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
-        command.arg("app-server").args(&cfg.extra_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.arg("app-server").args(&cfg.extra_args);
         if let Some(dir) = &cfg.cwd {
             command.current_dir(dir);
         }
-        let mut child = command.spawn()?;
-        let stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
-        let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+        let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
         forward_stderr(stderr, tx.clone());
         let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone() };
@@ -374,13 +372,21 @@ impl CodexHost {
         handshake(&mut *lock(&inner)?, cfg)?;
         let reader = (Arc::clone(&inner), tx.clone());
         thread::spawn(move || read_loop(stdout, reader.0, reader.1));
-        Ok((CodexHost { child, inner, tx, next_control: 0 }, rx))
+        Ok((CodexHost { _child: child, inner, tx, next_control: 0 }, rx))
     }
 
     /// Envía un mensaje; si el thread aún no existe se manda en cuanto esté.
     pub fn send_user(&mut self, text: &str, images: &[Attachment]) -> io::Result<()> {
-        let mut input = vec![json!({ "type": "text", "text": text })];
-        input.extend(write_images(images)?.into_iter().map(|p| json!({ "type": "localImage", "path": p })));
+        // Las imágenes van como `localImage`; los PDF, por ruta en el texto para que Codex los lea.
+        let paths = write_images(images)?;
+        let (docs, pics): (Vec<_>, Vec<_>) = images.iter().zip(paths).partition(|(a, _)| a.is_pdf());
+        let mut prompt = text.to_string();
+        if !docs.is_empty() {
+            let list = docs.iter().map(|(_, p)| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
+            prompt.push_str(&format!("\n\nDocumentos adjuntos (léelos desde estas rutas):\n{list}"));
+        }
+        let mut input = vec![json!({ "type": "text", "text": prompt })];
+        input.extend(pics.into_iter().map(|(_, p)| json!({ "type": "localImage", "path": p })));
         lock(&self.inner)?.start_turn(input)
     }
 
@@ -447,13 +453,6 @@ fn handshake(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
     };
     inner.translator.thread_requests.insert(id);
     Ok(())
-}
-
-impl Drop for CodexHost {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,8 +20,9 @@ use crate::event::Event;
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::model::PermissionReply;
 
-/// Subcarpeta del directorio temporal donde se escriben las imágenes que van por ruta.
-const IMAGE_DIR: &str = "agent-team-imagenes";
+/// Subcarpeta del estado de la app donde se escriben los adjuntos que van por ruta, y cuánto se guardan.
+const ATTACH_DIR: &str = "adjuntos";
+const ATTACH_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
 /// Con qué CLI habla una pestaña.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,13 +36,34 @@ pub enum BackendKind {
 impl BackendKind {
     pub const ALL: [BackendKind; 3] = [BackendKind::Claude, BackendKind::Codex, BackendKind::Cursor];
 
+    /// Agente por su nombre exacto (`claude`, `codex`, `cursor`).
+    pub fn from_name(name: &str) -> Option<BackendKind> {
+        BackendKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+
     /// Nombre guardado en `sessions.toml`; vacío o desconocido = Claude (sesiones antiguas).
     pub fn parse(name: &str) -> BackendKind {
-        match name {
-            "codex" => BackendKind::Codex,
-            "cursor" => BackendKind::Cursor,
-            _ => BackendKind::Claude,
+        BackendKind::from_name(name).unwrap_or_default()
+    }
+
+    /// Modo de permisos y sandbox con los que el agente solo puede leer: Claude `plan`,
+    /// Codex aprobación `never` con sandbox `read-only`, Cursor `ask`.
+    pub fn readonly_mode(self) -> (&'static str, &'static str) {
+        match self {
+            BackendKind::Claude => ("plan", ""),
+            BackendKind::Codex => ("never", "read-only"),
+            BackendKind::Cursor => ("ask", ""),
         }
+    }
+
+    /// Si acepta un mensaje con el turno en marcha (Claude lo encola él; Codex y Cursor no).
+    pub fn accepts_while_busy(self) -> bool {
+        self == BackendKind::Claude
+    }
+
+    /// Si el agente sabe compactar su contexto con `/compact`.
+    pub fn can_compact(self) -> bool {
+        self == BackendKind::Claude
     }
 
     pub fn as_str(self) -> &'static str {
@@ -149,13 +172,49 @@ pub fn spawn(kind: BackendKind, cfg: &HostConfig) -> io::Result<(Backend, std::s
 
 /// Reenvía cada línea de `stderr` como `HostMsg::Stderr` en un hilo propio.
 pub fn forward_stderr(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>) {
+    forward_stderr_then(stderr, tx, None);
+}
+
+/// Como `forward_stderr`, avisando por `done` cuando el stderr se cierra (para que el motivo llegue antes que `Exited`).
+pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>, done: Option<Sender<()>>) {
     thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if tx.send(HostMsg::Stderr(line)).is_err() {
                 return;
             }
         }
+        if let Some(done) = done {
+            let _ = done.send(());
+        }
     });
+}
+
+/// Proceso hijo de una sesión; al soltarlo se mata y se recoge para no dejar huérfanos.
+pub struct ChildProc(Child);
+
+impl Drop for ChildProc {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Lanza `command` con stdin, stdout y stderr por tubería.
+///
+/// @returns el hijo y sus tres extremos.
+/// @throws `io::Error` si no arranca o falta alguna tubería.
+pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildStdin, ChildStdout, ChildStderr)> {
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
+    let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
+    let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+    Ok((child, stdin, stdout, stderr))
+}
+
+/// `spawn_piped` envuelto en `ChildProc` (para hijos que viven lo que la sesión).
+pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, ChildStdout, ChildStderr)> {
+    let (child, stdin, stdout, stderr) = spawn_piped(command)?;
+    Ok((ChildProc(child), stdin, stdout, stderr))
 }
 
 /// Manda eventos generados por la app (no por el CLI) al canal de la sesión.
@@ -163,23 +222,49 @@ pub fn emit(tx: &Sender<HostMsg>, events: Vec<Event>) {
     let _ = tx.send(HostMsg::Events(events));
 }
 
-/// Escribe las imágenes adjuntas en el directorio temporal, para los CLIs que las reciben por ruta.
+/// Carpeta privada (0700) de los adjuntos que se pasan por ruta: bajo el estado de la app, o en el temporal si no hay HOME.
+fn attachments_dir() -> io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = crate::store::state_dir().unwrap_or_else(std::env::temp_dir).join(ATTACH_DIR);
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    // Si ya existía con otros permisos, se cierran.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
+}
+
+/// Borra los adjuntos escritos hace más de `ATTACH_MAX_AGE` (los CLIs ya los leyeron).
+///
+/// @returns cuántos archivos se borraron.
+pub fn clean_attachments() -> usize {
+    let Ok(dir) = attachments_dir() else { return 0 };
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > ATTACH_MAX_AGE))
+        .filter(|e| fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+/// Escribe los adjuntos en la carpeta privada, para los CLIs que los reciben por ruta.
+///
+/// Nombres imposibles de adivinar y creación exclusiva: no se pisa ni se sigue un enlace ajeno.
 ///
 /// @param images adjuntos en base64.
 /// @returns las rutas escritas, en el mismo orden.
 /// @throws `io::Error` si no se puede crear la carpeta o escribir un archivo.
 pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
-    let dir = std::env::temp_dir().join(IMAGE_DIR);
-    fs::create_dir_all(&dir)?;
-    let stamp = crate::store::now_secs();
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = attachments_dir()?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     images
         .iter()
         .enumerate()
         .map(|(i, img)| {
             let raw = base64::engine::general_purpose::STANDARD.decode(&img.data).map_err(io::Error::other)?;
-            let ext = img.media_type.rsplit('/').next().unwrap_or("png");
-            let path = dir.join(format!("{}-{stamp}-{i}.{ext}", std::process::id()));
-            fs::write(&path, raw)?;
+            let ext = if img.is_pdf() { "pdf" } else { img.media_type.rsplit('/').next().unwrap_or("png") };
+            let path = dir.join(format!("{}-{nanos:x}-{i}.{ext}", std::process::id()));
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&raw)?;
             Ok(path)
         })
         .collect()
@@ -207,21 +292,34 @@ struct TurnCollector {
 impl TurnCollector {
     /// Absorbe un evento; deniega permisos y preguntas porque nadie puede contestarlas.
     ///
+    /// Si la denegación no llega al agente, el turno se da por fallido: de lo contrario quedaría esperando hasta el timeout.
+    ///
     /// @param backend backend vivo, para responder.
     /// @param event evento recibido.
     fn absorb(&mut self, backend: &mut Backend, event: Event) {
-        match event {
-            Event::Init { session_id, .. } if !session_id.is_empty() => self.session_id = Some(session_id),
-            Event::AssistantText { parent: None, text } if !text.trim().is_empty() => self.parts.push(text),
+        let denied = match event {
+            Event::Init { session_id, .. } if !session_id.is_empty() => {
+                self.session_id = Some(session_id);
+                Ok(())
+            }
+            Event::AssistantText { parent: None, text } if !text.trim().is_empty() => {
+                self.parts.push(text);
+                Ok(())
+            }
             Event::Permission { request_id, input, .. } => {
                 let reply = PermissionReply::Deny("Modo solo lectura sin interacción: petición denegada".into());
-                let _ = backend.answer_permission(&request_id, &reply, &input);
+                backend.answer_permission(&request_id, &reply, &input)
             }
-            Event::Ask { request_id, .. } => {
-                let _ = backend.respond(&request_id, serde_json::json!({ "behavior": "deny", "message": "No hay nadie para responder preguntas" }));
+            Event::Ask { request_id, .. } => backend.respond(&request_id, serde_json::json!({ "behavior": "deny", "message": "No hay nadie para responder preguntas" })),
+            Event::TurnResult { is_error, .. } => {
+                self.finished = Some(!is_error);
+                Ok(())
             }
-            Event::TurnResult { is_error, .. } => self.finished = Some(!is_error),
-            _ => {}
+            _ => Ok(()),
+        };
+        if let Err(e) = denied {
+            self.parts.push(format!("turno abortado: no se pudo denegar una petición del agente ({e})"));
+            self.finished = Some(false);
         }
     }
 
@@ -343,6 +441,10 @@ mod tests {
         let paths = write_images(&[png]).expect("escribe");
         assert!(paths[0].extension().is_some_and(|e| e == "png"));
         assert_eq!(fs::read(&paths[0]).expect("lee"), b"\x89PNG\r\n\x1a\nresto");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&paths[0]).expect("meta").permissions().mode() & 0o777, 0o600, "solo el usuario la lee");
+        let dir = paths[0].parent().expect("carpeta");
+        assert_eq!(fs::metadata(dir).expect("meta").permissions().mode() & 0o777, 0o700);
         fs::remove_file(&paths[0]).expect("borra");
     }
 }
