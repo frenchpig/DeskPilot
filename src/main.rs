@@ -15,12 +15,14 @@ mod input;
 mod insights;
 mod keys;
 mod markdown;
+mod mcp;
 mod model;
 mod plans;
 mod robots;
 mod session;
 mod settings;
 mod store;
+mod sync;
 mod ui;
 mod usage;
 mod workflows;
@@ -37,7 +39,7 @@ use app::App;
 use config::{Config, Theme};
 
 const IDLE_POLL: Duration = Duration::from_millis(250);
-const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas (configurables en [keys], sin chocar con Zellij): F2 nueva sesión · Ctrl+W cierra · F5/F6 pestañas · F10 sale";
+const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\n     agent-team-claude sync [--dry-run]   (copia reglas, skills, agentes y hooks de ~/.claude a Codex y Cursor)\n     agent-team-claude mcp                (servidor MCP agent-team por stdio)\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas (configurables en [keys], sin chocar con Zellij): F2 nueva sesión · Ctrl+W cierra · F5/F6 pestañas · F10 sale";
 
 /// Opciones de la línea de comandos.
 #[derive(Debug, Default, PartialEq)]
@@ -114,6 +116,11 @@ fn run(app: &mut App) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    match argv.first().map(String::as_str) {
+        Some("sync") => return sync::run_cli(&argv[1..]),
+        Some("mcp") => return mcp::serve(),
+        _ => {}
+    }
     let args = match parse_args(&argv) {
         Ok(a) => a,
         Err(e) => {
@@ -147,6 +154,7 @@ fn main() -> ExitCode {
         }
     };
     let mut app = App::new(cfg, theme, keys, store::state_dir());
+    app.start_sync();
     if args.no_restore {
         app.modal = Some(app::Modal::start());
     } else {

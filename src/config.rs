@@ -1,5 +1,6 @@
 //! Configuración en TOML: cómo se lanza claude, colores, layout y módulos.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ratatui::style::Color;
@@ -208,6 +209,36 @@ pub struct Config {
     pub layout: LayoutCfg,
     pub ui: UiCfg,
     pub keys: KeysCfg,
+    pub sync: SyncCfg,
+}
+
+/// `[sync]`: copia de reglas, skills, agentes y hooks de `~/.claude` a Codex y Cursor.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SyncCfg {
+    /// Sincroniza al arrancar la app (en segundo plano).
+    pub on_start: bool,
+    /// Modelo de Codex para cada familia de Claude (`haiku`, `sonnet`, `opus`) al traducir agentes.
+    pub codex_models: BTreeMap<String, String>,
+    /// Skills de `~/.claude/skills` que no se comparten.
+    pub exclude_skills: Vec<String>,
+    /// Agentes de `~/.claude/agents` que no se traducen (los puentes los sustituye el MCP).
+    pub exclude_agents: Vec<String>,
+    /// Comando del servidor MCP `agent-team`; vacío = `~/.local/bin/agent-claude` o este ejecutable.
+    pub mcp_command: String,
+}
+
+impl Default for SyncCfg {
+    fn default() -> Self {
+        let codex_models = [("haiku", "gpt-6-luna"), ("sonnet", "gpt-6-sol"), ("opus", "gpt-6-astra")];
+        SyncCfg {
+            on_start: true,
+            codex_models: codex_models.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            exclude_skills: Vec::new(),
+            exclude_agents: vec!["codex".into(), "cursor".into()],
+            mcp_command: String::new(),
+        }
+    }
 }
 
 impl Default for ClaudeCfg {

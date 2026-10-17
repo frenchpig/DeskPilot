@@ -190,7 +190,7 @@ impl CursorHost {
             prompt.push_str(&format!("\n\nImágenes adjuntas (ábrelas con tu herramienta de lectura):\n{list}"));
         }
         let mut command = Command::new(&self.cfg.bin);
-        command.args(["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust"]).args(mode_args(&self.cfg.permission_mode));
+        command.args(["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust", "--approve-mcps"]).args(mode_args(&self.cfg.permission_mode));
         if let Some(dir) = &self.cfg.cwd {
             command.args(["--workspace", dir]).current_dir(dir);
         }
