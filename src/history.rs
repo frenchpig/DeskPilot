@@ -17,6 +17,8 @@ use crate::store::mangle_cwd;
 pub struct History {
     pub chat: Vec<ChatItem>,
     pub last_plan: Option<String>,
+    /// Primer mensaje real del usuario en todo el transcript (aunque `chat` esté recortado).
+    pub first_user: Option<String>,
 }
 
 /// Ruta del transcript de una sesión: `<claude_home>/projects/<cwd>/<id>.jsonl`.
@@ -77,16 +79,23 @@ pub fn load(path: &Path, limit: usize) -> History {
     let Ok(file) = File::open(path) else { return History::default() };
     let mut chat: VecDeque<ChatItem> = VecDeque::with_capacity(limit.min(1024));
     let mut last_plan = None;
+    let mut first_user = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         for item in items_of(&v, &mut last_plan) {
+            if first_user.is_none()
+                && let ChatItem::User(text) = &item
+                && !text.trim_start().starts_with('/')
+            {
+                first_user = Some(text.clone());
+            }
             if chat.len() == limit {
                 chat.pop_front();
             }
             chat.push_back(item);
         }
     }
-    History { chat: chat.into(), last_plan }
+    History { chat: chat.into(), last_plan, first_user }
 }
 
 #[cfg(test)]
@@ -125,6 +134,7 @@ no es json
         let h = load(&write("lim", TRANSCRIPT), 2);
         assert_eq!(h.chat.len(), 2);
         assert_eq!(h.chat[1], ChatItem::Assistant("Listo.".into()));
+        assert_eq!(h.first_user.as_deref(), Some("arregla el bug"), "el recorte no pierde la solicitud original");
         assert_eq!(load(Path::new("/no/existe.jsonl"), 10), History::default());
     }
 

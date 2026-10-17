@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use ratatui::style::Color;
 use serde::Deserialize;
 
-const DEFAULT_MODULES: [&str; 11] = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+/// Ventana de contexto con la que arranca una sesión hasta que Claude informa la real.
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
+
+const DEFAULT_MODULES: [&str; 12] = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -28,6 +31,8 @@ pub struct ClaudeCfg {
     pub ship_text: String,
     /// Máximo de sesiones abiertas a la vez.
     pub max_sessions: usize,
+    /// Ventana de contexto inicial si aún no se ha visto ninguna real.
+    pub context_window: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -131,10 +136,71 @@ impl Default for KeysCfg {
     }
 }
 
+/// Cómo se lanza otro agente principal (Codex o Cursor Agent). Un campo vacío toma el valor por defecto de ese agente.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AgentCfg {
+    pub bin: String,
+    /// Vacío = el predeterminado del CLI.
+    pub model: String,
+    /// Codex: política de aprobación (`untrusted`, `on-request`, `never`). Cursor: `ask`, `plan`, `default` o `force`.
+    pub permission_mode: String,
+    pub mode_cycle: Vec<String>,
+    pub model_cycle: Vec<String>,
+    /// Solo Codex: `read-only`, `workspace-write` o `danger-full-access`.
+    pub sandbox: String,
+    pub extra_args: Vec<String>,
+}
+
+impl AgentCfg {
+    /// Completa los campos vacíos con los de `base`.
+    fn or(&self, base: AgentCfg) -> AgentCfg {
+        let s = |own: &String, def: String| if own.is_empty() { def } else { own.clone() };
+        let v = |own: &Vec<String>, def: Vec<String>| if own.is_empty() { def } else { own.clone() };
+        AgentCfg {
+            bin: s(&self.bin, base.bin),
+            model: s(&self.model, base.model),
+            permission_mode: s(&self.permission_mode, base.permission_mode),
+            mode_cycle: v(&self.mode_cycle, base.mode_cycle),
+            model_cycle: v(&self.model_cycle, base.model_cycle),
+            sandbox: s(&self.sandbox, base.sandbox),
+            extra_args: v(&self.extra_args, base.extra_args),
+        }
+    }
+
+    fn codex() -> AgentCfg {
+        AgentCfg {
+            bin: "codex".into(),
+            model: String::new(),
+            permission_mode: "on-request".into(),
+            mode_cycle: ["untrusted", "on-request", "never"].map(String::from).to_vec(),
+            model_cycle: ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"].map(String::from).to_vec(),
+            sandbox: "workspace-write".into(),
+            extra_args: Vec::new(),
+        }
+    }
+
+    fn cursor() -> AgentCfg {
+        AgentCfg {
+            bin: "cursor-agent".into(),
+            model: String::new(),
+            permission_mode: "ask".into(),
+            mode_cycle: ["ask", "plan", "default", "force"].map(String::from).to_vec(),
+            model_cycle: ["auto", "composer-2.5"].map(String::from).to_vec(),
+            sandbox: String::new(),
+            extra_args: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub claude: ClaudeCfg,
+    /// `[codex]` tal como se escribió; usar `Config::codex()`.
+    codex: AgentCfg,
+    /// `[cursor]` tal como se escribió; usar `Config::cursor()`.
+    cursor: AgentCfg,
     pub theme: ThemeCfg,
     pub layout: LayoutCfg,
     pub ui: UiCfg,
@@ -155,6 +221,7 @@ impl Default for ClaudeCfg {
             plan_prompt: true,
             ship_text: "ship it".into(),
             max_sessions: 12,
+            context_window: DEFAULT_CONTEXT_WINDOW,
         }
     }
 }
@@ -227,6 +294,16 @@ pub fn default_path() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Configuración efectiva de Codex.
+    pub fn codex(&self) -> AgentCfg {
+        self.codex.or(AgentCfg::codex())
+    }
+
+    /// Configuración efectiva de Cursor Agent.
+    pub fn cursor(&self) -> AgentCfg {
+        self.cursor.or(AgentCfg::cursor())
+    }
+
     /// Interpreta un TOML y corrige valores fuera de rango.
     ///
     /// @param text contenido del archivo.
@@ -265,11 +342,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn otros_agentes_completan_lo_que_falta_con_sus_propios_valores() {
+        let cfg = Config::parse("[cursor]\nmodel = \"composer-2.5\"\n").expect("parse");
+        let cursor = cfg.cursor();
+        assert_eq!((cursor.bin.as_str(), cursor.model.as_str(), cursor.permission_mode.as_str()), ("cursor-agent", "composer-2.5", "ask"));
+        let codex = cfg.codex();
+        assert_eq!((codex.bin.as_str(), codex.sandbox.as_str(), codex.permission_mode.as_str()), ("codex", "workspace-write", "on-request"));
+    }
+
+    #[test]
     fn vacio_da_valores_por_defecto() {
         let cfg = Config::parse("").expect("parse");
         assert_eq!(cfg.claude.bin, "claude");
-        assert_eq!(cfg.layout.modules.len(), 11);
+        assert_eq!(cfg.layout.modules.len(), 12);
         assert_eq!(cfg.claude.max_sessions, 12);
+        assert_eq!(cfg.claude.context_window, 1_000_000);
         assert!(cfg.claude.plugin_dirs.is_empty());
     }
 

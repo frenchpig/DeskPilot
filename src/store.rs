@@ -140,7 +140,7 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
 ///
 /// # Errores
 /// `StoreError::Toml` si no se puede serializar; `StoreError::Io` si falla la escritura.
-fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
+pub(crate) fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
     let text = toml::to_string_pretty(value).map_err(|e| StoreError::Toml {
         file: path.display().to_string(),
         detail: e.to_string(),
@@ -156,7 +156,7 @@ fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
 ///
 /// # Errores
 /// `StoreError::Io` si falla la lectura o el renombrado; `StoreError::Toml` si el archivo es inválido.
-fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StoreError> {
+pub(crate) fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StoreError> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
@@ -323,6 +323,9 @@ pub struct SavedSession {
     pub session_id: Option<String>,
     /// Nombre del proyecto al que pertenece.
     pub project: String,
+    /// Agente principal (`claude`, `codex`, `cursor`); vacío en sesiones guardadas antes de existir = Claude.
+    #[serde(default)]
+    pub backend: String,
 }
 
 /// Conjunto de sesiones guardadas, persistido en `sessions.toml`.
@@ -718,12 +721,14 @@ mod tests {
                     cwd: "/home/x/proj".into(),
                     session_id: Some("abc-123".into()),
                     project: "proj".into(),
+                    backend: "codex".into(),
                 },
                 SavedSession {
                     name: "Nueva \"con comillas\"".into(),
                     cwd: "/home/x/otro".into(),
                     session_id: None,
                     project: "otro".into(),
+                    backend: String::new(),
                 },
             ],
         };

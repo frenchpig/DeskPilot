@@ -12,6 +12,24 @@ plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan
 ship_text = "ship it"       # texto que envía el botón ship it
 max_sessions = 12
+context_window = 1000000    # ventana con la que arranca una sesión antes de que Claude informe la real
+
+# Otros agentes principales: se eligen al crear la sesión («＋ nueva sesión · Codex/Cursor»).
+# Lo que se deja vacío o se omite toma el valor por defecto de cada uno. Protocolos en docs/backends.md.
+[codex]
+bin = "codex"               # se lanza como `codex app-server`
+model = ""                  # vacío = el de la cuenta; p. ej. "gpt-6-sol"
+permission_mode = "on-request" # política de aprobación: untrusted | on-request | never
+mode_cycle = ["untrusted", "on-request", "never"]
+model_cycle = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]
+sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
+
+[cursor]
+bin = "cursor-agent"        # un proceso por mensaje, la conversación sigue con --resume
+model = ""                  # vacío = auto; lista con `cursor-agent models`
+permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~/.cursor/cli-config.json) | force
+mode_cycle = ["ask", "plan", "default", "force"]
+model_cycle = ["auto", "composer-2.5"]
 
 [theme]
 accent = "#00ff9c"
@@ -24,7 +42,7 @@ magenta = "#ff4fd8"
 [layout]
 side_width_pct = 38         # 10-70
 # Cajas del panel, de arriba abajo; quita o reordena a gusto.
-modules = ["header", "plan", "diff", "code", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
+modules = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
 
 # Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
 # Los de por defecto evitan los de Zellij (Ctrl+p/t/n/h/s/o/g/q, Alt+n/f/i/o/h/j/k/l/flechas).

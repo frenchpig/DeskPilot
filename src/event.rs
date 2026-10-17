@@ -5,6 +5,8 @@
 
 use serde_json::Value;
 
+use crate::usage::{RateLimit, Window};
+
 /// Una herramienta que el modelo (principal o subagente) pide ejecutar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolUse {
@@ -65,6 +67,8 @@ pub enum Event {
     TurnResult { cost_usd: f64, is_error: bool, stop_reason: String, duration_ms: u64, context_window: u64, usage: Usage },
     /// Mensaje de usuario que Claude reemite (`--replay-user-messages`): sirve para reconocer notificaciones del sistema.
     UserText { parent: Option<String>, text: String },
+    /// Uso de los límites de la cuenta (5 h y semanal).
+    RateLimit(RateLimit),
 }
 
 /// Texto de un campo de un objeto JSON, o `""` si no existe o no es texto.
@@ -193,6 +197,21 @@ fn result(v: &Value) -> Vec<Event> {
     }]
 }
 
+/// Una ventana de `unifiedWindows`, si trae utilización.
+fn window_of(v: &Value) -> Option<Window> {
+    Some(Window { utilization: v.get("utilization")?.as_f64()?, resets_at: num(v, "resetsAt") })
+}
+
+/// `rate_limit_event`: utilización de las ventanas de 5 h y semanal de la cuenta.
+fn rate_limit(v: &Value) -> Vec<Event> {
+    let windows = &v["rate_limit_info"]["unifiedWindows"];
+    let limit = RateLimit { five_hour: window_of(&windows["five_hour"]), seven_day: window_of(&windows["seven_day"]) };
+    if limit.five_hour.is_none() && limit.seven_day.is_none() {
+        return Vec::new();
+    }
+    vec![Event::RateLimit(limit)]
+}
+
 /// Texto que va llegando por streaming (solo `text_delta`; el razonamiento interno se descarta).
 fn stream(v: &Value) -> Vec<Event> {
     let delta = &v["event"]["delta"];
@@ -247,6 +266,7 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("result") => result(&v),
         Some("control_request") => control(&v),
         Some("conversation_reset") => vec![Event::Reset],
+        Some("rate_limit_event") => rate_limit(&v),
         Some("control_response") if v["response"]["subtype"] == "error" => {
             vec![Event::ControlError { request_id: text(&v["response"], "request_id"), message: text(&v["response"], "error") }]
         }
@@ -261,6 +281,14 @@ mod tests {
 
     fn all(path: &str) -> Vec<Event> {
         std::fs::read_to_string(path).expect("fixture").lines().flat_map(parse_line).collect()
+    }
+
+    #[test]
+    fn lee_el_uso_semanal_y_de_5h() {
+        let limit = all("tests/fixtures/out1.jsonl").into_iter().find_map(|e| match e { Event::RateLimit(l) => Some(l), _ => None }).expect("rate_limit_event");
+        assert_eq!(limit.five_hour, Some(Window { utilization: 0.29, resets_at: 1_792_189_200 }));
+        assert_eq!(limit.seven_day, Some(Window { utilization: 0.73, resets_at: 1_792_299_600 }));
+        assert!(parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#).is_empty());
     }
 
     #[test]

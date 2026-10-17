@@ -1,7 +1,10 @@
 mod app;
 mod ask;
 mod attach;
+mod backend;
 mod clipboard;
+mod codex;
+mod cursor;
 mod complete;
 mod config;
 mod event;
@@ -18,6 +21,7 @@ mod robots;
 mod session;
 mod store;
 mod ui;
+mod usage;
 mod workflows;
 
 use std::io::Write;

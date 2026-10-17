@@ -11,6 +11,7 @@ use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, shor
 use crate::markdown::{MdTheme, render, wrap_spans};
 use crate::model::{FRESH, Kind, State};
 use crate::robots::{RobotStatus, action_art, activity_bar, noise, robot_art, status_label};
+use crate::usage::{AccountUsage, Window};
 use crate::workflows::WorkflowRun;
 
 const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -24,6 +25,7 @@ const FLOW_SAID_LINES: usize = 2;
 const THOUGHT_MAX_LINES: usize = 3;
 const SWARM_SHOWN: usize = 12;
 const BAR_WIDTH: usize = 20;
+const ORIGIN_ROWS: usize = 4;
 
 /// Todo lo que las cajas necesitan para dibujarse.
 pub struct Ctx<'a> {
@@ -36,6 +38,7 @@ pub struct Ctx<'a> {
     pub said_open: bool,
     pub now: Instant,
     pub home: Option<&'a str>,
+    pub usage: &'a AccountUsage,
 }
 
 impl Ctx<'_> {
@@ -82,6 +85,40 @@ fn context_color(pct: f64, cfg: &Config, t: &Theme) -> ratatui::style::Color {
     }
 }
 
+/// Tiempo hasta `then` en forma corta: `2 d 5 h`, `3 h 10 min`, `12 min`.
+fn until(now: u64, then: u64) -> String {
+    let secs = then.saturating_sub(now);
+    match secs {
+        0..=59 => "ya".to_string(),
+        60..=3599 => format!("{} min", secs / 60),
+        3600..=86_399 => format!("{} h {} min", secs / 3600, secs % 3600 / 60),
+        _ => format!("{} d {} h", secs / 86_400, secs % 86_400 / 3600),
+    }
+}
+
+/// Línea de uso de la cuenta: `SEM ▓▓░ 74% · reinicia en 1 d 3 h · 5H 29%`; nada si aún no se conoce.
+///
+/// @param u uso de la cuenta.
+/// @param now epoch actual en segundos.
+/// @returns cero o una línea.
+fn usage_line(u: &AccountUsage, now: u64, cfg: &Config, t: &Theme) -> Option<Line<'static>> {
+    let week = u.seven_day?;
+    // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
+    if week.resets_at > 0 && now >= week.resets_at {
+        return Some(one("SEM sin dato · la semana se reinició, llega con el próximo mensaje", fg(t.dim)));
+    }
+    let pct = week.percent();
+    let mut spans = vec![Span::styled(format!("SEM {} {pct:.0}% ", meter(pct, BAR_WIDTH)), fg(context_color(pct, cfg, t)))];
+    if week.resets_at > 0 {
+        spans.push(Span::styled(format!("· reinicia en {} ", until(now, week.resets_at)), fg(t.dim)));
+    }
+    if let Some(five) = u.five_hour.filter(|w: &Window| w.resets_at == 0 || now < w.resets_at) {
+        let p = five.percent();
+        spans.push(Span::styled(format!("· 5H {p:.0}%"), fg(context_color(p, cfg, t))));
+    }
+    Some(Line::from(spans))
+}
+
 /// Cabecera: título, carpeta, robot, prompt, barra, comentario, contexto y botones.
 pub fn header(c: &Ctx) -> BoxSpec {
     let (s, t) = (c.state, c.theme);
@@ -125,6 +162,7 @@ pub fn header(c: &Ctx) -> BoxSpec {
         Span::styled(format!("({}/{}) ", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.dim)),
         Span::styled(format!("${:.4}", s.cost_usd), fg(t.warn)),
     ]));
+    lines.extend(usage_line(c.usage, crate::store::now_secs(), c.cfg, t));
     if let Some((text, _)) = &s.notice {
         lines.push(one(text.clone(), fg(t.warn).add_modifier(Modifier::BOLD)));
     }
@@ -230,6 +268,20 @@ pub fn code(c: &Ctx) -> Option<BoxSpec> {
     let frames = c.state.frame.saturating_sub(ty.start_frame);
     let lines = typed_window(&ty.text, frames).into_iter().map(|l| one(l, fg(c.theme.accent))).collect();
     Some(BoxSpec::new(&format!("CODE ├ ✎ {} {}", ty.file, typing_progress(&ty.text, frames)), c.theme.dim, lines))
+}
+
+/// Solicitud original de la conversación; se oculta mientras coincide con el último mensaje.
+pub fn origin(c: &Ctx) -> Option<BoxSpec> {
+    let s = c.state;
+    if s.origin.is_empty() || s.origin == s.asked {
+        return None;
+    }
+    let mut lines = wrapped(&format!("◆ {}", s.origin), fg(c.theme.dim), c.inner());
+    if lines.len() > ORIGIN_ROWS {
+        lines.truncate(ORIGIN_ROWS);
+        lines.push(one("  …", fg(c.theme.dim)));
+    }
+    Some(BoxSpec::new("ORIGEN", c.theme.dim, lines))
 }
 
 /// Último mensaje real del usuario.
@@ -455,6 +507,7 @@ pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
             "plan" => out.extend(plan(c)),
             "diff" => out.extend(diff(c)),
             "code" => out.extend(code(c)),
+            "origin" => out.extend(origin(c)),
             "asked" => out.extend(asked(c)),
             "said" => out.extend(said(c, rows)),
             "flows" => out.extend(flows(c)),

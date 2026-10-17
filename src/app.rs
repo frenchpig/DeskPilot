@@ -18,10 +18,12 @@ use crate::insights::short_path;
 use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
 use crate::plans::{PlansModal, list_plans, plans_dir};
-use crate::session::Session;
+use crate::backend::BackendKind;
+use crate::session::{self, Session};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::ui::picker::{self, ModalView};
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
+use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
 
 const PREVIOUS_LIMIT: usize = 30;
@@ -66,6 +68,8 @@ pub struct App {
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
     copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
     projects: Projects,
+    /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
+    pub usage: AccountUsage,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
@@ -105,6 +109,13 @@ impl App {
             }),
             None => Projects::default(),
         };
+        let usage = match &state_dir {
+            Some(dir) => AccountUsage::load(dir).unwrap_or_else(|e| {
+                notice = Some(e.to_string());
+                AccountUsage::default()
+            }),
+            None => AccountUsage::default(),
+        };
         let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
         App {
             cfg,
@@ -119,6 +130,7 @@ impl App {
             osc52: None,
             copy_rx: None,
             projects,
+            usage,
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
@@ -136,7 +148,7 @@ impl App {
         let saved = self.state_dir.as_ref().and_then(|d| SavedSessions::load(d).ok()).unwrap_or_default();
         let mut failures = Vec::new();
         for s in &saved.sessions {
-            if let Err(e) = self.open_in(&s.project, &s.name, &s.cwd, s.session_id.clone()) {
+            if let Err(e) = self.open_in(BackendKind::parse(&s.backend), &s.project, &s.name, &s.cwd, s.session_id.clone()) {
                 failures.push(format!("{}: {e}", s.name));
             }
         }
@@ -152,7 +164,7 @@ impl App {
     /// Guarda las sesiones abiertas para restaurarlas la próxima vez.
     pub fn save(&mut self) {
         let Some(dir) = &self.state_dir else { return };
-        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.claude_id(), project: s.project.clone() }).collect();
+        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.claude_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
         if let Err(e) = (SavedSessions { active: self.active, sessions }).save(dir) {
             self.notice = Some(e.to_string());
         }
@@ -167,25 +179,32 @@ impl App {
     }
 
     /// Abre una sesión en la ruta dada.
-    fn open_in(&mut self, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<(), String> {
+    fn open_in(&mut self, kind: BackendKind, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<(), String> {
         if self.sessions.len() >= self.cfg.claude.max_sessions {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
-        let session = Session::spawn(&self.cfg, name, project, cwd, resume)?;
+        let mut session = Session::spawn(&self.cfg, kind, name, project, cwd, resume)?;
+        session.state.context_window = self.usage.initial_window(self.cfg.claude.context_window);
         self.sessions.push(session);
         self.active = self.sessions.len() - 1;
         Ok(())
     }
 
-    /// Abre una sesión en un proyecto de la lista (nueva o retomando una anterior).
+    /// Abre una sesión de Claude en un proyecto de la lista (nueva o retomando una anterior).
     fn open_project(&mut self, project: usize, resume: Option<PreviousSession>) {
+        self.open_project_with(project, BackendKind::Claude, resume);
+    }
+
+    /// Abre una sesión con el agente elegido en un proyecto de la lista.
+    fn open_project_with(&mut self, project: usize, kind: BackendKind, resume: Option<PreviousSession>) {
         let Some(p) = self.projects.projects.get(project).cloned() else { return };
         let n = self.sessions.iter().filter(|s| s.cwd == p.path).count() + 1;
-        let name = match &resume {
-            Some(prev) => prev.title.chars().take(24).collect(),
-            None => format!("sesión {n}"),
+        let name = match (&resume, kind) {
+            (Some(prev), _) => prev.title.chars().take(24).collect(),
+            (None, BackendKind::Claude) => format!("sesión {n}"),
+            (None, other) => format!("{} {n}", other.as_str()),
         };
-        match self.open_in(&p.name, &name, &p.path, resume.map(|r| r.session_id)) {
+        match self.open_in(kind, &p.name, &name, &p.path, resume.map(|r| r.session_id)) {
             Ok(()) => {
                 self.projects.touch(project, store::now_secs());
                 self.save_projects();
@@ -298,7 +317,31 @@ impl App {
                 changed = true;
             }
         }
+        self.collect_usage();
         changed
+    }
+
+    /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.
+    fn collect_usage(&mut self) {
+        let mut dirty = false;
+        for s in &mut self.sessions {
+            if let Some(limit) = s.state.rate_limit.take() {
+                let (changed, alert) = self.usage.update(limit, store::now_secs());
+                if let Some(alert) = alert {
+                    s.state.notice = Some((alert, Instant::now()));
+                }
+                dirty |= changed;
+            }
+            if let Some(window) = s.state.window_report.take() {
+                dirty |= self.usage.observe_window(window);
+            }
+        }
+        if dirty
+            && let Some(dir) = &self.state_dir
+            && let Err(e) = self.usage.save(dir)
+        {
+            self.notice = Some(e.to_string());
+        }
     }
 
     /// Hay alguna sesión trabajando (para elegir la cadencia de dibujo).
@@ -323,8 +366,8 @@ impl App {
         let ship_text = self.cfg.claude.ship_text.clone();
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         match action {
-            Action::CycleMode => s.cycle_permission_mode(&self.cfg.claude.mode_cycle),
-            Action::CycleModel => s.cycle_model(&self.cfg.claude.model_cycle),
+            Action::CycleMode => s.cycle_permission_mode(&session::cycles(&self.cfg, s.backend).0),
+            Action::CycleModel => s.cycle_model(&session::cycles(&self.cfg, s.backend).1),
             Action::Compact => s.compact(),
             Action::Ship => {
                 if s.state.press_ship(Instant::now()) {
@@ -850,15 +893,18 @@ impl App {
 
     fn sessions_key(&mut self, key: KeyEvent, project: usize, items: Vec<PreviousSession>, mut query: String, sel: usize) -> Option<Modal> {
         let matches = Self::session_matches(&items, &query);
-        let rows = matches.len() + 1;
+        let new_rows = BackendKind::ALL.len();
+        let rows = matches.len() + new_rows;
         match key.code {
             KeyCode::Esc if !query.is_empty() => return Some(Modal::Sessions { project, items, query: String::new(), sel: 0 }),
             KeyCode::Esc => return Some(Modal::start()),
             KeyCode::Up => return Some(Modal::Sessions { project, items, query, sel: sel.saturating_sub(1) }),
             KeyCode::Down | KeyCode::Tab => return Some(Modal::Sessions { project, items, query, sel: (sel + 1).min(rows - 1) }),
             KeyCode::Enter => {
-                let resume = (sel > 0).then(|| items[matches[sel - 1]].clone());
-                self.open_project(project, resume);
+                match BackendKind::ALL.get(sel) {
+                    Some(&kind) => self.open_project_with(project, kind, None),
+                    None => self.open_project(project, Some(items[matches[sel - new_rows]].clone())),
+                }
                 return self.modal.take();
             }
             _ => {}
@@ -919,7 +965,7 @@ impl App {
             Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
             Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
-                let mut rows = vec!["＋ nueva sesión".to_string()];
+                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
                 rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
                     let p = &items[i];
                     format!("{}  ·  {}  ·  {}", p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
@@ -981,11 +1027,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref(), usage: &self.usage };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1156,8 +1202,24 @@ mod tests {
         app.modal = Some(Modal::Sessions { project: 0, items: vec![mk("a1", "Arreglar login"), mk("b2", "Migración de base")], query: String::new(), sel: 0 });
         type_text(&mut app, "migra");
         let view = app.modal_view().expect("vista");
-        assert_eq!(view.rows.len(), 2, "nueva sesión + una coincidencia");
-        assert!(view.rows[1].contains("Migración"));
+        assert_eq!(view.rows.len(), 4, "nueva sesión con cada agente + una coincidencia");
+        assert!(view.rows[0].contains("Claude") && view.rows[1].contains("Codex") && view.rows[2].contains("Cursor"));
+        assert!(view.rows[3].contains("Migración"));
+    }
+
+    #[test]
+    fn la_nueva_sesion_abre_el_agente_elegido_y_lo_guarda() {
+        let proj = temp("elegir-agente");
+        let state = temp("elegir-agente-estado");
+        let mut app = app_with_cat(Some(state.clone()));
+        app.cfg = Config::parse(&format!("[claude]\nbin = {:?}\n[codex]\nbin = {:?}\n", fake_claude(), fake_claude())).expect("config");
+        app.projects.add(&proj.to_string_lossy(), Some("P")).expect("p");
+        app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 1 });
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.sessions.len(), 1);
+        assert_eq!(app.sessions[0].backend, BackendKind::Codex);
+        app.save();
+        assert_eq!(SavedSessions::load(&state).expect("guardado").sessions[0].backend, "codex");
     }
 
     #[test]
