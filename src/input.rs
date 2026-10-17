@@ -72,7 +72,6 @@ impl Editor {
     }
 
     /// Indica si el editor no contiene ningún carácter.
-    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.lines.len() == 1 && self.lines[0].is_empty()
     }

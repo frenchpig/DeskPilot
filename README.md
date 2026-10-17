@@ -25,6 +25,7 @@ cargo build --release
 | Modo del chat (zen → hacker → original) | `F3` |
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
 | Planes guardados (`~/.claude/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
+| Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Reiniciar `claude` si terminó (retoma la conversación; el chat muestra el motivo de la salida) | `F4` |
 | Interrumpir el turno | `Ctrl+C` |
 | Salir (guarda las sesiones) | `F10` |
@@ -33,6 +34,8 @@ cargo build --release
 | Enviar / salto de línea | `Enter` / `Ctrl+J` (también `Shift+Enter` o `Alt+Enter` donde el terminal los distinga) |
 
 Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. Permisos en la pestaña activa: `y`/`Enter` permite, `s` permite y lo recuerda en la sesión, `a` permite siempre (Claude guarda la regla en `.claude/settings.local.json`), `n`/`Esc` deniega y `d` deniega con un motivo que escribes en la entrada (`Enter` lo envía, `Esc` vuelve). `s` y `a` solo aparecen cuando Claude propone reglas. Si llegan varios permisos a la vez se encolan («+N en cola»). **Planes** (modo plan, `ExitPlanMode`): el plan se muestra completo con Markdown y scroll (`↑↓`, `PgUp`/`PgDn`); `y`/`Enter` lo aprueba y pasa a `claude.plan_approve_mode` (por defecto `auto`), `e` aprueba en `acceptEdits`, `m` en `default`, `d` pide cambios con un comentario y `n`/`Esc` lo rechaza. Si un atajo de tu config repite otro o taparía el tecleo normal (una letra sola), la app avisa con el nombre del campo y no arranca.
+
+**Imágenes:** `Alt+V` adjunta lo que haya en el portapapeles (en WSL lo lee con `powershell.exe`; en Linux con `wl-paste` o `xclip`). También puedes arrastrar archivos PNG, JPEG, GIF o WebP a la ventana, o pegar su ruta (de Windows o de Linux). Las imágenes aparecen sobre la entrada como `[📎 nombre · tamaño]` y se envían con el próximo mensaje (Enter con la entrada vacía las manda solas). `Retroceso` con la entrada vacía quita la última. Máximo 3,75 MB por imagen (límite de la API).
 
 **Proyectos:** la lista es tuya y el selector tiene buscador: escribe y se filtra al instante (difuso, sin importar mayúsculas ni acentos; `pp` encuentra «Primeros Pueblos»). `↑↓` eligen, `Enter` abre, `Esc` limpia la búsqueda y luego cierra. `Ctrl+A` agrega una ruta (acepta `~`; también está la fila «＋ agregar proyecto»), `Supr` quita el elegido de la lista (no borra nada del disco), `Ctrl+R` lo renombra. Al elegir un proyecto ves sus sesiones anteriores, también con buscador por título, o abres una nueva (se listan leyendo los transcripts de `~/.claude/projects`). Al salir se guardan las pestañas abiertas y al volver se retoman con `--resume`, conservando el contexto.
 

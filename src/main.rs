@@ -1,5 +1,6 @@
 mod app;
 mod ask;
+mod attach;
 mod config;
 mod event;
 mod fuzzy;

@@ -10,6 +10,7 @@ use std::thread;
 
 use serde_json::json;
 
+use crate::attach::Attachment;
 use crate::model::PermissionReply;
 
 /// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
@@ -127,6 +128,11 @@ impl Host {
         self.send(json!({ "type": "user", "message": { "role": "user", "content": text } }))
     }
 
+    /// Envía un mensaje de usuario con imágenes adjuntas (texto primero, luego un bloque `image` por adjunto).
+    pub fn send_user_with_images(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        self.send(json!({ "type": "user", "message": { "role": "user", "content": user_content(text, images) } }))
+    }
+
     /// Envía una petición de control con un id único; Claude responde con `control_response` (éxito o error).
     ///
     /// @param request objeto `{subtype, ...}`.
@@ -175,6 +181,16 @@ impl Host {
 
 const DEFAULT_DENY: &str = "Denegado por el usuario";
 
+/// Contenido de un mensaje con imágenes: el texto (si lo hay) y luego las imágenes.
+fn user_content(text: &str, images: &[Attachment]) -> serde_json::Value {
+    let mut blocks = Vec::with_capacity(images.len() + 1);
+    if !text.trim().is_empty() {
+        blocks.push(json!({ "type": "text", "text": text }));
+    }
+    blocks.extend(images.iter().map(Attachment::content_block));
+    serde_json::Value::Array(blocks)
+}
+
 /// Cuerpo de la respuesta a un `can_use_tool`.
 ///
 /// @param reply decisión del usuario.
@@ -222,6 +238,15 @@ mod tests {
         let args = build_args(&c);
         assert!(!args.contains(&"--model".to_string()));
         assert!(!args.contains(&"--resume".to_string()));
+    }
+
+    #[test]
+    fn el_mensaje_con_imagenes_lleva_texto_y_bloques_image() {
+        let img = Attachment::from_bytes("a.png", &[0x89, b'P', b'N', b'G']).expect("png");
+        let content = user_content("¿qué ves?", std::slice::from_ref(&img));
+        assert_eq!(content[0], json!({"type": "text", "text": "¿qué ves?"}));
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        assert_eq!(user_content("  ", &[img]).as_array().map(Vec::len), Some(1), "sin texto solo va la imagen");
     }
 
     #[test]

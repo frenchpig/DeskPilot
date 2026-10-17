@@ -10,6 +10,7 @@ use ratatui::layout::Rect;
 
 use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
+use crate::attach;
 use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
@@ -331,6 +332,11 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::PasteImage) => {
+                if let Some(s) = self.sessions.get_mut(self.active) {
+                    s.paste_image();
+                }
+            }
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
@@ -449,13 +455,29 @@ impl App {
 
     fn editor_key(&mut self, key: KeyEvent) {
         let Some(s) = self.sessions.get_mut(self.active) else { return };
-        if let KeyOutcome::Submit(text) = s.editor.handle_key(key) {
-            if s.exited {
-                s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
-            } else {
-                s.ui.chat_scroll = 0;
-                s.send(&text);
+        let plain = key.modifiers.is_empty();
+        let with_images = s.editor.is_empty() && !s.attachments.is_empty();
+        let submitted = match key.code {
+            KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
+                s.paste_image();
+                return;
             }
+            KeyCode::Backspace if plain && with_images => {
+                s.remove_last_attachment();
+                return;
+            }
+            KeyCode::Enter if plain && with_images => Some(String::new()),
+            _ => match s.editor.handle_key(key) {
+                KeyOutcome::Submit(text) => Some(text),
+                _ => None,
+            },
+        };
+        let Some(text) = submitted else { return };
+        if s.exited {
+            s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
+        } else {
+            s.ui.chat_scroll = 0;
+            s.submit(&text);
         }
     }
 
@@ -515,7 +537,17 @@ impl App {
             Some(Modal::AddPath { editor, .. } | Modal::Rename { editor, .. }) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
-                Some(s) => s.editor.insert_str(text),
+                Some(s) => {
+                    let images = attach::image_paths_in_paste(text);
+                    if !images.is_empty() {
+                        s.attach_paths(&images);
+                    } else if text.is_empty() {
+                        // Windows Terminal pega vacío si el portapapeles solo tiene una imagen.
+                        s.paste_image();
+                    } else {
+                        s.editor.insert_str(text);
+                    }
+                }
                 None => return false,
             },
         }
@@ -826,11 +858,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, home: self.home.as_deref() };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, home: self.home.as_deref() };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1148,6 +1180,29 @@ mod tests {
         assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("r2"));
         assert!(s.ui.deny_draft.is_none(), "la siguiente petición no abre en modo motivo");
         assert_eq!(s.editor.text(), "borrador");
+    }
+
+    #[test]
+    fn arrastrar_una_imagen_la_adjunta_y_se_envia_con_enter() {
+        let proj = temp("proj-img");
+        let img = proj.join("captura 1.png");
+        std::fs::write(&img, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).expect("png");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.on_paste(&format!("\"{}\"", img.display()));
+        assert_eq!(app.sessions[0].attachments.len(), 1);
+        assert!(app.sessions[0].editor.is_empty(), "la ruta no se escribe como texto");
+        assert!(screen(&mut app, 140, 30).contains("captura 1.png · 8 B"));
+        press(&mut app, KeyCode::Backspace);
+        assert!(app.sessions[0].attachments.is_empty(), "Retroceso con la entrada vacía la quita");
+        app.on_paste(&img.display().to_string());
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].attachments.is_empty(), "se envió");
+        let chat = &app.sessions[0].state.chat;
+        assert!(chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t.contains("📎 captura 1.png"))), "{chat:?}");
+        app.on_paste("hola /tmp/x.png");
+        assert_eq!(app.sessions[0].editor.text(), "hola /tmp/x.png", "texto normal se pega como texto");
     }
 
     #[test]

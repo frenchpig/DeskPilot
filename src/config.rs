@@ -85,6 +85,8 @@ pub struct KeysCfg {
     pub model: String,
     /// Abre los planes guardados (`~/.claude/plans`).
     pub plans: String,
+    /// Adjunta la imagen del portapapeles (captura o archivo copiado).
+    pub paste_image: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -110,6 +112,7 @@ impl Default for KeysCfg {
             restart: s("f4"),
             model: s("f7"),
             plans: s("f8"),
+            paste_image: s("alt+v"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),

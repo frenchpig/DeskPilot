@@ -42,6 +42,7 @@ perm_mode = "shift+tab"     # siguiente modo de permisos
 restart = "f4"              # relanza claude si terminó
 model = "f7"                # siguiente modelo
 plans = "f8"                # planes guardados
+paste_image = "alt+v"       # adjunta la imagen del portapapeles
 chat_up = "pageup"
 chat_down = "pagedown"
 panel_up = "alt+pageup"

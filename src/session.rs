@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use crate::attach::{self, Attachment};
 use crate::config::Config;
 use crate::event::{Event, parse_line};
 use crate::host::{Host, HostConfig, HostMsg};
@@ -43,6 +44,10 @@ pub struct Session {
     resumed_from: Option<String>,
     /// Modelo anterior a un `set_model` aún sin confirmar (se repone si Claude lo rechaza).
     model_before: Option<String>,
+    /// Imágenes que se mandan con el próximo mensaje.
+    pub attachments: Vec<Attachment>,
+    /// Lectura del portapapeles en curso.
+    clip_rx: Option<Receiver<Result<Vec<Attachment>, String>>>,
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
@@ -123,6 +128,8 @@ impl Session {
             history_rx,
             resumed_from,
             model_before: None,
+            attachments: Vec::new(),
+            clip_rx: None,
         })
     }
 
@@ -190,7 +197,7 @@ impl Session {
                 }
             }
         }
-        changed | self.poll_history() | self.poll_workflows()
+        changed | self.poll_history() | self.poll_clipboard() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -250,7 +257,77 @@ impl Session {
         true
     }
 
-    /// Envía el texto del editor como mensaje de usuario.
+    /// Envía lo escrito en la entrada junto con las imágenes adjuntas (y las quita de la entrada).
+    ///
+    /// @param text texto del editor; puede ir vacío si hay imágenes.
+    pub fn submit(&mut self, text: &str) {
+        if self.attachments.is_empty() {
+            self.send(text);
+            return;
+        }
+        let Some(host) = self.host.as_mut() else { return };
+        match host.send_user_with_images(text, &self.attachments) {
+            Ok(()) => {
+                let names = self.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
+                let shown = if text.trim().is_empty() { format!("📎 {names}") } else { format!("{text}\n📎 {names}") };
+                self.state.user_sent(&shown);
+                self.attachments.clear();
+            }
+            Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo enviar: {e}"))),
+        }
+    }
+
+    /// Empieza a leer una imagen del portapapeles en otro hilo; llega a los adjuntos en `drain`.
+    pub fn paste_image(&mut self) {
+        if self.clip_rx.is_some() {
+            return;
+        }
+        let index = self.attachments.len() + 1;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(attach::capture_clipboard(index));
+        });
+        self.clip_rx = Some(rx);
+        self.state.chat.push(ChatItem::Note("leyendo el portapapeles…".into()));
+    }
+
+    /// Adjunta imágenes del disco (p. ej. arrastradas a la terminal).
+    ///
+    /// @param paths rutas de las imágenes.
+    pub fn attach_paths(&mut self, paths: &[PathBuf]) {
+        for path in paths {
+            match Attachment::from_path(path) {
+                Ok(a) => self.attachments.push(a),
+                Err(e) => self.state.chat.push(ChatItem::Note(format!("no se adjuntó: {e}"))),
+            }
+        }
+    }
+
+    /// Quita la última imagen adjunta; devuelve si había alguna.
+    pub fn remove_last_attachment(&mut self) -> bool {
+        self.attachments.pop().is_some()
+    }
+
+    fn poll_clipboard(&mut self) -> bool {
+        let Some(rx) = &self.clip_rx else { return false };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("no se pudo leer el portapapeles".into()),
+        };
+        self.clip_rx = None;
+        match result {
+            Ok(images) => {
+                let names = images.iter().map(Attachment::label).collect::<Vec<_>>().join(", ");
+                self.state.chat.push(ChatItem::Note(format!("imagen adjunta: {names}")));
+                self.attachments.extend(images);
+            }
+            Err(e) => self.state.chat.push(ChatItem::Note(e)),
+        }
+        true
+    }
+
+    /// Envía un texto como mensaje de usuario (sin las imágenes adjuntas).
     pub fn send(&mut self, text: &str) {
         let Some(host) = self.host.as_mut() else { return };
         match host.send_user(text) {

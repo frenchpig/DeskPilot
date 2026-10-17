@@ -17,12 +17,14 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use unicode_width::UnicodeWidthStr;
 
+use crate::attach::Attachment;
 use crate::config::{Config, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
 use crate::model::State;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
+use panel::truncate_line;
 pub use chat::ChatMode;
 pub use panel::Action;
 
@@ -93,6 +95,8 @@ pub struct Screen<'a> {
     pub state: &'a State,
     pub flows: &'a [WorkflowRun],
     pub editor: &'a Editor,
+    /// Imágenes que saldrán con el próximo mensaje.
+    pub attachments: &'a [Attachment],
     pub cfg: &'a Config,
     pub theme: &'a Theme,
     pub tabs: &'a [TabInfo],
@@ -188,16 +192,19 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     let inner = block.inner(area);
     f.render_widget(block, area);
     let prompt_w = PROMPT.width();
-    let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height as usize);
-    let lines: Vec<Line> = layout
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { PROMPT.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())]))
-        .collect();
+    let chip_rows = u16::from(!s.attachments.is_empty());
+    let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height.saturating_sub(chip_rows) as usize);
+    let mut lines: Vec<Line> = Vec::new();
+    if chip_rows > 0 {
+        let chips = s.attachments.iter().map(|a| format!("[📎 {}]", a.label())).collect::<Vec<_>>().join(" ");
+        lines.push(truncate_line(Line::from(vec![Span::styled(format!("{chips} "), fg(t.magenta)), Span::styled("Retroceso con la entrada vacía quita la última", fg(t.dim))]), inner.width as usize));
+    }
+    lines.extend(
+        layout.rows.iter().enumerate().map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { PROMPT.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())])),
+    );
     f.render_widget(Paragraph::new(lines), inner);
     let cx = inner.x + (prompt_w + layout.cursor_col) as u16;
-    let cy = inner.y + layout.cursor_row as u16;
+    let cy = inner.y + chip_rows + layout.cursor_row as u16;
     if cx < inner.x + inner.width && cy < inner.y + inner.height {
         f.set_cursor_position((cx, cy));
     }
@@ -207,7 +214,7 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
 pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     let md = md_theme(s.theme);
     let area = f.area();
-    let input_rows = s.editor.layout((area.width as usize).saturating_sub(PROMPT.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16;
+    let input_rows = s.editor.layout((area.width as usize).saturating_sub(PROMPT.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(4), Constraint::Length(input_rows + 2), Constraint::Length(1)])
@@ -258,7 +265,7 @@ mod tests {
         let theme = Theme::mono();
         let editor = Editor::new();
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u") };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", home: Some("/home/u") };
         let mut ui = SessionUi::new(ChatMode::Hacker);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
