@@ -4,13 +4,14 @@
 //! interrupciones y respuestas de permiso por stdin. El argv se arma sin shell.
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use serde_json::json;
 
 use crate::attach::Attachment;
+use crate::backend::{ChildProc, forward_stderr_then, spawn_owned};
 use crate::event::{Event, parse_line};
 use crate::model::PermissionReply;
 
@@ -44,8 +45,30 @@ pub struct HostConfig {
     pub sandbox: String,
 }
 
+impl HostConfig {
+    /// Lanzamiento con la configuración común de un agente (sin plugins ni prompt de sistema).
+    ///
+    /// @param agent configuración efectiva (`Config::agent`).
+    /// @param cwd carpeta de trabajo.
+    /// @param resume sesión a retomar.
+    pub fn from_agent(agent: crate::config::AgentCfg, cwd: Option<String>, resume: Option<String>) -> HostConfig {
+        HostConfig {
+            bin: agent.bin,
+            model: agent.model,
+            permission_mode: agent.permission_mode,
+            resume,
+            cwd,
+            extra_args: agent.extra_args,
+            plugin_dirs: Vec::new(),
+            system_prompt: String::new(),
+            sandbox: agent.sandbox,
+        }
+    }
+}
+
 pub struct Host {
-    child: Child,
+    /// Se conserva para matarlo y recogerlo al cerrar la pestaña.
+    _child: ChildProc,
     stdin: ChildStdin,
     /// Contador para los ids de nuestras `control_request`.
     next_id: u64,
@@ -84,7 +107,7 @@ impl Host {
     /// @throws `io::Error` si el ejecutable no existe o no arranca.
     pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
-        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.args(build_args(cfg));
         if cfg.plugin_dirs.is_empty() {
             command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
         } else {
@@ -93,21 +116,10 @@ impl Host {
         if let Some(dir) = &cfg.cwd {
             command.current_dir(dir);
         }
-        let mut child = command.spawn()?;
-        let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("sin stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("sin stdout"))?;
-        let stderr = child.stderr.take().ok_or_else(|| std::io::Error::other("sin stderr"))?;
+        let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
-        let err_tx = tx.clone();
         let (err_done_tx, err_done) = mpsc::channel::<()>();
-        thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if err_tx.send(HostMsg::Stderr(line)).is_err() {
-                    return;
-                }
-            }
-            let _ = err_done_tx.send(());
-        });
+        forward_stderr_then(stderr, tx.clone(), Some(err_done_tx));
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let events = parse_line(&line);
@@ -120,7 +132,7 @@ impl Host {
             let _ = err_done.recv_timeout(STDERR_GRACE);
             let _ = tx.send(HostMsg::Exited);
         });
-        let mut host = Host { child, stdin, next_id: 0 };
+        let mut host = Host { _child: child, stdin, next_id: 0 };
         // Pide la lista de comandos y el modo vigente sin esperar al primer mensaje. Si el hijo ya murió,
         // la escritura falla y el motivo llega por stderr y `Exited`: no es un error de arranque.
         let _ = host.control(json!({ "subtype": "initialize" }));
@@ -213,13 +225,6 @@ fn permission_response(reply: &PermissionReply, input: &serde_json::Value) -> se
         PermissionReply::Allow(updates) if updates.is_empty() => json!({ "behavior": "allow", "updatedInput": input }),
         PermissionReply::Allow(updates) => json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": updates }),
         PermissionReply::Deny(reason) => json!({ "behavior": "deny", "message": if reason.trim().is_empty() { DEFAULT_DENY } else { reason.trim() } }),
-    }
-}
-
-impl Drop for Host {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 

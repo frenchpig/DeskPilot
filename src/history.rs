@@ -97,6 +97,21 @@ fn assistant_item(block: &Value, last_plan: &mut Option<String>) -> Option<ChatI
     }
 }
 
+/// Campos que deciden si una línea del transcript puede dar algo al chat.
+#[derive(serde::Deserialize)]
+struct Probe {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(rename = "isSidechain", default)]
+    sidechain: bool,
+}
+
+/// Lectura tipada y barata de la línea: solo vale la pena construir el `Value` completo si es un mensaje
+/// de la conversación principal. Las demás (instantáneas, avances, subagentes) pueden ser enormes.
+fn worth_parsing(line: &str) -> bool {
+    serde_json::from_str::<Probe>(line).is_ok_and(|p| !p.sidechain && matches!(p.kind.as_deref(), Some("user" | "assistant")))
+}
+
 /// Lee el transcript y se queda con los últimos `limit` elementos de chat.
 ///
 /// @param path transcript JSONL.
@@ -108,6 +123,9 @@ pub fn load(path: &Path, limit: usize) -> History {
     let mut last_plan = None;
     let mut first_user = None;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
+        if !worth_parsing(&line) {
+            continue;
+        }
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         for item in items_of(&v, &mut last_plan) {
             if first_user.is_none()

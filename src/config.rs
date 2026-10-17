@@ -410,6 +410,30 @@ pub fn default_path() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Configuración efectiva de un agente con la misma forma para los tres (lo propio de Claude queda en `claude`).
+    ///
+    /// @param kind agente.
+    /// @returns binario, modelo, modo, ciclos, sandbox y argumentos extra.
+    pub fn agent(&self, kind: crate::backend::BackendKind) -> AgentCfg {
+        use crate::backend::BackendKind;
+        match kind {
+            BackendKind::Claude => {
+                let c = &self.claude;
+                AgentCfg {
+                    bin: c.bin.clone(),
+                    model: c.model.clone(),
+                    permission_mode: c.permission_mode.clone(),
+                    mode_cycle: c.mode_cycle.clone(),
+                    model_cycle: c.model_cycle.clone(),
+                    sandbox: String::new(),
+                    extra_args: c.extra_args.clone(),
+                }
+            }
+            BackendKind::Codex => self.codex(),
+            BackendKind::Cursor => self.cursor(),
+        }
+    }
+
     /// Configuración efectiva de Codex.
     pub fn codex(&self) -> AgentCfg {
         self.codex.or(AgentCfg::codex())

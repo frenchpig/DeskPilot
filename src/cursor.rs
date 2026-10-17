@@ -5,7 +5,7 @@
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,7 +13,7 @@ use std::thread;
 use serde_json::{Value, json};
 
 use crate::attach::Attachment;
-use crate::backend::{emit, forward_stderr, write_images};
+use crate::backend::{emit, forward_stderr, spawn_piped, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 
@@ -229,11 +229,7 @@ impl CursorHost {
         if let Some(dir) = &self.cfg.cwd {
             command.current_dir(dir);
         }
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn()?;
-        let mut stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
-        let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+        let (child, mut stdin, stdout, stderr) = spawn_piped(&mut command)?;
         stdin.write_all(prompt.as_bytes())?;
         drop(stdin);
         forward_stderr(stderr, self.tx.clone());

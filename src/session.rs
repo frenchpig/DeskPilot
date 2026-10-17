@@ -67,6 +67,18 @@ pub struct Session {
     seen_waiting: bool,
 }
 
+/// Qué espera la pestaña del usuario antes que cualquier otra tecla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Awaiting {
+    Nothing,
+    /// El motivo de una denegación (o los cambios pedidos a un plan) se está escribiendo.
+    DenyReason,
+    /// Una pregunta del modelo.
+    Ask,
+    /// Un permiso o la aprobación de un plan.
+    Permission,
+}
+
 /// Algo que merece avisar al usuario desde una pestaña de fondo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attention {
@@ -85,53 +97,22 @@ fn load_history_async(path: PathBuf) -> Task<History> {
     Task::spawn(move || history::load(&path, MAX_CHAT))
 }
 
-/// Argumentos de lanzamiento de una sesión según su agente.
+/// Argumentos de lanzamiento de una sesión según su agente (a Claude se le añaden sus plugins y el pedido de plan por fases).
 fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> HostConfig {
-    let other = match kind {
-        BackendKind::Claude => {
-            return HostConfig {
-                bin: cfg.claude.bin.clone(),
-                model: cfg.claude.model.clone(),
-                permission_mode: cfg.claude.permission_mode.clone(),
-                resume,
-                cwd: Some(cwd.to_string()),
-                extra_args: cfg.claude.extra_args.clone(),
-                plugin_dirs: cfg.claude.plugin_dirs.clone(),
-                system_prompt: if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() },
-                sandbox: String::new(),
-            };
-        }
-        BackendKind::Codex => cfg.codex(),
-        BackendKind::Cursor => cfg.cursor(),
-    };
-    HostConfig {
-        bin: other.bin,
-        model: other.model,
-        permission_mode: other.permission_mode,
-        resume,
-        cwd: Some(cwd.to_string()),
-        extra_args: other.extra_args,
-        plugin_dirs: Vec::new(),
-        system_prompt: String::new(),
-        sandbox: other.sandbox,
+    let mut hc = HostConfig::from_agent(cfg.agent(kind), Some(cwd.to_string()), resume);
+    if kind == BackendKind::Claude {
+        hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
+        hc.system_prompt = if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() };
     }
+    hc
 }
 
 /// Modos y modelos por los que rotan los atajos, según el agente.
 ///
 /// @returns (modos, modelos).
 pub fn cycles(cfg: &Config, kind: BackendKind) -> (Vec<String>, Vec<String>) {
-    match kind {
-        BackendKind::Claude => (cfg.claude.mode_cycle.clone(), cfg.claude.model_cycle.clone()),
-        BackendKind::Codex => {
-            let c = cfg.codex();
-            (c.mode_cycle, c.model_cycle)
-        }
-        BackendKind::Cursor => {
-            let c = cfg.cursor();
-            (c.mode_cycle, c.model_cycle)
-        }
-    }
+    let a = cfg.agent(kind);
+    (a.mode_cycle, a.model_cycle)
 }
 
 /// Valor que sigue a `current` en `cycle` (el primero si `current` no está en la lista).
@@ -346,7 +327,7 @@ impl Session {
     /// @param text texto del editor; puede ir vacío si hay imágenes.
     pub fn submit(&mut self, text: &str) {
         let images = std::mem::take(&mut self.attachments);
-        if self.backend != BackendKind::Claude && self.state.busy {
+        if !self.backend.accepts_while_busy() && self.state.busy {
             self.outbox.push_back((text.to_string(), images));
             self.state.chat.push(ChatItem::Note(format!("en cola ({}): sale cuando {} termine el turno", self.outbox.len(), self.backend.label())));
             return;
@@ -484,7 +465,7 @@ impl Session {
 
     /// Pide a Claude que compacte el contexto.
     pub fn compact(&mut self) {
-        if self.backend != BackendKind::Claude {
+        if !self.backend.can_compact() {
             self.state.chat.push(ChatItem::Note(format!("compactar solo existe en Claude; {} gestiona su contexto solo", self.backend.label())));
             return;
         }
@@ -562,6 +543,16 @@ impl Session {
             && let Err(e) = host.respond(&form.request_id, response)
         {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
+        }
+    }
+
+    /// Qué espera respuesta, en orden de prioridad: motivo en curso, pregunta, permiso.
+    pub fn awaiting(&self) -> Awaiting {
+        match (&self.state.pending, &self.state.pending_ask, &self.ui.deny_draft) {
+            (Some(_), _, Some(_)) => Awaiting::DenyReason,
+            (_, Some(_), _) => Awaiting::Ask,
+            (Some(_), None, None) => Awaiting::Permission,
+            _ => Awaiting::Nothing,
         }
     }
 

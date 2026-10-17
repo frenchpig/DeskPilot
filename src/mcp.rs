@@ -251,17 +251,8 @@ fn on_path(bin: &str) -> bool {
 
 /// Binario y modelo por defecto de cada agente.
 fn agent_entry(cfg: &Config, kind: BackendKind) -> (String, String) {
-    match kind {
-        BackendKind::Claude => (cfg.claude.bin.clone(), cfg.claude.model.clone()),
-        BackendKind::Codex => {
-            let c = cfg.codex();
-            (c.bin, c.model)
-        }
-        BackendKind::Cursor => {
-            let c = cfg.cursor();
-            (c.bin, c.model)
-        }
-    }
+    let a = cfg.agent(kind);
+    (a.bin, a.model)
 }
 
 /// `list_agents`: los agentes cuyo binario está disponible, en JSON.
@@ -292,12 +283,8 @@ struct AskArgs {
 /// @returns los argumentos listos para lanzar el turno.
 /// @throws `String` con el motivo si falta o es inválido algún valor (target, prompt, cwd, timeout_s).
 fn parse_ask(args: &Value) -> Result<AskArgs, String> {
-    let kind = match args["target"].as_str() {
-        Some("claude") => BackendKind::Claude,
-        Some("codex") => BackendKind::Codex,
-        Some("cursor") => BackendKind::Cursor,
-        other => return Err(format!("target inválido ({other:?}): usa claude, codex o cursor")),
-    };
+    let target = args["target"].as_str();
+    let kind = target.and_then(BackendKind::from_name).ok_or_else(|| format!("target inválido ({target:?}): usa claude, codex o cursor"))?;
     let prompt = args["prompt"].as_str().map(str::trim).filter(|p| !p.is_empty()).ok_or("falta `prompt`")?.to_string();
     let cwd = resolve_cwd(&args["cwd"])?;
     let session_id = args["session_id"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
@@ -348,23 +335,15 @@ fn check_root(cwd: &Path, roots: &[PathBuf]) -> Result<(), String> {
 /// @param cfg configuración del usuario (binario y modelo).
 /// @param ask argumentos validados.
 fn readonly_host(cfg: &Config, ask: &AskArgs) -> HostConfig {
-    let (bin, model) = agent_entry(cfg, ask.kind);
-    let (permission_mode, sandbox, plugin_dirs) = match ask.kind {
-        BackendKind::Claude => ("plan", "", cfg.claude.plugin_dirs.clone()),
-        BackendKind::Codex => ("never", "read-only", Vec::new()),
-        BackendKind::Cursor => ("ask", "", Vec::new()),
-    };
-    HostConfig {
-        bin,
-        model,
-        permission_mode: permission_mode.into(),
-        resume: ask.session_id.clone(),
-        cwd: Some(ask.cwd.to_string_lossy().into_owned()),
-        extra_args: Vec::new(),
-        plugin_dirs,
-        system_prompt: String::new(),
-        sandbox: sandbox.into(),
+    let (permission_mode, sandbox) = ask.kind.readonly_mode();
+    let mut hc = HostConfig::from_agent(cfg.agent(ask.kind), Some(ask.cwd.to_string_lossy().into_owned()), ask.session_id.clone());
+    hc.permission_mode = permission_mode.into();
+    hc.sandbox = sandbox.into();
+    hc.extra_args.clear();
+    if ask.kind == BackendKind::Claude {
+        hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
     }
+    hc
 }
 
 /// `ask_agent`: lanza al agente pedido, en solo lectura, y devuelve su respuesta.

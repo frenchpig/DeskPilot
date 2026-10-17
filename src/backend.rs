@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -35,13 +36,34 @@ pub enum BackendKind {
 impl BackendKind {
     pub const ALL: [BackendKind; 3] = [BackendKind::Claude, BackendKind::Codex, BackendKind::Cursor];
 
+    /// Agente por su nombre exacto (`claude`, `codex`, `cursor`).
+    pub fn from_name(name: &str) -> Option<BackendKind> {
+        BackendKind::ALL.into_iter().find(|k| k.as_str() == name)
+    }
+
     /// Nombre guardado en `sessions.toml`; vacío o desconocido = Claude (sesiones antiguas).
     pub fn parse(name: &str) -> BackendKind {
-        match name {
-            "codex" => BackendKind::Codex,
-            "cursor" => BackendKind::Cursor,
-            _ => BackendKind::Claude,
+        BackendKind::from_name(name).unwrap_or_default()
+    }
+
+    /// Modo de permisos y sandbox con los que el agente solo puede leer: Claude `plan`,
+    /// Codex aprobación `never` con sandbox `read-only`, Cursor `ask`.
+    pub fn readonly_mode(self) -> (&'static str, &'static str) {
+        match self {
+            BackendKind::Claude => ("plan", ""),
+            BackendKind::Codex => ("never", "read-only"),
+            BackendKind::Cursor => ("ask", ""),
         }
+    }
+
+    /// Si acepta un mensaje con el turno en marcha (Claude lo encola él; Codex y Cursor no).
+    pub fn accepts_while_busy(self) -> bool {
+        self == BackendKind::Claude
+    }
+
+    /// Si el agente sabe compactar su contexto con `/compact`.
+    pub fn can_compact(self) -> bool {
+        self == BackendKind::Claude
     }
 
     pub fn as_str(self) -> &'static str {
@@ -150,13 +172,49 @@ pub fn spawn(kind: BackendKind, cfg: &HostConfig) -> io::Result<(Backend, std::s
 
 /// Reenvía cada línea de `stderr` como `HostMsg::Stderr` en un hilo propio.
 pub fn forward_stderr(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>) {
+    forward_stderr_then(stderr, tx, None);
+}
+
+/// Como `forward_stderr`, avisando por `done` cuando el stderr se cierra (para que el motivo llegue antes que `Exited`).
+pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>, done: Option<Sender<()>>) {
     thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if tx.send(HostMsg::Stderr(line)).is_err() {
                 return;
             }
         }
+        if let Some(done) = done {
+            let _ = done.send(());
+        }
     });
+}
+
+/// Proceso hijo de una sesión; al soltarlo se mata y se recoge para no dejar huérfanos.
+pub struct ChildProc(Child);
+
+impl Drop for ChildProc {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Lanza `command` con stdin, stdout y stderr por tubería.
+///
+/// @returns el hijo y sus tres extremos.
+/// @throws `io::Error` si no arranca o falta alguna tubería.
+pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildStdin, ChildStdout, ChildStderr)> {
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
+    let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
+    let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+    Ok((child, stdin, stdout, stderr))
+}
+
+/// `spawn_piped` envuelto en `ChildProc` (para hijos que viven lo que la sesión).
+pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, ChildStdout, ChildStderr)> {
+    let (child, stdin, stdout, stderr) = spawn_piped(command)?;
+    Ok((ChildProc(child), stdin, stdout, stderr))
 }
 
 /// Manda eventos generados por la app (no por el CLI) al canal de la sesión.

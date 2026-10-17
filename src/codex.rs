@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -14,7 +14,7 @@ use std::thread;
 use serde_json::{Value, json};
 
 use crate::attach::Attachment;
-use crate::backend::{emit, forward_stderr, write_images};
+use crate::backend::{ChildProc, emit, forward_stderr, spawn_owned, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 use crate::model::PermissionReply;
@@ -322,7 +322,8 @@ fn write_loop(mut stdin: ChildStdin, rx: Receiver<String>) {
 
 /// `codex app-server` vivo de una pestaña.
 pub struct CodexHost {
-    child: Child,
+    /// Se conserva para matarlo y recogerlo al cerrar la pestaña.
+    _child: ChildProc,
     inner: Arc<Mutex<Inner>>,
     tx: Sender<HostMsg>,
     next_control: u64,
@@ -357,14 +358,11 @@ impl CodexHost {
     /// @throws `io::Error` si el ejecutable no arranca o no acepta la escritura inicial.
     pub fn spawn(cfg: &HostConfig) -> io::Result<(CodexHost, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
-        command.arg("app-server").args(&cfg.extra_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.arg("app-server").args(&cfg.extra_args);
         if let Some(dir) = &cfg.cwd {
             command.current_dir(dir);
         }
-        let mut child = command.spawn()?;
-        let stdin = child.stdin.take().ok_or_else(|| io::Error::other("sin stdin"))?;
-        let stdout = child.stdout.take().ok_or_else(|| io::Error::other("sin stdout"))?;
-        let stderr = child.stderr.take().ok_or_else(|| io::Error::other("sin stderr"))?;
+        let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
         forward_stderr(stderr, tx.clone());
         let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone() };
@@ -374,7 +372,7 @@ impl CodexHost {
         handshake(&mut *lock(&inner)?, cfg)?;
         let reader = (Arc::clone(&inner), tx.clone());
         thread::spawn(move || read_loop(stdout, reader.0, reader.1));
-        Ok((CodexHost { child, inner, tx, next_control: 0 }, rx))
+        Ok((CodexHost { _child: child, inner, tx, next_control: 0 }, rx))
     }
 
     /// Envía un mensaje; si el thread aún no existe se manda en cuanto esté.
@@ -455,13 +453,6 @@ fn handshake(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
     };
     inner.translator.thread_requests.insert(id);
     Ok(())
-}
-
-impl Drop for CodexHost {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 #[cfg(test)]
