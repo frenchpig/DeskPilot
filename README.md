@@ -53,6 +53,10 @@ Cabecera con robot animado según la acción, prompt, barra de actividad, hex, c
 
 La cabecera muestra también el uso de la cuenta (`SEM` semanal con su reinicio y `5H`), compartido entre pestañas y guardado en `usage.toml` para verlo al abrir la app; la ventana de contexto arranca con la última vista (o `claude.context_window`). La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
 
+### Panel CONFIG
+
+`Alt+S` (o el botón `⚙ config` de la cabecera, también desde el selector de proyectos) abre todas las opciones de `config.toml` por sección (Claude, Codex, Cursor, Interfaz, Panel, Colores, Atajos) con buscador. Enter edita o alterna, ←/→ rota las opciones cerradas, Supr vuelve al valor por defecto. Cada cambio se valida (TOML y atajos repetidos) y se guarda al momento; colores, atajos, interfaz y panel se aplican en caliente, lo de los agentes vale para las sesiones nuevas. Al guardar desde el panel se pierden los comentarios del archivo.
+
 ### Codex y Cursor como agente principal
 
 Al elegir proyecto, el selector ofrece `＋ nueva sesión · Claude / Codex / Cursor`. Cada pestaña recuerda su agente al reabrir. Configuración en `[codex]` y `[cursor]` (ver `config.example.toml`) y protocolos en `docs/backends.md`.

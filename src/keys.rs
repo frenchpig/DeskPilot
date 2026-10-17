@@ -29,6 +29,7 @@ pub enum Cmd {
     ChatDown,
     PanelUp,
     PanelDown,
+    Settings,
 }
 
 /// Una combinación de teclas.
@@ -175,6 +176,7 @@ impl Keymap {
             (Cmd::ChatDown, "chat_down", &cfg.chat_down),
             (Cmd::PanelUp, "panel_up", &cfg.panel_up),
             (Cmd::PanelDown, "panel_down", &cfg.panel_down),
+            (Cmd::Settings, "settings", &cfg.settings),
         ];
         let mut binds: Vec<(Cmd, KeySpec)> = Vec::new();
         for (cmd, name, text) in table {

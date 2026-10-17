@@ -1,0 +1,458 @@
+//! Sincroniza el sistema de Claude (`~/.claude`) hacia Codex y Cursor.
+//!
+//! Primero se calcula un [`Plan`] (lista de acciones) comparando lo deseado con lo que hay en
+//! disco; si no cambia nada no se toca nada. Al aplicar, todo lo que se reemplaza o borra se
+//! mueve antes a `~/.local/state/agent-team-claude/backups/<segundos>/`.
+
+mod agents;
+mod hooks;
+mod mcp_reg;
+mod rules;
+mod skills;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::sync::mpsc::{self, Receiver};
+
+use crate::config::{Config, SyncCfg};
+use crate::store;
+
+/// Copias de respaldo que se conservan; las más antiguas se borran.
+const KEEP_BACKUPS: usize = 10;
+/// Un lock más viejo que esto se considera abandonado.
+const STALE_LOCK_SECS: u64 = 600;
+/// Permisos de un archivo nuevo (reglas, agentes).
+const NEW_FILE_MODE: u32 = 0o644;
+
+/// Rutas raíz que intervienen en la sincronización.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub home: PathBuf,
+    pub claude: PathBuf,
+}
+
+impl Paths {
+    /// Rutas del usuario actual (`$HOME`, `$CLAUDE_CONFIG_DIR` o `~/.claude`).
+    ///
+    /// @returns `None` si no hay `HOME`.
+    pub fn from_env() -> Option<Paths> {
+        Some(Paths { home: store::home_dir()?, claude: store::claude_home()? })
+    }
+
+    fn agents_skills(&self) -> PathBuf {
+        self.home.join(".agents").join("skills")
+    }
+
+    fn codex(&self) -> PathBuf {
+        self.home.join(".codex")
+    }
+
+    fn cursor(&self) -> PathBuf {
+        self.home.join(".cursor")
+    }
+
+    /// Ruta abreviada con `~` para mostrar.
+    fn show(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rel) => format!("~/{}", rel.display()),
+            Err(_) => path.display().to_string(),
+        }
+    }
+}
+
+/// Un cambio concreto sobre el disco o el sistema.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// `path` pasa a ser un symlink a `target` (lo que hubiera se respalda).
+    Link { path: PathBuf, target: PathBuf },
+    /// `path` pasa a tener `contents` (el original se respalda).
+    Write { path: PathBuf, contents: String },
+    /// `path` se mueve al respaldo.
+    Remove { path: PathBuf },
+    /// Ejecuta un programa (registro de MCP con la CLI de cada agente).
+    Run { program: String, args: Vec<String> },
+}
+
+/// Acciones pendientes y avisos para el usuario.
+#[derive(Debug, Default)]
+pub struct Plan {
+    pub actions: Vec<Action>,
+    pub notes: Vec<String>,
+}
+
+impl Plan {
+    /// Línea legible de una acción.
+    fn describe(&self, action: &Action, paths: &Paths) -> String {
+        match action {
+            Action::Link { path, target } => format!("enlazar {} → {}", paths.show(path), paths.show(target)),
+            Action::Write { path, .. } => format!("escribir {}", paths.show(path)),
+            Action::Remove { path } => format!("retirar {}", paths.show(path)),
+            Action::Run { program, args } => format!("ejecutar {program} {}", args.join(" ")),
+        }
+    }
+}
+
+/// Calcula todo lo que falta para que Codex y Cursor reflejen `~/.claude`.
+///
+/// @param paths rutas raíz.
+/// @param cfg opciones `[sync]`.
+/// @returns el plan (vacío si ya está todo al día).
+pub fn build_plan(paths: &Paths, cfg: &SyncCfg) -> Plan {
+    let mut plan = Plan::default();
+    skills::plan(paths, cfg, &mut plan);
+    rules::plan(paths, &mut plan);
+    agents::plan(paths, cfg, &mut plan);
+    hooks::plan(paths, &mut plan);
+    mcp_reg::plan(paths, &mcp_command(paths, cfg), &mut plan);
+    plan
+}
+
+/// Comando con el que las CLIs lanzan el servidor MCP `agent-team`.
+fn mcp_command(paths: &Paths, cfg: &SyncCfg) -> String {
+    if !cfg.mcp_command.trim().is_empty() {
+        return cfg.mcp_command.trim().to_string();
+    }
+    let installed = paths.home.join(".local").join("bin").join("agent-claude");
+    if installed.exists() {
+        return installed.display().to_string();
+    }
+    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "agent-claude".into())
+}
+
+/// Resultado de aplicar un plan.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub applied: Vec<String>,
+    pub errors: Vec<String>,
+    pub backup: Option<PathBuf>,
+}
+
+/// Aplica el plan respaldando lo que se reemplaza en `backup_dir`.
+///
+/// Un fallo en una acción no detiene las demás; queda en `Report::errors`.
+///
+/// @param plan acciones a aplicar.
+/// @param paths rutas raíz (para rutas relativas del respaldo).
+/// @param backup_dir carpeta de respaldo de esta pasada (se crea solo si hace falta).
+/// @returns qué se hizo, qué falló y dónde quedó el respaldo.
+pub fn apply(plan: &Plan, paths: &Paths, backup_dir: &Path) -> Report {
+    let mut report = Report::default();
+    for action in &plan.actions {
+        let label = plan.describe(action, paths);
+        match apply_one(action, paths, backup_dir, &mut report) {
+            Ok(()) => report.applied.push(label),
+            Err(e) => report.errors.push(format!("{label}: {e}")),
+        }
+    }
+    report
+}
+
+/// Aplica una acción.
+///
+/// @throws texto del error de E/S o del programa ejecutado.
+fn apply_one(action: &Action, paths: &Paths, backup_dir: &Path, report: &mut Report) -> Result<(), String> {
+    match action {
+        Action::Link { path, target } => {
+            backup(path, paths, backup_dir, report, true)?;
+            ensure_parent(path)?;
+            std::os::unix::fs::symlink(target, path).map_err(|e| e.to_string())
+        }
+        Action::Write { path, contents } => {
+            let mode = file_mode(path).unwrap_or(NEW_FILE_MODE);
+            backup(path, paths, backup_dir, report, false)?;
+            store::write_atomic(path, contents).map_err(|e| e.to_string())?;
+            set_mode(path, mode)
+        }
+        Action::Remove { path } => backup(path, paths, backup_dir, report, true),
+        Action::Run { program, args } => run_program(program, args),
+    }
+}
+
+/// Lleva `path` al respaldo: lo mueve (`take`) o lo copia. No hace nada si no existe.
+///
+/// @throws texto del error de E/S.
+fn backup(path: &Path, paths: &Paths, backup_dir: &Path, report: &mut Report, take: bool) -> Result<(), String> {
+    if fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let rel = path.strip_prefix(&paths.home).unwrap_or(path);
+    let dest = backup_dir.join(rel.strip_prefix("/").unwrap_or(rel));
+    ensure_parent(&dest)?;
+    report.backup = Some(backup_dir.to_path_buf());
+    let result = if take { fs::rename(path, &dest) } else { fs::copy(path, &dest).map(|_| ()) };
+    result.map_err(|e| format!("respaldar en {}: {e}", dest.display()))
+}
+
+fn ensure_parent(path: &Path) -> Result<(), String> {
+    match path.parent() {
+        Some(parent) => fs::create_dir_all(parent).map_err(|e| format!("crear {}: {e}", parent.display())),
+        None => Ok(()),
+    }
+}
+
+fn file_mode(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).ok().map(|m| m.permissions().mode() & 0o777)
+}
+
+fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+}
+
+/// Ejecuta un programa sin shell y falla si no termina bien.
+///
+/// @throws la salida de error del programa o el motivo por el que no arrancó.
+fn run_program(program: &str, args: &[String]) -> Result<(), String> {
+    let out = Command::new(program).args(args).output().map_err(|e| format!("no se pudo lanzar: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
+/// Lee un archivo como texto; `None` si no existe o no se puede leer.
+fn read(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+/// Añade `Write` si el contenido deseado difiere del actual.
+fn write_if_changed(plan: &mut Plan, path: PathBuf, contents: String) {
+    if read(&path).as_deref() != Some(contents.as_str()) {
+        plan.actions.push(Action::Write { path, contents });
+    }
+}
+
+/// Lock de una pasada de sincronización; se libera al soltarlo.
+struct Lock(PathBuf);
+
+impl Lock {
+    /// Toma el lock en `dir`, descartando uno abandonado.
+    ///
+    /// @throws si otra sincronización está en curso o no se puede crear.
+    fn acquire(dir: &Path) -> Result<Lock, String> {
+        fs::create_dir_all(dir).map_err(|e| format!("crear {}: {e}", dir.display()))?;
+        let path = dir.join("sync.lock");
+        let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| a.as_secs() > STALE_LOCK_SECS) {
+            let _ = fs::remove_file(&path);
+        }
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => Ok(Lock(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err("otra sincronización está en curso".into()),
+            Err(e) => Err(format!("lock {}: {e}", path.display())),
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Borra los respaldos más antiguos dejando `KEEP_BACKUPS`.
+fn prune_backups(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    let excess = dirs.len().saturating_sub(KEEP_BACKUPS);
+    for dir in dirs.into_iter().take(excess) {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+/// Pasada completa: lock, plan, aplicación y limpieza de respaldos.
+///
+/// @param cfg opciones `[sync]`.
+/// @param dry_run solo calcula el plan.
+/// @returns plan e informe (vacío en `dry_run`).
+/// @throws si faltan `HOME`/estado o hay otra sincronización en curso.
+pub fn run(cfg: &SyncCfg, dry_run: bool) -> Result<(Plan, Paths, Report), String> {
+    let paths = Paths::from_env().ok_or("sin HOME")?;
+    let state = store::state_dir().ok_or("sin directorio de estado")?;
+    let _lock = Lock::acquire(&state)?;
+    let plan = build_plan(&paths, cfg);
+    if dry_run || plan.actions.is_empty() {
+        return Ok((plan, paths, Report::default()));
+    }
+    let backups = state.join("backups");
+    let report = apply(&plan, &paths, &backups.join(store::now_secs().to_string()));
+    prune_backups(&backups);
+    Ok((plan, paths, report))
+}
+
+/// Resumen de una línea para el aviso de la app.
+fn summary(plan: &Plan, report: &Report) -> String {
+    let mut text = match (report.applied.len(), report.errors.len()) {
+        (0, 0) => "sync: Codex y Cursor al día con ~/.claude".to_string(),
+        (n, 0) => format!("sync: {n} cambios aplicados desde ~/.claude"),
+        (n, e) => format!("sync: {n} cambios, {e} fallos (agent-claude sync --dry-run)"),
+    };
+    if let Some(note) = plan.notes.first() {
+        text.push_str(" · ");
+        text.push_str(note);
+    }
+    text
+}
+
+/// Lanza la sincronización en un hilo y entrega el resumen por el canal.
+///
+/// @param cfg opciones `[sync]`.
+/// @returns receptor de un único mensaje: el resumen, o `None` si no hubo nada que contar.
+pub fn spawn_background(cfg: SyncCfg) -> Receiver<Option<String>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let text = match run(&cfg, false) {
+            Ok((plan, _, _)) if plan.actions.is_empty() && plan.notes.is_empty() => None,
+            Ok((plan, _, report)) => Some(summary(&plan, &report)),
+            Err(e) => Some(format!("sync: {e}")),
+        };
+        let _ = tx.send(text);
+    });
+    rx
+}
+
+/// Subcomando `agent-team-claude sync [--dry-run] [--config RUTA]`.
+///
+/// @param args argumentos tras `sync`.
+/// @returns 0 si todo se aplicó, 1 si hubo fallos, 2 si los argumentos son inválidos.
+pub fn run_cli(args: &[String]) -> ExitCode {
+    let mut dry_run = false;
+    let mut config = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--dry-run" | "-n" => dry_run = true,
+            "--config" => config = it.next().map(PathBuf::from),
+            other => {
+                eprintln!("sync: opción desconocida: {other}\nUso: agent-team-claude sync [--dry-run] [--config RUTA]");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let cfg = match Config::load(config) {
+        Ok(c) => c.sync,
+        Err(e) => {
+            eprintln!("config inválida: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&cfg, dry_run) {
+        Ok((plan, paths, report)) => print_result(&plan, &paths, &report, dry_run),
+        Err(e) => {
+            eprintln!("sync: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Imprime el plan (en `dry_run`) o el informe.
+fn print_result(plan: &Plan, paths: &Paths, report: &Report, dry_run: bool) -> ExitCode {
+    if dry_run {
+        for action in &plan.actions {
+            println!("· {}", plan.describe(action, paths));
+        }
+        println!("{} cambios pendientes", plan.actions.len());
+    } else {
+        for line in &report.applied {
+            println!("✓ {line}");
+        }
+        for line in &report.errors {
+            eprintln!("✗ {line}");
+        }
+        if let Some(dir) = &report.backup {
+            println!("respaldo: {}", dir.display());
+        }
+        println!("{}", summary(plan, report));
+    }
+    for note in &plan.notes {
+        println!("! {note}");
+    }
+    if report.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+pub(crate) mod testutil {
+    use super::*;
+
+    /// HOME temporal con un `~/.claude` mínimo.
+    pub fn home(name: &str) -> Paths {
+        let home = std::env::temp_dir().join(format!("atc-sync-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let claude = home.join(".claude");
+        fs::create_dir_all(&claude).expect("crear home");
+        Paths { home, claude }
+    }
+
+    /// Crea `path` con `contents` (y sus carpetas).
+    pub fn put(path: &Path, contents: &str) {
+        fs::create_dir_all(path.parent().expect("padre")).expect("crear padre");
+        fs::write(path, contents).expect("escribir");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testutil::{home, put};
+    use super::*;
+
+    fn sample(name: &str) -> Paths {
+        let p = home(name);
+        put(&p.claude.join("CLAUDE.md"), "# Reglas\n- uno\n");
+        put(&p.claude.join("skills/commit/SKILL.md"), "---\nname: commit\n---\n");
+        put(&p.claude.join("agents/explorador.md"), "---\nname: explorador\ndescription: \"Busca\"\nmodel: haiku\neffort: high\ntools: Read, Grep\n---\nCuerpo\n");
+        put(&p.agents_skills().join("commit/SKILL.md"), "copia vieja");
+        put(&p.codex().join("skills/.system/x/SKILL.md"), "sistema");
+        put(&p.cursor().join("skills-cursor/y/SKILL.md"), "propio");
+        p
+    }
+
+    #[test]
+    fn segunda_pasada_no_cambia_nada() {
+        let p = sample("idem");
+        let cfg = SyncCfg { mcp_command: "/bin/true".into(), ..SyncCfg::default() };
+        let mut plan = build_plan(&p, &cfg);
+        plan.actions.retain(|a| !matches!(a, Action::Run { .. }));
+        assert!(!plan.actions.is_empty());
+        let backup = p.home.join("bk");
+        let report = apply(&plan, &p, &backup);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(backup.join(".agents/skills/commit/SKILL.md").exists(), "respaldó la copia vieja");
+        let again: Vec<Action> = build_plan(&p, &cfg).actions.into_iter().filter(|a| !matches!(a, Action::Run { .. })).collect();
+        assert!(again.is_empty(), "{again:?}");
+        assert!(p.codex().join("skills/.system/x/SKILL.md").exists());
+        assert!(p.cursor().join("skills-cursor/y/SKILL.md").exists());
+    }
+
+    #[test]
+    fn sin_cambios_no_crea_respaldo() {
+        let p = home("vacio");
+        let plan = Plan::default();
+        let report = apply(&plan, &p, &p.home.join("bk"));
+        assert!(report.backup.is_none());
+        assert!(!p.home.join("bk").exists());
+    }
+
+    #[test]
+    fn escribir_conserva_permisos_del_original() {
+        let p = home("modo");
+        let file = p.home.join("secreto.json");
+        put(&file, "{}");
+        set_mode(&file, 0o600).expect("chmod");
+        let plan = Plan { actions: vec![Action::Write { path: file.clone(), contents: "{\"a\":1}".into() }], notes: Vec::new() };
+        apply(&plan, &p, &p.home.join("bk"));
+        assert_eq!(file_mode(&file), Some(0o600));
+        assert_eq!(read(&p.home.join("bk/secreto.json")).as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn lock_impide_dos_pasadas() {
+        let p = home("lock");
+        let first = Lock::acquire(&p.home).expect("lock");
+        assert!(Lock::acquire(&p.home).is_err());
+        drop(first);
+        assert!(Lock::acquire(&p.home).is_ok());
+    }
+}

@@ -70,7 +70,7 @@ fn io_err(context: impl Into<String>, source: io::Error) -> StoreError {
 }
 
 /// Directorio del usuario (`$HOME`), si está definido y no está vacío.
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
@@ -114,7 +114,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 ///
 /// # Errores
 /// `StoreError::Io` si falla la creación del directorio, la escritura o el `rename`.
-fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
+pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| io_err(format!("crear {}", parent.display()), e))?;
@@ -370,11 +370,12 @@ pub struct PreviousSession {
     pub messages_hint: usize,
 }
 
-/// Convierte un cwd al nombre de directorio que usa Claude Code: `/` y `.` pasan a `-`.
+/// Convierte un cwd al nombre de directorio que usa Claude Code: todo lo que no sea letra o
+/// dígito ASCII pasa a `-`.
 ///
 /// Ejemplo: `/home/wiwo/.local/x` -> `-home-wiwo--local-x`.
 pub fn mangle_cwd(cwd: &str) -> String {
-    cwd.chars().map(|c| if c == '/' || c == '.' { '-' } else { c }).collect()
+    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
 /// Lista las sesiones previas de `cwd` en `<claude_home>/projects/<mangle_cwd>/*.jsonl`,
@@ -754,6 +755,7 @@ mod tests {
         assert_eq!(mangle_cwd("/home/wiwo/proj"), "-home-wiwo-proj");
         assert_eq!(mangle_cwd("/a/b.c.d"), "-a-b-c-d");
         assert_eq!(mangle_cwd(""), "");
+        assert_eq!(mangle_cwd("/a/mi_proj ñ"), "-a-mi-proj--");
     }
 
     /// Crea un transcript con las líneas dadas y fija su mtime a `epoch` segundos.

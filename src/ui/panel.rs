@@ -19,6 +19,7 @@ pub enum Action {
     CycleModel,
     /// Abre el historial de todas las rondas del swarm.
     SwarmHistory,
+    Settings,
 }
 
 /// Zona clicable de un botón dentro de una caja (coordenadas internas de la caja).
