@@ -231,12 +231,29 @@ pub struct Config {
     pub sync: SyncCfg,
 }
 
+/// Lee `sync.on_start` como texto o como el booleano de versiones anteriores.
+fn on_start_compat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Flag(bool),
+        Mode(String),
+    }
+    Ok(match Raw::deserialize(d)? {
+        Raw::Flag(true) => "verify".into(),
+        Raw::Flag(false) => "off".into(),
+        Raw::Mode(m) => m,
+    })
+}
+
 /// `[sync]`: copia de reglas, skills, agentes y hooks de `~/.claude` a Codex y Cursor.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SyncCfg {
-    /// Sincroniza al arrancar la app (en segundo plano).
-    pub on_start: bool,
+    /// Al arrancar: `verify` (pantalla de verificación; sincroniza solo lo que difiere), `background` (sin pantalla) u `off`.
+    /// Por compatibilidad, `true` equivale a `verify` y `false` a `off`.
+    #[serde(deserialize_with = "on_start_compat")]
+    pub on_start: String,
     /// Modelo de Codex para cada familia de Claude (`haiku`, `sonnet`, `opus`) al traducir agentes.
     pub codex_models: BTreeMap<String, String>,
     /// Skills de `~/.claude/skills` que no se comparten.
@@ -251,7 +268,7 @@ impl Default for SyncCfg {
     fn default() -> Self {
         let codex_models = [("haiku", "gpt-6-luna"), ("sonnet", "gpt-6-sol"), ("opus", "gpt-6-astra")];
         SyncCfg {
-            on_start: true,
+            on_start: "verify".into(),
             codex_models: codex_models.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             exclude_skills: Vec::new(),
             exclude_agents: vec!["codex".into(), "cursor".into()],
@@ -477,6 +494,14 @@ mod tests {
         assert_eq!(cfg.layout.side_width_pct, 70);
         assert_eq!(cfg.layout.modules, vec!["log"]);
         assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn on_start_acepta_el_booleano_antiguo() {
+        assert_eq!(Config::parse("[sync]\non_start = true\n").expect("v").sync.on_start, "verify");
+        assert_eq!(Config::parse("[sync]\non_start = false\n").expect("v").sync.on_start, "off");
+        assert_eq!(Config::parse("[sync]\non_start = \"background\"\n").expect("v").sync.on_start, "background");
+        assert_eq!(Config::parse("").expect("v").sync.on_start, "verify");
     }
 
     #[test]

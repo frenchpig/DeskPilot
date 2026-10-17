@@ -22,6 +22,10 @@ const KNOWN_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const DEPTH_VAR: &str = "AGENT_TEAM_DEPTH";
 /// Profundidad a partir de la cual `ask_agent` se rechaza.
 const MAX_DEPTH: u32 = 2;
+/// Antecesores que se revisan al medir la profundidad por procesos.
+const MAX_ANCESTRY: usize = 64;
+/// Largo máximo de un `session_id`.
+const SESSION_ID_MAX: usize = 128;
 const DEFAULT_TIMEOUT_S: u64 = 600;
 const MAX_TIMEOUT_S: u64 = 1800;
 /// Script de la skill `memoria-proyecto`, relativo a `$HOME`.
@@ -37,6 +41,52 @@ pub struct Ctx {
     /// Profundidad de este servidor (0 = lo lanzó una sesión del usuario).
     pub depth: u32,
     pub config: Config,
+    /// Carpetas donde `ask_agent` puede trabajar (y sus subcarpetas); vacío = cualquiera.
+    pub roots: Vec<PathBuf>,
+}
+
+/// Carpetas permitidas para `ask_agent`: la carpeta desde la que se lanzó el servidor y los proyectos de la app.
+///
+/// Así un agente confinado a su proyecto no puede pedir a otro que lea `~/.ssh` u otras rutas.
+fn allowed_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = std::env::current_dir().into_iter().collect();
+    if let Some(dir) = crate::store::state_dir()
+        && let Ok(projects) = crate::store::Projects::load(&dir)
+    {
+        roots.extend(projects.projects.into_iter().map(|p| PathBuf::from(p.path)));
+    }
+    roots.into_iter().filter_map(|r| r.canonicalize().ok()).collect()
+}
+
+/// Cuántos servidores `agent-claude mcp` hay entre los antecesores de este proceso.
+///
+/// No depende del entorno: Codex podría no pasar `AGENT_TEAM_DEPTH` a sus MCP y la recursión quedaría sin tope.
+fn depth_from_ancestry() -> u32 {
+    let mut depth = 0;
+    let mut pid = parent_of(std::process::id());
+    for _ in 0..MAX_ANCESTRY {
+        let Some(p) = pid.filter(|p| *p > 1) else { break };
+        if is_mcp_server(p) {
+            depth += 1;
+        }
+        pid = parent_of(p);
+    }
+    depth
+}
+
+/// PID del padre según `/proc/<pid>/stat` (el campo tras el nombre entre paréntesis).
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Si el proceso es este servidor MCP: el ejecutable es `agent-claude`/`agent-team-claude` y su primer argumento `mcp`.
+fn is_mcp_server(pid: u32) -> bool {
+    let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
+    let mut args = raw.split(|b| *b == 0).map(String::from_utf8_lossy);
+    let exe = args.next().unwrap_or_default();
+    let name = Path::new(exe.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    (name == "agent-claude" || name == "agent-team-claude") && args.next().is_some_and(|a| a == "mcp")
 }
 
 /// Atiende peticiones MCP por stdin/stdout hasta EOF.
@@ -45,14 +95,14 @@ pub struct Ctx {
 ///
 /// @returns éxito al llegar a EOF; fallo si stdout deja de aceptar escritura.
 pub fn serve() -> ExitCode {
-    let depth = depth_from_env();
+    let depth = depth_from_env().max(depth_from_ancestry());
     // SAFETY: aún no hay otros hilos; se fija antes de leer la primera petición.
     unsafe { std::env::set_var(DEPTH_VAR, (depth + 1).to_string()) };
     let config = Config::load(None).unwrap_or_else(|e| {
         eprintln!("mcp: configuración ignorada: {e}");
         Config::default()
     });
-    let ctx = Ctx { depth, config };
+    let ctx = Ctx { depth, config, roots: allowed_roots() };
     match run_loop(io::stdin().lock(), io::stdout().lock(), &ctx) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -251,6 +301,9 @@ fn parse_ask(args: &Value) -> Result<AskArgs, String> {
     let prompt = args["prompt"].as_str().map(str::trim).filter(|p| !p.is_empty()).ok_or("falta `prompt`")?.to_string();
     let cwd = resolve_cwd(&args["cwd"])?;
     let session_id = args["session_id"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    if session_id.as_deref().is_some_and(|s| s.len() > SESSION_ID_MAX || !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))) {
+        return Err("`session_id` inválido: solo letras, dígitos, `-` y `_`".into());
+    }
     let timeout_s = match &args["timeout_s"] {
         Value::Null => DEFAULT_TIMEOUT_S,
         v => v.as_u64().filter(|&s| s > 0).ok_or("`timeout_s` debe ser un entero positivo")?,
@@ -269,6 +322,22 @@ fn resolve_cwd(value: &Value) -> Result<PathBuf, String> {
         _ => return Err("`cwd` debe ser un texto no vacío".into()),
     };
     if cwd.is_dir() { Ok(cwd) } else { Err(format!("cwd no existe o no es un directorio: {}", cwd.display())) }
+}
+
+/// Comprueba que `cwd` esté dentro de alguna carpeta permitida (sin enlaces que escapen: se compara la ruta real).
+///
+/// @param cwd carpeta pedida.
+/// @param roots carpetas permitidas; vacío = cualquiera.
+/// @throws `String` si queda fuera.
+fn check_root(cwd: &Path, roots: &[PathBuf]) -> Result<(), String> {
+    if roots.is_empty() {
+        return Ok(());
+    }
+    let real = cwd.canonicalize().map_err(|e| format!("cwd {}: {e}", cwd.display()))?;
+    if roots.iter().any(|r| real.starts_with(r)) {
+        return Ok(());
+    }
+    Err(format!("cwd fuera de las carpetas permitidas ({}): usa la carpeta del proyecto o uno de los proyectos de agent-claude", real.display()))
 }
 
 /// Configuración de lanzamiento en SOLO LECTURA forzada, sea cual sea la del usuario.
@@ -309,6 +378,7 @@ fn ask_agent(args: &Value, ctx: &Ctx) -> Result<String, String> {
         return Err(format!("recursión rechazada: profundidad {} (máximo {})", ctx.depth, MAX_DEPTH - 1));
     }
     let ask = parse_ask(args)?;
+    check_root(&ask.cwd, &ctx.roots)?;
     let host = readonly_host(&ctx.config, &ask);
     let outcome = backend::run_turn(ask.kind, &host, &ask.prompt, ask.timeout)?;
     let session = outcome.session_id.map(|s| format!("\n\nsession_id: {s}")).unwrap_or_default();
@@ -341,7 +411,7 @@ mod tests {
     use super::*;
 
     fn ctx(depth: u32) -> Ctx {
-        Ctx { depth, config: Config::default() }
+        Ctx { depth, config: Config::default(), roots: Vec::new() }
     }
 
     fn call(name: &str, arguments: Value, ctx: &Ctx) -> Value {
@@ -426,6 +496,29 @@ mod tests {
         assert_eq!((codex.permission_mode.as_str(), codex.sandbox.as_str()), ("never", "read-only"));
         let claude = readonly_host(&cfg, &AskArgs { kind: BackendKind::Claude, ..ask });
         assert_eq!(claude.permission_mode, "plan");
+    }
+
+    #[test]
+    fn el_cwd_se_limita_a_las_carpetas_permitidas_y_el_session_id_se_valida() {
+        let root = std::env::temp_dir().join(format!("atc-raiz-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub")).expect("dir");
+        let roots = vec![root.canonicalize().expect("real")];
+        assert!(check_root(&root.join("sub"), &roots).is_ok());
+        assert!(check_root(Path::new("/"), &roots).is_err());
+        let escape = root.join("atajo");
+        let _ = std::fs::remove_file(&escape);
+        std::os::unix::fs::symlink("/", &escape).expect("enlace");
+        assert!(check_root(&escape, &roots).is_err(), "un enlace no sirve para salir");
+        assert!(check_root(Path::new("/"), &[]).is_ok(), "sin raíces no se limita");
+        assert!(parse_ask(&json!({ "target": "codex", "prompt": "x", "cwd": "/tmp", "session_id": "../../etc" })).is_err());
+        assert!(parse_ask(&json!({ "target": "codex", "prompt": "x", "cwd": "/tmp", "session_id": "019a-b_c" })).is_ok());
+    }
+
+    #[test]
+    fn la_profundidad_por_procesos_lee_el_padre() {
+        assert!(parent_of(std::process::id()).is_some_and(|p| p > 0));
+        assert!(!is_mcp_server(std::process::id()), "el binario de pruebas no es el servidor");
+        assert_eq!(depth_from_ancestry(), 0);
     }
 
     #[test]

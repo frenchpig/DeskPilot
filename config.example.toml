@@ -91,7 +91,7 @@ notify = "bell"             # pestaña de fondo terminó o pide permiso: bell | 
 # Copia reglas, skills, agentes, hooks y el MCP agent-team de ~/.claude a Codex y Cursor
 # (ver docs/sync.md). A mano: `agent-claude sync --dry-run` / `agent-claude sync`.
 [sync]
-on_start = true                       # sincroniza en segundo plano al arrancar
+on_start = "verify"                   # verify: pantalla que verifica y sincroniza solo lo que difiere · background · off
 exclude_skills = []                   # skills de ~/.claude/skills que no se comparten
 exclude_agents = ["codex", "cursor"]  # los agentes puente los sustituye el MCP agent-team
 mcp_command = ""                      # vacío = ~/.local/bin/agent-claude o este ejecutable

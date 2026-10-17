@@ -11,6 +11,7 @@ mod permission;
 pub mod picker;
 pub mod plans;
 mod popup;
+pub mod startup;
 pub mod swarm;
 
 use std::time::Instant;

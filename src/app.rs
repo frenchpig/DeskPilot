@@ -19,6 +19,7 @@ use crate::model::{PermissionReply, State, set_mode_update};
 use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::backend::BackendKind;
 use crate::session::{self, Attention, Session};
+use crate::startup::Startup;
 use crate::settings::{self, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::task::{Task, take_ready};
@@ -78,8 +79,11 @@ pub struct App {
     copy_task: Option<Task<(String, Result<bool, String>)>>,
     /// Encabezado del aviso cuando termina la copia en curso.
     copy_label: &'static str,
-    /// Sincronización de `~/.claude` hacia Codex y Cursor en curso (resumen al terminar).
+    /// Sincronización de `~/.claude` hacia Codex y Cursor en curso sin pantalla (resumen al terminar).
     sync_task: Option<Task<Option<String>>>,
+    /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
+    pub startup: Option<Startup>,
+    startup_frame: u64,
     /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
     last_saved: Option<SavedSessions>,
     projects: Projects,
@@ -151,6 +155,8 @@ impl App {
             copy_task: None,
             copy_label: "",
             sync_task: None,
+            startup: None,
+            startup_frame: 0,
             last_saved: None,
             projects,
             usage,
@@ -378,22 +384,60 @@ impl App {
         };
     }
 
-    /// Lanza en segundo plano la sincronización de `~/.claude` hacia Codex y Cursor si `[sync] on_start`.
+    /// Verifica la instalación compartida con Codex y Cursor según `[sync] on_start`:
+    /// `verify` con pantalla de carga, `background` sin ella, `off` nada.
     pub fn start_sync(&mut self) {
-        if self.cfg.sync.on_start {
-            self.sync_task = Some(Task::from_receiver(crate::sync::spawn_background(self.cfg.sync.clone())));
+        match self.cfg.sync.on_start.as_str() {
+            "off" => {}
+            "background" => self.sync_task = Some(Task::from_receiver(crate::sync::spawn_background(self.cfg.sync.clone()))),
+            _ => self.startup = Some(Startup::new(crate::sync::spawn_verify(self.cfg.sync.clone()))),
         }
     }
 
-    /// Muestra el resumen de la sincronización cuando termina.
+    /// Recoge el avance de la sincronización; la pantalla de verificación se cierra sola si todo estaba al día.
     fn poll_sync(&mut self) -> bool {
-        match take_ready(&mut self.sync_task) {
+        let mut changed = match take_ready(&mut self.sync_task) {
             Some(Ok(Some(text))) => {
                 self.notice = Some(text);
                 true
             }
             _ => false,
+        };
+        if let Some(s) = self.startup.as_mut() {
+            changed |= s.poll();
+            if s.can_auto_close(Instant::now()) || (s.hidden && s.finished) {
+                self.close_startup();
+                changed = true;
+            }
         }
+        changed
+    }
+
+    /// Cierra la pantalla de verificación dejando su resumen como aviso.
+    fn close_startup(&mut self) {
+        if let Some(s) = self.startup.take()
+            && let Some(text) = s.summary()
+        {
+            self.notice = Some(text);
+        }
+    }
+
+    /// Teclas con la pantalla de verificación a la vista: terminada, cualquier tecla sigue; en curso, Esc la oculta.
+    ///
+    /// @returns true si la tecla fue para la pantalla.
+    fn startup_key(&mut self, key: &KeyEvent) -> bool {
+        let Some(s) = self.startup.as_mut().filter(|s| !s.hidden) else { return false };
+        if s.finished {
+            self.close_startup();
+        } else if key.code == KeyCode::Esc {
+            s.hidden = true;
+        }
+        true
+    }
+
+    /// Si la pantalla de verificación está a la vista (para animarla).
+    pub fn startup_visible(&self) -> bool {
+        self.startup.as_ref().is_some_and(|s| !s.hidden)
     }
 
     /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.
@@ -481,6 +525,9 @@ impl App {
             self.notice = None;
         }
         let cmd = self.keys.cmd(&key);
+        if cmd != Some(Cmd::Quit) && self.startup_key(&key) {
+            return true;
+        }
         if cmd == Some(Cmd::Quit) {
             match self.modal {
                 Some(Modal::ConfirmQuit) => self.quit = true,
@@ -1384,6 +1431,10 @@ impl App {
             let title = format!("HISTORIAL DEL SWARM · rondas: {}", state.swarm_rounds());
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }
+        if let Some(s) = self.startup.as_ref().filter(|s| !s.hidden) {
+            self.startup_frame += 1;
+            ui::startup::draw(f, s, self.startup_frame, &theme);
+        }
     }
 }
 
@@ -1648,6 +1699,43 @@ mod tests {
         app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({})));
         app.tick(false);
         assert!(app.alert.is_none(), "con notify = off no suena");
+    }
+
+    #[test]
+    fn la_pantalla_de_verificacion_se_ve_y_se_cierra_sola_si_todo_esta_al_dia() {
+        use crate::sync::{COMPONENTS, Progress};
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.startup = Some(Startup::new(rx));
+        tx.send(Progress::Checking(0)).expect("send");
+        app.tick(false);
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("verificando la instalación") && s.contains("skills") && s.contains("verificando…"), "{s}");
+        for i in 0..COMPONENTS.len() {
+            tx.send(Progress::Done { index: i, applied: 0, foreign: Vec::new(), errors: Vec::new(), notes: Vec::new() }).expect("send");
+        }
+        tx.send(Progress::Finished).expect("send");
+        if let Some(st) = app.startup.as_mut() {
+            st.started -= crate::startup::MIN_SHOWN;
+        }
+        app.tick(false);
+        assert!(app.startup.is_none(), "al día: se cierra sola");
+    }
+
+    #[test]
+    fn con_cambios_la_pantalla_espera_una_tecla_y_deja_el_resumen() {
+        use crate::sync::Progress;
+        let mut app = app_with_cat(None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.startup = Some(Startup::new(rx));
+        tx.send(Progress::Done { index: 1, applied: 2, foreign: vec!["escribir ~/.codex/AGENTS.md".into()], errors: Vec::new(), notes: Vec::new() }).expect("send");
+        tx.send(Progress::Finished).expect("send");
+        app.tick(false);
+        assert!(screen(&mut app, 120, 30).contains("ajeno, sin tocar"));
+        assert!(app.startup.is_some(), "espera a que se lea");
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.startup.is_none() && app.notice.as_deref().is_some_and(|n| n.contains("ajenos")));
+        assert!(app.sessions.is_empty() && app.modal.is_none(), "la tecla no hizo nada más");
     }
 
     #[test]

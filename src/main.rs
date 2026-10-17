@@ -23,6 +23,7 @@ mod plans;
 mod robots;
 mod session;
 mod settings;
+mod startup;
 mod store;
 mod sync;
 mod task;
@@ -102,7 +103,11 @@ fn run(app: &mut App) -> Result<(), String> {
         if app.quit {
             break Ok(());
         }
-        let wait = if app.any_busy() && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
+        // La pantalla de verificación anima su indicador y se cierra sola: necesita cuadros aunque nada trabaje.
+        if app.startup_visible() {
+            dirty = true;
+        }
+        let wait = if (app.any_busy() || app.startup_visible()) && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
         match term::poll(wait) {
             Ok(true) => match term::read() {
                 Ok(TermEvent::Key(key)) => dirty |= app.on_key(key),
