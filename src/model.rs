@@ -192,6 +192,8 @@ pub struct State {
     pub session_id: String,
     pub model: String,
     pub permission_mode: String,
+    /// Comandos `/` de la sesión (sin la barra), para autocompletar.
+    pub slash_commands: Vec<crate::event::SlashCommand>,
     pub cwd: String,
     pub chat: Vec<ChatItem>,
     /// Texto del turno que aún está llegando por streaming.
@@ -241,6 +243,7 @@ impl Default for State {
             session_id: String::new(),
             model: String::new(),
             permission_mode: String::new(),
+            slash_commands: Vec::new(),
             cwd: String::new(),
             chat: Vec::new(),
             streaming: String::new(),
@@ -607,9 +610,16 @@ impl State {
                 self.permission_mode = permission_mode;
             }
             Event::PermissionMode(mode) => self.permission_mode = mode,
+            // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
+            Event::SlashCommands(commands) => {
+                if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {
+                    self.slash_commands = commands;
+                }
+            }
             Event::Reset => {
                 let mode = std::mem::take(&mut self.permission_mode);
-                *self = State { permission_mode: mode, ..State::new(&self.cwd) };
+                let commands = std::mem::take(&mut self.slash_commands);
+                *self = State { permission_mode: mode, slash_commands: commands, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError(message) => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),

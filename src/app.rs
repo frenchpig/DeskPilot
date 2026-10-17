@@ -519,6 +519,17 @@ impl App {
     fn editor_key(&mut self, key: KeyEvent) {
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         let plain = key.modifiers.is_empty();
+        if s.ui.popup.is_some() && plain {
+            match key.code {
+                KeyCode::Up => return s.ui.popup.iter_mut().for_each(|p| p.move_by(-1)),
+                KeyCode::Down => return s.ui.popup.iter_mut().for_each(|p| p.move_by(1)),
+                // Enter con la palabra ya completa (p. ej. `/compact`) cierra la lista y envía.
+                KeyCode::Enter if s.ui.popup.as_ref().is_some_and(|p| p.selected().is_some_and(|i| i.insert.trim() == p.word)) => s.ui.popup = None,
+                KeyCode::Tab | KeyCode::Enter => return s.accept_popup(),
+                KeyCode::Esc => return s.dismiss_popup(),
+                _ => {}
+            }
+        }
         let with_images = s.editor.is_empty() && !s.attachments.is_empty();
         let submitted = match key.code {
             KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
@@ -535,6 +546,7 @@ impl App {
                 _ => None,
             },
         };
+        s.refresh_popup();
         let Some(text) = submitted else { return };
         if s.exited {
             s.state.chat.push(crate::model::ChatItem::Note("la sesión terminó: no se puede enviar".into()));
@@ -1279,6 +1291,48 @@ mod tests {
         assert!(app.mouse_capture && app.notice.is_none());
         app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT));
         assert!(app.notice.as_deref().is_some_and(|n| n.contains("ninguna respuesta")), "sin respuestas no copia");
+    }
+
+    #[test]
+    fn arroba_sugiere_archivos_del_proyecto_y_tab_completa() {
+        let proj = temp("proj-arroba");
+        std::fs::write(proj.join("README.md"), "hola").expect("readme");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        let start = Instant::now();
+        while app.sessions[0].files.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
+            app.tick(false);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        for c in "lee @rea".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(screen(&mut app, 140, 30).contains("ARCHIVOS"), "se abre la lista");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.sessions[0].editor.text(), "lee @README.md ");
+        assert!(app.sessions[0].ui.popup.is_none());
+        press(&mut app, KeyCode::Char('@'));
+        assert!(app.sessions[0].ui.popup.is_some());
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('z'));
+        assert!(app.sessions[0].ui.popup.is_none(), "Esc la cierra y «@z» no coincide con nada");
+    }
+
+    #[test]
+    fn la_barra_sugiere_comandos_y_enter_envia_el_completo() {
+        let proj = temp("proj-barra");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.slash_commands = vec![crate::event::SlashCommand { name: "compact".into(), description: "Compacta el contexto".into() }];
+        for c in "/compact".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert!(screen(&mut app, 140, 30).contains("Compacta el contexto"));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.sessions[0].editor.is_empty(), "se envió sin pasar por completar");
+        assert!(app.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(t) if t == "/compact")));
     }
 
     #[test]

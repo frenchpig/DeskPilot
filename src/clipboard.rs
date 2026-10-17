@@ -54,8 +54,8 @@ mod tests {
 
     #[test]
     fn pipe_to_informa_errores() {
-        assert!(pipe_to("true", &[], "x").is_ok());
-        assert!(pipe_to("false", &[], "x").is_err());
+        assert!(pipe_to("cat", &[], "x").is_ok());
+        assert!(pipe_to("sh", &["-c", "cat >/dev/null; exit 1"], "x").is_err());
         assert!(pipe_to("/no/existe", &[], "x").is_err());
     }
 }

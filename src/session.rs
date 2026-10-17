@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::attach::{self, Attachment};
+use crate::complete;
 use crate::config::Config;
 use crate::event::{Event, parse_line};
 use crate::host::{Host, HostConfig, HostMsg};
@@ -48,6 +49,19 @@ pub struct Session {
     pub attachments: Vec<Attachment>,
     /// Lectura del portapapeles en curso.
     clip_rx: Option<Receiver<Result<Vec<Attachment>, String>>>,
+    /// Archivos del proyecto para las @menciones (se indexan en otro hilo).
+    pub files: Vec<String>,
+    files_rx: Option<Receiver<Vec<String>>>,
+}
+
+/// Indexa los archivos del proyecto en otro hilo.
+fn index_files_async(cwd: &str) -> Receiver<Vec<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let root = PathBuf::from(cwd);
+    std::thread::spawn(move || {
+        let _ = tx.send(complete::file_index(&root, complete::MAX_FILES));
+    });
+    rx
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
@@ -130,6 +144,8 @@ impl Session {
             model_before: None,
             attachments: Vec::new(),
             clip_rx: None,
+            files: Vec::new(),
+            files_rx: Some(index_files_async(cwd)),
         })
     }
 
@@ -197,7 +213,7 @@ impl Session {
                 }
             }
         }
-        changed | self.poll_history() | self.poll_clipboard() | self.poll_workflows()
+        changed | self.poll_history() | self.poll_clipboard() | self.poll_files() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -306,6 +322,39 @@ impl Session {
     /// Quita la última imagen adjunta; devuelve si había alguna.
     pub fn remove_last_attachment(&mut self) -> bool {
         self.attachments.pop().is_some()
+    }
+
+    /// Recalcula las sugerencias para la palabra que termina en el cursor.
+    pub fn refresh_popup(&mut self) {
+        let (row, start, word) = self.editor.word_before_cursor();
+        let dismissed = self.ui.popup_dismissed.as_ref().is_some_and(|d| *d == (row, start, word.clone()));
+        self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &self.state.slash_commands, &self.files) };
+    }
+
+    /// Escribe la sugerencia elegida en lugar de la palabra.
+    pub fn accept_popup(&mut self) {
+        let Some(popup) = self.ui.popup.take() else { return };
+        if let Some(item) = popup.selected() {
+            self.editor.replace_before_cursor(popup.start, &item.insert);
+        }
+    }
+
+    /// Cierra las sugerencias hasta que cambie la palabra.
+    pub fn dismiss_popup(&mut self) {
+        if let Some(p) = self.ui.popup.take() {
+            self.ui.popup_dismissed = Some((p.row, p.start, p.word));
+        }
+    }
+
+    fn poll_files(&mut self) -> bool {
+        let Some(rx) = &self.files_rx else { return false };
+        match rx.try_recv() {
+            Ok(files) => self.files = files,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {}
+        }
+        self.files_rx = None;
+        false
     }
 
     fn poll_clipboard(&mut self) -> bool {

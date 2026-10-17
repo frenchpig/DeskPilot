@@ -7,6 +7,7 @@ pub mod panel;
 mod permission;
 pub mod picker;
 pub mod plans;
+mod popup;
 
 use std::time::Instant;
 
@@ -50,6 +51,10 @@ pub struct SessionUi {
     pub perm_scroll: u16,
     /// Respuestas del chat ya convertidas a líneas.
     pub chat_cache: chat::ChatCache,
+    /// Sugerencias de `/comando` o `@archivo` abiertas sobre la entrada.
+    pub popup: Option<crate::complete::Popup>,
+    /// Palabra cuyas sugerencias se cerraron con Esc: `(fila, inicio, palabra)`.
+    pub popup_dismissed: Option<(usize, usize, String)>,
 }
 
 impl SessionUi {
@@ -65,6 +70,8 @@ impl SessionUi {
             deny_draft: None,
             perm_scroll: 0,
             chat_cache: chat::ChatCache::default(),
+            popup: None,
+            popup_dismissed: None,
         }
     }
 }
@@ -228,6 +235,9 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     draw_chat(f, cols[0], s, ui, &md);
     draw_panel(f, cols[1], s, ui, &md);
     draw_input(f, rows[2], s);
+    if let Some(p) = &ui.popup {
+        popup::draw(f, rows[2], p, s.theme);
+    }
     f.render_widget(Paragraph::new(Span::styled(s.footer.to_string(), fg(s.theme.dim))), rows[3]);
     permission::draw(f, area, s.state, ui, s.theme, &md);
     tab_hits

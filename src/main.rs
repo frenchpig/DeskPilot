@@ -2,6 +2,7 @@ mod app;
 mod ask;
 mod attach;
 mod clipboard;
+mod complete;
 mod config;
 mod event;
 mod fuzzy;

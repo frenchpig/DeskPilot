@@ -115,7 +115,11 @@ impl Host {
             let _ = err_done.recv_timeout(STDERR_GRACE);
             let _ = tx.send(HostMsg::Exited);
         });
-        Ok((Host { child, stdin, next_id: 0 }, rx))
+        let mut host = Host { child, stdin, next_id: 0 };
+        // Pide la lista de comandos y el modo vigente sin esperar al primer mensaje. Si el hijo ya murió,
+        // la escritura falla y el motivo llega por stderr y `Exited`: no es un error de arranque.
+        let _ = host.control(json!({ "subtype": "initialize" }));
+        Ok((host, rx))
     }
 
     fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
