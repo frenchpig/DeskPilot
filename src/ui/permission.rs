@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use super::{SessionUi, diffview};
 use crate::config::Theme;
 use crate::diff::{DiffLine, counts, hunks, line_diff};
-use crate::markdown::{MdTheme, render, wrap_spans};
+use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{PermissionRequest, State};
 
 const DESCRIPTION_MAX_CHARS: usize = 300;
@@ -141,12 +141,12 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
 fn draw_plan(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
     let rect = Rect { x: area.x + PLAN_MARGIN, y: area.y + PLAN_MARGIN / 2, width: area.width.saturating_sub(PLAN_MARGIN * 2), height: area.height.saturating_sub(PLAN_MARGIN) };
     let inner_w = rect.width.saturating_sub(2).max(1) as usize;
-    let body = render(req.plan_text(), inner_w, md);
+    let body = super::memo::render_md(req.plan_text(), inner_w, md);
     // Bordes (2) + línea en blanco y dos de teclas (3).
     let visible = rect.height.saturating_sub(5) as usize;
     let max_scroll = body.len().saturating_sub(visible) as u16;
     ui.perm_scroll = ui.perm_scroll.min(max_scroll);
-    let mut lines: Vec<Line<'static>> = body.into_iter().skip(ui.perm_scroll as usize).take(visible).collect();
+    let mut lines: Vec<Line<'static>> = body.iter().skip(ui.perm_scroll as usize).take(visible).cloned().collect();
     lines.resize(visible, Line::from(""));
     let mut keys = key_hint("y/Enter", "aprobar", t.accent);
     keys.extend(key_hint("e", "aprobar · acceptEdits", t.accent));

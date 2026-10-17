@@ -352,6 +352,9 @@ impl App {
                 alerts.push((s.name.clone(), what));
                 changed = true;
             }
+            if i != self.active {
+                s.ui.chat_cache.release();
+            }
         }
         self.notify(&alerts);
         self.collect_usage();

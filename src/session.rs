@@ -39,6 +39,8 @@ pub struct Session {
     host: Option<Backend>,
     rx: Option<Receiver<HostMsg>>,
     watcher: Option<WorkflowWatcher>,
+    /// Sondeo de workflows en curso en otro hilo (se lleva el vigilante y lo devuelve).
+    watch_task: Option<Task<(WorkflowWatcher, Option<Vec<WorkflowRun>>)>>,
     last_poll: Instant,
     claude_home: Option<PathBuf>,
     /// Últimas líneas de stderr del hijo, para explicar una salida inesperada.
@@ -54,8 +56,8 @@ pub struct Session {
     /// Lectura del portapapeles en curso.
     clip_task: Option<Task<Result<Vec<Attachment>, String>>>,
     /// Archivos del proyecto para las @menciones (se indexan en otro hilo).
-    pub files: Vec<String>,
-    files_task: Option<Task<Vec<String>>>,
+    pub files: std::sync::Arc<Vec<String>>,
+    files_task: Option<Task<std::sync::Arc<Vec<String>>>>,
     /// Mensajes escritos con el turno en marcha (Codex y Cursor no los aceptan hasta que termina).
     outbox: VecDeque<(String, Vec<Attachment>)>,
     /// Terminó un turno sin que la pestaña estuviera a la vista.
@@ -72,10 +74,10 @@ pub enum Attention {
     NeedsAnswer,
 }
 
-/// Indexa los archivos del proyecto en otro hilo.
-fn index_files_async(cwd: &str) -> Task<Vec<String>> {
+/// Indexa los archivos del proyecto en otro hilo (o reutiliza el de otra pestaña del mismo proyecto).
+fn index_files_async(cwd: &str) -> Task<std::sync::Arc<Vec<String>>> {
     let root = PathBuf::from(cwd);
-    Task::spawn(move || complete::file_index(&root, complete::MAX_FILES))
+    Task::spawn(move || complete::shared_index(&root))
 }
 
 /// Lee el transcript en otro hilo para no bloquear la interfaz.
@@ -185,6 +187,7 @@ impl Session {
             host: Some(host),
             rx: Some(rx),
             watcher: None,
+            watch_task: None,
             last_poll: Instant::now(),
             claude_home,
             stderr_tail: VecDeque::new(),
@@ -193,7 +196,7 @@ impl Session {
             model_before: None,
             attachments: Vec::new(),
             clip_task: None,
-            files: Vec::new(),
+            files: std::sync::Arc::default(),
             files_task: Some(index_files_async(cwd)),
             outbox: VecDeque::new(),
             unseen: false,
@@ -225,6 +228,7 @@ impl Session {
                             match &event {
                                 Event::Reset => {
                                     self.watcher = None;
+                                    self.watch_task = None;
                                     self.flows.clear();
                                     self.history_task = None;
                                     self.model_before = None;
@@ -305,21 +309,33 @@ impl Session {
         Ok(())
     }
 
+    /// Vigila los workflows en otro hilo cada `WORKFLOW_POLL`: leer el disco no frena la interfaz.
+    ///
+    /// El vigilante viaja al hilo y vuelve con las ejecuciones si algo cambió.
     fn poll_workflows(&mut self) -> bool {
-        if self.state.session_id.is_empty() || self.last_poll.elapsed() < WORKFLOW_POLL || !self.state.stats.contains_key(&crate::model::Kind::Spawn) {
-            return false;
+        let mut changed = false;
+        if let Some(Ok((watcher, runs))) = take_ready(&mut self.watch_task) {
+            self.watcher = Some(watcher);
+            if let Some(runs) = runs {
+                self.flows = runs;
+                changed = true;
+            }
+        }
+        if self.watch_task.is_some() || self.state.session_id.is_empty() || self.last_poll.elapsed() < WORKFLOW_POLL || !self.state.stats.contains_key(&crate::model::Kind::Spawn) {
+            return changed;
         }
         self.last_poll = Instant::now();
-        if self.watcher.is_none() {
-            let Some(home) = &self.claude_home else { return false };
-            self.watcher = Some(WorkflowWatcher::new(session_dir(home, &self.cwd, &self.state.session_id).join(WORKFLOWS_SUBDIR)));
-        }
-        let Some(watcher) = self.watcher.as_mut() else { return false };
-        if !watcher.poll() {
-            return false;
-        }
-        self.flows = watcher.runs().into_iter().cloned().collect();
-        true
+        let watcher = match (self.watcher.take(), &self.claude_home) {
+            (Some(w), _) => w,
+            (None, Some(home)) => WorkflowWatcher::new(session_dir(home, &self.cwd, &self.state.session_id).join(WORKFLOWS_SUBDIR)),
+            (None, None) => return changed,
+        };
+        self.watch_task = Some(Task::spawn(move || {
+            let mut watcher = watcher;
+            let runs = watcher.poll().then(|| watcher.runs().into_iter().cloned().collect());
+            (watcher, runs)
+        }));
+        changed
     }
 
     /// Envía lo escrito en la entrada junto con las imágenes adjuntas (y las quita de la entrada).

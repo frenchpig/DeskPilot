@@ -7,7 +7,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use crate::config::Theme;
-use crate::markdown::render;
 
 const MARGIN: u16 = 4;
 
@@ -25,12 +24,12 @@ fn fg(color: ratatui::style::Color) -> Style {
 pub fn draw(f: &mut Frame, title: &str, text: &str, scroll: &mut u16, action: Option<(&str, &str)>, back: &str, t: &Theme) {
     let area = f.area();
     let rect = Rect { x: area.x + MARGIN, y: area.y + MARGIN / 2, width: area.width.saturating_sub(MARGIN * 2), height: area.height.saturating_sub(MARGIN) };
-    let body = render(text, rect.width.saturating_sub(2).max(1) as usize, &super::md_theme(t));
+    let body = super::memo::render_md(text, rect.width.saturating_sub(2).max(1) as usize, &super::md_theme(t));
     // Bordes (2) + línea en blanco y una de teclas (2).
     let visible = rect.height.saturating_sub(4) as usize;
     let max_scroll = body.len().saturating_sub(visible) as u16;
     *scroll = (*scroll).min(max_scroll);
-    let mut lines: Vec<Line<'static>> = body.into_iter().skip(*scroll as usize).take(visible).collect();
+    let mut lines: Vec<Line<'static>> = body.iter().skip(*scroll as usize).take(visible).cloned().collect();
     lines.resize(visible, Line::from(""));
     lines.push(Line::from(""));
     let mut keys = Vec::new();

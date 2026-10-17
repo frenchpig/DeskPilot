@@ -9,7 +9,7 @@ use super::gauge;
 use super::panel::{Action, BoxSpec, button_line, button_rows, inner_width, mini_box, truncate_line};
 use crate::config::{Config, Theme};
 use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress};
-use crate::markdown::{MdTheme, render, wrap_spans};
+use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{FRESH, Kind, State};
 use crate::robots::{RobotStatus, action_art, activity_bar, noise, robot_art, status_label};
 use crate::usage::{AccountUsage, Window};
@@ -384,7 +384,7 @@ pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
     let can_fold = folded.hidden > 0;
     let text = if c.said_open { s.said.clone() } else { folded.visible.join("\n") };
     let mut lines = vec![one("◀ orquestador ::", fg(t.accent).add_modifier(Modifier::BOLD))];
-    lines.extend(render(&text, c.inner(), c.md));
+    lines.extend(super::memo::render_md(&text, c.inner(), c.md).iter().cloned());
     let mut buttons = Vec::new();
     if !c.said_open && can_fold {
         let (row, hits) = button_line(lines.len(), &[(format!("▼ ver completo (+{} líneas)", folded.hidden), fg(t.info), Action::ToggleSaid)]);

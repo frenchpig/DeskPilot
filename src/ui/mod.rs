@@ -5,6 +5,7 @@ pub mod boxes;
 pub mod chat;
 pub mod diffview;
 pub mod gauge;
+mod memo;
 pub mod panel;
 mod permission;
 pub mod picker;
@@ -268,24 +269,30 @@ fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdT
         .border_style(fg(t.border))
         .title(Span::styled(format!("┤ CHAT · {} ├", ui.chat_mode.label()), fg(t.accent).add_modifier(Modifier::BOLD)));
     let inner = block.inner(area);
-    let mut lines = chat::lines(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
+    let view = chat::view(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
+    let total = view.len();
     let height = inner.height as usize;
-    let max_scroll = lines.len().saturating_sub(height);
+    let max_scroll = total.saturating_sub(height);
+    let mut marks: Option<(Vec<usize>, Option<usize>)> = None;
     if let Some(search) = ui.search.as_mut() {
-        let hits = chat::search_hits(&lines, &search.query);
+        let hits = chat::view_hits(&view, &search.query, &mut ui.chat_cache);
         search.total = hits.len();
         search.back = search.back.min(hits.len().saturating_sub(1));
         let current = hits.len().checked_sub(search.back + 1).map(|i| hits[i]);
         if let Some(line) = current.filter(|_| search.jump) {
             // Deja la coincidencia a media altura.
-            ui.chat_scroll = (lines.len() + height / 2).saturating_sub(line + height).min(max_scroll);
+            ui.chat_scroll = (total + height / 2).saturating_sub(line + height).min(max_scroll);
             search.jump = false;
         }
-        chat::highlight(&mut lines, &hits, current, t);
+        marks = Some((hits, current));
     }
     let scroll = ui.chat_scroll.min(max_scroll);
-    let start = lines.len().saturating_sub(height + scroll);
-    let shown: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
+    let start = total.saturating_sub(height + scroll);
+    let mut shown = view.window(start, height);
+    if let Some((hits, current)) = marks {
+        let local: Vec<usize> = hits.iter().filter(|i| (start..start + height).contains(*i)).map(|i| i - start).collect();
+        chat::highlight(&mut shown, &local, current.and_then(|c| c.checked_sub(start)), t);
+    }
     f.render_widget(block, area);
     f.render_widget(Paragraph::new(shown), inner);
     if max_scroll > 0 {

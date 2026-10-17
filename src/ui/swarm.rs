@@ -72,7 +72,7 @@ pub fn history_md(state: &State, now: Instant) -> String {
     }
     let mut out = round_md(state.swarm_round(), &state.agents, now);
     for (i, round) in state.past_rounds.iter().enumerate().rev() {
-        out.push_str(&round_md(i + 1, round, now));
+        out.push_str(&round_md(state.rounds_dropped + i + 1, round, now));
     }
     out
 }

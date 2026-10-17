@@ -11,6 +11,9 @@ use crate::robots::{Pose, RobotStatus};
 pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
+/// Rondas del swarm que se guardan y largo máximo del resumen de un subagente.
+const MAX_ROUNDS: usize = 40;
+const SUMMARY_MAX_CHARS: usize = 4_000;
 const LABEL_MAX: usize = 60;
 const SAID_MAX_CHARS: usize = 20_000;
 const ASKED_MAX_CHARS: usize = 1_000;
@@ -268,6 +271,8 @@ pub struct State {
     turn_error: Option<String>,
     /// Elementos del chat descartados por el tope `MAX_CHAT`.
     pub trimmed: usize,
+    /// Rondas del swarm descartadas por el tope `MAX_ROUNDS` (para numerar bien las que quedan).
+    pub rounds_dropped: usize,
 }
 
 impl Default for State {
@@ -317,6 +322,7 @@ impl Default for State {
             last_text: String::new(),
             turn_error: None,
             trimmed: 0,
+            rounds_dropped: 0,
         }
     }
 }
@@ -565,25 +571,29 @@ impl State {
         if !self.agents.is_empty() && self.working_agents() == 0 {
             let round = std::mem::take(&mut self.agents);
             self.past_rounds.push(round);
+            if self.past_rounds.len() > MAX_ROUNDS {
+                self.past_rounds.remove(0);
+                self.rounds_dropped += 1;
+            }
         }
         self.agents.push(agent);
     }
 
-    /// Número de la ronda actual del swarm (1 la primera).
+    /// Número de la ronda actual del swarm (1 la primera), contando las que ya se descartaron.
     pub fn swarm_round(&self) -> usize {
-        self.past_rounds.len() + 1
+        self.rounds_dropped + self.past_rounds.len() + 1
     }
 
     /// Rondas del swarm que hubo en la conversación, contando la actual si tiene agentes.
     pub fn swarm_rounds(&self) -> usize {
-        self.past_rounds.len() + usize::from(!self.agents.is_empty())
+        self.rounds_dropped + self.past_rounds.len() + usize::from(!self.agents.is_empty())
     }
 
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
         let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
         let tool_use_id = agent.tool_use_id.clone();
         agent.done = Some(status);
-        agent.summary = summary.clone();
+        agent.summary = summary.chars().take(SUMMARY_MAX_CHARS).collect();
         agent.ended = Some(Instant::now());
         for phase in &mut self.phases {
             if let Some(a) = phase.agents.iter_mut().find(|a| a.tool_use_id == tool_use_id) {
