@@ -55,6 +55,8 @@ pub struct Session {
     pub attachments: Vec<Attachment>,
     /// Lectura del portapapeles en curso.
     clip_task: Option<Task<Result<Vec<Attachment>, String>>>,
+    /// Archivos arrastrados o pegados que se están leyendo.
+    path_tasks: Vec<Task<Vec<Result<Attachment, String>>>>,
     /// Archivos del proyecto para las @menciones (se indexan en otro hilo).
     pub files: std::sync::Arc<Vec<String>>,
     files_task: Option<Task<std::sync::Arc<Vec<String>>>>,
@@ -177,6 +179,7 @@ impl Session {
             model_before: None,
             attachments: Vec::new(),
             clip_task: None,
+            path_tasks: Vec::new(),
             files: std::sync::Arc::default(),
             files_task: Some(index_files_async(cwd)),
             outbox: VecDeque::new(),
@@ -219,6 +222,14 @@ impl Session {
                                     }
                                     self.ui.perm_scroll = 0;
                                 }
+                                // Si Claude retira la petición visible mientras se escribe el motivo, el borrador vuelve al editor:
+                                // así el motivo no se aplica a la siguiente de la cola, que el usuario aún no vio.
+                                Event::ControlCancel { request_id } if self.state.pending.as_ref().is_some_and(|r| &r.request_id == request_id) => {
+                                    if let Some(draft) = self.ui.deny_draft.take() {
+                                        self.editor.set_text(&draft);
+                                    }
+                                    self.ui.perm_scroll = 0;
+                                }
                                 Event::ControlOk { request_id } if self.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => self.model_before = None,
                                 Event::ControlError { request_id, .. } if self.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => {
                                     if let Some((_, model)) = self.model_before.take() {
@@ -246,7 +257,7 @@ impl Session {
                 }
             }
         }
-        changed | self.flush_outbox() | self.poll_history() | self.poll_clipboard() | self.poll_files() | self.poll_workflows()
+        changed | self.flush_outbox() | self.poll_history() | self.poll_clipboard() | self.poll_paths() | self.poll_files() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -268,6 +279,7 @@ impl Session {
             note.push_str(&format!(":\n{reason}"));
         }
         self.state.chat.push(ChatItem::Note(note));
+        self.return_outbox("el agente terminó");
     }
 
     /// Relanza `claude` en una pestaña cuyo proceso terminó, retomando la misma conversación.
@@ -364,11 +376,28 @@ impl Session {
         }
         let Some((text, images)) = self.outbox.pop_front() else { return false };
         if let Err(e) = self.deliver(&text, &images) {
-            self.state.chat.push(ChatItem::Note(format!("no se pudo enviar el mensaje en cola: {e}")));
+            // Sin reintentos en cada cuadro: la cola vuelve a la entrada para que el usuario decida.
             self.outbox.push_front((text, images));
-            return true;
+            self.return_outbox(&format!("no se pudo enviar el mensaje en cola: {e}"));
         }
         true
+    }
+
+    /// Devuelve los mensajes en cola a la entrada (texto e imágenes) y deja una nota con el motivo.
+    fn return_outbox(&mut self, why: &str) {
+        if self.outbox.is_empty() {
+            return;
+        }
+        let mut texts: Vec<String> = Vec::new();
+        if !self.editor.is_empty() {
+            texts.push(self.editor.text());
+        }
+        for (text, images) in std::mem::take(&mut self.outbox) {
+            texts.push(text);
+            self.attachments.extend(images);
+        }
+        self.editor.set_text(&texts.into_iter().filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n"));
+        self.state.chat.push(ChatItem::Note(format!("{why} · los mensajes en cola volvieron a la entrada")));
     }
 
     /// Mensajes en cola esperando a que termine el turno.
@@ -389,13 +418,32 @@ impl Session {
     /// Adjunta imágenes del disco (p. ej. arrastradas a la terminal).
     ///
     /// @param paths rutas de las imágenes.
+    ///
+    /// Se leen (y reducen si hace falta) en otro hilo: una imagen enorme no congela la interfaz.
     pub fn attach_paths(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            match Attachment::from_path(path) {
-                Ok(a) => self.attachments.push(a),
-                Err(e) => self.state.chat.push(ChatItem::Note(format!("no se adjuntó: {e}"))),
+        let paths = paths.to_vec();
+        self.path_tasks.push(Task::spawn(move || paths.iter().map(|p| Attachment::from_path(p)).collect()));
+    }
+
+    /// Recoge los adjuntos de rutas ya leídos, en el orden en que se pidieron.
+    fn poll_paths(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(task) = self.path_tasks.first() {
+            let results = match task.poll() {
+                crate::task::Poll::Pending => break,
+                crate::task::Poll::Ready(r) => r,
+                crate::task::Poll::Lost => vec![Err("no se pudo leer el archivo".into())],
+            };
+            self.path_tasks.remove(0);
+            for result in results {
+                match result {
+                    Ok(a) => self.attachments.push(a),
+                    Err(e) => self.state.chat.push(ChatItem::Note(format!("no se adjuntó: {e}"))),
+                }
             }
+            changed = true;
         }
+        changed
     }
 
     /// Quita la última imagen adjunta; devuelve si había alguna.
@@ -675,6 +723,36 @@ mod tests {
         s.drain();
         assert_eq!(s.queued_messages(), 0);
         assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::User(t) if t == "segundo mensaje")));
+    }
+
+    #[test]
+    fn si_el_agente_cae_la_cola_vuelve_a_la_entrada() {
+        let (mut s, _) = failing_session();
+        // Con el turno en marcha la cola espera; el agente cae antes de que termine.
+        s.state.busy = true;
+        s.outbox.push_back(("uno".into(), Vec::new()));
+        s.outbox.push_back(("dos".into(), Vec::new()));
+        wait_exit(&mut s);
+        assert_eq!(s.queued_messages(), 0);
+        assert_eq!(s.editor.text(), "uno\n\ndos");
+        assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("volvieron a la entrada"))));
+    }
+
+    #[test]
+    fn si_claude_retira_el_permiso_mientras_se_escribe_el_motivo_el_borrador_vuelve() {
+        let (mut s, _) = failing_session();
+        let req = |id: &str| crate::model::PermissionRequest { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() };
+        s.state.pending = Some(req("a"));
+        s.state.queued.push_back(req("b"));
+        s.ui.deny_draft = Some("lo que escribía".into());
+        s.editor.set_text("motivo a medias");
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.rx = Some(rx);
+        tx.send(HostMsg::Events(vec![Event::ControlCancel { request_id: "a".into() }])).expect("send");
+        s.drain();
+        assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("b"));
+        assert!(s.ui.deny_draft.is_none() && s.awaiting() == Awaiting::Permission, "la siguiente no hereda el motivo");
+        assert_eq!(s.editor.text(), "lo que escribía");
     }
 
     #[test]

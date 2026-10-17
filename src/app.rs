@@ -379,7 +379,7 @@ impl App {
         };
         self.alert = match self.cfg.ui.notify.as_str() {
             "off" => None,
-            "osc9" => Some(format!("\x1b]9;agent-team · {}\x07", text.replace(['\x07', '\x1b'], ""))),
+            "osc9" => Some(format!("\x1b]9;agent-team · {}\x07", text.chars().filter(|c| !c.is_control()).collect::<String>())),
             _ => Some("\x07".to_string()),
         };
     }
@@ -1522,13 +1522,22 @@ mod tests {
         let mut app = app_with_cat(None);
         app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
         app.open_project(0, None);
+        let wait_attached = |app: &mut App| {
+            let start = Instant::now();
+            while app.sessions[0].attachments.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
+                app.tick(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
         app.on_paste(&format!("\"{}\"", img.display()));
-        assert_eq!(app.sessions[0].attachments.len(), 1);
         assert!(app.sessions[0].editor.is_empty(), "la ruta no se escribe como texto");
+        wait_attached(&mut app);
+        assert_eq!(app.sessions[0].attachments.len(), 1, "se lee en otro hilo y llega");
         assert!(screen(&mut app, 140, 30).contains("captura 1.png · 8 B"));
         press(&mut app, KeyCode::Backspace);
         assert!(app.sessions[0].attachments.is_empty(), "Retroceso con la entrada vacía la quita");
         app.on_paste(&img.display().to_string());
+        wait_attached(&mut app);
         press(&mut app, KeyCode::Enter);
         assert!(app.sessions[0].attachments.is_empty(), "se envió");
         let chat = &app.sessions[0].state.chat;

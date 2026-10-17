@@ -161,19 +161,40 @@ fn is_ours(path: &Path, paths: &Paths, action: &Action) -> bool {
     match action {
         Action::Write { contents, .. } if contents.contains(GENERATED_MARK) => read(path).is_some_and(|t| t.contains(GENERATED_MARK)),
         Action::Write { .. } => true,
-        Action::Remove { .. } => path.extension().is_some_and(|e| e == "mdc"),
+        Action::Remove { .. } => path.extension().is_some_and(|e| e == "mdc") && read(path).is_some_and(|t| t.contains(GENERATED_MARK)),
         Action::Link { .. } | Action::Run { .. } => false,
     }
 }
 
-/// Aparta a `plan.foreign` las acciones que pisarían algo ajeno.
+/// Si la ruta real de `path` (resolviendo carpetas intermedias enlazadas y el propio enlace al escribir) cae dentro de `~/.claude`.
+///
+/// Pasa cuando, p. ej., `~/.codex/skills` o `~/.cursor/agents` es un enlace a `~/.claude`: actuar ahí borraría o
+/// reescribiría la fuente.
+fn lands_in_source(path: &Path, paths: &Paths, action: &Action) -> bool {
+    let Ok(source) = paths.claude.canonicalize() else { return false };
+    let parent = path.parent().and_then(|p| p.canonicalize().ok());
+    let resolved = match action {
+        Action::Write { .. } => path.canonicalize().ok().or_else(|| parent.map(|p| p.join(path.file_name().unwrap_or_default()))),
+        _ => parent,
+    };
+    resolved.is_some_and(|r| r.starts_with(&source))
+}
+
+/// Aparta a `plan.foreign` las acciones que pisarían algo ajeno y descarta, con un aviso, las que tocarían `~/.claude`.
 fn guard(plan: &mut Plan, paths: &Paths) {
-    let (ours, foreign): (Vec<Action>, Vec<Action>) = std::mem::take(&mut plan.actions).into_iter().partition(|a| match a {
-        Action::Link { path, .. } | Action::Write { path, .. } | Action::Remove { path } => is_ours(path, paths, a),
-        Action::Run { .. } => true,
-    });
+    let mut ours = Vec::new();
+    for action in std::mem::take(&mut plan.actions) {
+        let path = match &action {
+            Action::Link { path, .. } | Action::Write { path, .. } | Action::Remove { path } => Some(path.clone()),
+            Action::Run { .. } => None,
+        };
+        match path {
+            Some(p) if lands_in_source(&p, paths, &action) => plan.notes.push(format!("{} apunta dentro de ~/.claude: no se toca", paths.show(&p))),
+            Some(p) if !is_ours(&p, paths, &action) => plan.foreign.push(action),
+            _ => ours.push(action),
+        }
+    }
     plan.actions = ours;
-    plan.foreign = foreign;
 }
 
 /// Comando con el que las CLIs lanzan el servidor MCP `agent-team`.
@@ -322,9 +343,11 @@ impl Lock {
     fn is_stale(path: &Path) -> bool {
         let Ok(meta) = fs::metadata(path) else { return false };
         let pid = fs::read_to_string(path).ok().and_then(|s| s.trim().parse::<u32>().ok());
+        let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > STALE_LOCK_SECS);
+        // Un PID vivo pero con un lock muy viejo es otro proceso que reutilizó el número.
         match pid {
-            Some(pid) => !Path::new(&format!("/proc/{pid}")).exists(),
-            None => meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > STALE_LOCK_SECS),
+            Some(pid) => old || !Path::new(&format!("/proc/{pid}")).exists(),
+            None => old,
         }
     }
 }
@@ -598,6 +621,29 @@ mod tests {
         assert!(plan.foreign.is_empty());
         apply(&plan, &p, &p.home.join("bk"));
         assert_eq!(std::fs::read_link(p.agents_skills().join("commit")).ok(), Some(p.claude.join("skills/commit")));
+    }
+
+    #[test]
+    fn si_una_carpeta_destino_es_un_enlace_a_claude_no_se_toca_la_fuente() {
+        let p = sample("enlace-a-fuente");
+        std::fs::remove_dir_all(p.codex().join("skills")).expect("quitar skills de Codex");
+        std::os::unix::fs::symlink(p.claude.join("skills"), p.codex().join("skills")).expect("enlace");
+        std::fs::create_dir_all(p.cursor()).expect("cursor");
+        std::os::unix::fs::symlink(p.claude.join("agents"), p.cursor().join("agents")).expect("enlace");
+        let plan = build_plan(&p, &SyncCfg { mcp_command: "/bin/true".into(), ..SyncCfg::default() });
+        let touches = |a: &Action| matches!(a, Action::Remove { path } | Action::Link { path, .. } | Action::Write { path, .. } if path.starts_with(p.codex().join("skills")) || path.starts_with(p.cursor().join("agents")));
+        assert!(!plan.actions.iter().any(touches) && !plan.foreign.iter().any(touches), "{:?}", plan.actions);
+        assert!(plan.notes.iter().any(|n| n.contains("dentro de ~/.claude")));
+        apply(&plan, &p, &p.home.join("bk"));
+        assert!(p.claude.join("skills/commit/SKILL.md").exists(), "la skill fuente sigue en su sitio");
+    }
+
+    #[test]
+    fn una_regla_mdc_escrita_a_mano_no_se_retira() {
+        let p = sample("mdc-propio");
+        put(&p.cursor().join("rules/instrucciones-globales.mdc"), "mis reglas\n");
+        let plan = component_plan(1, &p, &SyncCfg::default());
+        assert!(plan.foreign.iter().any(|a| matches!(a, Action::Remove { .. })));
     }
 
     #[test]

@@ -20,6 +20,9 @@ const MAX_SOURCE_BYTES: u64 = 60 * 1024 * 1024;
 pub const MAX_SIDE: u32 = 1568;
 /// Una imagen dentro del límite de bytes se reduce igual si su lado más largo pasa de esto.
 const RESIZE_ABOVE: u32 = MAX_SIDE * 2;
+/// Lado máximo y memoria máxima al decodificar una imagen para reducirla.
+const MAX_DECODE_SIDE: u32 = 16_384;
+const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 /// Calidades JPEG que se prueban, de mejor a peor, hasta entrar en el límite.
 const JPEG_QUALITIES: [u8; 3] = [85, 70, 55];
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "pdf"];
@@ -122,7 +125,7 @@ fn dimensions(raw: &[u8]) -> Option<(u32, u32)> {
 /// @returns los bytes JPEG y las dimensiones finales.
 /// @throws el motivo si no se puede decodificar o ni la peor calidad entra.
 fn shrink(raw: &[u8]) -> Result<(Vec<u8>, (u32, u32)), String> {
-    let img = image::load_from_memory(raw).map_err(|e| e.to_string())?;
+    let img = decode(raw)?;
     let img = if img.width().max(img.height()) > MAX_SIDE { img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle) } else { img };
     let rgb = img.to_rgb8();
     for quality in JPEG_QUALITIES {
@@ -133,6 +136,17 @@ fn shrink(raw: &[u8]) -> Result<(Vec<u8>, (u32, u32)), String> {
         }
     }
     Err("sigue pasando del límite".into())
+}
+
+/// Decodifica con límites de tamaño y memoria: una «bomba» (archivo chico con dimensiones enormes) se rechaza en vez de agotar la RAM.
+fn decode(raw: &[u8]) -> Result<image::DynamicImage, String> {
+    let mut reader = image::ImageReader::new(Cursor::new(raw)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    reader.decode().map_err(|e| e.to_string())
 }
 
 /// Nombre con extensión `.jpg` para una imagen recomprimida.
@@ -265,7 +279,7 @@ fn unix_clipboard(index: usize, bin: &str, list_args: &[&str], read_args: impl F
 
 /// Convierte a PNG una imagen en un formato que la API no acepta (p. ej. BMP).
 fn to_png(raw: &[u8]) -> Result<Vec<u8>, String> {
-    let img = image::load_from_memory(raw).map_err(|e| format!("formato de imagen no admitido: {e}"))?;
+    let img = decode(raw).map_err(|e| format!("formato de imagen no admitido: {e}"))?;
     let mut out = Vec::new();
     img.write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok(out)

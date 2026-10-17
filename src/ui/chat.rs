@@ -132,6 +132,8 @@ pub fn highlight(lines: &mut [Line<'static>], hits: &[usize], current: Option<us
 pub struct ChatCache {
     width: usize,
     mode: Option<ChatMode>,
+    /// Tema con el que se convirtieron las respuestas (si cambia, se vuelven a convertir).
+    theme: String,
     entries: HashMap<u64, Rc<[Line<'static>]>>,
     fingerprint: Option<u64>,
     body: Rc<Vec<Line<'static>>>,
@@ -159,10 +161,11 @@ const FINGERPRINT_TAIL: usize = 2;
 
 /// Huella barata del chat: forma de cada elemento (tipo, largos, estado) y el contenido de los últimos.
 ///
-/// Recorre el chat sin copiar ni dibujar nada; con 500 elementos son microsegundos.
-fn fingerprint(state: &State, width: usize, mode: ChatMode) -> u64 {
+/// Recorre el chat sin copiar ni dibujar nada; con 500 elementos son microsegundos. Incluye el tema: cambiar los
+/// colores en CONFIG redibuja con los nuevos.
+fn fingerprint(state: &State, width: usize, mode: ChatMode, t: &Theme) -> u64 {
     let mut h = DefaultHasher::new();
-    (width, mode.label(), state.trimmed, state.chat.len()).hash(&mut h);
+    (width, mode.label(), state.trimmed, state.chat.len(), format!("{t:?}")).hash(&mut h);
     for item in &state.chat {
         match item {
             ChatItem::User(text) => (0u8, text.len()).hash(&mut h),
@@ -231,12 +234,14 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
 
 /// Rearma el cuerpo del chat si cambió su huella (o el ancho o el modo).
 fn refresh_body(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize, cache: &mut ChatCache) {
-    let fp = fingerprint(state, width, mode);
+    let fp = fingerprint(state, width, mode, t);
     if cache.fingerprint == Some(fp) {
         return;
     }
     let mut previous = std::mem::take(&mut cache.entries);
-    if cache.width != width || cache.mode != Some(mode) {
+    let theme = format!("{t:?}");
+    if cache.width != width || cache.mode != Some(mode) || cache.theme != theme {
+        cache.theme = theme;
         previous.clear();
         cache.width = width;
         cache.mode = Some(mode);
@@ -260,7 +265,8 @@ fn stable_prefix_len(text: &str) -> usize {
     let mut stable = 0;
     for line in text.split_inclusive('\n') {
         offset += line.len();
-        if line.trim_start().starts_with("```") {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             in_code = !in_code;
         }
         if !in_code && line.trim().is_empty() && line.ends_with('\n') {

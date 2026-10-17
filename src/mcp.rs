@@ -41,13 +41,15 @@ pub struct Ctx {
     /// Profundidad de este servidor (0 = lo lanzó una sesión del usuario).
     pub depth: u32,
     pub config: Config,
-    /// Carpetas donde `ask_agent` puede trabajar (y sus subcarpetas); vacío = cualquiera.
-    pub roots: Vec<PathBuf>,
+    /// Carpetas donde `ask_agent` puede trabajar (y sus subcarpetas); `None` = cualquiera (solo pruebas).
+    /// Una lista vacía no permite ninguna: el límite falla cerrado.
+    pub roots: Option<Vec<PathBuf>>,
 }
 
 /// Carpetas permitidas para `ask_agent`: la carpeta desde la que se lanzó el servidor y los proyectos de la app.
 ///
-/// Así un agente confinado a su proyecto no puede pedir a otro que lea `~/.ssh` u otras rutas.
+/// Así un agente confinado a su proyecto no puede pedir a otro que lea `~/.ssh` u otras rutas. Nunca cuentan
+/// como raíz `/` ni el `HOME` entero (si el cliente lanza el servidor desde ahí, valen solo los proyectos).
 fn allowed_roots() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = std::env::current_dir().into_iter().collect();
     if let Some(dir) = crate::store::state_dir()
@@ -55,7 +57,8 @@ fn allowed_roots() -> Vec<PathBuf> {
     {
         roots.extend(projects.projects.into_iter().map(|p| PathBuf::from(p.path)));
     }
-    roots.into_iter().filter_map(|r| r.canonicalize().ok()).collect()
+    let home = crate::store::home_dir().and_then(|h| h.canonicalize().ok());
+    roots.into_iter().filter_map(|r| r.canonicalize().ok()).filter(|r| r.as_path() != Path::new("/") && Some(r) != home.as_ref()).collect()
 }
 
 /// Cuántos servidores `agent-claude mcp` hay entre los antecesores de este proceso.
@@ -102,7 +105,7 @@ pub fn serve() -> ExitCode {
         eprintln!("mcp: configuración ignorada: {e}");
         Config::default()
     });
-    let ctx = Ctx { depth, config, roots: allowed_roots() };
+    let ctx = Ctx { depth, config, roots: Some(allowed_roots()) };
     match run_loop(io::stdin().lock(), io::stdout().lock(), &ctx) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -314,11 +317,12 @@ fn resolve_cwd(value: &Value) -> Result<PathBuf, String> {
 /// Comprueba que `cwd` esté dentro de alguna carpeta permitida (sin enlaces que escapen: se compara la ruta real).
 ///
 /// @param cwd carpeta pedida.
-/// @param roots carpetas permitidas; vacío = cualquiera.
+/// @param roots carpetas permitidas; `None` = cualquiera, vacío = ninguna.
 /// @throws `String` si queda fuera.
-fn check_root(cwd: &Path, roots: &[PathBuf]) -> Result<(), String> {
+fn check_root(cwd: &Path, roots: Option<&[PathBuf]>) -> Result<(), String> {
+    let Some(roots) = roots else { return Ok(()) };
     if roots.is_empty() {
-        return Ok(());
+        return Err("no hay carpetas permitidas: lanza el servidor desde un proyecto o agrégalo en agent-claude".into());
     }
     let real = cwd.canonicalize().map_err(|e| format!("cwd {}: {e}", cwd.display()))?;
     if roots.iter().any(|r| real.starts_with(r)) {
@@ -357,7 +361,7 @@ fn ask_agent(args: &Value, ctx: &Ctx) -> Result<String, String> {
         return Err(format!("recursión rechazada: profundidad {} (máximo {})", ctx.depth, MAX_DEPTH - 1));
     }
     let ask = parse_ask(args)?;
-    check_root(&ask.cwd, &ctx.roots)?;
+    check_root(&ask.cwd, ctx.roots.as_deref())?;
     let host = readonly_host(&ctx.config, &ask);
     let outcome = backend::run_turn(ask.kind, &host, &ask.prompt, ask.timeout)?;
     let session = outcome.session_id.map(|s| format!("\n\nsession_id: {s}")).unwrap_or_default();
@@ -390,7 +394,7 @@ mod tests {
     use super::*;
 
     fn ctx(depth: u32) -> Ctx {
-        Ctx { depth, config: Config::default(), roots: Vec::new() }
+        Ctx { depth, config: Config::default(), roots: None }
     }
 
     fn call(name: &str, arguments: Value, ctx: &Ctx) -> Value {
@@ -482,13 +486,15 @@ mod tests {
         let root = std::env::temp_dir().join(format!("atc-raiz-{}", std::process::id()));
         std::fs::create_dir_all(root.join("sub")).expect("dir");
         let roots = vec![root.canonicalize().expect("real")];
-        assert!(check_root(&root.join("sub"), &roots).is_ok());
-        assert!(check_root(Path::new("/"), &roots).is_err());
+        assert!(check_root(&root.join("sub"), Some(&roots)).is_ok());
+        assert!(check_root(Path::new("/"), Some(&roots)).is_err());
         let escape = root.join("atajo");
         let _ = std::fs::remove_file(&escape);
         std::os::unix::fs::symlink("/", &escape).expect("enlace");
-        assert!(check_root(&escape, &roots).is_err(), "un enlace no sirve para salir");
-        assert!(check_root(Path::new("/"), &[]).is_ok(), "sin raíces no se limita");
+        assert!(check_root(&escape, Some(&roots)).is_err(), "un enlace no sirve para salir");
+        assert!(check_root(&root, Some(&[])).is_err(), "sin raíces falla cerrado");
+        assert!(check_root(Path::new("/"), None).is_ok(), "None (pruebas) no limita");
+        assert!(!allowed_roots().iter().any(|r| r.as_path() == Path::new("/")), "/ nunca es raíz");
         assert!(parse_ask(&json!({ "target": "codex", "prompt": "x", "cwd": "/tmp", "session_id": "../../etc" })).is_err());
         assert!(parse_ask(&json!({ "target": "codex", "prompt": "x", "cwd": "/tmp", "session_id": "019a-b_c" })).is_ok());
     }
