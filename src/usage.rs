@@ -47,6 +47,9 @@ pub struct AccountUsage {
     /// Umbrales semanales ya avisados en esta ejecución (no se guarda).
     #[serde(skip)]
     week_alerted: usize,
+    /// `resets_at` de la ventana semanal a la que corresponden esos avisos (no se guarda).
+    #[serde(skip)]
+    alerted_window: u64,
 }
 
 impl AccountUsage {
@@ -75,10 +78,15 @@ impl AccountUsage {
         self.five_hour = limit.five_hour.or(self.five_hour);
         self.seven_day = limit.seven_day.or(self.seven_day);
         self.updated_at = now;
-        let pct = self.seven_day?.percent();
+        let week = self.seven_day?;
+        // Los avisos se rearman solo cuando empieza otra ventana semanal, no por una bajada momentánea.
+        if week.resets_at != self.alerted_window {
+            self.alerted_window = week.resets_at;
+            self.week_alerted = 0;
+        }
+        let pct = week.percent();
         let crossed = WEEK_ALERTS.iter().filter(|&&t| pct >= t).count();
         if crossed <= self.week_alerted {
-            self.week_alerted = crossed;
             return None;
         }
         self.week_alerted = crossed;
@@ -105,7 +113,11 @@ mod tests {
     use super::*;
 
     fn week(utilization: f64) -> RateLimit {
-        RateLimit { five_hour: None, seven_day: Some(Window { utilization, resets_at: 10 }) }
+        week_until(utilization, 10)
+    }
+
+    fn week_until(utilization: f64, resets_at: u64) -> RateLimit {
+        RateLimit { five_hour: None, seven_day: Some(Window { utilization, resets_at }) }
     }
 
     #[test]
@@ -125,8 +137,10 @@ mod tests {
         assert!(u.update(week(0.81), 2).is_some());
         assert!(u.update(week(0.85), 3).is_none(), "no repite el mismo umbral");
         assert!(u.update(week(0.96), 4).is_some());
-        assert!(u.update(week(0.1), 5).is_none(), "tras el reinicio vuelve a armarse");
-        assert!(u.update(week(0.82), 6).is_some());
+        assert!(u.update(week(0.94), 5).is_none());
+        assert!(u.update(week(0.96), 6).is_none(), "una bajada momentánea no rearma el aviso");
+        assert!(u.update(week_until(0.1, 20), 7).is_none(), "ventana nueva");
+        assert!(u.update(week_until(0.82, 20), 8).is_some(), "en la ventana nueva vuelve a avisar");
     }
 
     #[test]
@@ -147,7 +161,7 @@ mod tests {
         u.update(week(0.74), 9);
         u.observe_window(1_000_000);
         u.save(&dir).unwrap();
-        assert_eq!(AccountUsage::load(&dir).unwrap(), u);
+        assert_eq!(AccountUsage::load(&dir).unwrap(), AccountUsage { week_alerted: 0, alerted_window: 0, ..u }, "los avisos de la ejecución no se guardan");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

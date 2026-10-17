@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crate::attach::{self, Attachment};
 use crate::complete;
 use crate::config::Config;
-use crate::event::{Event, parse_line};
+use crate::event::Event;
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::history::{self, History};
@@ -172,8 +172,8 @@ impl Session {
         if let Some(rx) = &self.rx {
             loop {
                 match rx.try_recv() {
-                    Ok(HostMsg::Line(line)) => {
-                        for event in parse_line(&line) {
+                    Ok(HostMsg::Events(events)) => {
+                        for event in events {
                             match &event {
                                 Event::Reset => {
                                     self.watcher = None;

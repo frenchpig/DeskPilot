@@ -11,6 +11,7 @@ use std::thread;
 use serde_json::json;
 
 use crate::attach::Attachment;
+use crate::event::{Event, parse_line};
 use crate::model::PermissionReply;
 
 /// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
@@ -19,7 +20,8 @@ const STDERR_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 /// Lo que el hilo lector entrega a la app.
 #[derive(Debug)]
 pub enum HostMsg {
-    Line(String),
+    /// Eventos ya traducidos de una línea (o mensaje) del backend.
+    Events(Vec<Event>),
     /// Una línea de stderr (sirve para explicar por qué terminó `claude`).
     Stderr(String),
     Exited,
@@ -106,7 +108,8 @@ impl Host {
         });
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if tx.send(HostMsg::Line(line)).is_err() {
+                let events = parse_line(&line);
+                if !events.is_empty() && tx.send(HostMsg::Events(events)).is_err() {
                     return;
                 }
             }
