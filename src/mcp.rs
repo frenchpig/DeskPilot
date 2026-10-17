@@ -1,0 +1,449 @@
+//! Servidor MCP `agent-team` por stdio (modo headless): deja que un agente consulte a los otros.
+//!
+//! Habla JSON-RPC 2.0 delimitado por líneas (NDJSON). `handle` resuelve una petición sin tocar
+//! la E/S, y `serve` solo lee stdin y escribe stdout.
+
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::backend::{self, BackendKind};
+use crate::config::Config;
+use crate::host::HostConfig;
+
+/// Versión del protocolo que ofrecemos si el cliente no pide una conocida.
+const PROTOCOL_VERSION: &str = "2025-06-18";
+/// Versiones del protocolo que sabemos atender.
+const KNOWN_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+/// Variable de entorno con la profundidad de anidación de agentes.
+const DEPTH_VAR: &str = "AGENT_TEAM_DEPTH";
+/// Profundidad a partir de la cual `ask_agent` se rechaza.
+const MAX_DEPTH: u32 = 2;
+const DEFAULT_TIMEOUT_S: u64 = 600;
+const MAX_TIMEOUT_S: u64 = 1800;
+/// Script de la skill `memoria-proyecto`, relativo a `$HOME`.
+const MEMORY_SCRIPT: &str = ".claude/skills/memoria-proyecto/scripts/memory.py";
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+
+/// Estado compartido por las herramientas.
+pub struct Ctx {
+    /// Profundidad de este servidor (0 = lo lanzó una sesión del usuario).
+    pub depth: u32,
+    pub config: Config,
+}
+
+/// Atiende peticiones MCP por stdin/stdout hasta EOF.
+///
+/// Los agentes hijos heredan `AGENT_TEAM_DEPTH` con la profundidad incrementada.
+///
+/// @returns éxito al llegar a EOF; fallo si stdout deja de aceptar escritura.
+pub fn serve() -> ExitCode {
+    let depth = depth_from_env();
+    // SAFETY: aún no hay otros hilos; se fija antes de leer la primera petición.
+    unsafe { std::env::set_var(DEPTH_VAR, (depth + 1).to_string()) };
+    let config = Config::load(None).unwrap_or_else(|e| {
+        eprintln!("mcp: configuración ignorada: {e}");
+        Config::default()
+    });
+    let ctx = Ctx { depth, config };
+    match run_loop(io::stdin().lock(), io::stdout().lock(), &ctx) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("mcp: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Profundidad actual según el entorno (0 si falta o no es un número).
+fn depth_from_env() -> u32 {
+    std::env::var(DEPTH_VAR).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Lee una petición por línea y escribe cada respuesta en su propia línea.
+///
+/// @param input origen de las líneas.
+/// @param output destino de las respuestas.
+/// @param ctx estado de las herramientas.
+/// @throws `io::Error` si falla la lectura o la escritura.
+fn run_loop(input: impl BufRead, mut output: impl Write, ctx: &Ctx) -> io::Result<()> {
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(request) => handle(request, ctx),
+            Err(e) => Some(error_response(Value::Null, PARSE_ERROR, &format!("JSON inválido: {e}"))),
+        };
+        if let Some(reply) = reply {
+            writeln!(output, "{reply}")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
+
+/// Resuelve una petición JSON-RPC.
+///
+/// @param request mensaje recibido.
+/// @param ctx estado de las herramientas.
+/// @returns la respuesta, o `None` si era una notificación (sin `id`).
+pub fn handle(request: Value, ctx: &Ctx) -> Option<Value> {
+    let Some(method) = request.get("method").and_then(Value::as_str) else {
+        return Some(error_response(request.get("id").cloned().unwrap_or(Value::Null), INVALID_REQUEST, "falta `method`"));
+    };
+    let id = request.get("id").cloned()?;
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    Some(match dispatch(method, &params, ctx) {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err((code, message)) => error_response(id, code, &message),
+    })
+}
+
+/// Respuesta de error JSON-RPC.
+fn error_response(id: Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+/// Enruta un método a su implementación.
+///
+/// @returns el `result`, o (código, mensaje) del error JSON-RPC.
+fn dispatch(method: &str, params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
+    match method {
+        "initialize" => Ok(initialize(params)),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tool_definitions() })),
+        "tools/call" => call_tool(params, ctx),
+        _ => Err((METHOD_NOT_FOUND, format!("método desconocido: {method}"))),
+    }
+}
+
+/// Respuesta a `initialize`: acepta la versión pedida si la conocemos.
+fn initialize(params: &Value) -> Value {
+    let version = params["protocolVersion"].as_str().filter(|v| KNOWN_VERSIONS.contains(v)).unwrap_or(PROTOCOL_VERSION);
+    json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "agent-team", "version": env!("CARGO_PKG_VERSION") },
+    })
+}
+
+/// Catálogo de herramientas con su esquema de entrada.
+fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": "list_agents",
+            "description": "Lista los agentes que se pueden consultar (claude, codex, cursor) con su modelo por defecto.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "ask_agent",
+            "description": "Pregunta a otro agente en modo solo lectura (no edita archivos ni ejecuta cambios) y devuelve su respuesta y session_id.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string", "enum": ["claude", "codex", "cursor"], "description": "Agente a consultar." },
+                    "prompt": { "type": "string", "description": "Mensaje para el agente." },
+                    "cwd": { "type": "string", "description": "Carpeta de trabajo; por defecto la actual." },
+                    "session_id": { "type": "string", "description": "Sesión a retomar (devuelta por una llamada anterior)." },
+                    "timeout_s": { "type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_S, "description": "Segundos máximos; por defecto 600." },
+                },
+                "required": ["target", "prompt"],
+            },
+        },
+        {
+            "name": "memory_path",
+            "description": "Ruta del almacén de memoria del proyecto (skill memoria-proyecto).",
+            "inputSchema": { "type": "object", "properties": { "cwd": { "type": "string", "description": "Proyecto; por defecto la carpeta actual." } } },
+        },
+    ])
+}
+
+/// Ejecuta `tools/call`.
+///
+/// @returns el resultado MCP; los fallos de la herramienta van en el resultado con `isError`.
+/// @throws (código, mensaje) si falta el nombre o la herramienta no existe.
+fn call_tool(params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
+    let name = params["name"].as_str().ok_or((INVALID_PARAMS, "falta `name`".to_string()))?;
+    let args = &params["arguments"];
+    let outcome = match name {
+        "list_agents" => Ok(list_agents(&ctx.config)),
+        "ask_agent" => ask_agent(args, ctx),
+        "memory_path" => memory_path(args),
+        _ => return Err((INVALID_PARAMS, format!("herramienta desconocida: {name}"))),
+    };
+    Ok(match outcome {
+        Ok(text) => tool_result(&text, false),
+        Err(text) => tool_result(&text, true),
+    })
+}
+
+/// Resultado de herramienta con un único bloque de texto.
+fn tool_result(text: &str, is_error: bool) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+}
+
+/// Indica si `bin` existe como ruta o en algún directorio de `PATH`.
+fn on_path(bin: &str) -> bool {
+    if bin.contains('/') {
+        return Path::new(bin).is_file();
+    }
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file()))
+}
+
+/// Binario y modelo por defecto de cada agente.
+fn agent_entry(cfg: &Config, kind: BackendKind) -> (String, String) {
+    match kind {
+        BackendKind::Claude => (cfg.claude.bin.clone(), cfg.claude.model.clone()),
+        BackendKind::Codex => {
+            let c = cfg.codex();
+            (c.bin, c.model)
+        }
+        BackendKind::Cursor => {
+            let c = cfg.cursor();
+            (c.bin, c.model)
+        }
+    }
+}
+
+/// `list_agents`: los agentes cuyo binario está disponible, en JSON.
+fn list_agents(cfg: &Config) -> String {
+    let agents: Vec<Value> = BackendKind::ALL
+        .iter()
+        .filter_map(|&kind| {
+            let (bin, model) = agent_entry(cfg, kind);
+            on_path(&bin).then(|| json!({ "name": kind.as_str(), "bin": bin, "default_model": if model.is_empty() { "(predeterminado del CLI)" } else { &model } }))
+        })
+        .collect();
+    json!({ "agents": agents }).to_string()
+}
+
+/// Argumentos validados de `ask_agent`.
+struct AskArgs {
+    kind: BackendKind,
+    prompt: String,
+    cwd: PathBuf,
+    session_id: Option<String>,
+    timeout: Duration,
+}
+
+/// Valida los argumentos de `ask_agent`.
+///
+/// @param args objeto `arguments` de la llamada.
+/// @returns los argumentos listos para lanzar el turno.
+/// @throws `String` con el motivo si falta o es inválido algún valor (target, prompt, cwd, timeout_s).
+fn parse_ask(args: &Value) -> Result<AskArgs, String> {
+    let kind = match args["target"].as_str() {
+        Some("claude") => BackendKind::Claude,
+        Some("codex") => BackendKind::Codex,
+        Some("cursor") => BackendKind::Cursor,
+        other => return Err(format!("target inválido ({other:?}): usa claude, codex o cursor")),
+    };
+    let prompt = args["prompt"].as_str().map(str::trim).filter(|p| !p.is_empty()).ok_or("falta `prompt`")?.to_string();
+    let cwd = resolve_cwd(&args["cwd"])?;
+    let session_id = args["session_id"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let timeout_s = match &args["timeout_s"] {
+        Value::Null => DEFAULT_TIMEOUT_S,
+        v => v.as_u64().filter(|&s| s > 0).ok_or("`timeout_s` debe ser un entero positivo")?,
+    };
+    Ok(AskArgs { kind, prompt, cwd, session_id, timeout: Duration::from_secs(timeout_s.min(MAX_TIMEOUT_S)) })
+}
+
+/// Carpeta pedida (o la actual) comprobando que existe y es un directorio.
+///
+/// @param value valor de `cwd`: texto o `null`.
+/// @throws `String` si no es texto, no existe o no es directorio.
+fn resolve_cwd(value: &Value) -> Result<PathBuf, String> {
+    let cwd = match value {
+        Value::Null => std::env::current_dir().map_err(|e| format!("no se pudo leer la carpeta actual: {e}"))?,
+        Value::String(s) if !s.is_empty() => PathBuf::from(s),
+        _ => return Err("`cwd` debe ser un texto no vacío".into()),
+    };
+    if cwd.is_dir() { Ok(cwd) } else { Err(format!("cwd no existe o no es un directorio: {}", cwd.display())) }
+}
+
+/// Configuración de lanzamiento en SOLO LECTURA forzada, sea cual sea la del usuario.
+///
+/// Claude usa el modo `plan`, Codex aprobación `never` con sandbox `read-only` y Cursor el modo `ask`.
+///
+/// @param cfg configuración del usuario (binario, modelo y argumentos extra).
+/// @param ask argumentos validados.
+fn readonly_host(cfg: &Config, ask: &AskArgs) -> HostConfig {
+    let (bin, model) = agent_entry(cfg, ask.kind);
+    let (permission_mode, sandbox, extra_args, plugin_dirs) = match ask.kind {
+        BackendKind::Claude => ("plan", "", cfg.claude.extra_args.clone(), cfg.claude.plugin_dirs.clone()),
+        BackendKind::Codex => ("never", "read-only", cfg.codex().extra_args, Vec::new()),
+        BackendKind::Cursor => ("ask", "", cfg.cursor().extra_args, Vec::new()),
+    };
+    HostConfig {
+        bin,
+        model,
+        permission_mode: permission_mode.into(),
+        resume: ask.session_id.clone(),
+        cwd: Some(ask.cwd.to_string_lossy().into_owned()),
+        extra_args,
+        plugin_dirs,
+        system_prompt: String::new(),
+        sandbox: sandbox.into(),
+    }
+}
+
+/// `ask_agent`: lanza al agente pedido, en solo lectura, y devuelve su respuesta.
+///
+/// @param args argumentos de la llamada.
+/// @param ctx estado (profundidad y configuración).
+/// @returns texto de la respuesta más `session_id`.
+/// @throws `String` si se supera la profundidad, los argumentos son inválidos, el agente no arranca o el turno falla.
+fn ask_agent(args: &Value, ctx: &Ctx) -> Result<String, String> {
+    if ctx.depth >= MAX_DEPTH {
+        return Err(format!("recursión rechazada: profundidad {} (máximo {})", ctx.depth, MAX_DEPTH - 1));
+    }
+    let ask = parse_ask(args)?;
+    let host = readonly_host(&ctx.config, &ask);
+    let outcome = backend::run_turn(ask.kind, &host, &ask.prompt, ask.timeout)?;
+    let session = outcome.session_id.map(|s| format!("\n\nsession_id: {s}")).unwrap_or_default();
+    if outcome.ok {
+        Ok(format!("{}{session}", outcome.text))
+    } else {
+        Err(format!("el turno no terminó bien (error, salida del proceso o timeout de {}s)\n{}{session}", ask.timeout.as_secs(), outcome.text))
+    }
+}
+
+/// `memory_path`: ejecuta `memory.py locate` de la skill `memoria-proyecto`.
+///
+/// @param args argumentos de la llamada (`cwd` opcional).
+/// @returns la salida estándar del script.
+/// @throws `String` si `cwd` es inválido, falta `$HOME`, no arranca `python3` o el script falla.
+fn memory_path(args: &Value) -> Result<String, String> {
+    let cwd = resolve_cwd(&args["cwd"])?;
+    let home = std::env::var_os("HOME").ok_or("HOME no está definido")?;
+    let script = PathBuf::from(home).join(MEMORY_SCRIPT);
+    let out = Command::new("python3").arg(&script).args(["locate", "--project"]).arg(&cwd).output().map_err(|e| format!("no se pudo ejecutar python3: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() {
+        return Ok(stdout);
+    }
+    Err(format!("memory.py falló ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx(depth: u32) -> Ctx {
+        Ctx { depth, config: Config::default() }
+    }
+
+    fn call(name: &str, arguments: Value, ctx: &Ctx) -> Value {
+        let req = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        handle(req, ctx).expect("respuesta")
+    }
+
+    fn text_of(reply: &Value) -> &str {
+        reply["result"]["content"][0]["text"].as_str().expect("texto")
+    }
+
+    #[test]
+    fn initialize_ofrece_la_version_pedida_o_la_nuestra() {
+        let reply = handle(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } }), &ctx(0)).expect("respuesta");
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(reply["result"]["serverInfo"]["name"], "agent-team");
+        let reply = handle(json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } }), &ctx(0)).expect("respuesta");
+        assert_eq!(reply["result"]["protocolVersion"], PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn las_notificaciones_no_se_responden() {
+        assert!(handle(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), &ctx(0)).is_none());
+    }
+
+    #[test]
+    fn tools_list_trae_las_tres_herramientas() {
+        let reply = handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }), &ctx(0)).expect("respuesta");
+        let names: Vec<&str> = reply["result"]["tools"].as_array().expect("lista").iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["list_agents", "ask_agent", "memory_path"]);
+    }
+
+    #[test]
+    fn metodo_desconocido_es_32601() {
+        let reply = handle(json!({ "jsonrpc": "2.0", "id": 4, "method": "no/existe" }), &ctx(0)).expect("respuesta");
+        assert_eq!(reply["error"]["code"], METHOD_NOT_FOUND);
+        assert_eq!(reply["id"], 4);
+    }
+
+    #[test]
+    fn herramienta_desconocida_es_32602() {
+        let reply = call("nada", json!({}), &ctx(0));
+        assert_eq!(reply["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[test]
+    fn ask_agent_con_target_invalido_es_error_de_herramienta() {
+        let reply = call("ask_agent", json!({ "target": "gpt", "prompt": "hola" }), &ctx(0));
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(text_of(&reply).contains("target inválido"));
+    }
+
+    #[test]
+    fn ask_agent_rechaza_profundidad_2() {
+        let reply = call("ask_agent", json!({ "target": "codex", "prompt": "hola" }), &ctx(2));
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(text_of(&reply).contains("recursión"));
+    }
+
+    #[test]
+    fn ask_agent_con_cwd_inexistente_falla() {
+        let reply = call("ask_agent", json!({ "target": "codex", "prompt": "hola", "cwd": "/no/existe/atc-mcp" }), &ctx(0));
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(text_of(&reply).contains("cwd"));
+    }
+
+    #[test]
+    fn ask_agent_exige_prompt_y_timeout_valido() {
+        let reply = call("ask_agent", json!({ "target": "codex" }), &ctx(0));
+        assert!(text_of(&reply).contains("prompt"));
+        let reply = call("ask_agent", json!({ "target": "codex", "prompt": "x", "timeout_s": -1 }), &ctx(0));
+        assert!(text_of(&reply).contains("timeout_s"));
+    }
+
+    #[test]
+    fn el_timeout_se_acota_y_el_modo_es_solo_lectura() {
+        let ask = parse_ask(&json!({ "target": "codex", "prompt": "x", "timeout_s": 99999, "cwd": "/tmp" })).expect("válido");
+        assert_eq!(ask.timeout, Duration::from_secs(MAX_TIMEOUT_S));
+        let cfg = Config::default();
+        let codex = readonly_host(&cfg, &ask);
+        assert_eq!((codex.permission_mode.as_str(), codex.sandbox.as_str()), ("never", "read-only"));
+        let claude = readonly_host(&cfg, &AskArgs { kind: BackendKind::Claude, ..ask });
+        assert_eq!(claude.permission_mode, "plan");
+    }
+
+    #[test]
+    fn el_bucle_responde_una_linea_por_peticion_y_32700_si_no_es_json() {
+        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n\nbasura\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
+        let mut out = Vec::new();
+        run_loop(input.as_bytes(), &mut out, &ctx(0)).expect("bucle");
+        let lines: Vec<Value> = String::from_utf8(out).expect("utf8").lines().map(|l| serde_json::from_str(l).expect("json")).collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["result"], json!({}));
+        assert_eq!(lines[1]["error"]["code"], PARSE_ERROR);
+    }
+
+    /// `cargo test mcp_ask_de_verdad -- --ignored` (usa la cuenta de Codex del usuario).
+    #[test]
+    #[ignore = "necesita codex con sesión iniciada"]
+    fn mcp_ask_de_verdad() {
+        let reply = call("ask_agent", json!({ "target": "codex", "prompt": "responde solo: hola", "cwd": "/tmp", "timeout_s": 180 }), &ctx(0));
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let text = text_of(&reply).to_lowercase();
+        assert!(text.contains("hola") && text.contains("session_id:"), "{reply}");
+    }
+}

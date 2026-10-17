@@ -70,6 +70,8 @@ pub struct App {
     pub osc52: Option<String>,
     /// Copia en curso: el texto y el resultado del programa de portapapeles.
     copy_rx: Option<(String, Receiver<Result<bool, String>>)>,
+    /// Sincronización de `~/.claude` hacia Codex y Cursor en curso (resumen al terminar).
+    sync_rx: Option<Receiver<Option<String>>>,
     projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
@@ -134,6 +136,7 @@ impl App {
             mouse_capture: true,
             osc52: None,
             copy_rx: None,
+            sync_rx: None,
             projects,
             usage,
             config_path: crate::config::default_path(),
@@ -314,7 +317,7 @@ impl App {
     /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
-        let mut changed = self.poll_previous() | self.poll_copy();
+        let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync();
         for s in &mut self.sessions {
             changed |= s.drain();
             s.state.tick(now);
@@ -325,6 +328,33 @@ impl App {
         }
         self.collect_usage();
         changed
+    }
+
+    /// Lanza en segundo plano la sincronización de `~/.claude` hacia Codex y Cursor si `[sync] on_start`.
+    pub fn start_sync(&mut self) {
+        if self.cfg.sync.on_start {
+            self.sync_rx = Some(crate::sync::spawn_background(self.cfg.sync.clone()));
+        }
+    }
+
+    /// Muestra el resumen de la sincronización cuando termina.
+    fn poll_sync(&mut self) -> bool {
+        let Some(rx) = &self.sync_rx else { return false };
+        match rx.try_recv() {
+            Ok(text) => {
+                self.sync_rx = None;
+                let changed = text.is_some();
+                if changed {
+                    self.notice = text;
+                }
+                changed
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.sync_rx = None;
+                false
+            }
+        }
     }
 
     /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.

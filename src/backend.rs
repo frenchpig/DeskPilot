@@ -6,8 +6,9 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 
@@ -184,6 +185,86 @@ pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
         .collect()
 }
 
+/// Resultado de un turno completo lanzado con `run_turn`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnOutcome {
+    /// Texto del asistente (sin el de subagentes), párrafos separados por línea en blanco.
+    pub text: String,
+    /// Sesión que se puede retomar con `HostConfig::resume`, si el backend informó una.
+    pub session_id: Option<String>,
+    /// `true` si el turno terminó sin error ni timeout.
+    pub ok: bool,
+}
+
+/// Acumula lo que importa de los eventos de un turno.
+#[derive(Default)]
+struct TurnCollector {
+    parts: Vec<String>,
+    session_id: Option<String>,
+    finished: Option<bool>,
+}
+
+impl TurnCollector {
+    /// Absorbe un evento; deniega permisos y preguntas porque nadie puede contestarlas.
+    ///
+    /// @param backend backend vivo, para responder.
+    /// @param event evento recibido.
+    fn absorb(&mut self, backend: &mut Backend, event: Event) {
+        match event {
+            Event::Init { session_id, .. } if !session_id.is_empty() => self.session_id = Some(session_id),
+            Event::AssistantText { parent: None, text } if !text.trim().is_empty() => self.parts.push(text),
+            Event::Permission { request_id, input, .. } => {
+                let reply = PermissionReply::Deny("Modo solo lectura sin interacción: petición denegada".into());
+                let _ = backend.answer_permission(&request_id, &reply, &input);
+            }
+            Event::Ask { request_id, .. } => {
+                let _ = backend.respond(&request_id, serde_json::json!({ "behavior": "deny", "message": "No hay nadie para responder preguntas" }));
+            }
+            Event::TurnResult { is_error, .. } => self.finished = Some(!is_error),
+            _ => {}
+        }
+    }
+
+    fn into_outcome(self, ok: bool) -> TurnOutcome {
+        TurnOutcome { text: self.parts.join("\n\n"), session_id: self.session_id, ok }
+    }
+}
+
+/// Lanza el backend, le envía `prompt` y espera a que termine el turno.
+///
+/// Toda petición de permiso se deniega. Si se agota `timeout` interrumpe y mata el proceso.
+///
+/// @param kind CLI con que hablar.
+/// @param cfg cómo lanzarlo (el llamador decide el modo de permisos y la sesión a retomar).
+/// @param prompt mensaje de usuario.
+/// @param timeout tiempo máximo del turno completo.
+/// @returns texto final, sesión y si acabó bien (`ok` es `false` por error del turno, salida del proceso o timeout).
+/// @throws `String` si el backend no arranca o no acepta el prompt.
+pub fn run_turn(kind: BackendKind, cfg: &HostConfig, prompt: &str, timeout: Duration) -> Result<TurnOutcome, String> {
+    let (mut backend, rx) = spawn(kind, cfg).map_err(|e| format!("no se pudo lanzar {}: {e}", cfg.bin))?;
+    backend.send_user(prompt, &[]).map_err(|e| format!("no se pudo enviar el mensaje: {e}"))?;
+    let deadline = Instant::now() + timeout;
+    let mut turn = TurnCollector::default();
+    let mut stderr_tail = String::new();
+    while turn.finished.is_none() {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            let _ = backend.interrupt();
+            return Ok(turn.into_outcome(false));
+        };
+        match rx.recv_timeout(left) {
+            Ok(HostMsg::Events(batch)) => batch.into_iter().for_each(|e| turn.absorb(&mut backend, e)),
+            Ok(HostMsg::Stderr(line)) => stderr_tail = line,
+            Ok(HostMsg::Exited) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => continue,
+        }
+    }
+    let ok = turn.finished == Some(true);
+    if !ok && turn.parts.is_empty() && !stderr_tail.is_empty() {
+        turn.parts.push(stderr_tail);
+    }
+    Ok(turn.into_outcome(ok))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,29 +279,18 @@ mod tests {
 
     /// Conversa de verdad con el CLI hasta el final del turno.
     ///
-    /// @returns los eventos recibidos.
-    fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> Vec<Event> {
+    /// @returns el resultado del turno (`run_turn`).
+    fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> TurnOutcome {
         let dir = std::env::temp_dir().join(format!("atc-live-{}-{}", kind.as_str(), std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
         let cfg = HostConfig { bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into() };
-        let (mut backend, rx) = spawn(kind, &cfg).expect("arranca");
-        backend.send_user("Responde solo con la palabra: hola", &[]).expect("envía");
-        let mut events = Vec::new();
-        while let Ok(msg) = rx.recv_timeout(std::time::Duration::from_secs(180)) {
-            let HostMsg::Events(batch) = msg else { continue };
-            let done = batch.iter().any(|e| matches!(e, Event::TurnResult { .. }));
-            events.extend(batch);
-            if done {
-                break;
-            }
-        }
-        events
+        run_turn(kind, &cfg, "Responde solo con la palabra: hola", Duration::from_secs(180)).expect("turno")
     }
 
-    fn assert_live(events: &[Event]) {
-        assert!(events.iter().any(|e| matches!(e, Event::Init { session_id, .. } if !session_id.is_empty())), "{events:?}");
-        assert!(events.iter().any(|e| matches!(e, Event::AssistantText { text, .. } if text.to_lowercase().contains("hola"))), "{events:?}");
-        assert!(events.iter().any(|e| matches!(e, Event::TurnResult { is_error: false, .. })), "{events:?}");
+    fn assert_live(outcome: &TurnOutcome) {
+        assert!(outcome.session_id.as_deref().is_some_and(|s| !s.is_empty()), "{outcome:?}");
+        assert!(outcome.text.to_lowercase().contains("hola"), "{outcome:?}");
+        assert!(outcome.ok, "{outcome:?}");
     }
 
     /// `cargo test codex_de_verdad -- --ignored` (usa la cuenta de Codex del usuario).
