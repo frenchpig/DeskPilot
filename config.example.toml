@@ -38,6 +38,7 @@ interrupt = "ctrl+c"
 perm_allow = "alt+y"
 perm_deny = "alt+d"
 perm_mode = "shift+tab"     # siguiente modo de permisos
+restart = "f4"              # relanza claude si terminó
 chat_up = "pageup"
 chat_down = "pagedown"
 panel_up = "alt+pageup"

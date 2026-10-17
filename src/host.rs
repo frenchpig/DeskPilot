@@ -16,6 +16,8 @@ use crate::model::PermissionReply;
 #[derive(Debug)]
 pub enum HostMsg {
     Line(String),
+    /// Una línea de stderr (sirve para explicar por qué terminó `claude`).
+    Stderr(String),
     Exited,
 }
 
@@ -72,7 +74,7 @@ impl Host {
     /// @throws `io::Error` si el ejecutable no existe o no arranca.
     pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
-        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command.args(build_args(cfg)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if cfg.plugin_dirs.is_empty() {
             command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
         } else {
@@ -84,13 +86,24 @@ impl Host {
         let mut child = command.spawn()?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("sin stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("sin stdout"))?;
+        let stderr = child.stderr.take().ok_or_else(|| std::io::Error::other("sin stderr"))?;
         let (tx, rx) = mpsc::channel();
+        let err_tx = tx.clone();
+        let err_reader = thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if err_tx.send(HostMsg::Stderr(line)).is_err() {
+                    return;
+                }
+            }
+        });
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if tx.send(HostMsg::Line(line)).is_err() {
                     return;
                 }
             }
+            // Espera el stderr para que el motivo de la salida llegue antes que el aviso.
+            let _ = err_reader.join();
             let _ = tx.send(HostMsg::Exited);
         });
         Ok((Host { child, stdin }, rx))

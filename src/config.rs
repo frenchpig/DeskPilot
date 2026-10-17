@@ -77,6 +77,8 @@ pub struct KeysCfg {
     pub perm_deny: String,
     /// Pasa al siguiente modo de permisos de `claude.mode_cycle`.
     pub perm_mode: String,
+    /// Relanza `claude` en una pestaña cuyo proceso terminó (retoma la conversación).
+    pub restart: String,
     pub chat_up: String,
     pub chat_down: String,
     pub panel_up: String,
@@ -99,6 +101,7 @@ impl Default for KeysCfg {
             perm_allow: s("alt+y"),
             perm_deny: s("alt+d"),
             perm_mode: s("shift+tab"),
+            restart: s("f4"),
             chat_up: s("pageup"),
             chat_down: s("pagedown"),
             panel_up: s("alt+pageup"),

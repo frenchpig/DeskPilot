@@ -588,6 +588,11 @@ impl State {
                 self.permission_mode = permission_mode;
             }
             Event::PermissionMode(mode) => self.permission_mode = mode,
+            Event::Reset => {
+                let mode = std::mem::take(&mut self.permission_mode);
+                *self = State { permission_mode: mode, ..State::new(&self.cwd) };
+                self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
+            }
             Event::ControlError(message) => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
@@ -764,6 +769,18 @@ mod tests {
 
     fn permission(id: &str) -> Event {
         Event::Permission { request_id: id.into(), tool: "Bash".into(), input: serde_json::json!({}), suggestions: Vec::new(), description: String::new() }
+    }
+
+    #[test]
+    fn clear_vacia_el_estado_pero_conserva_carpeta_y_modo() {
+        let mut s = State::new("/proyecto");
+        s.apply(Event::Init { session_id: "viejo".into(), model: "opus".into(), permission_mode: "auto".into() });
+        s.user_sent("hola");
+        s.apply(text_event("```plan\n- [~] Construir\n```"));
+        s.apply(Event::Reset);
+        assert!(s.plan.is_empty() && s.session_id.is_empty() && s.asked.is_empty());
+        assert_eq!((s.cwd.as_str(), s.permission_mode.as_str()), ("/proyecto", "auto"));
+        assert_eq!(s.chat.len(), 1, "solo queda el aviso");
     }
 
     #[test]

@@ -287,6 +287,7 @@ impl App {
             Some(Cmd::CloseTab) => self.request_close(),
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
             Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
+            Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
@@ -388,6 +389,14 @@ impl App {
         }
         self.ask_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         true
+    }
+
+    /// Relanza `claude` en la pestaña activa si su proceso terminó.
+    fn restart_active(&mut self) {
+        let Some(s) = self.sessions.get_mut(self.active) else { return };
+        if let Err(e) = s.restart(&self.cfg) {
+            s.state.chat.push(crate::model::ChatItem::Note(format!("no se reinició: {e}")));
+        }
     }
 
     fn request_close(&mut self) {
@@ -678,6 +687,13 @@ impl App {
     /// Pie de pantalla con los atajos configurados.
     fn footer(&self) -> String {
         let k = &self.keys;
+        if self.sessions.get(self.active).is_some_and(|s| s.exited) {
+            return format!("claude terminó en esta pestaña · {} reinicia y retoma · {} cierra · {} sale", k.label(Cmd::Restart), k.label(Cmd::CloseTab), k.label(Cmd::Quit));
+        }
+        if let Some(s) = self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some()) {
+            let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
+            return format!("escribe {what} · Enter lo envía · Esc vuelve al diálogo");
+        }
         format!(
             "Enter envía · Ctrl+J salto · {} modo · {} nueva · {} cierra · {}/{} pestañas ({}) · {} chat · {} interrumpe · {} sale",
             k.label(Cmd::PermMode),

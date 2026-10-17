@@ -1,11 +1,12 @@
 //! Una sesión de Claude: proceso hijo, estado, editor y vigilante de workflows.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
-use crate::event::parse_line;
+use crate::event::{Event, parse_line};
 use crate::host::{Host, HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::model::{ChatItem, PermissionReply, State};
@@ -15,6 +16,7 @@ use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_d
 
 const WORKFLOW_POLL: Duration = Duration::from_secs(2);
 const COMPACT_TEXT: &str = "/compact";
+const STDERR_TAIL: usize = 12;
 const PLAN_PROMPT: &str = "Cuando el trabajo tenga varias fases, publica tu plan en un bloque de código con la etiqueta plan, una línea por fase: `- [ ] título` (pendiente), `- [~] título` (en curso), `- [x] título` (hecha). Vuelve a publicar el bloque completo cada vez que una fase cambie de estado y mantén una sola fase en curso a la vez.";
 
 /// Una sesión abierta en una pestaña.
@@ -32,6 +34,8 @@ pub struct Session {
     watcher: Option<WorkflowWatcher>,
     last_poll: Instant,
     claude_home: Option<PathBuf>,
+    /// Últimas líneas de stderr del hijo, para explicar una salida inesperada.
+    stderr_tail: VecDeque<String>,
 }
 
 /// Argumentos de lanzamiento de una sesión.
@@ -87,6 +91,7 @@ impl Session {
             watcher: None,
             last_poll: Instant::now(),
             claude_home: store::claude_home(),
+            stderr_tail: VecDeque::new(),
         })
     }
 
@@ -98,9 +103,19 @@ impl Session {
                 match rx.try_recv() {
                     Ok(HostMsg::Line(line)) => {
                         for event in parse_line(&line) {
+                            if event == Event::Reset {
+                                self.watcher = None;
+                                self.flows.clear();
+                            }
                             self.state.apply(event);
                         }
                         changed = true;
+                    }
+                    Ok(HostMsg::Stderr(line)) => {
+                        if self.stderr_tail.len() == STDERR_TAIL {
+                            self.stderr_tail.pop_front();
+                        }
+                        self.stderr_tail.push_back(line);
                     }
                     Ok(HostMsg::Exited) | Err(TryRecvError::Disconnected) => {
                         self.mark_exited();
@@ -120,9 +135,35 @@ impl Session {
         }
         self.exited = true;
         self.state.busy = false;
+        self.state.pending = None;
+        self.state.pending_ask = None;
+        self.state.queued.clear();
+        self.state.queued_asks.clear();
         self.host = None;
         self.rx = None;
-        self.state.chat.push(ChatItem::Note("claude terminó; cierra la pestaña con Ctrl+W".into()));
+        let reason = self.stderr_tail.iter().filter(|l| !l.trim().is_empty()).cloned().collect::<Vec<_>>().join("\n");
+        let mut note = String::from("claude terminó");
+        if !reason.is_empty() {
+            note.push_str(&format!(":\n{reason}"));
+        }
+        self.state.chat.push(ChatItem::Note(note));
+    }
+
+    /// Relanza `claude` en una pestaña cuyo proceso terminó, retomando la misma conversación.
+    ///
+    /// @param cfg configuración.
+    /// @returns `Err` con el motivo si la sesión sigue viva o `claude` no arranca.
+    pub fn restart(&mut self, cfg: &Config) -> Result<(), String> {
+        if !self.exited {
+            return Err("la sesión sigue en marcha".into());
+        }
+        let (host, rx) = Host::spawn(&host_config(cfg, &self.cwd, self.claude_id())).map_err(|e| format!("no se pudo lanzar '{}': {e}", cfg.claude.bin))?;
+        self.host = Some(host);
+        self.rx = Some(rx);
+        self.exited = false;
+        self.stderr_tail.clear();
+        self.state.chat.push(ChatItem::Note("claude reiniciado".into()));
+        Ok(())
     }
 
     fn poll_workflows(&mut self) -> bool {
@@ -235,5 +276,38 @@ mod tests {
         assert_eq!(next_mode(&cycle, "").as_deref(), Some("default"));
         assert_eq!(next_mode(&[], "default"), None);
         assert_eq!(next_mode(&["auto".to_string()], "auto"), None);
+    }
+
+    /// Lanza `claude` falso que escribe en stderr y termina con error.
+    fn failing_session() -> (Session, Config) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("atc-failing-claude-{}.sh", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\necho 'credenciales inválidas' >&2\nexit 1\n").expect("script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("permisos");
+        let mut cfg = Config::default();
+        cfg.claude.bin = path.to_string_lossy().into_owned();
+        let session = Session::spawn(&cfg, "s", "p", &std::env::temp_dir().to_string_lossy(), None).expect("spawn");
+        (session, cfg)
+    }
+
+    fn wait_exit(s: &mut Session) {
+        let start = Instant::now();
+        while !s.exited && start.elapsed() < Duration::from_secs(5) {
+            s.drain();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn si_claude_cae_se_ve_el_motivo_y_se_puede_reiniciar() {
+        let (mut s, cfg) = failing_session();
+        wait_exit(&mut s);
+        assert!(s.exited);
+        let last = s.state.chat.last().map(|c| format!("{c:?}")).unwrap_or_default();
+        assert!(last.contains("credenciales inválidas"), "{last}");
+        assert!(s.restart(&cfg).is_ok());
+        assert!(!s.exited && s.restart(&cfg).is_err(), "no reinicia una sesión viva");
+        wait_exit(&mut s);
+        assert!(s.exited);
     }
 }

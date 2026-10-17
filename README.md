@@ -23,6 +23,7 @@ cargo build --release
 | Ir a la pestaña N | `Alt+1..9` |
 | Modo de permisos (default → acceptEdits → plan → auto, en caliente; también el botón «⇄ modo») | `Shift+Tab` |
 | Modo del chat (zen → hacker → original) | `F3` |
+| Reiniciar `claude` si terminó (retoma la conversación; el chat muestra el motivo de la salida) | `F4` |
 | Interrumpir el turno | `Ctrl+C` |
 | Salir (guarda las sesiones) | `F10` |
 | Responder un permiso de cualquier pestaña | `Alt+y` permite · `Alt+d` deniega |
@@ -46,7 +47,7 @@ Los hijos `claude` arrancan sin el mod v1.0 (se fija `CLAUDE_CODE_PLUGIN_DIRS` c
 - **Fases del PLAN:** `TodoWrite` no existe en modo headless; la app pide al modelo (con `--append-system-prompt`) que publique su plan en un bloque ` ```plan ` (`- [ ]`, `- [~]`, `- [x]`). Si el modelo no lo hace, la caja PLAN no aparece. Desactivable con `claude.plan_prompt = false`.
 - Al retomar una sesión, el chat empieza vacío (Claude conserva el contexto, pero no reenvía el historial para dibujarlo).
 - Las sesiones que ya tengas abiertas en otras terminales no se pueden controlar ni listar: cada una es otro proceso.
-- Los comandos `/` de plugins y los mods de Claude no dibujan aquí; solo funciona lo que ejecuta `claude -p` (`/compact` sí).
+- Los comandos `/` de plugins y los mods de Claude no dibujan aquí; solo funciona lo que ejecuta `claude -p` (`/compact`, `/clear`, `/context` y `/cost` sí; `/clear` también limpia el chat y el panel).
 - `ship it` envía ese texto como mensaje; que se active la skill depende de tu configuración de Claude.
 
 ## Rendimiento
