@@ -17,6 +17,7 @@ pub enum Action {
     ToggleChatMode,
     CycleMode,
     CycleModel,
+    Settings,
 }
 
 /// Zona clicable de un botón dentro de una caja (coordenadas internas de la caja).

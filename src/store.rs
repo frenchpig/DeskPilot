@@ -114,7 +114,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 ///
 /// # Errores
 /// `StoreError::Io` si falla la creación del directorio, la escritura o el `rename`.
-fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
+pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| io_err(format!("crear {}", parent.display()), e))?;

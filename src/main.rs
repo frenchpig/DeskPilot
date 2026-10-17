@@ -19,6 +19,7 @@ mod model;
 mod plans;
 mod robots;
 mod session;
+mod settings;
 mod store;
 mod ui;
 mod usage;

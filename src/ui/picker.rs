@@ -8,6 +8,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use crate::config::Theme;
+use crate::markdown::wrap_spans;
 
 const MAX_WIDTH: u16 = 90;
 const MAX_ROWS: usize = 14;
@@ -37,16 +38,18 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     let area = f.area();
     let width = MAX_WIDTH.min(area.width.saturating_sub(4)).max(20);
     let shown_rows = view.rows.len().min(MAX_ROWS);
-    let extra = usize::from(view.input.is_some()) * 2 + usize::from(view.error.is_some()) + usize::from(view.message.is_some()) * 2;
+    // El mensaje se ajusta al ancho interior (marco de 2 columnas) en vez de cortarse.
+    let message: Vec<Line> = view.message.as_ref().map(|m| wrap_spans(&[Span::styled(m.clone(), fg(t.warn))], width.saturating_sub(2) as usize)).unwrap_or_default();
+    let message_rows = if message.is_empty() { 0 } else { message.len() + 1 };
+    let extra = usize::from(view.input.is_some()) * 2 + usize::from(view.error.is_some()) + message_rows;
     let height = (shown_rows + extra + 4).min(area.height as usize) as u16;
     let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height.saturating_sub(height)) / 2, width, height };
     let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.accent)).title(Span::styled(format!("┤ {} ├", view.title), fg(t.accent).add_modifier(Modifier::BOLD)));
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);
-    let mut lines: Vec<Line> = Vec::new();
-    if let Some(m) = &view.message {
-        lines.push(Line::from(Span::styled(m.clone(), fg(t.warn))));
+    let mut lines: Vec<Line> = message;
+    if message_rows > 0 {
         lines.push(Line::from(""));
     }
     if let Some((value, _)) = &view.input {
@@ -69,7 +72,7 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     if let Some((value, cursor)) = &view.input {
         let prefix = view.input_label.width() as u16;
         let x = inner.x + prefix + (*cursor).min(value.width()) as u16;
-        let y = inner.y + u16::from(view.message.is_some()) * 2;
+        let y = inner.y + message_rows as u16;
         if x < inner.x + inner.width && y < inner.y + inner.height {
             f.set_cursor_position((x, y));
         }

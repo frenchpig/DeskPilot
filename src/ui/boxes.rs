@@ -171,7 +171,7 @@ pub fn header(c: &Ctx) -> BoxSpec {
     let model = if s.model.is_empty() { "…" } else { s.model.strip_prefix("claude-").unwrap_or(&s.model) };
     let (mode_row, mut hits) = button_line(
         lines.len(),
-        &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("◆ {model}"), fg(t.magenta), Action::CycleModel)],
+        &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("◆ {model}"), fg(t.magenta), Action::CycleModel), ("⚙ config".to_string(), fg(t.info), Action::Settings)],
     );
     lines.push(mode_row);
     let (button_row, action_hits) = button_line(
