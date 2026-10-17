@@ -13,7 +13,8 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// Script de PowerShell que vuelca el portapapeles de Windows: `IMG <ruta>` (imagen guardada como PNG en %TEMP%),
 /// `FILE <ruta>` por cada archivo copiado en el Explorador, o `NONE`.
-const WINDOWS_CLIPBOARD_SCRIPT: &str = r#"Add-Type -AssemblyName System.Windows.Forms
+const WINDOWS_CLIPBOARD_SCRIPT: &str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $c = [System.Windows.Forms.Clipboard]
 if ($c::ContainsImage()) {
@@ -53,6 +54,11 @@ impl Attachment {
     /// Lee y valida una imagen del disco.
     pub fn from_path(path: &Path) -> Result<Attachment, String> {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        // Mira el tamaño antes de leer: un archivo enorme no se carga entero.
+        let len = std::fs::metadata(path).map_err(|e| format!("{name}: {e}"))?.len() as usize;
+        if len > MAX_IMAGE_BYTES {
+            return Err(format!("{name}: pesa {} y el máximo es {} (recórtala o guárdala como JPEG)", human_size(len), human_size(MAX_IMAGE_BYTES)));
+        }
         let raw = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
         Attachment::from_bytes(&name, &raw)
     }

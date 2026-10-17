@@ -622,7 +622,7 @@ impl State {
                 *self = State { permission_mode: mode, slash_commands: commands, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
-            Event::ControlError(message) => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
+            Event::ControlError { message, .. } => self.chat.push(ChatItem::Note(format!("Claude rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
@@ -663,7 +663,7 @@ impl State {
                 None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
-            Event::Status(_) | Event::ControlOk | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
+            Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
         }
         self.trim();
     }

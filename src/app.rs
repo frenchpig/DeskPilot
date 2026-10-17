@@ -238,6 +238,9 @@ impl App {
 
     /// Copia la última respuesta de la pestaña activa al portapapeles (en otro hilo).
     fn copy_last_answer(&mut self) {
+        if self.copy_rx.is_some() {
+            return;
+        }
         let last = self.sessions.get(self.active).and_then(|s| {
             s.state.chat.iter().rev().find_map(|c| match c {
                 crate::model::ChatItem::Assistant(text) => Some(text.clone()),
@@ -380,7 +383,8 @@ impl App {
             self.permission_key(key);
             return true;
         }
-        if cmd != Some(Cmd::Search) && self.sessions.get(self.active).is_some_and(|s| s.ui.search.is_some()) {
+        // La búsqueda recibe el tecleo; los atajos (interrumpir, desplazar, Ctrl+F…) siguen funcionando.
+        if cmd.is_none() && self.sessions.get(self.active).is_some_and(|s| s.ui.search.is_some()) {
             self.search_key(key);
             return true;
         }
@@ -665,6 +669,7 @@ impl App {
                     } else {
                         s.editor.insert_str(text);
                     }
+                    s.refresh_popup();
                 }
                 None => return false,
             },
@@ -1402,6 +1407,30 @@ mod tests {
         assert!(app.sessions[0].ui.search.is_none());
         press(&mut app, KeyCode::Char('x'));
         assert_eq!(app.sessions[0].editor.text(), "x", "al cerrar vuelve a escribir en la entrada");
+    }
+
+    #[test]
+    fn regresiones_de_la_lista_y_la_busqueda() {
+        let proj = temp("proj-regr");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].state.slash_commands = vec![crate::event::SlashCommand { name: "compact".into(), description: "Compacta".into() }];
+        press(&mut app, KeyCode::Char('/'));
+        assert!(app.sessions[0].ui.popup.is_some());
+        screen(&mut app, 30, 20);
+        press(&mut app, KeyCode::Esc);
+        assert!(app.sessions[0].ui.popup.is_none());
+        press(&mut app, KeyCode::Backspace);
+        press(&mut app, KeyCode::Char('/'));
+        assert!(app.sessions[0].ui.popup.is_some(), "Esc no bloquea la lista para siempre");
+        press(&mut app, KeyCode::Backspace);
+        for i in 0..80 {
+            app.sessions[0].state.chat.push(crate::model::ChatItem::User(format!("línea {i}")));
+        }
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+        press(&mut app, KeyCode::PageUp);
+        assert!(app.sessions[0].ui.chat_scroll > 0 && app.sessions[0].ui.search.is_some(), "los atajos siguen con la búsqueda abierta");
     }
 
     #[test]

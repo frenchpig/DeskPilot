@@ -43,8 +43,8 @@ pub struct Session {
     history_rx: Option<Receiver<History>>,
     /// Id con el que se retomó la pestaña al abrirla.
     resumed_from: Option<String>,
-    /// Modelo anterior a un `set_model` aún sin confirmar (se repone si Claude lo rechaza).
-    model_before: Option<String>,
+    /// `set_model` aún sin confirmar: su id y el modelo anterior (se repone si Claude lo rechaza).
+    model_before: Option<(String, String)>,
     /// Imágenes que se mandan con el próximo mensaje.
     pub attachments: Vec<Attachment>,
     /// Lectura del portapapeles en curso.
@@ -186,9 +186,9 @@ impl Session {
                                     }
                                     self.ui.perm_scroll = 0;
                                 }
-                                Event::ControlOk => self.model_before = None,
-                                Event::ControlError(_) => {
-                                    if let Some(model) = self.model_before.take() {
+                                Event::ControlOk { request_id } if self.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => self.model_before = None,
+                                Event::ControlError { request_id, .. } if self.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => {
+                                    if let Some((_, model)) = self.model_before.take() {
                                         self.state.model = model;
                                     }
                                 }
@@ -327,13 +327,22 @@ impl Session {
     /// Recalcula las sugerencias para la palabra que termina en el cursor.
     pub fn refresh_popup(&mut self) {
         let (row, start, word) = self.editor.word_before_cursor();
-        let dismissed = self.ui.popup_dismissed.as_ref().is_some_and(|d| *d == (row, start, word.clone()));
+        // Lo descartado con Esc vale hasta que cambie la palabra.
+        if self.ui.popup_dismissed.as_ref().is_some_and(|d| *d != (row, start, word.clone())) {
+            self.ui.popup_dismissed = None;
+        }
+        let dismissed = self.ui.popup_dismissed.is_some();
         self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &self.state.slash_commands, &self.files) };
     }
 
     /// Escribe la sugerencia elegida en lugar de la palabra.
     pub fn accept_popup(&mut self) {
         let Some(popup) = self.ui.popup.take() else { return };
+        let (row, start, word) = self.editor.word_before_cursor();
+        // Solo si la palabra sigue siendo la misma que abrió la lista.
+        if (row, start, word.as_str()) != (popup.row, popup.start, popup.word.as_str()) {
+            return;
+        }
         if let Some(item) = popup.selected() {
             self.editor.replace_before_cursor(popup.start, &item.insert);
         }
@@ -416,9 +425,9 @@ impl Session {
         let Some(model) = next_in(cycle, &self.state.model) else { return };
         let Some(host) = self.host.as_mut() else { return };
         match host.set_model(&model) {
-            Ok(()) => {
+            Ok(request_id) => {
                 self.state.chat.push(ChatItem::Note(format!("modelo → {model}")));
-                self.model_before = Some(std::mem::replace(&mut self.state.model, model));
+                self.model_before = Some((request_id, std::mem::replace(&mut self.state.model, model)));
             }
             Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modelo: {e}"))),
         }

@@ -54,9 +54,9 @@ pub enum Event {
     /// Modo de permisos vigente (llega en `system/status` tras `set_permission_mode`).
     PermissionMode(String),
     /// Una petición de control nuestra que Claude aceptó.
-    ControlOk,
+    ControlOk { request_id: String },
     /// Una petición de control nuestra que Claude rechazó.
-    ControlError(String),
+    ControlError { request_id: String, message: String },
     /// `/clear`: Claude empezó una conversación nueva (luego llega otro `init`).
     Reset,
     Permission { request_id: String, tool: String, input: Value, suggestions: Vec<Value>, description: String },
@@ -217,8 +217,9 @@ fn control(v: &Value) -> Vec<Event> {
 }
 
 /// Respuesta correcta a una petición nuestra; la de `initialize` trae además los comandos y el modo vigente.
-fn control_ok(response: &Value) -> Vec<Event> {
-    let mut events = vec![Event::ControlOk];
+fn control_ok(v: &Value) -> Vec<Event> {
+    let mut events = vec![Event::ControlOk { request_id: text(&v["response"], "request_id") }];
+    let response = &v["response"]["response"];
     if let Some(commands) = response["commands"].as_array() {
         let list = commands
             .iter()
@@ -246,8 +247,10 @@ pub fn parse_line(line: &str) -> Vec<Event> {
         Some("result") => result(&v),
         Some("control_request") => control(&v),
         Some("conversation_reset") => vec![Event::Reset],
-        Some("control_response") if v["response"]["subtype"] == "error" => vec![Event::ControlError(text(&v["response"], "error"))],
-        Some("control_response") => control_ok(&v["response"]["response"]),
+        Some("control_response") if v["response"]["subtype"] == "error" => {
+            vec![Event::ControlError { request_id: text(&v["response"], "request_id"), message: text(&v["response"], "error") }]
+        }
+        Some("control_response") => control_ok(&v),
         _ => Vec::new(),
     }
 }
@@ -311,15 +314,19 @@ mod tests {
         assert_eq!(parse_line(status), vec![Event::Status(String::new()), Event::PermissionMode("plan".into())]);
         assert_eq!(parse_line(r#"{"type":"system","subtype":"status","status":"compacting"}"#), vec![Event::Status("compacting".into())]);
         let err = r#"{"type":"control_response","response":{"subtype":"error","request_id":"m4","error":"modo inválido"}}"#;
-        assert_eq!(parse_line(err), vec![Event::ControlError("modo inválido".into())]);
+        assert_eq!(parse_line(err), vec![Event::ControlError { request_id: "m4".into(), message: "modo inválido".into() }]);
         assert_eq!(parse_line(r#"{"type":"conversation_reset"}"#), vec![Event::Reset]);
         let init = parse_line(r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["compact",3]}"#);
         assert_eq!(init.get(1), Some(&Event::SlashCommands(vec![SlashCommand { name: "compact".into(), description: String::new() }])));
         let ready = parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"i","response":{"commands":[{"name":"commit","description":"Commitea"},{"x":1}],"current_permission_mode":"auto"}}}"#);
         assert_eq!(
             ready,
-            vec![Event::ControlOk, Event::SlashCommands(vec![SlashCommand { name: "commit".into(), description: "Commitea".into() }]), Event::PermissionMode("auto".into())]
+            vec![
+                Event::ControlOk { request_id: "i".into() },
+                Event::SlashCommands(vec![SlashCommand { name: "commit".into(), description: "Commitea".into() }]),
+                Event::PermissionMode("auto".into())
+            ]
         );
-        assert_eq!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#), vec![Event::ControlOk]);
+        assert_eq!(parse_line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"m1","response":{"mode":"plan"}}}"#), vec![Event::ControlOk { request_id: "m1".into() }]);
     }
 }

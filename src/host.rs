@@ -140,28 +140,31 @@ impl Host {
     /// Envía una petición de control con un id único; Claude responde con `control_response` (éxito o error).
     ///
     /// @param request objeto `{subtype, ...}`.
-    fn control(&mut self, request: serde_json::Value) -> std::io::Result<()> {
+    /// @returns el id de la petición, para reconocer su respuesta.
+    fn control(&mut self, request: serde_json::Value) -> std::io::Result<String> {
         self.next_id += 1;
         let request_id = format!("atc-{}", self.next_id);
-        self.send(json!({ "type": "control_request", "request_id": request_id, "request": request }))
+        self.send(json!({ "type": "control_request", "request_id": request_id, "request": request }))?;
+        Ok(request_id)
     }
 
     /// Interrumpe el turno en curso; la sesión sigue viva.
     pub fn interrupt(&mut self) -> std::io::Result<()> {
-        self.control(json!({ "subtype": "interrupt" }))
+        self.control(json!({ "subtype": "interrupt" })).map(drop)
     }
 
     /// Cambia el modo de permisos de la sesión sin reiniciarla.
     ///
     /// @param mode modo de Claude (`default`, `acceptEdits`, `plan`, `auto`…); si no es válido, Claude responde con error.
     pub fn set_permission_mode(&mut self, mode: &str) -> std::io::Result<()> {
-        self.control(json!({ "subtype": "set_permission_mode", "mode": mode }))
+        self.control(json!({ "subtype": "set_permission_mode", "mode": mode })).map(drop)
     }
 
     /// Cambia el modelo de la sesión sin reiniciarla.
     ///
     /// @param model alias (`opus`, `sonnet`, `haiku`) o id completo.
-    pub fn set_model(&mut self, model: &str) -> std::io::Result<()> {
+    /// @returns el id de la petición, para saber si Claude la aceptó.
+    pub fn set_model(&mut self, model: &str) -> std::io::Result<String> {
         self.control(json!({ "subtype": "set_model", "model": model }))
     }
 

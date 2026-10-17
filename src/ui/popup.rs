@@ -27,7 +27,8 @@ pub fn draw(f: &mut Frame, input: Rect, popup: &Popup, t: &Theme) {
         return;
     }
     let inner_w = rect.width.saturating_sub(2) as usize;
-    let label_w = popup.items.iter().map(|i| i.label.width()).max().unwrap_or(0).clamp(MIN_LABEL, inner_w / 2);
+    // `clamp` entra en pánico si el mínimo supera al máximo (ventanas estrechas).
+    let label_w = popup.items.iter().map(|i| i.label.width()).max().unwrap_or(0).max(MIN_LABEL).min(inner_w / 2);
     let mut lines: Vec<Line<'static>> = popup
         .items
         .iter()
