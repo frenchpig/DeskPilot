@@ -20,6 +20,7 @@ mod keys;
 mod markdown;
 mod mcp;
 mod model;
+mod pathpick;
 mod plans;
 mod robots;
 mod session;

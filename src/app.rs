@@ -17,6 +17,7 @@ use crate::docs::DocsModal;
 use crate::input::{Editor, KeyOutcome};
 use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
+use crate::pathpick::PathPicker;
 use crate::plans::PlansModal;
 use crate::backend::BackendKind;
 use crate::session::{self, Attention, Awaiting, Session};
@@ -38,7 +39,8 @@ const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
 pub enum Modal {
     /// Lista de proyectos con buscador: `query` filtra, `sel` indexa las filas visibles (la última es «agregar»).
     Projects { query: String, sel: usize },
-    AddPath { editor: Editor, error: Option<String> },
+    /// Agregar proyecto: ruta escrita a mano o elegida en el selector de carpetas desde `~`.
+    AddPath(PathPicker),
     Rename { index: usize, editor: Editor },
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
@@ -904,7 +906,8 @@ impl App {
     /// Texto pegado: va al editor de la sesión activa o al campo del modal abierto.
     pub fn on_paste(&mut self, text: &str) -> bool {
         match &mut self.modal {
-            Some(Modal::AddPath { editor, .. } | Modal::Rename { editor, .. }) => editor.insert_str(text),
+            Some(Modal::AddPath(picker)) => picker.insert_str(text),
+            Some(Modal::Rename { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(editor), .. })) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
@@ -1736,14 +1739,38 @@ mod tests {
     #[test]
     fn ruta_invalida_muestra_error_y_no_pierde_el_modal() {
         let mut app = app_with_cat(None);
-        app.modal = Some(Modal::AddPath { editor: Editor::new(), error: None });
-        for c in "/no/existe/seguro".chars() {
+        app.modal = Some(Modal::AddPath(PathPicker::new(None)));
+        for c in "no/existe/seguro".chars() {
             app.on_key(key(KeyCode::Char(c)));
         }
         app.on_key(key(KeyCode::Enter));
         let s = screen(&mut app, 120, 40);
-        assert!(matches!(app.modal, Some(Modal::AddPath { .. })));
+        assert!(matches!(&app.modal, Some(Modal::AddPath(p)) if p.error.is_some()));
         assert!(s.contains("AGREGAR PROYECTO"));
+    }
+
+    #[test]
+    fn selector_de_carpetas_navega_y_agrega() {
+        let home = temp("selector-home");
+        std::fs::create_dir_all(home.join("vacio/agent")).expect("carpetas");
+        std::fs::create_dir_all(home.join("Documentos")).expect("carpetas");
+        let mut app = app_with_cat(None);
+        app.modal = Some(Modal::AddPath(PathPicker::new(Some(home.clone()))));
+        let s = screen(&mut app, 120, 40);
+        assert!(s.contains("Documentos/") && s.contains("vacio/"), "arranca listando ~");
+        for c in "va".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(&app.modal, Some(Modal::AddPath(p)) if p.text() == "~/vacio/agent/"), "Tab y Enter entran en las carpetas");
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(&app.modal, Some(Modal::AddPath(p)) if p.text() == "~/vacio/"), "Retroceso con filtro vacío sube");
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(Modal::Sessions { .. })), "Enter en la fila 0 agrega el proyecto");
+        assert!(app.projects.projects.iter().any(|p| p.path.ends_with("/vacio")));
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

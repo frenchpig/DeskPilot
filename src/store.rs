@@ -181,7 +181,7 @@ pub(crate) fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T,
 }
 
 /// Expande un `~` inicial (`~` o `~/resto`) usando `home`; otras rutas quedan intactas.
-fn expand_tilde_with(path: &str, home: Option<&Path>) -> PathBuf {
+pub(crate) fn expand_tilde_with(path: &str, home: Option<&Path>) -> PathBuf {
     let Some(home) = home else {
         return PathBuf::from(path);
     };
