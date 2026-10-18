@@ -1,4 +1,6 @@
-//! Arte ASCII de robots y animaciones, portado del mod v1.0 (`robots.ts`).
+//! Personajes animados y efectos de la cabecera; el arte de cada tema vive en `theme::mascot`.
+
+use crate::theme::{Bar, Mascot};
 
 /// Estado de un agente, para elegir la figura.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,7 +12,7 @@ pub enum RobotStatus {
     Killed,
 }
 
-/// Lo que el robot está haciendo, una animación por tipo.
+/// Lo que el personaje está haciendo, una animación por tipo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pose {
     Search,
@@ -25,90 +27,112 @@ pub enum Pose {
 /// Tres líneas de arte.
 pub type Art = [String; 3];
 
-fn art(a: &str, b: &str, c: &str) -> Art {
-    [a.to_string(), b.to_string(), c.to_string()]
+fn art(lines: &[&str; 3]) -> Art {
+    lines.map(str::to_string)
 }
 
-/// Robot según estado y fotograma.
-///
-/// @param status estado del agente.
-/// @param frame fotograma de animación (alterna cada tick).
-/// @returns las tres líneas de la figura.
-pub fn robot_art(status: RobotStatus, frame: u64) -> Art {
-    let tick = frame.is_multiple_of(2);
+fn status_index(status: RobotStatus) -> usize {
     match status {
-        RobotStatus::Running => art(" [◉_◉] ", if tick { " /|▓|\\ " } else { " \\|▓|/ " }, if tick { "_⌨____ " } else { "__⌨___ " }),
-        RobotStatus::Waiting => art(" [o_o]?", " /|▓|\\ ", "_⏳_____"),
-        RobotStatus::Completed => art(" [^_^] ", if tick { " \\|▓|/ " } else { " _|▓|_ " }, "_✓_____"),
-        RobotStatus::Failed => art(" [x_x] ", " /|▓|\\ ", "_✗_____"),
-        RobotStatus::Killed => art(" [;_;] ", " /|▓|\\ ", "_■_____"),
+        RobotStatus::Running => 0,
+        RobotStatus::Waiting => 1,
+        RobotStatus::Completed => 2,
+        RobotStatus::Failed => 3,
+        RobotStatus::Killed => 4,
     }
 }
 
-/// Robot según lo que hace ahora.
-///
-/// @param pose acción en curso.
-/// @param frame fotograma de animación (ciclo de 4).
-/// @returns las tres líneas de la figura.
-pub fn action_art(pose: Pose, frame: u64) -> Art {
-    let f = (frame % 4) as usize;
+fn pose_index(pose: Pose) -> usize {
     match pose {
-        Pose::Search => {
-            let eyes = ["[◉_ ]", "[ _◉]", "[◉_ ]", "[ _◉]"][f];
-            art(&format!(" {eyes} "), " /|▓|\\=", if f.is_multiple_of(2) { "_____ Q " } else { "____ Q  " })
-        }
-        Pose::Edit => robot_art(RobotStatus::Running, frame),
-        Pose::Shell => art(" [◉_◉] ", " /|▓|\\ ", if f < 2 { "[>_ ]___" } else { "[>  ]___" }),
-        Pose::Spawn => {
-            let baby = ["", ".", "[o]", "[o_o]"][f];
-            art(" [◉_◉] ", " \\|▓|/ ", &format!("{:_<8}", format!("_+{baby}")))
-        }
-        Pose::Web => art(" [◉_◉] ", " /|▓|\\ ", ["(⊕)   ", "(⊗)   ", "(⊕)   ", "(⊙)   "][f]),
-        Pose::Think => art(" [◉_◉]", " /|▓|\\ ", ["_.     ", "_..    ", "_...   ", "_      "][f]),
-        Pose::Ready => art(" [^_^] ", " _|▓|_ ", "_______"),
+        Pose::Search => 0,
+        Pose::Edit => 1,
+        Pose::Shell => 2,
+        Pose::Spawn => 3,
+        Pose::Web => 4,
+        Pose::Think => 5,
+        Pose::Ready => 6,
     }
 }
 
-/// Robot de una línea para el spinner, con ojos que miran a los lados.
-pub fn mini_robot(frame: u64, using_tool: bool) -> String {
-    let eyes = ["[◉_◉]", "[◉_◎]", "[◎_◉]", "[◉_◉]"][(frame % 4) as usize];
-    if using_tool { format!("{eyes}⌨") } else { eyes.to_string() }
+/// Figura según estado y paso de animación (alterna cada paso).
+///
+/// @param m personaje del tema.
+/// @param status estado del agente.
+/// @param step paso de animación.
+/// @returns las tres líneas de la figura.
+pub fn robot_art(m: &Mascot, status: RobotStatus, step: u64) -> Art {
+    art(&m.status[status_index(status)][(step % 2) as usize])
 }
 
-const HEX: &[u8; 16] = b"0123456789abcdef";
+/// Figura según lo que hace ahora (ciclo de cuatro pasos).
+///
+/// @param m personaje del tema.
+/// @param pose acción en curso.
+/// @param step paso de animación.
+/// @returns las tres líneas de la figura.
+pub fn action_art(m: &Mascot, pose: Pose, step: u64) -> Art {
+    art(&m.poses[pose_index(pose)][(step % 4) as usize])
+}
 
-/// Línea de "datos corriendo": dígitos hex deterministas por fotograma.
-pub fn noise(frame: u64, length: usize) -> String {
+/// Personaje de una línea para el indicador de trabajo.
+pub fn mini_robot(m: &Mascot, step: u64, using_tool: bool) -> String {
+    let face = m.mini[(step % 4) as usize];
+    if using_tool { format!("{face}{}", m.mini_tool) } else { face.to_string() }
+}
+
+/// Línea de "datos corriendo": símbolos deterministas del alfabeto por paso.
+pub fn noise(alphabet: &[u8], step: u64, length: usize) -> String {
+    let base = alphabet.len().max(1) as u64;
     (0..length as u64)
         .map(|i| {
-            let n = frame.wrapping_mul(7919).wrapping_add(i.wrapping_mul(104_729)).wrapping_add((i * i) ^ frame);
-            HEX[(n % 16) as usize] as char
+            let n = step.wrapping_mul(7919).wrapping_add(i.wrapping_mul(104_729)).wrapping_add((i * i) ^ step);
+            alphabet.get((n % base) as usize).copied().unwrap_or(b' ') as char
         })
         .collect()
 }
 
-/// Barra de carga: un bloque brillante recorre la barra mientras hay actividad.
+/// Barra de actividad del tema: barrido, ecualizador o nada.
 ///
-/// @param frame fotograma actual.
+/// @param bar estilo de barra.
+/// @param step paso de animación.
 /// @param width ancho en celdas (mínimo 4).
 /// @param active false dibuja la barra en reposo.
-pub fn activity_bar(frame: u64, width: usize, active: bool) -> String {
+/// @returns la barra, o vacío si el tema no tiene.
+pub fn activity_bar(bar: &Bar, step: u64, width: usize, active: bool) -> String {
     let w = width.max(4);
-    if !active {
-        return "░".repeat(w);
+    match *bar {
+        Bar::Sweep { head, empty } => sweep(head, empty, step, w, active),
+        Bar::Wave { levels } => wave(levels, step, w, active),
+        Bar::Off => String::new(),
     }
-    let head = (frame as usize) % w;
+}
+
+/// Un bloque con estela recorre la barra.
+fn sweep(head: [char; 3], empty: char, step: u64, w: usize, active: bool) -> String {
+    if !active {
+        return empty.to_string().repeat(w);
+    }
+    let at = (step as usize) % w;
+    (0..w)
+        .map(|i| match (i + w - at) % w {
+            0 => head[0],
+            n if n == w - 1 => head[1],
+            n if n == w - 2 => head[2],
+            _ => empty,
+        })
+        .collect()
+}
+
+/// Ecualizador: cada celda sube y baja desfasada de la anterior.
+fn wave(levels: &[char], step: u64, w: usize, active: bool) -> String {
+    let Some(&low) = levels.first() else { return String::new() };
+    if !active {
+        return low.to_string().repeat(w);
+    }
+    let span = (levels.len() * 2).saturating_sub(2).max(1);
     (0..w)
         .map(|i| {
-            if i == head {
-                '█'
-            } else if i == (head + w - 1) % w {
-                '▓'
-            } else if i == (head + w - 2) % w {
-                '▒'
-            } else {
-                '░'
-            }
+            let phase = (step as usize + i * 3) % span;
+            levels[if phase < levels.len() { phase } else { span - phase }]
         })
         .collect()
 }
@@ -128,30 +152,46 @@ pub fn status_label(status: RobotStatus) -> &'static str {
 mod tests {
     use super::*;
 
+    fn robot() -> &'static Mascot {
+        crate::theme::default_preset().look.motion.mascot.expect("v1.0 tiene robot")
+    }
+
     #[test]
     fn las_figuras_tienen_tres_lineas_y_alternan() {
-        assert_ne!(robot_art(RobotStatus::Running, 0), robot_art(RobotStatus::Running, 1));
-        assert_eq!(robot_art(RobotStatus::Failed, 0)[0], " [x_x] ");
+        let m = robot();
+        assert_ne!(robot_art(m, RobotStatus::Running, 0), robot_art(m, RobotStatus::Running, 1));
+        assert_eq!(robot_art(m, RobotStatus::Failed, 0)[0], " [x_x] ");
         for pose in [Pose::Search, Pose::Edit, Pose::Shell, Pose::Spawn, Pose::Web, Pose::Think, Pose::Ready] {
             for frame in 0..8 {
-                assert_eq!(action_art(pose, frame).len(), 3);
+                assert_eq!(action_art(m, pose, frame).len(), 3);
             }
         }
     }
 
     #[test]
     fn spawn_rellena_a_ocho_celdas() {
-        assert_eq!(action_art(Pose::Spawn, 0)[2], "_+______");
-        assert_eq!(action_art(Pose::Spawn, 3)[2], "_+[o_o]_");
+        assert_eq!(action_art(robot(), Pose::Spawn, 0)[2], "_+______");
+        assert_eq!(action_art(robot(), Pose::Spawn, 3)[2], "_+[o_o]_");
     }
 
     #[test]
     fn la_barra_y_el_hex_son_deterministas() {
-        assert_eq!(activity_bar(0, 6, false), "░░░░░░");
-        assert_eq!(activity_bar(2, 6, true), "▒▓█░░░");
-        assert_eq!(activity_bar(0, 6, true), "█░░░▒▓");
-        assert_eq!(noise(3, 12), noise(3, 12));
-        assert_eq!(noise(3, 12).len(), 12);
-        assert_ne!(noise(3, 12), noise(4, 12));
+        let bar = Bar::Sweep { head: ['█', '▓', '▒'], empty: '░' };
+        assert_eq!(activity_bar(&bar, 0, 6, false), "░░░░░░");
+        assert_eq!(activity_bar(&bar, 2, 6, true), "▒▓█░░░");
+        assert_eq!(activity_bar(&bar, 0, 6, true), "█░░░▒▓");
+        let hex = b"0123456789abcdef";
+        assert_eq!(noise(hex, 3, 12), noise(hex, 3, 12));
+        assert_eq!(noise(hex, 3, 12).len(), 12);
+        assert_ne!(noise(hex, 3, 12), noise(hex, 4, 12));
+        assert!(noise(b"01", 5, 16).chars().all(|c| c == '0' || c == '1'));
+    }
+
+    #[test]
+    fn el_ecualizador_se_mueve_y_queda_quieto_en_reposo() {
+        let bar = Bar::Wave { levels: &['▁', '▃', '▅', '▇'] };
+        assert_ne!(activity_bar(&bar, 0, 8, true), activity_bar(&bar, 1, 8, true));
+        assert_eq!(activity_bar(&bar, 3, 8, false), "▁".repeat(8));
+        assert_eq!(activity_bar(&Bar::Off, 3, 8, true), "");
     }
 }

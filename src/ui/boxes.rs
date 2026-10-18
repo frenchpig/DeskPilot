@@ -8,14 +8,13 @@ use ratatui::text::{Line, Span};
 use super::gauge;
 use super::panel::{Action, BoxSpec, button_line, button_rows, inner_width, mini_box, truncate_line};
 use crate::config::{Config, Theme};
-use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress};
+use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress, typing_steps};
 use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{FRESH, Kind, State};
-use crate::robots::{RobotStatus, action_art, activity_bar, noise, robot_art, status_label};
+use crate::robots::{Art, RobotStatus, action_art, activity_bar, mini_robot, noise, robot_art, status_label};
 use crate::usage::{AccountUsage, Window};
 use crate::workflows::WorkflowRun;
 
-const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const LOG_ROWS: usize = 8;
 const RECAP_SHOWN: usize = 5;
 const RECAP_ASK_CHARS: usize = 60;
@@ -30,8 +29,11 @@ const ORIGIN_ROWS: usize = 4;
 const GAUGE_LABEL_COLS: usize = 9;
 const GAUGE_MIN: usize = 6;
 const GAUGE_MAX: usize = 48;
-/// Con menos filas que esto, la cabecera `auto` va compacta.
-const COMPACT_ROWS: usize = 36;
+/// Celdas de las barras de ACTIVIDAD.
+const ACTIVITY_BAR: usize = 14;
+/// Celdas de la barra de actividad y del ruido de la cabecera.
+const HEADER_BAR: usize = 18;
+const HEADER_NOISE: usize = 12;
 const WEEK_SECS: u64 = 7 * 86_400;
 const FIVE_HOURS_SECS: u64 = 5 * 3600;
 /// Desvío del ritmo (puntos porcentuales) que no se considera ni adelanto ni atraso.
@@ -63,8 +65,8 @@ fn fg(color: ratatui::style::Color) -> Style {
     Style::default().fg(color)
 }
 
-fn spin(frame: u64) -> &'static str {
-    SPIN[(frame as usize) % SPIN.len()]
+fn spin(t: &Theme, frame: u64) -> &'static str {
+    t.look.motion.spin(frame)
 }
 
 fn one(text: impl Into<String>, style: Style) -> Line<'static> {
@@ -77,13 +79,14 @@ fn wrapped(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
 
 /// Icono, etiqueta de cinco letras y color por tipo de acción.
 pub fn kind_style(kind: Kind, t: &Theme) -> (&'static str, &'static str, ratatui::style::Color) {
+    let k = &t.look.glyphs.kinds;
     match kind {
-        Kind::Edit => ("✎", "EDIT ", t.warn),
-        Kind::Shell => ("▶", "EXEC ", t.info),
-        Kind::Spawn => ("⚡", "SPAWN", t.magenta),
-        Kind::Web => ("◎", "WEB  ", t.info),
-        Kind::Search => ("⌕", "SCAN ", t.accent),
-        Kind::Other => ("⚙", "SYS  ", t.dim),
+        Kind::Edit => (k[0], "EDIT ", t.warn),
+        Kind::Shell => (k[1], "EXEC ", t.info),
+        Kind::Spawn => (k[2], "SPAWN", t.magenta),
+        Kind::Web => (k[3], "WEB  ", t.info),
+        Kind::Search => (k[4], "SCAN ", t.accent),
+        Kind::Other => (k[5], "SYS  ", t.dim),
     }
 }
 
@@ -173,40 +176,49 @@ fn usage_rows(c: &Ctx, now: u64) -> Vec<Line<'static>> {
     rows
 }
 
-/// La cabecera va compacta (sin robot ni ruido) si se pide o, en `auto`, si el panel es bajo.
+/// La cabecera va compacta (sin personaje ni ruido) si el tema no tiene personaje, si se pide o, en `auto`, si el panel es bajo.
 fn is_compact(c: &Ctx, rows: usize) -> bool {
+    if c.theme.look.motion.mascot.is_none() {
+        return true;
+    }
     match c.cfg.ui.compact.as_str() {
         "on" => true,
         "off" => false,
-        _ => rows < COMPACT_ROWS,
+        _ => rows < c.theme.look.structure.compact_rows,
     }
 }
 
-/// Qué hace el orquestador ahora: arte del robot y texto.
-fn activity_now(s: &State) -> ([String; 3], String) {
-    let frame = s.frame;
-    match s.current_action() {
-        _ if s.pending.is_some() => (robot_art(RobotStatus::Waiting, frame), "esperando tu permiso".to_string()),
-        Some((kind, label)) => (action_art(kind.pose(), frame), label.to_string()),
-        None if s.busy => (action_art(crate::robots::Pose::Think, frame), "pensando".to_string()),
-        None => (action_art(crate::robots::Pose::Ready, frame), "esperando input".to_string()),
-    }
+/// Qué hace el orquestador ahora: texto y, si el tema tiene personaje, su figura.
+fn activity_now(s: &State, t: &Theme) -> (Option<Art>, String) {
+    let step = t.look.motion.step(s.frame);
+    let (pose, label) = match s.current_action() {
+        _ if s.pending.is_some() => (None, "esperando tu permiso".to_string()),
+        Some((kind, label)) => (Some(kind.pose()), label.to_string()),
+        None if s.busy => (Some(crate::robots::Pose::Think), "pensando".to_string()),
+        None => (Some(crate::robots::Pose::Ready), "esperando input".to_string()),
+    };
+    let art = t.look.motion.mascot.map(|m| match pose {
+        Some(p) => action_art(m, p, step),
+        None => robot_art(m, RobotStatus::Waiting, step),
+    });
+    (art, label)
 }
 
 /// Botones de modo, modelo y CONFIG, y de compactar, ship it e interrumpir.
 fn header_buttons(c: &Ctx, first_row: usize) -> (Vec<Line<'static>>, Vec<super::panel::ButtonHit>) {
     let (s, t) = (c.state, c.theme);
-    let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?" } else { "🚀 ship it" };
+    let g = t.look.glyphs;
+    let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?".to_string() } else { format!("{} ship it", g.ship) };
     let mode = if s.permission_mode.is_empty() { "…" } else { &s.permission_mode };
     let model = if s.model.is_empty() { "…" } else { s.model.strip_prefix("claude-").unwrap_or(&s.model) };
     let (mut rows, mut hits) = button_rows(
         first_row,
-        &[(format!("⇄ modo: {mode}"), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("◆ {model}"), fg(t.magenta), Action::CycleModel), ("⚙ config".to_string(), fg(t.info), Action::Settings)],
+        &[(format!("{} modo: {mode}", g.mode), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("{} {model}", g.model), fg(t.magenta), Action::CycleModel), (format!("{} config", g.config), fg(t.info), Action::Settings)],
         c.inner(),
     );
     let (action_rows, action_hits) = button_rows(
         first_row + rows.len(),
-        &[("⇣ compactar".to_string(), fg(t.info), Action::Compact), (ship.to_string(), fg(t.warn), Action::Ship), ("■ interrumpir".to_string(), fg(t.error), Action::Interrupt)],
+        &[("⇣ compactar".to_string(), fg(t.info), Action::Compact), (ship, fg(t.warn), Action::Ship), ("■ interrumpir".to_string(), fg(t.error), Action::Interrupt)],
         c.inner(),
     );
     rows.extend(action_rows);
@@ -223,13 +235,13 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     let live = s.busy || s.working_agents() > 0;
     let lead_color = if live { t.accent } else { t.info };
     let compact = is_compact(c, rows);
-    let (art, label) = activity_now(s);
+    let (art, label) = activity_now(s, t);
     let mut lines = vec![
         Line::from(vec![
             Span::styled(format!("{} ", t.look.brand), fg(lead_color).add_modifier(Modifier::BOLD)),
             Span::styled(if live { t.look.live } else { t.look.idle }, fg(if live { t.warn } else { t.muted })),
         ]),
-        one(format!("📁 {}", short_path(&s.cwd, c.home)), fg(t.muted)),
+        one(format!("{} {}", t.look.glyphs.folder, short_path(&s.cwd, c.home)), fg(t.muted)),
     ];
     lines.extend(context_rows(c));
     lines.extend(usage_rows(c, crate::store::now_secs()));
@@ -238,24 +250,16 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     }
     let (buttons, hits) = header_buttons(c, lines.len());
     lines.extend(buttons);
-    let cursor = if frame.is_multiple_of(2) { "█" } else { " " };
-    if compact {
-        let icon = if live { crate::robots::mini_robot(frame, s.current_action().is_some()) } else { "◇".to_string() };
-        lines.push(truncate_line(Line::from(vec![Span::styled(format!("{icon} "), fg(lead_color)), Span::styled(format!("{label}{cursor}"), fg(t.accent))]), c.inner()));
-    } else {
-        let working = s.working_agents();
-        let right = [
-            format!("{}{label}{cursor}", t.look.prompt),
-            format!("{} {working}/{} nodos", activity_bar(frame, 18, live || working > 0), s.agents.len()),
-            if live || working > 0 { format!("0x{}", noise(frame, 12)) } else { "0x············".to_string() },
-        ];
-        let styles = [fg(t.accent), fg(t.muted), fg(t.border)];
-        for i in 0..3 {
-            lines.push(Line::from(vec![Span::styled(art[i].clone(), fg(lead_color)), Span::raw(" "), Span::styled(right[i].clone(), styles[i])]));
+    let cursor = t.look.motion.cursor(frame);
+    match art.filter(|_| !compact) {
+        Some(art) => lines.extend(mascot_rows(c, art, &label, cursor, live)),
+        None => {
+            let icon = compact_icon(s, t, live);
+            lines.push(truncate_line(Line::from(vec![Span::styled(format!("{icon} "), fg(lead_color)), Span::styled(format!("{label}{cursor}"), fg(t.accent))]), c.inner()));
         }
     }
     if s.busy && !s.thought.is_empty() {
-        let mut thought = wrapped(&format!("💭 {}", s.thought), fg(t.info), c.inner());
+        let mut thought = wrapped(&format!("{} {}", t.look.glyphs.thought, s.thought), fg(t.info), c.inner());
         thought.truncate(if compact { 1 } else { THOUGHT_MAX_LINES });
         lines.extend(thought);
     }
@@ -263,6 +267,34 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     spec.title = if s.model.is_empty() { "iniciando…".to_string() } else { s.model.clone() };
     spec.buttons = hits;
     spec
+}
+
+/// Icono de la cabecera compacta: personaje de una línea, indicador o reposo.
+fn compact_icon(s: &State, t: &Theme, live: bool) -> String {
+    let m = t.look.motion;
+    match (live, m.mascot) {
+        (false, _) => t.look.glyphs.idle.to_string(),
+        (true, Some(mascot)) => mini_robot(mascot, m.step(s.frame), s.current_action().is_some()),
+        (true, None) => m.spin(s.frame).to_string(),
+    }
+}
+
+/// Personaje de tres líneas con prompt, barra de actividad y ruido del tema a su derecha.
+fn mascot_rows(c: &Ctx, art: Art, label: &str, cursor: &str, live: bool) -> Vec<Line<'static>> {
+    let (s, t) = (c.state, c.theme);
+    let m = t.look.motion;
+    let step = m.step(s.frame);
+    let working = s.working_agents();
+    let active = live || working > 0;
+    let bar = activity_bar(&m.bar, step, HEADER_BAR, active);
+    let right = [
+        format!("{}{label}{cursor}", t.look.prompt),
+        format!("{bar} {working}/{} nodos", s.agents.len()).trim_start().to_string(),
+        m.noise.map(|n| if active { format!("{}{}", n.prefix, noise(n.alphabet, step, HEADER_NOISE)) } else { format!("{}{}", n.prefix, "·".repeat(HEADER_NOISE)) }).unwrap_or_default(),
+    ];
+    let lead = if live { t.accent } else { t.info };
+    let styles = [fg(t.accent), fg(t.muted), fg(t.border)];
+    art.into_iter().zip(right).zip(styles).map(|((a, r), st)| Line::from(vec![Span::styled(a, fg(lead)), Span::raw(" "), Span::styled(r, st)])).collect()
 }
 
 /// Color del modo de permisos: cuanto más autonomía, más llamativo.
@@ -278,7 +310,7 @@ fn mode_color(mode: &str, t: &Theme) -> Color {
 fn agent_rows(a: &crate::model::PhaseAgent, frame: u64, w: usize, t: &Theme) -> Vec<Line<'static>> {
     let color = if a.done { t.info } else { t.accent };
     let mut rows = vec![Line::from(vec![
-        Span::styled(format!("{} ", if a.done { "✔" } else { spin(frame) }), fg(color)),
+        Span::styled(format!("{} ", if a.done { t.look.glyphs.ok } else { spin(t, frame) }), fg(color)),
         Span::styled(a.label.clone(), fg(color)),
         Span::styled(format!(" [{}]", a.model), fg(t.warn)),
     ])];
@@ -303,7 +335,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     for (i, p) in s.phases.iter().enumerate() {
         let doing = p.status == PlanStatus::InProgress;
         let tone = if doing { t.warn } else if p.status == PlanStatus::Completed { t.info } else { t.dim };
-        let icon = if doing { spin(s.frame) } else if p.status == PlanStatus::Completed { "✔" } else { "○" };
+        let icon = if doing { spin(t, s.frame) } else if p.status == PlanStatus::Completed { t.look.glyphs.ok } else { t.look.glyphs.todo };
         let span = p.started.map(|st| elapsed(p.ended.unwrap_or(c.now).duration_since(st).as_secs())).unwrap_or_default();
         let title = format!("{icon} FASE {} · {} {span}", i + 1, p.title);
         if p.tools == 0 && p.agents.is_empty() && !doing {
@@ -321,14 +353,14 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
         files.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         if !files.is_empty() {
             let names: Vec<String> = files.iter().take(3).map(|(n, k)| if **k > 1 { format!("{n}×{k}") } else { (*n).clone() }).collect();
-            body.push(one(format!("✎ {}", names.join(" · ")), fg(t.warn)));
+            body.push(one(format!("{} {}", t.look.glyphs.kinds[0], names.join(" · ")), fg(t.warn)));
         }
         for a in &p.agents {
             body.extend(agent_rows(a, s.frame, w.saturating_sub(4), t));
         }
         lines.extend(mini_box(&title, tone, body, w, t.look.pane));
     }
-    let title = format!("PLAN {done}/{total} {}", meter(done as f64 / total.max(1) as f64 * 100.0, 12));
+    let title = format!("PLAN {done}/{total} {}", meter(done as f64 / total.max(1) as f64 * 100.0, 12, t.look.glyphs.meter));
     Some(BoxSpec::new(&title, t.dim, lines))
 }
 
@@ -344,10 +376,11 @@ pub fn diff(c: &Ctx) -> Option<BoxSpec> {
 /// Simulador de tecleo del último código escrito.
 pub fn code(c: &Ctx) -> Option<BoxSpec> {
     let ty = c.state.typing.as_ref()?;
+    let m = c.theme.look.motion;
     // Sin animación no hay cuadros que avancen el tecleo: se muestra el texto completo.
-    let frames = if c.cfg.ui.motion { c.state.frame.saturating_sub(ty.start_frame) } else { (ty.text.chars().count() / crate::insights::TYPING_CHARS_PER_FRAME) as u64 + 1 };
-    let lines = typed_window(&ty.text, frames).into_iter().map(|l| one(l, fg(c.theme.accent))).collect();
-    Some(BoxSpec::new(&format!("CODE ├ ✎ {} {}", ty.file, typing_progress(&ty.text, frames)), c.theme.dim, lines))
+    let frames = if c.cfg.ui.motion { m.step(c.state.frame.saturating_sub(ty.start_frame)) } else { typing_steps(&ty.text, m.typing_cps) };
+    let lines = typed_window(&ty.text, frames, m.typing_cps, m.cursor[0]).into_iter().map(|l| one(l, fg(c.theme.accent))).collect();
+    Some(BoxSpec::new(&format!("CODE ├ {} {} {}", c.theme.look.glyphs.kinds[0], ty.file, typing_progress(&ty.text, frames, m.typing_cps)), c.theme.dim, lines))
 }
 
 /// Solicitud original de la conversación; se oculta mientras coincide con el último mensaje.
@@ -356,7 +389,7 @@ pub fn origin(c: &Ctx) -> Option<BoxSpec> {
     if s.origin.is_empty() || s.origin == s.asked {
         return None;
     }
-    let mut lines = wrapped(&format!("◆ {}", s.origin), fg(c.theme.dim), c.inner());
+    let mut lines = wrapped(&format!("{} {}", c.theme.look.glyphs.model, s.origin), fg(c.theme.dim), c.inner());
     if lines.len() > ORIGIN_ROWS {
         lines.truncate(ORIGIN_ROWS);
         lines.push(one("  …", fg(c.theme.dim)));
@@ -414,7 +447,7 @@ pub fn flows(c: &Ctx) -> Vec<BoxSpec> {
             let total = run.agents.len();
             let mut lines = vec![Line::from(vec![
                 Span::styled(if live { "EN CURSO " } else { "TERMINADO " }, fg(if live { t.warn } else { t.info })),
-                Span::styled(format!("{} {done}/{total} agentes · {}", meter(done as f64 / total.max(1) as f64 * 100.0, 12), long_elapsed(run.duration_ms)), fg(t.dim)),
+                Span::styled(format!("{} {done}/{total} agentes · {}", meter(done as f64 / total.max(1) as f64 * 100.0, 12, t.look.glyphs.meter), long_elapsed(run.duration_ms)), fg(t.dim)),
             ])];
             let titles: Vec<String> = if run.phases.is_empty() { vec![String::new()] } else { run.phases.clone() };
             for (i, title) in titles.iter().enumerate() {
@@ -422,7 +455,7 @@ pub fn flows(c: &Ctx) -> Vec<BoxSpec> {
                 let running = members.iter().any(|a| a.state == "progress");
                 let finished = !members.is_empty() && !running;
                 let tone = if running { t.accent } else if finished { t.info } else { t.dim };
-                let icon = if running { spin(c.state.frame) } else if finished { "✔" } else { "○" };
+                let icon = if running { spin(t, c.state.frame) } else if finished { t.look.glyphs.ok } else { t.look.glyphs.todo };
                 let head = format!("{icon} FASE {}{} {}/{}", i + 1, if title.is_empty() { String::new() } else { format!(" · {title}") }, members.iter().filter(|a| a.state == "done").count(), members.len());
                 let mut body: Vec<Line> = Vec::new();
                 if members.is_empty() {
@@ -431,11 +464,11 @@ pub fn flows(c: &Ctx) -> Vec<BoxSpec> {
                 for a in members {
                     let live = a.state == "progress";
                     body.push(Line::from(vec![
-                        Span::styled(format!("{} #{} {}", if live { spin(c.state.frame) } else { "✔" }, a.index, a.label), fg(if live { t.accent } else { t.info })),
+                        Span::styled(format!("{} #{} {}", if live { spin(t, c.state.frame) } else { t.look.glyphs.ok }, a.index, a.label), fg(if live { t.accent } else { t.info })),
                         Span::styled(format!(" [{}]", a.model.trim_start_matches("claude-")), fg(t.warn)),
                     ]));
                     if live && !a.last_tool.is_empty() {
-                        body.push(one(format!("  ↳ {} {}", a.last_tool, a.last_summary), fg(t.dim)));
+                        body.push(one(format!("  {} {} {}", t.look.glyphs.branch, a.last_tool, a.last_summary), fg(t.dim)));
                     }
                 }
                 lines.extend(mini_box(&head, tone, body, w, t.look.pane));
@@ -463,17 +496,22 @@ pub fn swarm(c: &Ctx) -> BoxSpec {
             RobotStatus::Killed => t.dim,
             RobotStatus::Failed => t.error,
         };
-        let art = match (running, a.last_kind) {
-            (true, Some(kind)) => action_art(kind.pose(), s.frame),
-            _ => robot_art(status, s.frame),
-        };
+        let step = t.look.motion.step(s.frame);
+        let art = t.look.motion.mascot.map(|m| match (running, a.last_kind) {
+            (true, Some(kind)) => action_art(m, kind.pose(), step),
+            _ => robot_art(m, status, step),
+        });
         let secs = a.ended.unwrap_or(c.now).duration_since(a.started).as_secs();
-        let detail = if running { format!("↳ {}", if a.last_tool.is_empty() { "arrancando…" } else { &a.last_tool }) } else { format!("“{}”", a.summary) };
+        let detail = if running { format!("{} {}", t.look.glyphs.branch, if a.last_tool.is_empty() { "arrancando…" } else { &a.last_tool }) } else { format!("“{}”", a.summary) };
         let info = [format!("{} {}", a.kind, a.label), format!("{} · {} · {} tools · {}", status_label(status), elapsed(secs), a.tools, short_tokens(a.tokens)), detail];
         let styles = [fg(color), fg(t.dim), fg(t.dim)];
         for i in 0..3 {
-            let room = c.inner().saturating_sub(10);
-            lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(art[i].clone(), fg(color)), Span::raw(" "), Span::styled(info[i].clone(), styles[i])]), room + 10));
+            let mut spans = Vec::new();
+            if let Some(art) = &art {
+                spans.extend([Span::styled(art[i].clone(), fg(color)), Span::raw(" ")]);
+            }
+            spans.push(Span::styled(info[i].clone(), styles[i]));
+            lines.push(super::panel::truncate_line(Line::from(spans), c.inner()));
         }
         lines.push(Line::from(""));
     }
@@ -504,9 +542,10 @@ pub fn activity(c: &Ctx) -> BoxSpec {
             continue;
         }
         let (icon, tag, color) = kind_style(kind, t);
-        let filled = ((n as f64 / max as f64) * 14.0).ceil() as usize;
+        let filled = ((n as f64 / max as f64) * ACTIVITY_BAR as f64).ceil() as usize;
+        let full = t.look.glyphs.levels[7].to_string();
         lines.push(Line::from(vec![
-            Span::styled(format!("{icon} {tag} {}{} ", "█".repeat(filled), "░".repeat(14 - filled)), fg(color)),
+            Span::styled(format!("{icon} {tag} {}{} ", full.repeat(filled), t.look.glyphs.empty.to_string().repeat(ACTIVITY_BAR - filled)), fg(color)),
             Span::styled(n.to_string(), fg(color).add_modifier(Modifier::BOLD)),
         ]));
     }
@@ -521,7 +560,7 @@ pub fn activity(c: &Ctx) -> BoxSpec {
     let mut files: Vec<(&String, &u64)> = s.files.iter().collect();
     files.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
     if !files.is_empty() {
-        lines.push(one("✎ archivos más tocados", fg(t.warn).add_modifier(Modifier::BOLD)));
+        lines.push(one(format!("{} archivos más tocados", t.look.glyphs.kinds[0]), fg(t.warn).add_modifier(Modifier::BOLD)));
     }
     for (name, n) in files.into_iter().take(5) {
         lines.push(Line::from(vec![Span::styled(format!("{n}× "), fg(t.warn)), Span::styled(name.clone(), fg(t.dim))]));
@@ -542,7 +581,7 @@ fn recap_trends(c: &Ctx) -> Vec<Line<'static>> {
     ];
     rows.into_iter()
         .filter(|(_, values, _, _)| values.iter().any(|v| *v > 0.0))
-        .map(|(label, values, now, color)| Line::from(vec![Span::styled(format!("{label} "), fg(t.muted)), Span::styled(gauge::spark(&values), fg(color)), Span::styled(format!(" {now}"), fg(color).add_modifier(Modifier::BOLD))]))
+        .map(|(label, values, now, color)| Line::from(vec![Span::styled(format!("{label} "), fg(t.muted)), Span::styled(gauge::spark(&values, &t.look.glyphs.levels), fg(color)), Span::styled(format!(" {now}"), fg(color).add_modifier(Modifier::BOLD))]))
         .collect()
 }
 
@@ -560,13 +599,13 @@ pub fn recap(c: &Ctx) -> BoxSpec {
     }
     for r in s.recap.iter().rev().take(RECAP_SHOWN) {
         let asked: String = r.asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_ASK_CHARS).collect();
-        let mark = if r.failed { Span::styled("✗ ", fg(t.error)) } else { Span::raw("") };
+        let mark = if r.failed { Span::styled(format!("{} ", t.look.glyphs.fail), fg(t.error)) } else { Span::raw("") };
         lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(format!("#{} {} ", r.n, t.look.user), fg(t.info)), mark, Span::styled(asked, fg(t.info))]), w));
         let said: String = r.said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_SAID_CHARS).collect();
         let cost = if r.cost_usd > 0.0 { format!(" · ${:.3}", r.cost_usd) } else { String::new() };
         lines.push(super::panel::truncate_line(
             Line::from(vec![
-                Span::styled(format!("  ◀ {said} "), fg(t.dim)),
+                Span::styled(format!("  {} {said} ", t.look.glyphs.zen), fg(t.dim)),
                 Span::styled(format!("({} tools · {} · ↓{} ↑{}{cost})", r.tools, long_elapsed(r.ms), short_tokens(r.tokens_in), short_tokens(r.tokens_out)), fg(t.warn)),
             ]),
             w,
@@ -602,7 +641,7 @@ pub fn log(c: &Ctx) -> BoxSpec {
         ));
     }
     // Un evento nuevo hace latir el borde en el color de acento (rojo queda para los errores).
-    let pulse = if s.frame.is_multiple_of(2) { t.accent } else { t.border };
+    let pulse = if t.look.motion.lit(s.frame) { t.accent } else { t.border };
     let mut spec = BoxSpec::new(&format!("LOG ├ {total} eventos"), t.border, lines);
     spec.color = if fresh_any(s, c.now) { pulse } else { t.border };
     spec

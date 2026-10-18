@@ -139,21 +139,21 @@ pub fn md_theme(t: &Theme) -> MdTheme {
     md.code_comment = Style::default().fg(t.muted).add_modifier(Modifier::ITALIC);
     md.code_num = Style::default().fg(t.accent);
     md.code_bg = t.code_bg;
+    md.glyphs = t.look.md;
     md
 }
 
+/// Marca de estado de una pestaña con los glifos del tema; trabajando alterna y la alerta parpadea si el tema lo hace.
 fn tab_marker(status: TabStatus, frame: u64, t: &Theme) -> (&'static str, ratatui::style::Color) {
+    let (m, marks) = (t.look.motion, &t.look.glyphs.tab_marks);
     match status {
-        TabStatus::Busy => (if frame.is_multiple_of(2) { "◉" } else { "◎" }, t.warn),
-        TabStatus::Permission => (if frame.is_multiple_of(2) { "⚠" } else { " " }, t.error),
-        TabStatus::Ended => ("✗", t.dim),
-        TabStatus::Done => ("✔", t.info),
-        TabStatus::Idle => ("●", t.accent),
+        TabStatus::Busy => (marks[(m.step(frame) % 2) as usize], t.warn),
+        TabStatus::Permission => (if m.lit(frame) { marks[2] } else { " " }, t.error),
+        TabStatus::Ended => (marks[3], t.dim),
+        TabStatus::Done => (marks[4], t.info),
+        TabStatus::Idle => (marks[5], t.accent),
     }
 }
-
-/// Niveles del mini medidor de contexto de una pestaña.
-const CTX_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 /// Spans de una pestaña: marca de estado, título, costo y mini medidor de contexto coloreado.
 fn tab_spans(tab: &TabInfo, active: bool, s: &Screen) -> Vec<Span<'static>> {
@@ -166,8 +166,8 @@ fn tab_spans(tab: &TabInfo, active: bool, s: &Screen) -> Vec<Span<'static>> {
     } else {
         t.accent
     };
-    let level = CTX_LEVELS[((tab.ctx_percent.clamp(0.0, 100.0) / 100.0) * 7.0).round() as usize];
-    let base = if active { Modifier::BOLD | Modifier::REVERSED } else { Modifier::empty() };
+    let level = t.look.glyphs.levels[((tab.ctx_percent.clamp(0.0, 100.0) / 100.0) * 7.0).round() as usize];
+    let base = if active { t.look.structure.tab_active } else { Modifier::empty() };
     let title_color = if active { color } else { t.muted };
     let cost = if tab.cost_usd > 0.0 { format!(" ${:.2}", tab.cost_usd) } else { String::new() };
     vec![
@@ -331,7 +331,7 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height.saturating_sub(chip_rows) as usize);
     let mut lines: Vec<Line> = Vec::new();
     if chip_rows > 0 {
-        let chips = s.attachments.iter().map(|a| format!("[📎 {}]", a.label())).collect::<Vec<_>>().join(" ");
+        let chips = s.attachments.iter().map(|a| format!("[{} {}]", t.look.glyphs.attach, a.label())).collect::<Vec<_>>().join(" ");
         lines.push(truncate_line(Line::from(vec![Span::styled(format!("{chips} "), fg(t.magenta)), Span::styled("Retroceso con la entrada vacía quita la última", fg(t.dim))]), inner.width as usize));
     }
     lines.extend(
