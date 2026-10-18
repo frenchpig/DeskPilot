@@ -4,7 +4,6 @@ pub mod ask;
 pub mod boxes;
 pub mod chat;
 pub mod diffview;
-pub mod fx;
 pub mod gauge;
 mod memo;
 pub mod panel;

@@ -13,7 +13,7 @@ use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
-use crate::plans::{PlansModal, list_plans, plans_dir};
+use crate::plans::{PlansModal, list_all_plans};
 use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
@@ -146,10 +146,9 @@ impl App {
         Some(Modal::Settings(m))
     }
 
-    /// Abre el selector de planes guardados.
+    /// Abre el selector de planes guardados (Claude y Cursor).
     pub(super) fn open_plans(&mut self) {
-        let items = store::claude_home().map(|h| list_plans(&plans_dir(&h))).unwrap_or_default();
-        self.modal = Some(Modal::Plans(PlansModal::new(items)));
+        self.modal = Some(Modal::Plans(PlansModal::new(list_all_plans())));
     }
 
     /// Teclas del selector y del visor de planes.
@@ -463,7 +462,10 @@ impl App {
             }
             Modal::Plans(m) => ModalView {
                 title: format!("PLANES GUARDADOS · {}", m.items.len()),
-                rows: m.matches().into_iter().map(|i| format!("{}  ·  {}", m.items[i].title, ago(now, m.items[i].modified))).collect(),
+                rows: m.matches().into_iter().map(|i| {
+                    let p = &m.items[i];
+                    format!("{}  ·  {}  ·  {}", p.title, p.source.label(), ago(now, p.modified))
+                }).collect(),
                 selected: Some(m.sel),
                 input_label: "buscar: ".into(),
                 input: Some((m.query.clone(), m.query.chars().count())),

@@ -1,15 +1,34 @@
-//! Planes guardados por el modo plan de Claude (`<claude_home>/plans/*.md`): listado, búsqueda y visor.
+//! Planes guardados (`~/.claude/plans` y `~/.cursor/plans`): listado, búsqueda y visor.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::fuzzy;
+use crate::store;
 
 /// Bytes que se leen de cada plan para sacar su título.
 const TITLE_PROBE_BYTES: u64 = 4096;
 const PLANS_SUBDIR: &str = "plans";
+
+/// Origen del plan (carpeta donde vive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanSource {
+    Claude,
+    Cursor,
+}
+
+impl PlanSource {
+    /// Etiqueta corta para la lista.
+    pub fn label(self) -> &'static str {
+        match self {
+            PlanSource::Claude => "claude",
+            PlanSource::Cursor => "cursor",
+        }
+    }
+}
 
 /// Un plan guardado.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,11 +38,17 @@ pub struct PlanFile {
     pub title: String,
     /// Última modificación, en segundos Unix.
     pub modified: u64,
+    pub source: PlanSource,
 }
 
 /// Carpeta de planes de Claude.
 pub fn plans_dir(claude_home: &Path) -> PathBuf {
     claude_home.join(PLANS_SUBDIR)
+}
+
+/// Carpeta de planes de Cursor (`~/.cursor/plans`).
+pub fn cursor_plans_dir(home: &Path) -> PathBuf {
+    home.join(".cursor").join(PLANS_SUBDIR)
 }
 
 /// Primer encabezado (`# …`) de los primeros bytes del archivo.
@@ -33,11 +58,12 @@ fn title_of(path: &Path) -> Option<String> {
     head.lines().find_map(|l| l.trim_start().strip_prefix('#')).map(|t| t.trim_start_matches('#').trim().to_string()).filter(|t| !t.is_empty())
 }
 
-/// Lista los planes `.md` de `dir`, el más reciente primero.
+/// Lista los planes `.md` de `dir` con el origen dado, el más reciente primero.
 ///
 /// @param dir carpeta de planes.
+/// @param source origen a etiquetar.
 /// @returns los planes; vacío si la carpeta no existe o no se puede leer.
-pub fn list_plans(dir: &Path) -> Vec<PlanFile> {
+pub fn list_plans_in(dir: &Path, source: PlanSource) -> Vec<PlanFile> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut plans: Vec<PlanFile> = entries
         .filter_map(Result::ok)
@@ -46,11 +72,47 @@ pub fn list_plans(dir: &Path) -> Vec<PlanFile> {
         .map(|path| {
             let modified = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
             let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            PlanFile { title: title_of(&path).unwrap_or(name), path, modified }
+            PlanFile { title: title_of(&path).unwrap_or(name), path, modified, source }
         })
         .collect();
     plans.sort_by_key(|p| std::cmp::Reverse(p.modified));
     plans
+}
+
+/// Lista los planes `.md` de `dir` (origen Claude, compatibilidad de tests).
+pub fn list_plans(dir: &Path) -> Vec<PlanFile> {
+    list_plans_in(dir, PlanSource::Claude)
+}
+
+/// Une planes de varias carpetas, sin duplicar la misma ruta canónica.
+///
+/// @param dirs pares `(carpeta, origen)`.
+/// @returns todos los planes, el más reciente primero.
+pub fn list_plans_from(dirs: &[(PathBuf, PlanSource)]) -> Vec<PlanFile> {
+    let mut seen = HashSet::new();
+    let mut plans = Vec::new();
+    for (dir, source) in dirs {
+        for plan in list_plans_in(dir, *source) {
+            let key = fs::canonicalize(&plan.path).unwrap_or_else(|_| plan.path.clone());
+            if seen.insert(key) {
+                plans.push(plan);
+            }
+        }
+    }
+    plans.sort_by_key(|p| std::cmp::Reverse(p.modified));
+    plans
+}
+
+/// Planes de Claude y Cursor según el entorno del usuario.
+pub fn list_all_plans() -> Vec<PlanFile> {
+    let mut dirs = Vec::new();
+    if let Some(h) = store::claude_home() {
+        dirs.push((plans_dir(&h), PlanSource::Claude));
+    }
+    if let Some(h) = store::home_dir() {
+        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
+    }
+    list_plans_from(&dirs)
 }
 
 /// Estado del selector/visor de planes.
@@ -71,7 +133,7 @@ impl PlansModal {
 
     /// Índices en `items` de los planes que coinciden con la búsqueda.
     pub fn matches(&self) -> Vec<usize> {
-        let texts: Vec<String> = self.items.iter().map(|p| format!("{} {}", p.title, p.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).collect();
+        let texts: Vec<String> = self.items.iter().map(|p| format!("{} {} {}", p.title, p.source.label(), p.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).collect();
         fuzzy::filter(&self.query, &texts)
     }
 
@@ -120,6 +182,22 @@ mod tests {
         let plans = list_plans(&d);
         assert_eq!(plans.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["nuevo-plan", "Migrar la base"]);
         assert!(list_plans(Path::new("/no/existe")).is_empty());
+    }
+
+    #[test]
+    fn une_claude_y_cursor_sin_duplicar_ruta() {
+        let claude = dir("mix-claude");
+        let cursor = dir("mix-cursor");
+        fs::write(claude.join("a.md"), "# De Claude\n").expect("a");
+        fs::write(cursor.join("b.md"), "# De Cursor\n").expect("b");
+        // Mismo contenido en dos sitios: dos entradas; misma ruta canónica solo una.
+        let same = claude.join("shared.md");
+        fs::write(&same, "# Compartido\n").expect("shared");
+        let plans = list_plans_from(&[(claude.clone(), PlanSource::Claude), (cursor, PlanSource::Cursor), (claude, PlanSource::Claude)]);
+        assert_eq!(plans.len(), 3, "{plans:?}");
+        assert!(plans.iter().any(|p| p.title == "De Claude" && p.source == PlanSource::Claude));
+        assert!(plans.iter().any(|p| p.title == "De Cursor" && p.source == PlanSource::Cursor));
+        assert_eq!(plans.iter().filter(|p| p.title == "Compartido").count(), 1);
     }
 
     #[test]
