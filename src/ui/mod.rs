@@ -415,7 +415,8 @@ mod tests {
         let theme = *theme;
         let editor = Editor::new();
         let mut usage = AccountUsage::default();
-        let later = crate::store::now_secs() + 3 * 86_400;
+        // Media hora de margen: el texto «↻ 3 d 0 h» no cambia aunque el test tarde unos segundos.
+        let later = crate::store::now_secs() + 3 * 86_400 + 1_800;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
         let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: &usage };
@@ -448,6 +449,46 @@ mod tests {
                 assert!(painted * 10 >= buf.content().len() * 9, "{}: el fondo cubre la pantalla ({painted}/{})", l.name, buf.content().len());
             }
         }
+    }
+
+    /// Estado con Claude trabajando: herramienta en marcha, robot y cursor animados según `frame`.
+    fn working_state(frame: u64) -> State {
+        let mut s = State::new("/home/u/proyecto");
+        s.user_sent("construye algo");
+        s.apply(Event::AssistantText { parent: None, text: "voy a trabajar".into() });
+        s.apply(tool("Bash", serde_json::json!({"command": "cargo test"})));
+        s.frame = frame;
+        s
+    }
+
+    /// Texto de la pantalla por filas, sin espacios al final de cada una.
+    fn rows_text(buf: &ratatui::buffer::Buffer) -> String {
+        let w = buf.area.width as usize;
+        let cells: Vec<&str> = buf.content().iter().map(|c| c.symbol()).collect();
+        cells.chunks(w).map(|row| row.concat().trim_end().to_string()).collect::<Vec<_>>().join("\n") + "\n"
+    }
+
+    /// Compara con `src/ui/snapshots/<name>.txt`; con `UPDATE_SNAPSHOTS=1` lo reescribe.
+    fn snapshot(name: &str, text: &str) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/snapshots").join(format!("{name}.txt"));
+        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+            std::fs::create_dir_all(path.parent().expect("dir")).expect("crea snapshots");
+            std::fs::write(&path, text).expect("escribe snapshot");
+            return;
+        }
+        let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("falta {}: corre con UPDATE_SNAPSHOTS=1", path.display()));
+        assert!(expected == text, "{name} cambió:\n--- esperado\n{expected}\n--- obtenido\n{text}");
+    }
+
+    #[test]
+    fn v1_0_se_ve_igual_que_siempre() {
+        let theme = Theme::mono();
+        snapshot("v1_reposo_120x40", &rows_text(&render_with(&busy_state(), &[], 120, 40, &theme).1));
+        snapshot("v1_reposo_80x24", &rows_text(&render_with(&busy_state(), &[], 80, 24, &theme).1));
+        for frame in 0..4 {
+            snapshot(&format!("v1_trabajando_f{frame}"), &rows_text(&render_with(&working_state(frame), &[], 120, 40, &theme).1));
+        }
+        snapshot("v1_compacto_trabajando", &rows_text(&render_with(&working_state(1), &[], 100, 30, &theme).1));
     }
 
     /// Todas las cajas del panel, en un terminal alto para que quepan sin scroll.

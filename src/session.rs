@@ -169,7 +169,7 @@ impl Session {
             cwd: cwd.to_string(),
             state,
             editor: Editor::new(),
-            ui: SessionUi::new(ChatMode::parse(&cfg.ui.chat_mode)),
+            ui: SessionUi::new(ChatMode::parse(cfg.chat_mode_name())),
             flows: Vec::new(),
             exited: false,
             host: Some(host),
