@@ -44,20 +44,30 @@ fn is_subsequence(wanted: &[char], text: &str) -> bool {
 ///
 /// @param query lo que escribió el usuario.
 /// @param text texto candidato.
-pub fn score(query: &str, text: &str) -> Option<i32> {
-    let wanted: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).map(fold).collect();
+#[cfg(test)]
+fn score(query: &str, text: &str) -> Option<i32> {
+    score_folded(&folded_query(query), text)
+}
+
+/// Caracteres de la búsqueda ya normalizados (sin espacios, minúsculas y sin acentos).
+fn folded_query(query: &str) -> Vec<char> {
+    query.chars().filter(|c| !c.is_whitespace()).map(fold).collect()
+}
+
+/// `score` con la búsqueda ya normalizada, para no repetirla con cada candidato.
+fn score_folded(wanted: &[char], text: &str) -> Option<i32> {
     if wanted.is_empty() {
         return Some(0);
     }
     // Descarte rápido sin reservar memoria: la mayoría de los candidatos no contienen la búsqueda.
-    if !is_subsequence(&wanted, text) {
+    if !is_subsequence(wanted, text) {
         return None;
     }
     let hay: Vec<char> = text.chars().collect();
     let mut total = 0;
     let mut at = 0;
     let mut previous: Option<usize> = None;
-    for w in wanted {
+    for &w in wanted {
         let found = (at..hay.len()).find(|&i| fold(hay[i]) == w)?;
         total += 1;
         if found == 0 {
@@ -81,7 +91,8 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
 /// @param query búsqueda; vacía devuelve todos en su orden.
 /// @param items textos candidatos.
 pub fn filter<S: AsRef<str>>(query: &str, items: &[S]) -> Vec<usize> {
-    let mut hits: Vec<(usize, i32)> = items.iter().enumerate().filter_map(|(i, t)| score(query, t.as_ref()).map(|s| (i, s))).collect();
+    let wanted = folded_query(query);
+    let mut hits: Vec<(usize, i32)> = items.iter().enumerate().filter_map(|(i, t)| score_folded(&wanted, t.as_ref()).map(|s| (i, s))).collect();
     hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     hits.into_iter().map(|(i, _)| i).collect()
 }

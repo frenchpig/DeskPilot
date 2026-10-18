@@ -141,6 +141,15 @@ impl KeySpec {
     }
 }
 
+/// Nombre del atajo ya asignado que usa la misma combinación, si lo hay.
+///
+/// @param binds atajos asignados hasta ahora, en el mismo orden que `table`.
+/// @param table tabla completa `(comando, nombre, texto)`.
+/// @param spec combinación nueva.
+fn taken_by(binds: &[(Cmd, KeySpec)], table: &[(Cmd, &'static str, &String)], spec: &KeySpec) -> Option<&'static str> {
+    binds.iter().position(|(_, s)| s == spec).map(|i| table[i].1)
+}
+
 /// Todos los atajos de la app, ya validados.
 #[derive(Debug, Clone)]
 pub struct Keymap {
@@ -183,7 +192,7 @@ impl Keymap {
         let mut binds: Vec<(Cmd, KeySpec)> = Vec::new();
         for (cmd, name, text) in table {
             let spec = KeySpec::parse(text).map_err(|e| format!("keys.{name}: {e}"))?;
-            if let Some((other, _)) = binds.iter().zip(table.iter()).find(|((_, s), _)| *s == spec).map(|(_, t)| (t.1, ())) {
+            if let Some(other) = taken_by(&binds, &table, &spec) {
                 return Err(format!("keys.{name} y keys.{other} usan el mismo atajo ({})", spec.label()));
             }
             binds.push((cmd, spec));

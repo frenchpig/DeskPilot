@@ -42,7 +42,7 @@ use crossterm::event::{self as term, DisableBracketedPaste, DisableMouseCapture,
 use crossterm::execute;
 
 use app::App;
-use config::{Config, Theme};
+use config::{CliOverrides, Config, Theme};
 
 const IDLE_POLL: Duration = Duration::from_millis(250);
 const USAGE: &str = "agent-team-claude: front-end propio para Claude Code, con varios proyectos y sesiones\n\nUso: agent-team-claude [--model M] [--config RUTA] [--no-motion] [--no-restore]\n     agent-team-claude sync [--dry-run]   (copia reglas, skills, agentes y hooks de ~/.claude a Codex y Cursor)\n     agent-team-claude mcp                (servidor MCP agent-team por stdio)\nConfig: ~/.config/agent-team-claude/config.toml (ver config.example.toml)\nEstado: ~/.local/state/agent-team-claude (proyectos y sesiones guardadas)\nTeclas (configurables en [keys], sin chocar con Zellij): F2 nueva sesión · Ctrl+W cierra · F5/F6 pestañas · F10 sale";
@@ -153,13 +153,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if args.no_motion {
-        cfg.ui.motion = false;
-    }
-    if let Some(model) = args.model {
-        cfg.claude.model = model;
-    }
-    let theme = if std::env::var_os("NO_COLOR").is_some() { Theme::mono() } else { Theme::from_cfg(&cfg.theme) };
+    let overrides = CliOverrides { model: args.model.clone(), no_motion: args.no_motion };
+    overrides.apply(&mut cfg);
+    let theme = Theme::for_env(&cfg.theme);
     let keys = match cfg.keymap() {
         Ok(k) => k,
         Err(e) => {
@@ -168,6 +164,9 @@ fn main() -> ExitCode {
         }
     };
     let mut app = App::new(cfg, theme, keys, store::state_dir());
+    // El panel CONFIG guarda en el mismo archivo que se cargó y respeta los flags de esta ejecución.
+    app.set_config_path(args.config.clone().or_else(config::default_path));
+    app.overrides = overrides;
     app.start_sync();
     // Los adjuntos de sesiones anteriores ya se leyeron: se borran en segundo plano.
     std::thread::spawn(backend::clean_attachments);

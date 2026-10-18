@@ -100,8 +100,13 @@ fn load_history_async(path: PathBuf) -> Task<History> {
 }
 
 /// Argumentos de lanzamiento de una sesión según su agente (a Claude se le añaden sus plugins y el pedido de plan por fases).
+///
+/// El modo de arranque se ajusta al primero disponible si `permission_mode` no está en `mode_cycle`.
 fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> HostConfig {
-    let mut hc = HostConfig::from_agent(cfg.agent(kind), Some(cwd.to_string()), resume);
+    let mut agent = cfg.agent(kind);
+    // Solo se arranca en un modo disponible.
+    agent.permission_mode = crate::config::start_mode(&agent.permission_mode, &agent.mode_cycle);
+    let mut hc = HostConfig::from_agent(agent, Some(cwd.to_string()), resume);
     if kind == BackendKind::Claude {
         hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
         hc.system_prompt = if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() };
@@ -578,8 +583,15 @@ impl Session {
     }
 
     /// Aprueba la petición visible; si es un plan, pasa además al modo `approve_mode`.
-    pub fn allow_visible(&mut self, approve_mode: &str) {
-        let updates = if self.state.pending.as_ref().is_some_and(|r| r.is_plan()) { vec![set_mode_update(approve_mode)] } else { Vec::new() };
+    ///
+    /// @param approve_mode modo al aprobar un plan; `None` (ninguno disponible) deja el plan sin aprobar.
+    pub fn allow_visible(&mut self, approve_mode: Option<&str>) {
+        let is_plan = self.state.pending.as_ref().is_some_and(|r| r.is_plan());
+        let updates = match (is_plan, approve_mode) {
+            (false, _) => Vec::new(),
+            (true, Some(mode)) => vec![set_mode_update(mode)],
+            (true, None) => return,
+        };
         self.answer_permission(PermissionReply::Allow(updates));
     }
 

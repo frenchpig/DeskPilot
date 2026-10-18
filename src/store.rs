@@ -108,9 +108,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Escribe `contents` en `path` de forma atómica: `<path>.tmp` con permisos 0600 y `rename`.
+/// Escribe `contents` en `path` de forma atómica: `<path>.<pid>.tmp` con permisos 0600 y `rename`.
 ///
-/// Crea el directorio padre si falta.
+/// Crea el directorio padre si falta. El temporal lleva el pid para que dos instancias no se pisen.
 ///
 /// # Errores
 /// `StoreError::Io` si falla la creación del directorio, la escritura o el `rename`.
@@ -119,7 +119,7 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError
         fs::create_dir_all(parent)
             .map_err(|e| io_err(format!("crear {}", parent.display()), e))?;
     }
-    let tmp = with_suffix(path, ".tmp");
+    let tmp = with_suffix(path, &format!(".{}.tmp", std::process::id()));
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
