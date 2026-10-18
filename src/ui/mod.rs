@@ -29,7 +29,7 @@ use crate::config::{Config, Layout as ScreenLayout, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
 use crate::model::State;
-use crate::usage::AccountUsage;
+use crate::usage::Limits;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
 use panel::truncate_line;
@@ -125,8 +125,8 @@ pub struct Screen<'a> {
     /// Atajos `(tecla, acción)` en orden de importancia: se muestran los que caben.
     pub hints: &'a [(String, String)],
     pub home: Option<&'a str>,
-    /// Uso de la cuenta (límites de 5 h y semanal).
-    pub usage: &'a AccountUsage,
+    /// Límites de 5 h y semanal de la cuenta del agente de la pestaña; `None` si no los informa.
+    pub usage: Option<&'a Limits>,
 }
 
 fn fg(color: ratatui::style::Color) -> Style {
@@ -471,12 +471,12 @@ mod tests {
         let cfg = Config::default();
         let theme = *theme;
         let editor = Editor::new();
-        let mut usage = AccountUsage::default();
+        let mut usage = Limits::default();
         // Media hora de margen: el texto «↻ 3 d 0 h» no cambia aunque el test tarde unos segundos.
         let later = crate::store::now_secs() + 3 * 86_400 + 1_800;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: &usage };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage) };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -659,10 +659,10 @@ mod tests {
         let cfg = Config::default();
         let theme = Theme::mono();
         let editor = Editor::new();
-        let usage = AccountUsage::default();
+        let usage = Limits::default();
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
-        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: &usage };
+        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage) };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
@@ -732,10 +732,10 @@ mod tests {
         let cfg = Config::default();
         let theme = Theme::mono();
         let editor = Editor::new();
-        let usage = AccountUsage::default();
+        let usage = Limits::default();
         let state = State::default();
         let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0 }).collect();
-        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: &usage };
+        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage) };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));
