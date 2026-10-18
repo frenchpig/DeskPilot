@@ -326,7 +326,7 @@ mod tests {
         cfg.claude.mode_cycle = ["plan", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions"].map(String::from).to_vec();
         let f = fields(&cfg, &CliOverrides::default());
         let chat = get(&f, "ui", "chat_mode");
-        assert_eq!(step(&chat, true, &cfg), Some(Value::String("original".into())), "hacker → original");
+        assert_eq!(step(&chat, true, &cfg), Some(Value::String("zen".into())), "auto → zen");
         let mut perm = get(&f, "claude", "permission_mode");
         perm.value = Value::String("plan".into());
         assert_eq!(step(&perm, false, &cfg), None, "de plan con ← no da la vuelta a bypassPermissions");

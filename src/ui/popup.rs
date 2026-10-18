@@ -4,12 +4,13 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 use super::panel::truncate_line;
 use crate::complete::{Kind, Popup};
 use crate::config::Theme;
+use crate::theme::Weight;
 
 const MAX_WIDTH: u16 = 90;
 const MIN_LABEL: usize = 18;
@@ -46,10 +47,10 @@ pub fn draw(f: &mut Frame, input: Rect, popup: &Popup, t: &Theme) {
         .collect();
     lines.push(Line::from(Span::styled("↑↓ elegir · Tab/Enter completar · Esc cerrar", fg(t.dim))));
     let title = match popup.kind {
-        Kind::Command => "┤ COMANDOS ├",
-        Kind::File => "┤ ARCHIVOS · @mención ├",
+        Kind::Command => "COMANDOS",
+        Kind::File => "ARCHIVOS · @mención",
     };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(fg(t.info)).title(Span::styled(title, fg(t.info)));
+    let block = t.block(Weight::Pane, title, t.info, false);
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }

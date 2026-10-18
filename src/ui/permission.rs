@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
 use super::{SessionUi, diffview};
 use crate::config::{APPROVE_MODES, Theme, mode_offered};
+use crate::theme::Weight;
 use crate::diff::{DiffLine, counts, hunks, line_diff};
 use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{PermissionRequest, State};
@@ -32,8 +33,8 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
     Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
 }
 
-fn frame_block(title: String, color: ratatui::style::Color) -> Block<'static> {
-    Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(color)).title(Span::styled(format!("┤ {title} ├"), fg(color)))
+fn frame_block(t: &Theme, title: &str, color: ratatui::style::Color) -> Block<'static> {
+    t.block(Weight::Modal, title, color, false)
 }
 
 fn field<'a>(input: &'a serde_json::Value, key: &str) -> &'a str {
@@ -135,7 +136,7 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
     lines.push(Line::from(deny));
     let rect = centered(area, width, lines.len() as u16 + 2);
     f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(lines).block(frame_block("PERMISO".into(), t.warn)), rect);
+    f.render_widget(Paragraph::new(lines).block(frame_block(t, "PERMISO", t.warn)), rect);
 }
 
 /// Diálogo de aprobación de plan; solo ofrece las teclas de los modos disponibles (`modes`).
@@ -166,7 +167,7 @@ fn draw_plan(f: &mut Frame, area: Rect, state: &State, modes: &[String], ui: &mu
     lines.push(Line::from(deny));
     let more = if max_scroll > 0 { format!(" · {}/{}", ui.perm_scroll, max_scroll) } else { String::new() };
     f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(lines).block(frame_block(format!("PLAN PROPUESTO{}{more}", queue_label(state)), t.info)), rect);
+    f.render_widget(Paragraph::new(lines).block(frame_block(t, &format!("PLAN PROPUESTO{}{more}", queue_label(state)), t.info)), rect);
 }
 
 fn draw_reason(f: &mut Frame, area: Rect, req: &PermissionRequest, t: &Theme) {
@@ -174,7 +175,7 @@ fn draw_reason(f: &mut Frame, area: Rect, req: &PermissionRequest, t: &Theme) {
     let rect = Rect { x: area.x + 2, y: area.y + 2, width: PERMISSION_WIDTH.min(area.width.saturating_sub(4)), height: 3.min(area.height) };
     let line = Line::from(vec![Span::styled(format!("{what} · {}: ", req.tool), fg(t.warn).add_modifier(Modifier::BOLD)), Span::styled("escríbelo abajo · Enter envía · Esc vuelve", fg(t.dim))]);
     f.render_widget(Clear, rect);
-    f.render_widget(Paragraph::new(line).block(frame_block("RESPUESTA".into(), t.warn)), rect);
+    f.render_widget(Paragraph::new(line).block(frame_block(t, "RESPUESTA", t.warn)), rect);
 }
 
 /// Dibuja el diálogo de la petición visible, si la hay.

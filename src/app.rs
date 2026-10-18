@@ -157,7 +157,7 @@ impl App {
             }),
             None => AccountUsage::default(),
         };
-        let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
+        let mode = ui::ChatMode::parse(cfg.chat_mode_name());
         if notice.is_none() && !cfg.warnings.is_empty() {
             notice = Some(cfg.warnings.join(" · "));
         }
@@ -382,14 +382,38 @@ impl App {
         self.overrides.apply(&mut cfg);
         self.theme = Theme::for_env(&cfg.theme);
         self.keys = keys;
-        if cfg.ui.chat_mode != self.cfg.ui.chat_mode {
-            let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
+        // Se compara el modo ya resuelto: con `auto`, cambiar de tema también cambia el chat.
+        if cfg.chat_mode_name() != self.cfg.chat_mode_name() {
+            let mode = ui::ChatMode::parse(cfg.chat_mode_name());
             for s in &mut self.sessions {
                 s.ui.chat_mode = mode;
             }
             self.empty_ui.chat_mode = mode;
         }
         self.cfg = cfg;
+    }
+
+    /// Pasa al siguiente tema, lo aplica en toda la app y lo guarda en `config.toml` si hay archivo.
+    fn cycle_theme(&mut self) {
+        let next = crate::theme::next_name(&self.cfg.theme.preset);
+        let saved = self.config_path.clone().map(|path| (settings::save(&path, "theme", "preset", Some(toml::Value::String(next.into()))), path));
+        match saved {
+            Some((Ok(saved), path)) => {
+                self.reload_config(saved.cfg, saved.keys);
+                self.config_stamp = config_stamp(&path);
+            }
+            Some((Err(e), _)) => {
+                self.notice = Some(format!("no se pudo guardar el tema: {e}"));
+                return;
+            }
+            None => {
+                let mut cfg = self.cfg.clone();
+                cfg.theme.preset = next.into();
+                self.reload_config(cfg, self.keys.clone());
+            }
+        }
+        let note = if std::env::var_os("NO_COLOR").is_some() { " (NO_COLOR activo: solo cambian marcos y textos)" } else { "" };
+        self.notice = Some(format!("tema: {next}{note}"));
     }
 
     /// Vigila `config.toml`: si cambió fuera del panel (a mano u otro editor), lo recarga en caliente y avisa.
@@ -673,6 +697,7 @@ impl App {
             Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
             Some(Cmd::CloseTab) => self.request_close(),
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
+            Some(Cmd::Theme) => self.cycle_theme(),
             Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
@@ -1054,7 +1079,7 @@ impl App {
         if self.sessions.len() > 1 {
             hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
         }
-        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Plans, "planes"), pair(Cmd::Docs, "docs"),pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
+        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Theme, "tema"), pair(Cmd::Plans, "planes"), pair(Cmd::Docs, "docs"),pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
         hints
     }
 
@@ -1251,6 +1276,24 @@ mod tests {
     }
 
     #[test]
+    fn alt_t_cicla_el_tema_lo_guarda_y_el_chat_sigue_al_tema() {
+        let dir = temp("theme-cycle");
+        let mut app = app_with_cat(None);
+        app.config_path = Some(dir.join("config.toml"));
+        assert_eq!(app.empty_ui.chat_mode, ui::ChatMode::Marcos, "v1.0 enmarca el chat");
+        app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT));
+        assert_eq!(app.cfg.theme.preset, "nordico");
+        assert_eq!(app.theme.look.name, "nordico", "el tema se aplica al momento");
+        assert_eq!(app.empty_ui.chat_mode, ui::ChatMode::Original, "con chat_mode = auto el chat toma el del tema");
+        assert!(std::fs::read_to_string(dir.join("config.toml")).expect("guardado").contains("preset = \"nordico\""));
+        assert!(app.notice.as_deref().is_some_and(|n| n.contains("tema: nordico")), "{:?}", app.notice);
+        for _ in 1..crate::theme::PRESETS.len() {
+            app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT));
+        }
+        assert_eq!(app.cfg.theme.preset, "v1.0", "da la vuelta");
+    }
+
+    #[test]
     fn config_cambia_opciones_las_guarda_y_las_aplica_al_momento() {
         let dir = temp("config-panel");
         let mut app = app_with_cat(None);
@@ -1259,8 +1302,9 @@ mod tests {
         assert!(matches!(app.modal, Some(Modal::Settings(_))), "Alt+S abre CONFIG");
         type_text(&mut app, "ui chat_mode");
         app.on_key(key(KeyCode::Right));
-        assert_eq!(app.cfg.ui.chat_mode, "original", "hacker → original, aplicado en caliente");
-        assert!(std::fs::read_to_string(dir.join("config.toml")).expect("guardado").contains("chat_mode = \"original\""));
+        assert_eq!(app.cfg.ui.chat_mode, "zen", "auto → zen, aplicado en caliente");
+        assert_eq!(app.empty_ui.chat_mode, ui::ChatMode::Zen);
+        assert!(std::fs::read_to_string(dir.join("config.toml")).expect("guardado").contains("chat_mode = \"zen\""));
         app.on_key(key(KeyCode::Esc));
         type_text(&mut app, "codex model");
         app.on_key(key(KeyCode::Down));

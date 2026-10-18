@@ -40,6 +40,9 @@ pub struct ClaudeCfg {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ThemeCfg {
+    /// Tema de toda la app: v1.0, nordico, ambar, papel, synthwave o contraste.
+    pub preset: String,
+    /// Colores básicos; vacío = el del tema.
     pub accent: String,
     pub dim: String,
     pub warn: String,
@@ -79,7 +82,7 @@ pub struct UiCfg {
     pub context_warn_pct: f64,
     /// Porcentaje de contexto desde el que la barra pasa a rojo.
     pub context_hot_pct: f64,
-    /// Modo inicial del chat: zen, hacker u original.
+    /// Modo inicial del chat: auto (el del tema), zen, marcos u original.
     pub chat_mode: String,
     /// Cabecera compacta (sin robot): `auto` con poca altura, `on` siempre, `off` nunca.
     pub compact: String,
@@ -96,6 +99,8 @@ pub struct KeysCfg {
     pub next_tab: String,
     pub prev_tab: String,
     pub chat_mode: String,
+    /// Pasa al siguiente tema y lo guarda.
+    pub theme: String,
     pub quit: String,
     pub interrupt: String,
     pub perm_allow: String,
@@ -139,6 +144,7 @@ impl Default for KeysCfg {
             next_tab: s("f6"),
             prev_tab: s("f5"),
             chat_mode: s("f3"),
+            theme: s("alt+t"),
             quit: s("f10"),
             interrupt: s("ctrl+c"),
             perm_allow: s("alt+y"),
@@ -368,12 +374,13 @@ impl ClaudeCfg {
 impl Default for ThemeCfg {
     fn default() -> Self {
         ThemeCfg {
-            accent: "#00ff9c".into(),
-            dim: "#1f8f63".into(),
-            warn: "#ffb000".into(),
-            error: "#ff3860".into(),
-            info: "#00d4ff".into(),
-            magenta: "#ff4fd8".into(),
+            preset: crate::theme::DEFAULT.into(),
+            accent: String::new(),
+            dim: String::new(),
+            warn: String::new(),
+            error: String::new(),
+            info: String::new(),
+            magenta: String::new(),
             border: String::new(),
             focus: String::new(),
             muted: String::new(),
@@ -392,7 +399,7 @@ impl Default for LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "hacker".into(), compact: "auto".into(), notify: "bell".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into() }
     }
 }
 
@@ -413,6 +420,11 @@ pub struct Theme {
     pub code_bg: Color,
     pub add_bg: Color,
     pub del_bg: Color,
+    /// Fondo y texto de toda la app; `Reset` respeta los de la terminal.
+    pub bg: Color,
+    pub fg: Color,
+    /// Marcos, títulos, voz y estilo del chat del tema.
+    pub look: &'static crate::theme::Look,
 }
 
 /// Mezcla dos colores RGB: `amount` 0 = `a`, 1 = `b`. Si alguno no es RGB devuelve `a`.
@@ -445,36 +457,60 @@ fn hex(value: &str, fallback: Color) -> Color {
 }
 
 impl Theme {
-    /// Tema sin colores, para `NO_COLOR`.
+    /// Tema sin colores con los marcos del tema por defecto.
+    #[cfg(test)]
     pub fn mono() -> Theme {
+        Theme::mono_with(&crate::theme::default_preset().look)
+    }
+
+    /// Tema sin colores (`NO_COLOR`) que conserva marcos, títulos y voz de `look`.
+    fn mono_with(look: &'static crate::theme::Look) -> Theme {
         let r = Color::Reset;
-        Theme { accent: r, dim: r, warn: r, error: r, info: r, magenta: r, border: r, focus: r, muted: r, code_bg: r, add_bg: r, del_bg: r }
+        Theme { accent: r, dim: r, warn: r, error: r, info: r, magenta: r, border: r, focus: r, muted: r, code_bg: r, add_bg: r, del_bg: r, bg: r, fg: r, look }
     }
 
     /// Tema según el entorno: sin colores si existe `NO_COLOR`, si no los del TOML.
     pub fn for_env(cfg: &ThemeCfg) -> Theme {
-        if std::env::var_os("NO_COLOR").is_some() { Theme::mono() } else { Theme::from_cfg(cfg) }
+        if std::env::var_os("NO_COLOR").is_some() { Theme::mono_with(&cfg.resolved().look) } else { Theme::from_cfg(cfg) }
     }
 
-    /// Resuelve los colores del TOML; los roles vacíos se derivan de los básicos.
+    /// Resuelve el tema: parte del preset, aplica los colores escritos en el TOML y deriva los roles vacíos.
+    ///
+    /// Los fondos derivados se mezclan hacia el fondo del tema (negro si respeta la terminal), así un tema claro da fondos claros.
     pub fn from_cfg(cfg: &ThemeCfg) -> Theme {
-        let accent = hex(&cfg.accent, Color::Green);
-        let dim = hex(&cfg.dim, Color::DarkGray);
-        let error = hex(&cfg.error, Color::Red);
+        let p = cfg.resolved();
+        let base = |i: usize, value: &str| role(value, hex(p.colors[i], Color::Reset));
+        let accent = base(0, &cfg.accent);
+        let dim = base(1, &cfg.dim);
+        let error = base(3, &cfg.error);
+        let bg = p.bg.map_or(Color::Reset, |c| hex(c, Color::Reset));
+        let fg = p.fg.map_or(Color::Reset, |c| hex(c, Color::Reset));
+        let ground = if bg == Color::Reset { BLACK } else { bg };
+        let ink = if fg == Color::Reset { WHITE } else { fg };
         Theme {
             accent,
             dim,
-            warn: hex(&cfg.warn, Color::Yellow),
+            warn: base(2, &cfg.warn),
             error,
-            info: hex(&cfg.info, Color::Cyan),
-            magenta: hex(&cfg.magenta, Color::Magenta),
+            info: base(4, &cfg.info),
+            magenta: base(5, &cfg.magenta),
             border: role(&cfg.border, dim),
             focus: role(&cfg.focus, accent),
-            muted: role(&cfg.muted, mix(dim, WHITE, 0.35)),
-            code_bg: role(&cfg.code_bg, mix(accent, BLACK, 0.93)),
-            add_bg: role(&cfg.add_bg, mix(accent, BLACK, 0.82)),
-            del_bg: role(&cfg.del_bg, mix(error, BLACK, 0.8)),
+            muted: role(&cfg.muted, mix(dim, ink, 0.35)),
+            code_bg: role(&cfg.code_bg, mix(accent, ground, 0.93)),
+            add_bg: role(&cfg.add_bg, mix(accent, ground, 0.82)),
+            del_bg: role(&cfg.del_bg, mix(error, ground, 0.8)),
+            bg,
+            fg,
+            look: &p.look,
         }
+    }
+}
+
+impl ThemeCfg {
+    /// Preset elegido; uno desconocido cae al tema por defecto.
+    pub fn resolved(&self) -> &'static crate::theme::Preset {
+        crate::theme::find(&self.preset).unwrap_or_else(crate::theme::default_preset)
     }
 }
 
@@ -529,7 +565,18 @@ impl Config {
         cfg.layout.side_width_pct = cfg.layout.side_width_pct.clamp(10, 70);
         cfg.ui.busy_tick_ms = cfg.ui.busy_tick_ms.clamp(50, 1000);
         cfg.warnings = cfg.mode_warnings();
+        if crate::theme::find(&cfg.theme.preset).is_none() {
+            cfg.warnings.push(format!("theme.preset = {} no existe: se usa {}; disponibles: {}", cfg.theme.preset, crate::theme::DEFAULT, crate::theme::names().join(", ")));
+        }
         Ok(cfg)
+    }
+
+    /// Modo del chat ya resuelto: `auto` (o el antiguo `hacker`) toma el del tema.
+    pub fn chat_mode_name(&self) -> &str {
+        match self.ui.chat_mode.trim() {
+            "" | "auto" | "hacker" => self.theme.resolved().look.chat,
+            name => name,
+        }
     }
 
     /// Avisos de modos de arranque o de aprobación que no están entre los disponibles.
@@ -604,6 +651,7 @@ mod tests {
         assert_eq!(example.claude.max_sessions, default.claude.max_sessions);
         assert_eq!(example.ui.chat_mode, default.ui.chat_mode);
         assert_eq!(example.theme.accent, default.theme.accent);
+        assert_eq!(example.theme.preset, default.theme.preset);
         assert_eq!(example.keys.new_session, default.keys.new_session);
         assert!(example.keymap().is_ok(), "los atajos del ejemplo son válidos y no se repiten");
     }
@@ -614,6 +662,77 @@ mod tests {
         assert_eq!(cfg.layout.side_width_pct, 70);
         assert_eq!(cfg.layout.modules, vec!["log"]);
         assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn el_tema_por_defecto_es_v1_0_con_la_paleta_de_siempre() {
+        let t = Theme::from_cfg(&ThemeCfg::default());
+        assert_eq!(t.look.name, "v1.0");
+        assert_eq!((t.accent, t.dim, t.error), (Color::Rgb(0x00, 0xff, 0x9c), Color::Rgb(0x1f, 0x8f, 0x63), Color::Rgb(0xff, 0x38, 0x60)));
+        assert_eq!((t.bg, t.fg), (Color::Reset, Color::Reset), "v1.0 respeta el fondo de la terminal");
+        assert_eq!(t.code_bg, mix(t.accent, BLACK, 0.93), "los derivados no cambian respecto a antes");
+    }
+
+    #[test]
+    fn el_preset_pone_la_base_y_el_toml_lo_anula_campo_a_campo() {
+        let cfg = Config::parse("[theme]\npreset = \"papel\"\naccent = \"#112233\"\n").expect("parse");
+        let t = Theme::from_cfg(&cfg.theme);
+        assert_eq!(t.look.name, "papel");
+        assert_eq!(t.accent, Color::Rgb(0x11, 0x22, 0x33), "el color escrito gana");
+        assert_eq!(t.error, Color::Rgb(0xb3, 0x12, 0x2e), "el resto sale del tema");
+        assert_eq!(t.bg, Color::Rgb(0xfa, 0xf6, 0xee));
+        assert_eq!(t.focus, t.accent, "los derivados usan el color ya anulado");
+        let Color::Rgb(r, g, b) = t.code_bg else { panic!("rgb") };
+        assert!(u16::from(r) + u16::from(g) + u16::from(b) > 600, "en un tema claro los fondos derivados son claros: {:?}", t.code_bg);
+    }
+
+    #[test]
+    fn un_tema_desconocido_avisa_y_usa_v1_0() {
+        let cfg = Config::parse("[theme]\npreset = \"hacker\"\n").expect("parse");
+        assert!(cfg.warnings.iter().any(|w| w.contains("theme.preset = hacker") && w.contains("nordico")), "{:?}", cfg.warnings);
+        assert_eq!(Theme::from_cfg(&cfg.theme).look.name, "v1.0");
+        assert!(Config::parse("[theme]\npreset = \"Ambar\"\n").expect("parse").warnings.is_empty(), "sin distinguir mayúsculas");
+    }
+
+    #[test]
+    fn el_modo_auto_y_el_antiguo_hacker_toman_el_chat_del_tema() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.chat_mode_name(), "marcos");
+        cfg.ui.chat_mode = "hacker".into();
+        assert_eq!(cfg.chat_mode_name(), "marcos");
+        cfg.theme.preset = "nordico".into();
+        assert_eq!(cfg.chat_mode_name(), "original", "el antiguo hacker sigue al tema");
+        cfg.ui.chat_mode = "zen".into();
+        assert_eq!(cfg.chat_mode_name(), "zen", "un modo explícito manda");
+    }
+
+    /// Contraste WCAG entre dos colores RGB.
+    fn contrast(a: Color, b: Color) -> f64 {
+        let lum = |c: Color| {
+            let Color::Rgb(r, g, b) = c else { panic!("rgb") };
+            let ch = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn los_temas_con_fondo_propio_se_leen() {
+        for p in &crate::theme::PRESETS {
+            let t = Theme::from_cfg(&ThemeCfg { preset: p.look.name.into(), ..ThemeCfg::default() });
+            let bg = if t.bg == Color::Reset { Color::Rgb(0x0c, 0x0c, 0x0c) } else { t.bg };
+            if t.fg != Color::Reset {
+                assert!(contrast(t.fg, bg) >= 7.0, "{}: texto {:.1}", p.look.name, contrast(t.fg, bg));
+            }
+            for (role, c) in [("accent", t.accent), ("muted", t.muted), ("warn", t.warn), ("error", t.error), ("info", t.info)] {
+                assert!(contrast(c, bg) >= 4.5, "{} · {role}: {:.2}", p.look.name, contrast(c, bg));
+            }
+            assert!(contrast(t.border, bg) >= 3.0, "{} · border: {:.2}", p.look.name, contrast(t.border, bg));
+        }
     }
 
     #[test]

@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::config::Theme;
+use crate::theme::Weight;
 use crate::markdown::wrap_spans;
 
 const MAX_WIDTH: u16 = 90;
@@ -129,7 +130,7 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     let shown_rows = view.rows.len().min(MAX_ROWS).min(room);
     let height = (shown_rows + fixed + 2).min(area.height as usize) as u16;
     let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height.saturating_sub(height)) / 2, width, height };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.accent)).title(Span::styled(format!("┤ {} ├", view.title), fg(t.accent).add_modifier(Modifier::BOLD)));
+    let block = t.block(Weight::Modal, &view.title, t.accent, true);
     let inner = block.inner(rect);
     f.render_widget(Clear, rect);
     f.render_widget(block, rect);

@@ -12,6 +12,8 @@ pub enum Cmd {
     NextTab,
     PrevTab,
     ChatMode,
+    /// Pasa al siguiente tema de toda la app.
+    Theme,
     Quit,
     Interrupt,
     PermAllow,
@@ -169,6 +171,7 @@ impl Keymap {
             (Cmd::NextTab, "next_tab", &cfg.next_tab),
             (Cmd::PrevTab, "prev_tab", &cfg.prev_tab),
             (Cmd::ChatMode, "chat_mode", &cfg.chat_mode),
+            (Cmd::Theme, "theme", &cfg.theme),
             (Cmd::Quit, "quit", &cfg.quit),
             (Cmd::Interrupt, "interrupt", &cfg.interrupt),
             (Cmd::PermAllow, "perm_allow", &cfg.perm_allow),

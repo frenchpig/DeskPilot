@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 
 use crate::ask::{AskForm, Row};
 use crate::config::Theme;
+use crate::theme::Weight;
 use crate::markdown::wrap_spans;
 
 const MAX_WIDTH: u16 = 100;
@@ -73,7 +74,7 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
 
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + area.height.saturating_sub(height) / 2, width, height };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.warn)).title(Span::styled("┤ !! INPUT REQUERIDO ├", fg(t.warn).add_modifier(Modifier::BOLD)));
+    let block = t.block(Weight::Modal, "!! INPUT REQUERIDO", t.warn, true);
     let inner = block.inner(rect);
     let offset = scroll_for_cursor(&hit_lines, form.cursor, inner.height as usize, lines.len());
     f.render_widget(Clear, rect);

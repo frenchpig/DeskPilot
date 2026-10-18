@@ -20,7 +20,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
+use ratatui::widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState};
 use unicode_width::UnicodeWidthStr;
 
 use crate::attach::Attachment;
@@ -32,10 +32,10 @@ use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
 use panel::truncate_line;
+use crate::theme::Weight;
 pub use chat::ChatMode;
 pub use panel::Action;
 
-const PROMPT: &str = "root@orquestador:~$ ";
 const INPUT_MAX_ROWS: usize = 6;
 const MIN_SIDE_COLS: u16 = 34;
 
@@ -212,7 +212,7 @@ const TAB_MORE_COLS: usize = 4;
 fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
     let t = s.theme;
     if s.tabs.is_empty() {
-        f.render_widget(Paragraph::new(Span::styled("AGENT://TEAM · sin sesiones · F2 abre una", fg(t.muted))), area);
+        f.render_widget(Paragraph::new(Span::styled(format!("{} · sin sesiones · F2 abre una", t.look.brand), fg(t.muted))), area);
         return Vec::new();
     }
     let all: Vec<Vec<Span<'static>>> = s.tabs.iter().enumerate().map(|(i, tab)| tab_spans(tab, i == s.active_tab, s)).collect();
@@ -264,11 +264,7 @@ fn hints_line(hints: &[(String, String)], width: usize, t: &Theme) -> Line<'stat
 
 fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
     let t = s.theme;
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(fg(t.border))
-        .title(Span::styled(format!("┤ CHAT · {} ├", ui.chat_mode.label()), fg(t.accent).add_modifier(Modifier::BOLD)));
+    let block = t.block_styled(Weight::Pane, &format!("CHAT · {}", ui.chat_mode.label()), t.border, fg(t.accent).add_modifier(Modifier::BOLD));
     let inner = block.inner(area);
     let view = chat::view(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
     let total = view.len();
@@ -312,8 +308,7 @@ fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &Md
     let t = s.theme;
     let ctx = Ctx { state: s.state, flows: s.flows, cfg: s.cfg, theme: t, md, width: area.width.saturating_sub(1), said_open: ui.said_open, now: Instant::now(), home: s.home, usage: s.usage };
     let specs = boxes::side_boxes(&ctx, area.height as usize);
-    let title_style = fg(t.accent).add_modifier(Modifier::BOLD);
-    let stack = panel::build(&specs, area.width.saturating_sub(1), title_style);
+    let stack = panel::build(&specs, area.width.saturating_sub(1), t);
     let max_scroll = stack.height().saturating_sub(area.height as usize);
     ui.panel_scroll = ui.panel_scroll.min(max_scroll);
     ui.hits = panel::blit(&stack, f.buffer_mut(), Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height), ui.panel_scroll);
@@ -327,10 +322,11 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     let t = s.theme;
     // La entrada siempre recibe el teclado: su borde lleva el color de foco (ámbar mientras el agente trabaja).
     let color = if s.state.busy { t.warn } else { t.focus };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(fg(color)).title(Span::styled("┤ ENTRADA ├", fg(color).add_modifier(Modifier::BOLD)));
+    let block = t.block(Weight::Pane, "ENTRADA", color, true);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let prompt_w = PROMPT.width();
+    let prompt = t.look.prompt;
+    let prompt_w = prompt.width();
     let chip_rows = u16::from(!s.attachments.is_empty());
     let layout = s.editor.layout((inner.width as usize).saturating_sub(prompt_w), inner.height.saturating_sub(chip_rows) as usize);
     let mut lines: Vec<Line> = Vec::new();
@@ -339,7 +335,7 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
         lines.push(truncate_line(Line::from(vec![Span::styled(format!("{chips} "), fg(t.magenta)), Span::styled("Retroceso con la entrada vacía quita la última", fg(t.dim))]), inner.width as usize));
     }
     lines.extend(
-        layout.rows.iter().enumerate().map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { PROMPT.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())])),
+        layout.rows.iter().enumerate().map(|(i, row)| Line::from(vec![Span::styled(if i == 0 { prompt.to_string() } else { " ".repeat(prompt_w) }, fg(color)), Span::raw(row.clone())])),
     );
     f.render_widget(Paragraph::new(lines), inner);
     let cx = inner.x + (prompt_w + layout.cursor_col) as u16;
@@ -353,7 +349,8 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
 pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     let md = md_theme(s.theme);
     let area = f.area();
-    let input_rows = s.editor.layout((area.width as usize).saturating_sub(PROMPT.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
+    f.buffer_mut().set_style(area, s.theme.base());
+    let input_rows = s.editor.layout((area.width as usize).saturating_sub(s.theme.look.prompt.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(4), Constraint::Length(input_rows + 2), Constraint::Length(1)])
@@ -409,22 +406,48 @@ mod tests {
     }
 
     fn render(state: &State, flows: &[WorkflowRun], w: u16, h: u16) -> String {
+        render_with(state, flows, w, h, &Theme::mono()).0
+    }
+
+    /// Dibuja la pantalla con un tema y devuelve el texto y el búfer.
+    fn render_with(state: &State, flows: &[WorkflowRun], w: u16, h: u16, theme: &Theme) -> (String, ratatui::buffer::Buffer) {
         let cfg = Config::default();
-        let theme = Theme::mono();
+        let theme = *theme;
         let editor = Editor::new();
         let mut usage = AccountUsage::default();
         let later = crate::store::now_secs() + 3 * 86_400;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
         let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: &usage };
-        let mut ui = SessionUi::new(ChatMode::Hacker);
+        let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut ui);
         })
         .expect("draw");
-        t.backend().buffer().content().iter().map(|c| c.symbol()).collect()
+        let buf = t.backend().buffer().clone();
+        (buf.content().iter().map(|c| c.symbol()).collect(), buf)
+    }
+
+    #[test]
+    fn cada_tema_cambia_marcos_textos_y_fondo_de_toda_la_pantalla() {
+        for p in &crate::theme::PRESETS {
+            let cfg = crate::config::ThemeCfg { preset: p.look.name.into(), ..crate::config::ThemeCfg::default() };
+            let theme = Theme::from_cfg(&cfg);
+            let (s, buf) = render_with(&busy_state(), &[], 170, 60, &theme);
+            let l = &p.look;
+            assert!(s.contains(&l.title(&format!("CHAT · {}", ChatMode::Marcos.label()))), "{}: título del chat", l.name);
+            assert!(s.contains(&l.title("ENTRADA")) && s.contains(l.prompt.trim_end()), "{}: entrada", l.name);
+            assert!(s.contains(l.brand), "{}: rótulo de la cabecera", l.name);
+            assert!(s.contains(l.assistant), "{}: etiqueta del asistente", l.name);
+            let set = l.pane.to_border_set();
+            assert!(s.contains(set.top_left), "{}: borde {:?}", l.name, l.pane);
+            if theme.bg != ratatui::style::Color::Reset {
+                let painted = buf.content().iter().filter(|c| c.bg == theme.bg).count();
+                assert!(painted * 10 >= buf.content().len() * 9, "{}: el fondo cubre la pantalla ({painted}/{})", l.name, buf.content().len());
+            }
+        }
     }
 
     /// Todas las cajas del panel, en un terminal alto para que quepan sin scroll.
@@ -474,7 +497,7 @@ mod tests {
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
         let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: &usage };
-        let mut ui = SessionUi::new(ChatMode::Hacker);
+        let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
         t.draw(|f| {
@@ -508,7 +531,7 @@ mod tests {
     #[test]
     fn el_chat_y_las_pestanas_se_ven() {
         let s = render(&busy_state(), &[], 140, 40);
-        assert!(s.contains("proyecto · sesión 1") && s.contains("CHAT · hacker") && s.contains("voy a trabajar") && s.contains("ENTRADA"));
+        assert!(s.contains("proyecto · sesión 1") && s.contains("┤ CHAT · marcos ├") && s.contains("voy a trabajar") && s.contains("ENTRADA"));
         assert!(!s.contains("```plan"), "el bloque plan no se ve en el chat");
     }
 
@@ -549,7 +572,7 @@ mod tests {
         let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: &usage };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
-            draw(f, &screen, &mut SessionUi::new(ChatMode::Hacker));
+            draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));
         })
         .expect("draw");
         let top: String = t.backend().buffer().content().iter().take(100).map(|c| c.symbol()).collect();

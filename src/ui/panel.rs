@@ -7,6 +7,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use unicode_width::UnicodeWidthStr;
 
+use crate::config::Theme;
+use crate::theme::Weight;
+
 /// Acción que dispara un botón o una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -35,20 +38,21 @@ pub struct ButtonHit {
 pub struct BoxSpec {
     pub title: String,
     pub color: Color,
-    pub border: BorderType,
+    /// Peso del marco; el tema decide el borde.
+    pub weight: Weight,
     pub lines: Vec<Line<'static>>,
     pub buttons: Vec<ButtonHit>,
 }
 
 impl BoxSpec {
-    /// Caja de borde simple.
+    /// Caja normal del panel.
     pub fn new(title: &str, color: Color, lines: Vec<Line<'static>>) -> BoxSpec {
-        BoxSpec { title: title.to_string(), color, border: BorderType::Plain, lines, buttons: Vec::new() }
+        BoxSpec { title: title.to_string(), color, weight: Weight::Panel, lines, buttons: Vec::new() }
     }
 
-    /// Caja de borde doble (cabecera).
-    pub fn double(title: &str, color: Color, lines: Vec<Line<'static>>) -> BoxSpec {
-        BoxSpec { border: BorderType::Double, ..BoxSpec::new(title, color, lines) }
+    /// Caja destacada (cabecera).
+    pub fn header(title: &str, color: Color, lines: Vec<Line<'static>>) -> BoxSpec {
+        BoxSpec { weight: Weight::Header, ..BoxSpec::new(title, color, lines) }
     }
 
     /// Alto total con bordes.
@@ -147,30 +151,32 @@ pub fn button_rows(first_line: usize, buttons: &[(String, Style, Action)], width
     (lines, hits)
 }
 
-/// Caja con marco redondeado dibujada con caracteres, para anidar dentro de otra caja.
+/// Caja dibujada con caracteres, para anidar dentro de otra caja.
 ///
 /// @param title texto del título (ya con icono).
 /// @param color color del marco.
 /// @param body líneas del cuerpo, cada una de como mucho `width - 4` celdas.
 /// @param width ancho total de la caja anidada.
-pub fn mini_box(title: &str, color: Color, body: Vec<Line<'static>>, width: usize) -> Vec<Line<'static>> {
+/// @param kind tipo de borde (el del tema).
+pub fn mini_box(title: &str, color: Color, body: Vec<Line<'static>>, width: usize, kind: BorderType) -> Vec<Line<'static>> {
     let width = width.max(8);
+    let set = kind.to_border_set();
     let border = Style::default().fg(color);
     let inner = width - 4;
-    let head = format!("╭─ {title} ");
+    let head = format!("{}{} {title} ", set.top_left, set.horizontal_top);
     let head_w = head.width();
     let fill = width.saturating_sub(head_w + 1);
-    let mut out = vec![Line::from(Span::styled(format!("{head}{}╮", "─".repeat(fill)), border))];
+    let mut out = vec![Line::from(Span::styled(format!("{head}{}{}", set.horizontal_top.repeat(fill), set.top_right), border))];
     for line in body {
         let line = truncate_line(line, inner);
         let pad = inner.saturating_sub(line_width(&line));
-        let mut spans = vec![Span::styled("│ ", border)];
+        let mut spans = vec![Span::styled(format!("{} ", set.vertical_left), border)];
         spans.extend(line.spans);
         spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(Span::styled(" │", border));
+        spans.push(Span::styled(format!(" {}", set.vertical_right), border));
         out.push(Line::from(spans));
     }
-    out.push(Line::from(Span::styled(format!("╰{}╯", "─".repeat(width - 2)), border)));
+    out.push(Line::from(Span::styled(format!("{}{}{}", set.bottom_left, set.horizontal_bottom.repeat(width - 2), set.bottom_right), border)));
     out
 }
 
@@ -191,20 +197,22 @@ impl Stack {
 ///
 /// @param boxes cajas en orden de arriba abajo.
 /// @param width ancho del panel.
-/// @param title_style estilo del título de cada caja.
-pub fn build(boxes: &[BoxSpec], width: u16, title_style: Style) -> Stack {
+/// @param t tema: marcos, títulos y fondo.
+pub fn build(boxes: &[BoxSpec], width: u16, t: &Theme) -> Stack {
     let total: u16 = boxes.iter().map(|b| b.height() + 1).sum::<u16>().saturating_sub(1).max(1);
     let area = Rect::new(0, 0, width, total);
     let mut buf = Buffer::empty(area);
+    buf.set_style(area, t.base());
+    let title_style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
     let mut y = 0;
     let mut hits = Vec::new();
     for spec in boxes {
         let rect = Rect::new(0, y, width, spec.height());
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_type(spec.border)
+            .border_type(t.look.border(spec.weight))
             .border_style(Style::default().fg(spec.color))
-            .title(Span::styled(format!("┤ {} ├", spec.title), title_style));
+            .title(Span::styled(t.look.title(&spec.title), title_style));
         let inner = block.inner(rect);
         block.render(rect, &mut buf);
         let inner = Rect::new(inner.x + 1, inner.y, inner.width.saturating_sub(2), inner.height);
@@ -254,8 +262,8 @@ mod tests {
 
     #[test]
     fn apila_cajas_y_calcula_altura() {
-        let boxes = vec![BoxSpec::new("A", Color::Green, vec![Line::from("uno")]), BoxSpec::double("B", Color::Red, vec![Line::from("dos"), Line::from("tres")])];
-        let stack = build(&boxes, 30, Style::default());
+        let boxes = vec![BoxSpec::new("A", Color::Green, vec![Line::from("uno")]), BoxSpec::header("B", Color::Red, vec![Line::from("dos"), Line::from("tres")])];
+        let stack = build(&boxes, 30, &Theme::mono());
         assert_eq!(stack.height(), 3 + 1 + 4);
         let t = text(&stack.buf);
         assert!(t.contains("┤ A ├") && t.contains("uno") && t.contains("tres"));
@@ -268,7 +276,7 @@ mod tests {
         assert_eq!((hits[0].x0, hits[0].x1, hits[1].x0), (0, 5, 7));
         let mut spec = BoxSpec::new("X", Color::Green, vec![line]);
         spec.buttons = hits;
-        let stack = build(&[spec], 30, Style::default());
+        let stack = build(&[spec], 30, &Theme::mono());
         let mut frame = Buffer::empty(Rect::new(0, 0, 40, 10));
         let screen = blit(&stack, &mut frame, Rect::new(2, 3, 30, 6), 0);
         assert_eq!(screen[0].0, Rect::new(2 + 2, 3 + 1, 5, 1));
@@ -279,14 +287,18 @@ mod tests {
     fn truncar_y_mini_caja_respetan_el_ancho() {
         let long = Line::from(vec![Span::raw("a".repeat(10)), Span::raw("b".repeat(10))]);
         assert!(line_width(&truncate_line(long, 12)) <= 12);
-        let rows = mini_box("t", Color::Cyan, vec![Line::from("x".repeat(50)), Line::from("ok")], 20);
-        assert!(rows.iter().all(|l| line_width(l) == 20), "{:?}", rows.iter().map(line_width).collect::<Vec<_>>());
-        assert_eq!(rows.len(), 4);
+        for kind in [BorderType::Rounded, BorderType::Double, BorderType::Thick, BorderType::Plain] {
+            let rows = mini_box("t", Color::Cyan, vec![Line::from("x".repeat(50)), Line::from("ok")], 20, kind);
+            assert!(rows.iter().all(|l| line_width(l) == 20), "{kind:?}: {:?}", rows.iter().map(line_width).collect::<Vec<_>>());
+            assert_eq!(rows.len(), 4);
+        }
+        let rounded = mini_box("t", Color::Cyan, vec![], 10, BorderType::Rounded);
+        assert!(rounded[0].spans[0].content.starts_with("╭─ t"), "v1.0 conserva el marco redondeado");
     }
 
     #[test]
     fn blit_no_se_sale_del_buffer_con_scroll_enorme() {
-        let stack = build(&[BoxSpec::new("A", Color::Green, vec![Line::from("x")])], 20, Style::default());
+        let stack = build(&[BoxSpec::new("A", Color::Green, vec![Line::from("x")])], 20, &Theme::mono());
         let mut frame = Buffer::empty(Rect::new(0, 0, 20, 5));
         blit(&stack, &mut frame, Rect::new(0, 0, 20, 5), 999);
     }

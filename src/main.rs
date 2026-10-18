@@ -29,6 +29,7 @@ mod startup;
 mod store;
 mod sync;
 mod task;
+mod theme;
 mod ui;
 mod usage;
 mod workflows;
