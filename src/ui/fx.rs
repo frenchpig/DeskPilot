@@ -10,16 +10,19 @@ use ratatui::style::{Color, Modifier};
 use crate::config::{BLACK, Theme, WHITE, hex, mix};
 use crate::theme::Fx;
 
-/// Brillo (0-255) desde el que una letra irradia en el CRT.
-const LIT_LUMA: f32 = 150.0;
-/// Cuánto aclara la franja de barrido del CRT.
-const SWEEP_LIFT: f32 = 0.10;
 /// Distancia al centro (0-1) desde la que empieza la viñeta.
-const VIGNETTE_START: f32 = 0.55;
+const VIGNETTE_START: f32 = 0.45;
+/// Parte de la viñeta que alcanza al texto (el resto solo oscurece el fondo).
+const VIGNETTE_TEXT: f32 = 0.35;
+/// Cuadros por fila que baja la línea de barrido, y filas de pausa antes de volver a empezar.
+const SWEEP_STRIDE: u64 = 2;
+const SWEEP_PAUSE: u16 = 12;
 /// Filas que ocupa la aurora y su ondulación.
 const AURORA_ROWS: u16 = 7;
-const AURORA_WAVE: f32 = 0.18;
-const AURORA_SPEED: f32 = 0.12;
+const AURORA_WAVE: f32 = 0.05;
+const AURORA_SPEED: f32 = 0.08;
+/// Filas a cada lado del centro que alcanza la franja.
+const AURORA_SPREAD: f32 = 3.0;
 /// Velocidad de la respiración de los bordes de neón.
 const PULSE_SPEED: f32 = 0.35;
 
@@ -46,12 +49,11 @@ pub fn apply(buf: &mut Buffer, t: &Theme, frame: u64) {
             gradient_sky(buf, t.bg, sky);
             aurora(buf, band, pct(strength), frame);
         }
-        Fx::Crt { scanline, bloom: glow, vignette: edge, flicker: jitter, sweep_rows } => {
-            bloom(buf, pct(glow));
+        Fx::Crt { glow, vignette: edge, scanline, sweep: line } => {
+            screen_glow(buf, t.accent, pct(glow));
+            sweep(buf, t.accent, pct(line), frame);
             scanlines(buf, pct(scanline));
-            sweep(buf, sweep_rows, frame);
             vignette(buf, pct(edge));
-            flicker(buf, pct(jitter), frame);
         }
         Fx::Paper { grain: amount, shadow } => {
             grain(buf, t.bg, pct(amount));
@@ -84,6 +86,7 @@ fn shade(c: Color, amount: f32) -> Color {
 }
 
 /// Brillo percibido 0-255; 0 si no es RGB.
+#[cfg(test)]
 fn luma(c: Color) -> f32 {
     let Color::Rgb(r, g, b) = c else { return 0.0 };
     0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)
@@ -174,88 +177,73 @@ fn aurora(buf: &mut Buffer, band: [&str; 2], strength: f32, frame: u64) {
     let a = buf.area;
     for x in a.left()..a.right() {
         let phase = f32::from(x) * AURORA_WAVE + frame as f32 * AURORA_SPEED;
-        let center = 1.0 + (phase.sin() + 1.0) * 1.6;
+        let center = 1.5 + (phase.sin() + 1.0) * 1.2;
         let color = mix(from, to, frac(x, a.left(), a.width));
         for row in 0..AURORA_ROWS.min(a.height) {
             let d = (f32::from(row) - center).abs();
-            if d < 2.0 {
+            if d < AURORA_SPREAD {
+                // Caída suave (coseno): sin bordes duros entre filas.
+                let k = 0.5 * (1.0 + (std::f32::consts::PI * d / AURORA_SPREAD).cos());
                 let cell = &mut buf[(x, a.top() + row)];
-                cell.bg = mix(cell.bg, color, strength * (1.0 - d / 2.0));
+                cell.bg = mix(cell.bg, color, strength * k);
             }
         }
     }
 }
 
-/// Resplandor del fósforo: el texto brillante pasa a negrita y tiñe el fondo de sus vecinos vacíos.
-fn bloom(buf: &mut Buffer, amount: f32) {
-    let lit: Vec<(u16, u16, Color)> = positions(buf).filter_map(|p| {
-        let cell = &buf[p];
-        (!is_blank(cell.symbol()) && luma(cell.fg) > LIT_LUMA).then_some((p.0, p.1, cell.fg))
-    }).collect();
-    for (x, y, fg) in lit {
-        buf[(x, y)].modifier.insert(Modifier::BOLD);
-        for nx in [x.wrapping_sub(1), x + 1] {
-            if let Some(cell) = buf.cell_mut((nx, y)).filter(|c| is_blank(c.symbol())) {
-                cell.bg = mix(cell.bg, fg, amount);
-            }
-        }
+/// Distancia 0-1 de una celda al centro de la pantalla (1 = esquina).
+fn center_distance(buf: &Buffer, x: u16, y: u16) -> f32 {
+    let a = buf.area;
+    let (cx, cy) = (f32::from(a.width) / 2.0, f32::from(a.height) / 2.0);
+    let dx = (f32::from(x - a.left()) + 0.5 - cx) / cx.max(1.0);
+    let dy = (f32::from(y - a.top()) + 0.5 - cy) / cy.max(1.0);
+    ((dx * dx + dy * dy).sqrt() / std::f32::consts::SQRT_2).min(1.0)
+}
+
+/// Resplandor del cristal: el fondo toma un poco del color del fósforo, más en el centro.
+fn screen_glow(buf: &mut Buffer, phosphor: Color, amount: f32) {
+    for (x, y) in positions(buf) {
+        let k = amount * (1.0 - center_distance(buf, x, y)).powf(1.5);
+        let cell = &mut buf[(x, y)];
+        cell.bg = mix(cell.bg, phosphor, k);
     }
 }
 
-/// Líneas de barrido: las filas impares, más oscuras.
+/// Líneas de barrido: las filas impares con el fondo más oscuro; el texto no se toca.
 fn scanlines(buf: &mut Buffer, amount: f32) {
     let top = buf.area.top();
     for (x, y) in positions(buf) {
         if (y - top) % 2 == 1 {
             let cell = &mut buf[(x, y)];
-            cell.fg = shade(cell.fg, -amount);
             cell.bg = shade(cell.bg, -amount);
         }
     }
 }
 
-/// Franja algo más clara que baja por la pantalla.
-fn sweep(buf: &mut Buffer, rows: u16, frame: u64) {
+/// Línea fina y tenue que baja por el fondo, con una pausa antes de volver a empezar.
+fn sweep(buf: &mut Buffer, phosphor: Color, amount: f32, frame: u64) {
     let a = buf.area;
-    let span = u64::from(a.height + rows.max(1));
-    let head = (frame % span) as u16;
-    for (x, y) in positions(buf) {
-        let row = y - a.top();
-        if row < head && head - row <= rows {
-            let cell = &mut buf[(x, y)];
-            cell.fg = shade(cell.fg, SWEEP_LIFT);
-            cell.bg = shade(cell.bg, SWEEP_LIFT);
-        }
+    let span = u64::from(a.height + SWEEP_PAUSE);
+    let row = ((frame / SWEEP_STRIDE) % span) as u16;
+    if row >= a.height {
+        return;
+    }
+    for x in a.left()..a.right() {
+        let cell = &mut buf[(x, a.top() + row)];
+        cell.bg = mix(cell.bg, phosphor, amount);
     }
 }
 
-/// Viñeta: oscurece hacia bordes y esquinas como el cristal curvo de un monitor.
+/// Viñeta: oscurece hacia las esquinas como el cristal curvo; el texto, solo en parte para que se lea.
 fn vignette(buf: &mut Buffer, amount: f32) {
-    let a = buf.area;
-    let (cx, cy) = (f32::from(a.width) / 2.0, f32::from(a.height) / 2.0);
     for (x, y) in positions(buf) {
-        let dx = (f32::from(x - a.left()) + 0.5 - cx) / cx.max(1.0);
-        let dy = (f32::from(y - a.top()) + 0.5 - cy) / cy.max(1.0);
-        let d = (dx * dx + dy * dy).sqrt() / std::f32::consts::SQRT_2;
+        let d = center_distance(buf, x, y);
         let k = ((d - VIGNETTE_START).max(0.0) / (1.0 - VIGNETTE_START)).powi(2) * amount;
         if k > 0.0 {
             let cell = &mut buf[(x, y)];
-            cell.fg = shade(cell.fg, -k);
             cell.bg = shade(cell.bg, -k);
+            cell.fg = shade(cell.fg, -k * VIGNETTE_TEXT);
         }
-    }
-}
-
-/// Parpadeo leve del brillo general según el cuadro.
-fn flicker(buf: &mut Buffer, amount: f32, frame: u64) {
-    let k = (hash(frame, 0, 7) % 3) as f32 / 2.0 * amount;
-    if k <= 0.0 {
-        return;
-    }
-    for p in positions(buf) {
-        let cell = &mut buf[p];
-        cell.fg = shade(cell.fg, -k);
-        cell.bg = shade(cell.bg, -k);
     }
 }
 
@@ -309,17 +297,13 @@ fn edge_gradient(buf: &mut Buffer, edge: [&str; 2]) {
     }
 }
 
-/// Halo de neón: el fondo junto a cada borde se tiñe de su color.
+/// Halo de neón: cada borde se ilumina por detrás con su propio color, como un tubo encendido,
+/// sin invadir el contenido de la caja.
 fn halo(buf: &mut Buffer, amount: f32) {
-    let edges: Vec<(u16, u16, Color)> = positions(buf).filter_map(|p| {
-        let cell = &buf[p];
-        is_edge(cell.symbol()).then_some((p.0, p.1, cell.fg))
-    }).collect();
-    for (x, y, fg) in edges {
-        for n in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
-            if let Some(cell) = buf.cell_mut(n).filter(|c| !is_edge(c.symbol())) {
-                cell.bg = mix(cell.bg, fg, amount);
-            }
+    for p in positions(buf) {
+        let cell = &mut buf[p];
+        if is_edge(cell.symbol()) {
+            cell.bg = mix(cell.bg, cell.fg, amount);
         }
     }
 }
@@ -432,10 +416,13 @@ mod tests {
     fn el_crt_tiene_lineas_vineta_y_barrido() {
         let t = theme("ambar");
         let buf = after(&t, 0);
-        assert!(luma(buf[(30, 3)].bg) < luma(buf[(30, 2)].bg), "fila impar más oscura");
+        assert!(luma(buf[(30, 3)].bg) < luma(buf[(30, 4)].bg), "fila impar más oscura");
         assert!(luma(buf[(39, 0)].bg) < luma(buf[(20, 6)].bg), "esquina más oscura que el centro");
-        assert!(buf[(20, 8)].modifier.contains(Modifier::BOLD), "el texto brillante resplandece");
-        assert_ne!(after(&t, 2), after(&t, 6), "la franja baja");
+        assert!(luma(buf[(20, 6)].bg) > luma(t.bg), "el centro del cristal brilla");
+        let before = sample(&t);
+        assert_eq!((buf[(20, 8)].fg, buf[(20, 8)].modifier), (before[(20, 8)].fg, before[(20, 8)].modifier), "el texto del centro queda nítido");
+        assert!(positions(&buf).all(|p| !is_blank(buf[p].symbol()) || buf[p].symbol() == before[p].symbol()), "no cambia ningún carácter");
+        assert_ne!(after(&t, 2), after(&t, 6), "la línea de barrido baja");
     }
 
     #[test]
@@ -444,7 +431,8 @@ mod tests {
         let buf = after(&t, 0);
         assert!(red(buf[(1, 1)].fg) > red(buf[(16, 1)].fg), "rosa a la izquierda, cian a la derecha");
         assert_ne!(buf[(30, 0)].bg, buf[(30, 11)].bg, "cielo en degradado");
-        assert_ne!(buf[(12, 2)].bg, buf[(30, 2)].bg, "halo junto al borde");
+        assert_ne!(buf[(12, 1)].bg, buf[(30, 1)].bg, "el borde se ilumina por detrás");
+        assert_eq!(buf[(12, 2)].bg, buf[(30, 2)].bg, "el halo no invade el contenido de la caja");
         assert_ne!(after(&t, 3), after(&t, 0), "los bordes respiran");
     }
 

@@ -68,7 +68,7 @@ Las barras de la cabecera (`CTX`, `SEM` y `5H`) tienen resolución de 1/8 de cel
 |---|---|---|---|
 | `v1.0` | el clásico: todo enmarcado | robot, braille, barrido `█▓▒░` y hex | fósforo: el acento brilla y, de vez en cuando, una fila hace glitch |
 | `nordico` | cajas en regla, chat sin marco, menos cajas | búho, animación pausada | aurora: cielo frío y una franja verde-violeta que ondula arriba |
-| `ambar` | pestañas abajo, denso y en MAYÚSCULAS | terminal VT100, ASCII y tecleo lento | CRT: scanlines, resplandor, viñeta, franja de barrido y parpadeo |
+| `ambar` | pestañas abajo, denso y en MAYÚSCULAS | terminal VT100, ASCII y tecleo lento | CRT: cristal que brilla al centro y se oscurece en las esquinas, scanlines en el fondo y una línea de barrido tenue; el texto queda nítido |
 | `papel` | tema claro, cajas solo con título | sin personaje ni parpadeo, texto instantáneo | papel: grano, sombra bajo las cajas y títulos como tinta |
 | `synthwave` | panel ancho | casete con bobinas que giran y ecualizador | neón: cielo en degradado, bordes rosa→cian, halo y pulso |
 | `contraste` | bordes dobles, margen amplio | nada se mueve ni parpadea | señalética: títulos como placas invertidas y errores como etiquetas |

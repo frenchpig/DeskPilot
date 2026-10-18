@@ -390,7 +390,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &NORD_MOTION,
             glyphs: &NORD_GLYPHS,
             md: &NORD_MD,
-            fx: Fx::Aurora { sky: ["#323a48", "#262b35"], band: ["#5fb3a1", "#9a7fd6"], strength: 22 },
+            fx: Fx::Aurora { sky: ["#323a48", "#262b35"], band: ["#5fb3a1", "#9a7fd6"], strength: 16 },
         },
     },
     Preset {
@@ -416,7 +416,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &AMBER_MOTION,
             glyphs: &AMBER_GLYPHS,
             md: &AMBER_MD,
-            fx: Fx::Crt { scanline: 28, bloom: 14, vignette: 45, flicker: 4, sweep_rows: 3 },
+            fx: Fx::Crt { glow: 9, vignette: 60, scanline: 35, sweep: 7 },
         },
     },
     Preset {
@@ -442,7 +442,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &PAPER_MOTION,
             glyphs: &PAPER_GLYPHS,
             md: &PAPER_MD,
-            fx: Fx::Paper { grain: 3, shadow: 10 },
+            fx: Fx::Paper { grain: 1, shadow: 6 },
         },
     },
     Preset {
@@ -468,7 +468,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &SYNTH_MOTION,
             glyphs: &SYNTH_GLYPHS,
             md: &SYNTH_MD,
-            fx: Fx::Neon { sky: ["#1a1033", "#3a1048"], edge: ["#ff5fd2", "#4cc9f0"], glow: 18, pulse: 12 },
+            fx: Fx::Neon { sky: ["#1a1033", "#3a1048"], edge: ["#ff5fd2", "#4cc9f0"], glow: 24, pulse: 12 },
         },
     },
     Preset {

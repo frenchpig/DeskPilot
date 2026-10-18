@@ -177,8 +177,9 @@ pub enum Fx {
     Phosphor { every: u64, glitch: [&'static str; 2] },
     /// Cielo frío en degradado y una franja de aurora que ondula por arriba.
     Aurora { sky: [&'static str; 2], band: [&'static str; 2], strength: u8 },
-    /// Monitor CRT: líneas de barrido, resplandor del fósforo, viñeta, franja que baja y parpadeo.
-    Crt { scanline: u8, bloom: u8, vignette: u8, flicker: u8, sweep_rows: u16 },
+    /// Monitor CRT: resplandor del cristal (claro al centro, oscuro en las esquinas), líneas de barrido en el
+    /// fondo y una línea tenue que baja; el texto queda nítido.
+    Crt { glow: u8, vignette: u8, scanline: u8, sweep: u8 },
     /// Papel: grano en el fondo, sombra bajo las cajas y títulos como tinta.
     Paper { grain: u8, shadow: u8 },
     /// Neón: cielo en degradado, bordes de rosa a cian, halo de resplandor y pulso.
