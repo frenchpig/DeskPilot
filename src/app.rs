@@ -1324,9 +1324,11 @@ mod tests {
             assert!(!app.fx_animating(), "{}: apagado no pide cuadros", p.look.name);
         }
         let mut app = app_with_cat(None);
-        app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: "ambar".into(), ..crate::config::ThemeCfg::default() });
-        assert!(app.fx_animating(), "el CRT pide cuadros");
+        app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: "synthwave".into(), ..crate::config::ThemeCfg::default() });
+        assert!(app.fx_animating(), "el neón pide cuadros");
         assert!(!app.advance_fx(false), "sin motion el efecto queda quieto");
+        app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: "ambar".into(), ..crate::config::ThemeCfg::default() });
+        assert!(!app.fx_animating(), "el monocromo es estático: no redibuja en reposo");
     }
 
     #[test]
