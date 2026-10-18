@@ -1,7 +1,7 @@
 //! Ventanas modales de la app: teclas, clics y vista de cada una (proyectos, sesiones, planes,
 //! docs, CONFIG, confirmaciones e historial del swarm).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -13,6 +13,7 @@ use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
 use crate::keys::Cmd;
+use crate::pathpick::PathPicker;
 use crate::plans::{PlansModal, list_plans, plans_dir};
 use crate::settings::{self, SettingsModal};
 use crate::store::{self, PreviousSession};
@@ -30,6 +31,11 @@ impl App {
             }
             Some(Modal::Plans(PlansModal { sel, viewing: None, .. }) | Modal::Docs(DocsModal { sel, viewing: None, .. })) => {
                 *sel = i;
+                self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                true
+            }
+            Some(Modal::AddPath(picker)) => {
+                picker.sel = i;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
@@ -53,7 +59,7 @@ impl App {
         let Some(modal) = self.modal.take() else { return };
         self.modal = match modal {
             Modal::Projects { query, sel } => self.projects_key(key, query, sel),
-            Modal::AddPath { editor, error } => self.add_path_key(key, editor, error),
+            Modal::AddPath(picker) => self.add_path_key(key, picker),
             Modal::Rename { index, editor } => self.rename_key(key, index, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
@@ -281,7 +287,7 @@ impl App {
             KeyCode::Esc => return if self.sessions.is_empty() { Some(Modal::Projects { query, sel }) } else { None },
             KeyCode::Up => return Some(Modal::Projects { query, sel: sel.saturating_sub(1) }),
             KeyCode::Down | KeyCode::Tab => return Some(Modal::Projects { query, sel: (sel + 1).min(rows - 1) }),
-            KeyCode::Char('a') if ctrl => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
+            KeyCode::Char('a') if ctrl => return Some(self.add_path_modal()),
             KeyCode::Delete if !on_add => {
                 self.projects.remove(matches[sel]);
                 self.save_projects();
@@ -292,7 +298,7 @@ impl App {
                 editor.set_text(&self.projects.projects[matches[sel]].name);
                 return Some(Modal::Rename { index: matches[sel], editor });
             }
-            KeyCode::Enter if on_add => return Some(Modal::AddPath { editor: Editor::new(), error: None }),
+            KeyCode::Enter if on_add => return Some(self.add_path_modal()),
             KeyCode::Enter => {
                 let project = matches[sel];
                 self.load_previous(project);
@@ -306,21 +312,48 @@ impl App {
         Some(Modal::Projects { query, sel })
     }
 
-    fn add_path_key(&mut self, key: KeyEvent, mut editor: Editor, error: Option<String>) -> Option<Modal> {
-        if key.code == KeyCode::Esc {
-            return Some(Modal::start());
-        }
-        match editor.handle_key(key) {
-            KeyOutcome::Submit(text) => match self.projects.add(&text, None) {
-                Ok(_) => {
-                    self.save_projects();
-                    let project = self.projects.projects.len() - 1;
-                    self.load_previous(project);
-                    Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
+    /// Selector de carpetas de «agregar proyecto», empezando en `~`.
+    fn add_path_modal(&self) -> Modal {
+        Modal::AddPath(PathPicker::new(self.home.as_deref().map(PathBuf::from)))
+    }
+
+    /// Teclas del selector de carpetas: ↑↓ eligen, Tab/→/Enter sobre una carpeta entran en ella,
+    /// Enter en la fila 0 agrega la ruta escrita y Retroceso con el filtro vacío sube un nivel.
+    fn add_path_key(&mut self, key: KeyEvent, mut picker: PathPicker) -> Option<Modal> {
+        let rows = picker.matches().len() + 1;
+        match key.code {
+            KeyCode::Esc => return Some(Modal::start()),
+            KeyCode::Up => picker.sel = picker.sel.saturating_sub(1),
+            KeyCode::Down => picker.sel = (picker.sel + 1).min(rows - 1),
+            KeyCode::Enter if picker.sel == 0 => return self.add_project_from(picker),
+            KeyCode::Enter | KeyCode::Tab => {
+                if let Some(name) = picker.target() {
+                    picker.enter(&name);
                 }
-                Err(e) => Some(Modal::AddPath { editor, error: Some(e.to_string()) }),
-            },
-            _ => Some(Modal::AddPath { editor, error }),
+            }
+            KeyCode::Right if picker.cursor_at_end() && picker.target().is_some() => {
+                let name = picker.target().unwrap_or_default();
+                picker.enter(&name);
+            }
+            KeyCode::Backspace if picker.cursor_at_end() && picker.up() => {}
+            _ => picker.edit_key(key),
+        }
+        Some(Modal::AddPath(picker))
+    }
+
+    /// Registra la ruta escrita como proyecto y abre sus sesiones; si falla, deja el error en el selector.
+    fn add_project_from(&mut self, mut picker: PathPicker) -> Option<Modal> {
+        match self.projects.add(&picker.text(), None) {
+            Ok(_) => {
+                self.save_projects();
+                let project = self.projects.projects.len() - 1;
+                self.load_previous(project);
+                Some(Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 })
+            }
+            Err(e) => {
+                picker.error = Some(e.to_string());
+                Some(Modal::AddPath(picker))
+            }
         }
     }
 
@@ -418,14 +451,21 @@ impl App {
                     ..ModalView::default()
                 }
             }
-            Modal::AddPath { editor, error } => ModalView {
-                title: "AGREGAR PROYECTO".into(),
-                input_label: "ruta: ".into(),
-                input: Some((editor.text(), editor.cursor().1)),
-                error: error.clone(),
-                hint: "Enter agrega (acepta ~) · Esc vuelve".into(),
-                ..ModalView::default()
-            },
+            Modal::AddPath(picker) => {
+                let text = picker.text();
+                let mut rows = vec![format!("✓ abrir esta carpeta · {text}")];
+                rows.extend(picker.matches().into_iter().map(|name| format!("  {name}/")));
+                ModalView {
+                    title: format!("AGREGAR PROYECTO · {}", picker.base_text()),
+                    rows,
+                    selected: Some(picker.sel),
+                    input_label: "ruta: ".into(),
+                    input: Some((text, picker.editor.cursor().1)),
+                    error: picker.error.clone(),
+                    hint: "escribe para filtrar o pega una ruta · ↑↓ elegir · Tab/→ entra · ⌫ sube · Enter abre · Esc vuelve".into(),
+                    ..ModalView::default()
+                }
+            }
             Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
             Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
