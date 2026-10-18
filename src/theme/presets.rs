@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use ratatui::widgets::BorderType;
 
 use super::Look;
-use super::look::{Bar, Edge, Glyphs, MdGlyphs, Motion, Noise, Outline, Side, Structure};
+use super::look::{Bar, Edge, Glyphs, MdGlyphs, Motion, Noise, Outline, Structure};
 use super::mascot::{CASSETTE, OWL, ROBOT, TERMINAL};
 use crate::config::MODULES;
 
@@ -24,7 +24,6 @@ const ASCII_LEVELS: [char; 8] = [' ', '.', ':', '-', '=', '+', '*', '#'];
 // ── v1.0 ─────────────────────────────────────────────────────────────────
 
 static V1_STRUCTURE: Structure = Structure {
-    side: Side::Right,
     tabs: Edge::Top,
     side_pct: 38,
     modules: &MODULES,
@@ -78,7 +77,6 @@ static V1_MD: MdGlyphs = MdGlyphs { bullet: "•", quote_bar: "│ ", code_gutte
 // ── nórdico ──────────────────────────────────────────────────────────────
 
 static NORD_STRUCTURE: Structure = Structure {
-    side: Side::Right,
     tabs: Edge::Top,
     side_pct: 32,
     modules: &["header", "plan", "diff", "said", "activity", "log"],
@@ -132,7 +130,6 @@ static NORD_MD: MdGlyphs = MdGlyphs { bullet: "◦", quote_bar: "┃ ", code_gut
 // ── ámbar ────────────────────────────────────────────────────────────────
 
 static AMBER_STRUCTURE: Structure = Structure {
-    side: Side::Left,
     tabs: Edge::Bottom,
     side_pct: 34,
     modules: &MODULES,
@@ -186,7 +183,6 @@ static AMBER_MD: MdGlyphs = MdGlyphs { bullet: "*", quote_bar: "| ", code_gutter
 // ── papel ────────────────────────────────────────────────────────────────
 
 static PAPER_STRUCTURE: Structure = Structure {
-    side: Side::Right,
     tabs: Edge::Top,
     side_pct: 30,
     modules: &["header", "plan", "diff", "code", "said", "recap"],
@@ -240,7 +236,6 @@ static PAPER_MD: MdGlyphs = MdGlyphs { bullet: "–", quote_bar: "  ", code_gutt
 // ── synthwave ────────────────────────────────────────────────────────────
 
 static SYNTH_STRUCTURE: Structure = Structure {
-    side: Side::Left,
     tabs: Edge::Top,
     side_pct: 40,
     modules: &["header", "plan", "code", "diff", "swarm", "flows", "activity", "recap", "log"],
@@ -294,7 +289,6 @@ static SYNTH_MD: MdGlyphs = MdGlyphs { bullet: "▸", quote_bar: "▌ ", code_gu
 // ── contraste ────────────────────────────────────────────────────────────
 
 static CONTRAST_STRUCTURE: Structure = Structure {
-    side: Side::Right,
     tabs: Edge::Top,
     side_pct: 40,
     modules: &MODULES,

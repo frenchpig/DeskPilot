@@ -17,7 +17,7 @@ pub enum Weight {
     Modal,
 }
 
-/// Lado de la pantalla donde va el panel lateral.
+/// Lado de la pantalla donde va el panel lateral (lo decide `layout.side`, no el tema).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -45,7 +45,6 @@ pub enum Outline {
 /// Disposición y densidad de la pantalla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Structure {
-    pub side: Side,
     pub tabs: Edge,
     /// Ancho del panel lateral en % (10-70).
     pub side_pct: u16,

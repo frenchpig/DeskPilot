@@ -64,7 +64,7 @@ del_bg = ""                 # fondo de las líneas quitadas en un diff
 # Disposición de la pantalla. Lo que quede en auto, 0 o [] lo decide el tema; lo escrito manda en todos.
 [layout]
 side_width_pct = 0          # 10-70 % · 0 = el del tema
-side = "auto"               # lado del panel: auto | left | right
+side = "right"              # panel del agente (info y respuestas): right | left · el tema no lo cambia
 tabs = "auto"               # barra de pestañas: auto | top | bottom
 frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
 # Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
