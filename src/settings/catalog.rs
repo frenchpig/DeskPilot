@@ -175,6 +175,7 @@ const OPTIONS: &[OptionMeta] = &[
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
     opt("ui", "motion", "animaciones (robot, escritura); --no-motion las apaga en esta ejecución"),
+    opt("ui", "effects", "modo de renderizado del tema: fósforo, aurora, CRT, papel, neón o señalética; false = pantalla sin efectos"),
     opt("ui", "context_warn_pct", "% de contexto desde el que la barra pasa a ámbar (0-100)").check(Check::Pct),
     opt("ui", "context_hot_pct", "% de contexto desde el que la barra pasa a rojo (0-100, no menor que context_warn_pct)").check(Check::Pct),
     opt("ui", "chat_mode", "modo del chat: auto (el del tema), zen, marcos u original; cambia todas las pestañas").choices(&["auto", "zen", "marcos", "original"]),
@@ -183,7 +184,7 @@ const OPTIONS: &[OptionMeta] = &[
     // Panel lateral.
     opt("layout", "side_width_pct", "ancho del panel lateral, 10-70 %; 0 = el del tema").check(Check::RangeOrTheme(10, 70)),
     opt("layout", "modules", "cajas del panel de arriba abajo (vacío = las del tema): header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log").check(Check::Modules),
-    opt("layout", "side", "lado del panel: auto (el del tema), left o right").choices(&["auto", "left", "right"]),
+    opt("layout", "side", "lado del panel del agente (info y respuestas): right o left; el tema no lo cambia").choices(&["right", "left"]),
     opt("layout", "tabs", "barra de pestañas: auto (la del tema), top o bottom").choices(&["auto", "top", "bottom"]),
     opt("layout", "frames", "contorno de cajas y chat: auto (el del tema), box, rule o bare").choices(&["auto", "box", "rule", "bare"]),
     // Tema y colores.

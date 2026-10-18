@@ -4,6 +4,7 @@ pub mod ask;
 pub mod boxes;
 pub mod chat;
 pub mod diffview;
+pub mod fx;
 pub mod gauge;
 mod memo;
 pub mod panel;
@@ -564,15 +565,16 @@ mod tests {
     fn la_disposicion_mueve_panel_y_pestanas() {
         let area = Rect::new(0, 0, 120, 40);
         let ambar = crate::theme::find("ambar").expect("ambar").look.structure;
-        let cfg = Config::default();
+        let cfg = Config::parse("[layout]\nside = \"left\"\n").expect("parse");
         let l = cfg.layout.resolve(ambar);
         let r = screen_rects(area, 1, &l);
-        assert_eq!(r.panel.x, 0, "panel a la izquierda");
+        assert_eq!(r.panel.x, 0, "panel a la izquierda por config");
         assert!(r.chat.x >= r.panel.width, "el chat va a la derecha del panel");
         assert_eq!(r.tabs.y, 38, "pestañas abajo, justo encima del pie");
         assert_eq!(r.footer.y, 39);
         assert!(r.input.y + r.input.height <= r.tabs.y, "la entrada queda encima de las pestañas");
-        let v1 = cfg.layout.resolve(crate::theme::default_preset().look.structure);
+        let default = Config::default();
+        let v1 = default.layout.resolve(crate::theme::default_preset().look.structure);
         let r = screen_rects(area, 1, &v1);
         assert_eq!((r.tabs.y, r.chat.x), (0, 0), "v1.0: pestañas arriba y chat a la izquierda");
         assert_eq!(r.input.height, 3, "entrada enmarcada: texto + 2 bordes");

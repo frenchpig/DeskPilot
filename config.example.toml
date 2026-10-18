@@ -64,7 +64,7 @@ del_bg = ""                 # fondo de las líneas quitadas en un diff
 # Disposición de la pantalla. Lo que quede en auto, 0 o [] lo decide el tema; lo escrito manda en todos.
 [layout]
 side_width_pct = 0          # 10-70 % · 0 = el del tema
-side = "auto"               # lado del panel: auto | left | right
+side = "right"              # panel del agente (info y respuestas): right | left · el tema no lo cambia
 tabs = "auto"               # barra de pestañas: auto | top | bottom
 frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
 # Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
@@ -104,6 +104,7 @@ goto_tab_modifier = "alt"   # con un dígito 1-9
 [ui]
 busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaja
 motion = true
+effects = true              # modo de renderizado del tema (fósforo, aurora, CRT, papel, neón, señalética)
 context_warn_pct = 70.0
 context_hot_pct = 85.0
 chat_mode = "auto"          # auto (el del tema) | zen | marcos | original (F3 lo cambia al vuelo)

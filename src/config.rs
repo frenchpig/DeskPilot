@@ -70,7 +70,7 @@ pub struct LayoutCfg {
     pub side_width_pct: u16,
     /// Módulos del panel lateral, de arriba abajo; vacío = los del tema.
     pub modules: Vec<String>,
-    /// Lado del panel: auto (el del tema), left o right.
+    /// Lado del panel del agente (info y respuestas): right o left; no depende del tema.
     pub side: String,
     /// Barra de pestañas: auto, top o bottom.
     pub tabs: String,
@@ -105,6 +105,8 @@ pub struct UiCfg {
     pub compact: String,
     /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
     pub notify: String,
+    /// Modo de renderizado del tema (CRT, neón, aurora…); false = pantalla sin efectos.
+    pub effects: bool,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -411,7 +413,7 @@ impl Default for ThemeCfg {
 impl Default for LayoutCfg {
     fn default() -> Self {
         let auto = || "auto".to_string();
-        LayoutCfg { side_width_pct: 0, modules: Vec::new(), side: auto(), tabs: auto(), frames: auto() }
+        LayoutCfg { side_width_pct: 0, modules: Vec::new(), side: "right".into(), tabs: auto(), frames: auto() }
     }
 }
 
@@ -425,11 +427,8 @@ impl LayoutCfg {
     /// @returns lado, pestañas, ancho, cajas y contornos ya resueltos.
     pub fn resolve(&self, s: &crate::theme::Structure) -> Layout<'_> {
         use crate::theme::{Edge, Outline, Side};
-        let side = match self.side.as_str() {
-            "left" => Side::Left,
-            "right" => Side::Right,
-            _ => s.side,
-        };
+        // El lado lo elige el usuario; un valor antiguo (`auto`) o desconocido deja el panel a la derecha.
+        let side = if self.side == "left" { Side::Left } else { Side::Right };
         let tabs = match self.tabs.as_str() {
             "top" => Edge::Top,
             "bottom" => Edge::Bottom,
@@ -455,7 +454,7 @@ impl LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into(), effects: true }
     }
 }
 
@@ -484,7 +483,7 @@ pub struct Theme {
 }
 
 /// Mezcla dos colores RGB: `amount` 0 = `a`, 1 = `b`. Si alguno no es RGB devuelve `a`.
-fn mix(a: Color, b: Color, amount: f32) -> Color {
+pub(crate) fn mix(a: Color, b: Color, amount: f32) -> Color {
     let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else { return a };
     let blend = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * amount).round() as u8;
     Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
@@ -495,11 +494,11 @@ fn role(value: &str, derived: Color) -> Color {
     if value.trim().is_empty() { derived } else { hex(value, derived) }
 }
 
-const BLACK: Color = Color::Rgb(0, 0, 0);
-const WHITE: Color = Color::Rgb(255, 255, 255);
+pub(crate) const BLACK: Color = Color::Rgb(0, 0, 0);
+pub(crate) const WHITE: Color = Color::Rgb(255, 255, 255);
 
 /// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
-fn hex(value: &str, fallback: Color) -> Color {
+pub(crate) fn hex(value: &str, fallback: Color) -> Color {
     let v = value.trim_start_matches('#');
     // Solo ASCII: con caracteres multibyte el corte por bytes caería en mitad de uno.
     if v.len() != 6 || !v.is_ascii() {
@@ -710,7 +709,7 @@ mod tests {
         let default = Config::default();
         assert_eq!(example.layout.modules, default.layout.modules);
         assert_eq!(example.layout.side_width_pct, default.layout.side_width_pct);
-        assert_eq!((example.layout.side.as_str(), example.layout.tabs.as_str(), example.layout.frames.as_str()), ("auto", "auto", "auto"));
+        assert_eq!((example.layout.side.as_str(), example.layout.tabs.as_str(), example.layout.frames.as_str()), ("right", "auto", "auto"));
         assert!(example.warnings.is_empty(), "{:?}", example.warnings);
         assert_eq!(example.claude.max_sessions, default.claude.max_sessions);
         assert_eq!(example.ui.chat_mode, default.ui.chat_mode);
@@ -734,12 +733,26 @@ mod tests {
         let ambar = crate::theme::find("ambar").expect("ambar").look.structure;
         let auto = Config::default();
         let l = auto.layout.resolve(ambar);
-        assert_eq!((l.side, l.tabs, l.side_pct), (Side::Left, Edge::Bottom, 34), "en auto manda el tema");
-        let cfg = Config::parse("[layout]\nside = \"right\"\ntabs = \"top\"\nframes = \"rule\"\nside_width_pct = 50\nmodules = [\"log\"]\n").expect("parse");
+        assert_eq!((l.side, l.tabs, l.side_pct), (Side::Right, Edge::Bottom, 34), "en auto manda el tema, salvo el lado (derecha por defecto)");
+        let cfg = Config::parse("[layout]\nside = \"left\"\ntabs = \"top\"\nframes = \"rule\"\nside_width_pct = 50\nmodules = [\"log\"]\n").expect("parse");
         let l = cfg.layout.resolve(ambar);
-        assert_eq!((l.side, l.tabs, l.side_pct, l.modules.clone()), (Side::Right, Edge::Top, 50, vec!["log"]), "lo escrito manda");
+        assert_eq!((l.side, l.tabs, l.side_pct, l.modules.clone()), (Side::Left, Edge::Top, 50, vec!["log"]), "lo escrito manda");
         assert_eq!((l.panel_frame, l.pane_frame), (Outline::Rule, Outline::Rule));
         assert_eq!(Config::parse("[layout]\nside_width_pct = 0\n").expect("parse").layout.side_width_pct, 0, "0 no se acota: es el del tema");
+    }
+
+    #[test]
+    fn ningun_tema_mueve_el_panel_de_lado() {
+        use crate::theme::Side;
+        let right = Config::default();
+        let left = Config::parse("[layout]\nside = \"left\"\n").expect("parse");
+        let legacy = Config::parse("[layout]\nside = \"auto\"\n").expect("parse");
+        for p in &crate::theme::PRESETS {
+            let s = p.look.structure;
+            assert_eq!(right.layout.resolve(s).side, Side::Right, "{}", p.look.name);
+            assert_eq!(left.layout.resolve(s).side, Side::Left, "{}", p.look.name);
+            assert_eq!(legacy.layout.resolve(s).side, Side::Right, "{}: el antiguo auto queda a la derecha", p.look.name);
+        }
     }
 
     #[test]
