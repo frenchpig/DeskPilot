@@ -2,14 +2,14 @@
 
 mod modals;
 
-use std::path::PathBuf;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 
-use crate::config::{Config, Theme};
+use crate::config::{CliOverrides, Config, Theme};
 use crate::ask::Row as AskRow;
 use crate::attach;
 use crate::clipboard;
@@ -22,7 +22,7 @@ use crate::plans::PlansModal;
 use crate::backend::BackendKind;
 use crate::session::{self, Attention, Awaiting, Session};
 use crate::startup::Startup;
-use crate::settings::SettingsModal;
+use crate::settings::{self, Editing, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::task::{Task, take_ready};
 use crate::ui::picker;
@@ -32,7 +32,9 @@ use crate::workflows::WorkflowRun;
 
 const PREVIOUS_LIMIT: usize = 30;
 const WHEEL_STEP: usize = 3;
-const PAGE_STEP: usize = 8;
+pub(crate) const PAGE_STEP: usize = 8;
+/// Cada cuánto se mira si `config.toml` cambió para recargarlo en caliente.
+const CONFIG_POLL: Duration = Duration::from_secs(1);
 const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
 
 /// Ventana modal abierta.
@@ -96,6 +98,11 @@ pub struct App {
     pub usage: AccountUsage,
     /// Archivo donde el panel CONFIG guarda los cambios; `None` lo deja de solo lectura.
     pub config_path: Option<PathBuf>,
+    /// Flags de esta ejecución que mandan sobre el archivo; se reaplican tras cada cambio del panel.
+    pub overrides: CliOverrides,
+    /// Fecha y tamaño de `config.toml` la última vez que se leyó o escribió, para recargarlo si cambia.
+    config_stamp: Option<(SystemTime, u64)>,
+    config_checked: Instant,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     modal_hits: Vec<(Rect, usize)>,
@@ -108,6 +115,12 @@ pub struct App {
     empty_state: State,
     empty_editor: Editor,
     empty_ui: SessionUi,
+}
+
+/// Fecha de modificación y tamaño de un archivo; `None` si no existe.
+pub(crate) fn config_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 /// Antigüedad legible: `hace 5 min`, `hace 3 h`, `hace 2 d`.
@@ -145,6 +158,9 @@ impl App {
             None => AccountUsage::default(),
         };
         let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
+        if notice.is_none() && !cfg.warnings.is_empty() {
+            notice = Some(cfg.warnings.join(" · "));
+        }
         App {
             cfg,
             theme,
@@ -165,7 +181,10 @@ impl App {
             last_saved: None,
             projects,
             usage,
+            config_stamp: crate::config::default_path().as_deref().and_then(config_stamp),
+            config_checked: Instant::now(),
             config_path: crate::config::default_path(),
+            overrides: CliOverrides::default(),
             state_dir,
             tab_hits: Vec::new(),
             modal_hits: Vec::new(),
@@ -347,10 +366,80 @@ impl App {
         self.notice = (!self.mouse_capture).then(|| format!("MODO SELECCIÓN · selecciona con el ratón y copia como en la terminal · {select} vuelve"));
     }
 
+    /// Archivo de configuración que se cargó: el panel guarda ahí y se vigila para recargarlo si cambia.
+    pub fn set_config_path(&mut self, path: Option<PathBuf>) {
+        self.config_stamp = path.as_deref().and_then(config_stamp);
+        self.config_path = path;
+    }
+
+    /// Aplica una configuración nueva en caliente: flags de la CLI, tema, atajos y modo de chat de las pestañas abiertas.
+    ///
+    /// Lo que se lee al lanzar un agente (binario, modelo, modo de arranque…) vale para las sesiones nuevas.
+    ///
+    /// @param cfg configuración leída del archivo.
+    /// @param keys atajos ya validados de esa configuración.
+    pub(crate) fn reload_config(&mut self, mut cfg: Config, keys: Keymap) {
+        self.overrides.apply(&mut cfg);
+        self.theme = Theme::for_env(&cfg.theme);
+        self.keys = keys;
+        if cfg.ui.chat_mode != self.cfg.ui.chat_mode {
+            let mode = ui::ChatMode::parse(&cfg.ui.chat_mode);
+            for s in &mut self.sessions {
+                s.ui.chat_mode = mode;
+            }
+            self.empty_ui.chat_mode = mode;
+        }
+        self.cfg = cfg;
+    }
+
+    /// Vigila `config.toml`: si cambió fuera del panel (a mano u otro editor), lo recarga en caliente y avisa.
+    ///
+    /// @returns true si hay que redibujar.
+    fn poll_config(&mut self) -> bool {
+        if self.config_checked.elapsed() < CONFIG_POLL {
+            return false;
+        }
+        self.config_checked = Instant::now();
+        let Some(path) = self.config_path.clone() else { return false };
+        let stamp = config_stamp(&path);
+        // Sin archivo no se recarga: muchos editores guardan borrando y reescribiendo, y en ese hueco se
+        // aplicarían los valores por defecto. Cuando el archivo vuelva, su fecha nueva dispara la recarga.
+        if stamp.is_none() || stamp == self.config_stamp {
+            return false;
+        }
+        self.config_stamp = stamp;
+        match self.reload_from_disk(&path) {
+            Some(text) => {
+                self.notice = Some(text);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Relee el archivo y aplica lo que cambió.
+    ///
+    /// @returns el aviso para el pie (qué cambió, o por qué no se aplicó), o `None` si nada cambió.
+    fn reload_from_disk(&mut self, path: &Path) -> Option<String> {
+        let loaded = Config::load(Some(path.to_path_buf())).and_then(|cfg| cfg.keymap().map(|keys| (cfg, keys)));
+        let (cfg, keys) = match loaded {
+            Ok(pair) => pair,
+            Err(e) => return Some(format!("config inválida, sigue la anterior: {e}")),
+        };
+        let before = settings::fields(&self.cfg, &self.overrides);
+        let warnings = cfg.warnings.clone();
+        self.reload_config(cfg, keys);
+        let after = settings::fields(&self.cfg, &self.overrides);
+        if let Some(Modal::Settings(m)) = &mut self.modal {
+            m.reload(&self.cfg, &self.overrides);
+        }
+        settings::describe_reload(&before, &after, &warnings)
+    }
+
     /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
     pub fn tick(&mut self, animate: bool) -> bool {
         let now = Instant::now();
-        let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync();
+        let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config();
         let mut alerts = Vec::new();
         for (i, s) in self.sessions.iter_mut().enumerate() {
             changed |= s.drain();
@@ -551,7 +640,7 @@ impl App {
         if matches!(cmd, Some(Cmd::PermAllow | Cmd::PermDeny)) {
             if let Some(i) = self.pending_index() {
                 if cmd == Some(Cmd::PermAllow) {
-                    self.sessions[i].allow_visible(&self.cfg.claude.plan_approve_mode);
+                    self.sessions[i].allow_visible(self.cfg.claude.approve_mode().as_deref());
                 } else {
                     self.sessions[i].answer_permission(PermissionReply::Deny(String::new()));
                 }
@@ -654,10 +743,12 @@ impl App {
     ///
     /// Permiso: `y`/Enter permite, `s` permite y recuerda en la sesión, `a` permite siempre (se guarda en el proyecto),
     /// `n`/Esc deniega, `d` deniega con motivo. Plan: `y`/Enter aprueba en `claude.plan_approve_mode`, `e` en acceptEdits,
-    /// `m` en default, `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan. En un permiso, ↑↓ desplazan
+    /// `m` en default (cada una solo si ese modo está entre los disponibles), `d` pide cambios, `n`/Esc lo rechaza; ↑↓ y PgUp/PgDn desplazan el plan. En un permiso, ↑↓ desplazan
     /// el diff o el comando si no caben.
     fn permission_key(&mut self, key: KeyEvent) {
-        let approve_mode = self.cfg.claude.plan_approve_mode.clone();
+        let approve_mode = self.cfg.claude.approve_mode();
+        let edits_ok = crate::config::mode_offered(&self.cfg.claude.mode_cycle, "acceptEdits");
+        let manual_ok = crate::config::mode_offered(&self.cfg.claude.mode_cycle, "default");
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         let Some(req) = s.state.pending.as_ref() else { return };
         let reply = match (req.is_plan(), key.code) {
@@ -667,9 +758,9 @@ impl App {
                 s.editor.clear();
                 None
             }
-            (true, KeyCode::Char('y') | KeyCode::Enter) => Some(PermissionReply::Allow(vec![set_mode_update(&approve_mode)])),
-            (true, KeyCode::Char('e')) => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
-            (true, KeyCode::Char('m')) => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
+            (true, KeyCode::Char('y') | KeyCode::Enter) => approve_mode.as_deref().map(|mode| PermissionReply::Allow(vec![set_mode_update(mode)])),
+            (true, KeyCode::Char('e')) if edits_ok => Some(PermissionReply::Allow(vec![set_mode_update("acceptEdits")])),
+            (true, KeyCode::Char('m')) if manual_ok => Some(PermissionReply::Allow(vec![set_mode_update("default")])),
             (_, KeyCode::Up) => {
                 s.ui.perm_scroll = s.ui.perm_scroll.saturating_sub(1);
                 None
@@ -908,7 +999,7 @@ impl App {
         match &mut self.modal {
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
             Some(Modal::Rename { editor, .. }) => editor.insert_str(text),
-            Some(Modal::Settings(SettingsModal { editing: Some(editor), .. })) => editor.insert_str(text),
+            Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
                 Some(s) => {
@@ -1258,6 +1349,22 @@ mod tests {
     }
 
     #[test]
+    fn el_panel_config_cabe_en_80x24_con_pie_estado_y_ayuda() {
+        let dir = temp("config-80x24");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(dir.join("config.toml")));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "keys quit");
+        let s = screen(&mut app, 80, 24);
+        assert!(s.contains("Esc cerrar") && s.contains("formato: ctrl+w"), "pie y ayuda del atajo visibles: {s}");
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "ui notify");
+        app.on_key(key(KeyCode::Right));
+        let s = screen(&mut app, 80, 24);
+        assert!(s.contains("✓ ui.notify = osc9") && s.contains("Esc cerrar"), "estado tras guardar: {s}");
+    }
+
+    #[test]
     fn una_pestana_de_fondo_que_termina_avisa_y_queda_marcada_hasta_verla() {
         let proj = temp("aviso-fondo");
         let mut app = app_with_cat(None);
@@ -1464,6 +1571,126 @@ mod tests {
         assert!(app.sessions[0].state.pending.is_none(), "Enter envía el motivo");
         assert_eq!(app.sessions[0].editor.text(), "borrador", "vuelve lo que había escrito");
         assert!(app.sessions[0].ui.deny_draft.is_none());
+    }
+
+    fn settings_status(app: &App) -> Option<settings::Status> {
+        match &app.modal {
+            Some(Modal::Settings(m)) => m.status.clone(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn config_guarda_en_la_ruta_cargada_y_respeta_los_flags() {
+        let path = temp("config-ruta").join("otra.toml");
+        std::fs::write(&path, "# mía\n[ui]\nnotify = \"off\"\n").expect("config");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(path.clone()));
+        app.overrides = CliOverrides { model: Some("haiku".into()), no_motion: true };
+        app.overrides.apply(&mut app.cfg);
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "ui compact");
+        app.on_key(key(KeyCode::Right));
+        let text = std::fs::read_to_string(&path).expect("lee");
+        assert!(text.contains("# mía") && text.contains("compact = \"on\""), "guarda en --config y conserva comentarios: {text}");
+        assert_eq!(app.cfg.claude.model, "haiku", "--model sigue mandando");
+        assert!(!app.cfg.ui.motion, "--no-motion sigue mandando");
+        let status = settings_status(&app);
+        assert!(matches!(&status, Some(settings::Status::Ok(t)) if t.contains("ui.compact = on") && t.contains("al momento")), "{status:?}");
+        assert!(!app.tick(false) || app.notice.is_none(), "lo que escribe el panel no se recarga dos veces");
+    }
+
+    #[test]
+    fn config_pide_confirmar_lo_que_quita_protecciones() {
+        let dir = temp("config-peligro");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(dir.join("config.toml")));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "codex sandbox");
+        app.on_key(key(KeyCode::Right));
+        assert!(matches!(settings_status(&app), Some(settings::Status::Warn(_))), "primero avisa");
+        assert!(!dir.join("config.toml").exists(), "sin confirmar no se guarda");
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cfg.codex().sandbox, "danger-full-access", "Enter confirma");
+    }
+
+    #[test]
+    fn config_sin_cambio_lo_dice_y_un_error_no_pierde_lo_escrito() {
+        let dir = temp("config-feedback");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(dir.join("config.toml")));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "ui compact");
+        app.on_key(key(KeyCode::Delete));
+        assert!(matches!(settings_status(&app), Some(settings::Status::Info(t)) if t.contains("sin cambios")));
+        app.on_key(key(KeyCode::Esc));
+        type_text(&mut app, "side_width_pct");
+        app.on_key(key(KeyCode::Enter));
+        for _ in 0..2 {
+            app.on_key(key(KeyCode::Backspace));
+        }
+        type_text(&mut app, "99");
+        app.on_key(key(KeyCode::Enter));
+        let Some(Modal::Settings(m)) = &app.modal else { panic!("panel abierto") };
+        assert!(m.error.as_deref().is_some_and(|e| e.contains("entre 10 y 70")), "{:?}", m.error);
+        assert!(matches!(&m.editing, Some(Editing::Text(e)) if e.text() == "99"), "el editor sigue con lo escrito");
+    }
+
+    #[test]
+    fn con_solo_auto_y_plan_el_plan_no_ofrece_otros_modos() {
+        let proj = temp("proj-modos");
+        let mut app = app_with_cat(None);
+        app.cfg.claude.mode_cycle = vec!["auto".into(), "plan".into()];
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        assert_eq!(app.sessions[0].state.permission_mode, "auto", "default no está disponible: arranca en el primero");
+        app.sessions[0].state.pending = Some(request("ExitPlanMode", serde_json::json!({"plan": "# Plan\n1. hacer"})));
+        let s = screen(&mut app, 120, 40);
+        assert!(!s.contains("acceptEdits") && !s.contains("manual"), "{s}");
+        press(&mut app, KeyCode::Char('e'));
+        assert!(app.sessions[0].state.pending.is_some(), "e no aprueba en acceptEdits");
+        press(&mut app, KeyCode::Char('m'));
+        assert!(app.sessions[0].state.pending.is_some(), "m no aprueba en default");
+    }
+
+    #[test]
+    fn el_archivo_editado_a_mano_se_recarga_en_caliente() {
+        let path = temp("config-recarga").join("config.toml");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(path.clone()));
+        std::fs::write(&path, "[theme]\naccent = \"#112233\"\n").expect("escribe");
+        app.config_checked = Instant::now() - CONFIG_POLL;
+        assert!(app.tick(false));
+        assert_eq!(app.cfg.theme.accent, "#112233");
+        assert_eq!(app.cfg.claude.bin, "claude", "lo que no está en el archivo vuelve al valor por defecto");
+        assert!(app.notice.as_deref().is_some_and(|n| n.contains("theme.accent")), "{:?}", app.notice);
+        std::fs::write(&path, "[theme\n").expect("rompe");
+        app.config_checked = Instant::now() - CONFIG_POLL;
+        assert!(app.tick(false));
+        assert_eq!(app.cfg.theme.accent, "#112233", "un archivo roto no cambia nada");
+        assert!(app.notice.as_deref().is_some_and(|n| n.contains("config inválida")), "{:?}", app.notice);
+        std::fs::remove_file(&path).expect("borra");
+        app.config_checked = Instant::now() - CONFIG_POLL;
+        app.tick(false);
+        assert_eq!(app.cfg.theme.accent, "#112233", "mientras falta el archivo no se cargan los valores por defecto");
+    }
+
+    #[test]
+    fn config_no_arranca_en_un_modo_peligroso_sin_confirmar() {
+        let dir = temp("config-arranque");
+        let mut app = app_with_cat(None);
+        app.set_config_path(Some(dir.join("config.toml")));
+        app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        type_text(&mut app, "codex mode_cycle");
+        app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::Char(' ')));
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Char(' ')));
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(settings_status(&app), Some(settings::Status::Warn(t)) if t.contains("arranque pasaría a never")), "{:?}", settings_status(&app));
+        assert_eq!(app.cfg.codex().permission_mode, "on-request", "sin confirmar no cambia");
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(app.cfg.codex().permission_mode, "never", "el segundo Enter confirma");
     }
 
     #[test]

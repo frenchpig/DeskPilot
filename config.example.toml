@@ -1,12 +1,17 @@
 # Copia a ~/.config/agent-team-claude/config.toml. Todo es opcional.
+# Se edita también desde el panel CONFIG (Alt+S), que conserva estos comentarios. Si cambias el archivo
+# a mano con la app abierta, se recarga solo: colores, atajos, interfaz y panel se aplican al momento;
+# lo que se usa al lanzar un agente (bin, model, permission_mode…) vale para las sesiones nuevas.
 
 [claude]
 bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
 permission_mode = "default" # modo al arrancar: default | acceptEdits | auto | plan | dontAsk | bypassPermissions
-mode_cycle = ["default", "acceptEdits", "plan", "auto"] # modos por los que rota Shift+Tab (o el botón «modo»)
+# Modos disponibles: Shift+Tab (o el botón «modo») rota solo entre ellos, y solo con ellos se arranca o se
+# aprueba un plan. Si permission_mode no está aquí, se arranca en el primero. Ej.: ["auto", "plan"]
+mode_cycle = ["default", "acceptEdits", "plan", "auto"]
 model_cycle = ["opus", "sonnet", "haiku"] # modelos por los que rota F7 (o el botón «◆»)
-plan_approve_mode = "auto"  # modo al aprobar un plan con y/Enter (e = acceptEdits, m = default)
+plan_approve_mode = "auto"  # modo al aprobar un plan con y/Enter (e = acceptEdits, m = default, si están disponibles)
 extra_args = []             # p. ej. ["--add-dir", "/ruta"]
 plugin_dirs = []            # mods que cargan los claude hijos; vacío = ninguno (así no corre el panel v1.0)
 plan_prompt = true          # pide a claude que publique su plan por fases en un bloque ```plan
@@ -20,7 +25,7 @@ context_window = 1000000    # ventana con la que arranca una sesión antes de qu
 bin = "codex"               # se lanza como `codex app-server`
 model = ""                  # vacío = el de la cuenta; p. ej. "gpt-6-sol"
 permission_mode = "on-request" # política de aprobación: untrusted | on-request | never
-mode_cycle = ["untrusted", "on-request", "never"]
+mode_cycle = ["untrusted", "on-request", "never"] # modos disponibles (como en [claude])
 model_cycle = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]
 sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
 
@@ -28,7 +33,7 @@ sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
 bin = "cursor-agent"        # un proceso por mensaje, la conversación sigue con --resume
 model = ""                  # vacío = auto; lista con `cursor-agent models`
 permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~/.cursor/cli-config.json) | force
-mode_cycle = ["ask", "plan", "default", "force"]
+mode_cycle = ["ask", "plan", "default", "force"] # modos disponibles (como en [claude])
 model_cycle = ["auto", "composer-2.5"]
 
 [theme]

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 /// Ventana de contexto con la que arranca una sesión hasta que Claude informa la real.
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
 
-const DEFAULT_MODULES: [&str; 12] = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+/// Cajas del panel lateral que existen, en su orden por defecto.
+pub const MODULES: [&str; 12] =["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -232,6 +233,58 @@ pub struct Config {
     pub ui: UiCfg,
     pub keys: KeysCfg,
     pub sync: SyncCfg,
+    /// Avisos de la carga (valores que se corrigieron o ignoraron); no se guardan.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
+}
+
+/// Opciones de la línea de comandos que mandan sobre el archivo durante esta ejecución.
+#[derive(Debug, Clone, Default)]
+pub struct CliOverrides {
+    pub model: Option<String>,
+    pub no_motion: bool,
+}
+
+impl CliOverrides {
+    /// Aplica los overrides sobre una configuración recién leída.
+    pub fn apply(&self, cfg: &mut Config) {
+        if self.no_motion {
+            cfg.ui.motion = false;
+        }
+        if let Some(model) = &self.model {
+            cfg.claude.model = model.clone();
+        }
+    }
+
+    /// Flag que fuerza la opción `section.key`, si alguno lo hace.
+    pub fn forcing(&self, section: &str, key: &str) -> Option<&'static str> {
+        match (section, key) {
+            ("claude", "model") if self.model.is_some() => Some("--model"),
+            ("ui", "motion") if self.no_motion => Some("--no-motion"),
+            _ => None,
+        }
+    }
+}
+
+/// Modos en los que se puede aprobar un plan, del más seguro al más permisivo.
+pub const APPROVE_MODES: &[&str] = &["default", "acceptEdits", "auto"];
+
+/// Si `mode` está entre los modos disponibles (`mode_cycle`).
+pub fn mode_allowed(cycle: &[String], mode: &str) -> bool {
+    cycle.iter().any(|m| m == mode)
+}
+
+/// Si se ofrece pasar a `mode` (p. ej. al aprobar un plan): solo si está disponible; lista vacía = todos.
+pub fn mode_offered(cycle: &[String], mode: &str) -> bool {
+    cycle.is_empty() || mode_allowed(cycle, mode)
+}
+
+/// Modo con que arranca una sesión: `wanted` si está disponible, si no el primero disponible.
+///
+/// @param wanted modo configurado (`permission_mode`).
+/// @param cycle modos disponibles; vacío = cualquier modo vale.
+pub fn start_mode(wanted: &str, cycle: &[String]) -> String {
+    if mode_offered(cycle, wanted) { wanted.to_string() } else { cycle[0].clone() }
 }
 
 /// Lee `sync.on_start` como texto o como el booleano de versiones anteriores.
@@ -299,6 +352,19 @@ impl Default for ClaudeCfg {
     }
 }
 
+impl ClaudeCfg {
+    /// Modo al aprobar un plan: `plan_approve_mode` si está disponible; si no, el primer modo disponible de
+    /// `APPROVE_MODES`.
+    ///
+    /// @returns `None` si ninguno de esos modos está disponible (no se puede aprobar sin salir de los disponibles).
+    pub fn approve_mode(&self) -> Option<String> {
+        if mode_offered(&self.mode_cycle, &self.plan_approve_mode) {
+            return Some(self.plan_approve_mode.clone());
+        }
+        self.mode_cycle.iter().find(|m| APPROVE_MODES.contains(&m.as_str())).cloned()
+    }
+}
+
 impl Default for ThemeCfg {
     fn default() -> Self {
         ThemeCfg {
@@ -320,7 +386,7 @@ impl Default for ThemeCfg {
 
 impl Default for LayoutCfg {
     fn default() -> Self {
-        LayoutCfg { side_width_pct: 38, modules: DEFAULT_MODULES.iter().map(|s| s.to_string()).collect() }
+        LayoutCfg { side_width_pct: 38, modules: MODULES.iter().map(|s| s.to_string()).collect() }
     }
 }
 
@@ -367,7 +433,8 @@ const WHITE: Color = Color::Rgb(255, 255, 255);
 /// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
 fn hex(value: &str, fallback: Color) -> Color {
     let v = value.trim_start_matches('#');
-    if v.len() != 6 {
+    // Solo ASCII: con caracteres multibyte el corte por bytes caería en mitad de uno.
+    if v.len() != 6 || !v.is_ascii() {
         return fallback;
     }
     let part = |i: usize| u8::from_str_radix(&v[i..i + 2], 16).ok();
@@ -382,6 +449,11 @@ impl Theme {
     pub fn mono() -> Theme {
         let r = Color::Reset;
         Theme { accent: r, dim: r, warn: r, error: r, info: r, magenta: r, border: r, focus: r, muted: r, code_bg: r, add_bg: r, del_bg: r }
+    }
+
+    /// Tema según el entorno: sin colores si existe `NO_COLOR`, si no los del TOML.
+    pub fn for_env(cfg: &ThemeCfg) -> Theme {
+        if std::env::var_os("NO_COLOR").is_some() { Theme::mono() } else { Theme::from_cfg(cfg) }
     }
 
     /// Resuelve los colores del TOML; los roles vacíos se derivan de los básicos.
@@ -456,7 +528,28 @@ impl Config {
         let mut cfg: Config = toml::from_str(text)?;
         cfg.layout.side_width_pct = cfg.layout.side_width_pct.clamp(10, 70);
         cfg.ui.busy_tick_ms = cfg.ui.busy_tick_ms.clamp(50, 1000);
+        cfg.warnings = cfg.mode_warnings();
         Ok(cfg)
+    }
+
+    /// Avisos de modos de arranque o de aprobación que no están entre los disponibles.
+    fn mode_warnings(&self) -> Vec<String> {
+        use crate::backend::BackendKind;
+        let mut out = Vec::new();
+        for kind in BackendKind::ALL {
+            let a = self.agent(kind);
+            if !a.mode_cycle.is_empty() && !mode_allowed(&a.mode_cycle, &a.permission_mode) {
+                out.push(format!("{}.permission_mode = {} no está entre los modos disponibles: arranca en {}", kind.as_str(), a.permission_mode, a.mode_cycle[0]));
+            }
+        }
+        let c = &self.claude;
+        if !mode_offered(&c.mode_cycle, &c.plan_approve_mode) {
+            out.push(match c.approve_mode() {
+                Some(mode) => format!("claude.plan_approve_mode = {} no está entre los modos disponibles: se aprueba en {mode}", c.plan_approve_mode),
+                None => format!("ningún modo para aprobar planes ({}) está disponible: los planes no se pueden aprobar", APPROVE_MODES.join(", ")),
+            });
+        }
+        out
     }
 
     /// Valida los atajos y devuelve el mapa ya listo.

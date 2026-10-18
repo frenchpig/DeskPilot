@@ -12,6 +12,20 @@ const HISTORY_LIMIT: usize = 100;
 /// Espacios que reemplazan a un tabulador al escribir o pegar.
 const TAB_SPACES: usize = 4;
 
+/// Edita un campo de búsqueda de una línea: letras sin Ctrl/Alt se añaden, Retroceso borra.
+///
+/// @returns si la búsqueda cambió.
+pub fn edit_query(query: &mut String, key: &KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            query.push(c);
+            true
+        }
+        KeyCode::Backspace => query.pop().is_some(),
+        _ => false,
+    }
+}
+
 /// Editor de texto multilínea con historial de envíos.
 #[derive(Debug, Clone)]
 pub struct Editor {

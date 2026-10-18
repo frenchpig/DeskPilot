@@ -377,7 +377,7 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
         None => hints_line(s.hints, rows[3].width as usize, s.theme),
     };
     f.render_widget(Paragraph::new(footer), rows[3]);
-    permission::draw(f, area, s.state, ui, s.theme, &md);
+    permission::draw(f, area, s.state, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
     tab_hits
 }
 

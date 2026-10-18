@@ -61,7 +61,9 @@ La cabecera muestra también el uso de la cuenta (`SEM` semanal con su reinicio 
 
 ### Panel CONFIG
 
-`Alt+S` (o el botón `⚙ config` de la cabecera, también desde el selector de proyectos) abre todas las opciones de `config.toml` por sección (Claude, Codex, Cursor, Interfaz, Panel, Colores, Atajos) con buscador. Enter edita o alterna, ←/→ rota las opciones cerradas, Supr vuelve al valor por defecto. Cada cambio se valida (TOML y atajos repetidos) y se guarda al momento; colores, atajos, interfaz y panel se aplican en caliente, lo de los agentes vale para las sesiones nuevas. Al guardar desde el panel se pierden los comentarios del archivo.
+`Alt+S` (o el botón `⚙ config` de la cabecera, también desde el selector de proyectos) abre todas las opciones de `config.toml` por sección (Claude, Codex, Cursor, Interfaz, Panel, Colores, Atajos) con buscador. Enter edita o alterna, ←/→ rota las opciones cerradas, Supr vuelve al valor por defecto; `●` marca lo que difiere del valor por defecto y cada opción muestra su ayuda (en Atajos, también el formato). Cada cambio se valida (tipo, rango, colores, cajas, atajos repetidos) y se guarda al momento en el archivo que se cargó (`--config` incluido), conservando sus comentarios; la línea de estado confirma qué quedó y si se aplica al momento (colores, atajos, interfaz, panel, ciclos) o vale para las sesiones nuevas (binario, modelo, modo de arranque). Los valores que quitan protecciones (`bypassPermissions`, `danger-full-access`, `force`…) piden un segundo Enter.
+
+`mode_cycle` de cada agente es la lista de **modos disponibles**: Enter abre casillas (←/→ elige, Espacio activa o desactiva). Shift+Tab rota solo entre los activos, la sesión arranca en uno de ellos y al aprobar un plan solo se ofrecen esos (con `["auto", "plan"]` desaparecen `e`/acceptEdits y `m`/default). Si se edita `config.toml` a mano con la app abierta, se recarga solo en un segundo y el pie dice qué cambió.
 
 ### Codex y Cursor como agente principal
 

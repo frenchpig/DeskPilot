@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use super::{SessionUi, diffview};
-use crate::config::Theme;
+use crate::config::{APPROVE_MODES, Theme, mode_offered};
 use crate::diff::{DiffLine, counts, hunks, line_diff};
 use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{PermissionRequest, State};
@@ -138,7 +138,9 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
     f.render_widget(Paragraph::new(lines).block(frame_block("PERMISO".into(), t.warn)), rect);
 }
 
-fn draw_plan(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+/// Diálogo de aprobación de plan; solo ofrece las teclas de los modos disponibles (`modes`).
+fn draw_plan(f: &mut Frame, area: Rect, state: &State, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+    let Some(req) = &state.pending else { return };
     let rect = Rect { x: area.x + PLAN_MARGIN, y: area.y + PLAN_MARGIN / 2, width: area.width.saturating_sub(PLAN_MARGIN * 2), height: area.height.saturating_sub(PLAN_MARGIN) };
     let inner_w = rect.width.saturating_sub(2).max(1) as usize;
     let body = super::memo::render_md(req.plan_text(), inner_w, md);
@@ -148,9 +150,14 @@ fn draw_plan(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
     ui.perm_scroll = ui.perm_scroll.min(max_scroll);
     let mut lines: Vec<Line<'static>> = body.iter().skip(ui.perm_scroll as usize).take(visible).cloned().collect();
     lines.resize(visible, Line::from(""));
-    let mut keys = key_hint("y/Enter", "aprobar", t.accent);
-    keys.extend(key_hint("e", "aprobar · acceptEdits", t.accent));
-    keys.extend(key_hint("m", "aprobar · manual", t.accent));
+    let can_approve = APPROVE_MODES.iter().any(|m| mode_offered(modes, m));
+    let mut keys = if can_approve { key_hint("y/Enter", "aprobar", t.accent) } else { key_hint("—", "ningún modo disponible para aprobar", t.warn) };
+    if mode_offered(modes, "acceptEdits") {
+        keys.extend(key_hint("e", "aprobar · acceptEdits", t.accent));
+    }
+    if mode_offered(modes, "default") {
+        keys.extend(key_hint("m", "aprobar · manual", t.accent));
+    }
     lines.push(Line::from(""));
     lines.push(Line::from(keys));
     let mut deny = key_hint("d", "pedir cambios", t.warn);
@@ -174,13 +181,14 @@ fn draw_reason(f: &mut Frame, area: Rect, req: &PermissionRequest, t: &Theme) {
 ///
 /// @param area pantalla completa.
 /// @param state estado de la sesión activa.
+/// @param modes modos de Claude disponibles (`claude.mode_cycle`), para las teclas de aprobar un plan.
 /// @param ui estado de vista (desplazamiento del plan y modo «motivo»).
-pub fn draw(f: &mut Frame, area: Rect, state: &State, ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+pub fn draw(f: &mut Frame, area: Rect, state: &State, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
     let Some(req) = &state.pending else { return };
     if ui.deny_draft.is_some() {
         draw_reason(f, area, req, t);
     } else if req.is_plan() {
-        draw_plan(f, area, req, state, ui, t, md);
+        draw_plan(f, area, state, modes, ui, t, md);
     } else {
         draw_tool(f, area, req, state, ui, t);
     }

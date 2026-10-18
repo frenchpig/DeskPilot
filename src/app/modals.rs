@@ -7,17 +7,21 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, IMPLEMENT_PLAN_TEXT, Modal, PAGE_STEP, ago};
 use crate::backend::BackendKind;
-use crate::config::Theme;
 use crate::docs::{DocFile, DocsModal, list_docs};
 use crate::fuzzy;
-use crate::input::{Editor, KeyOutcome};
+use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
 use crate::plans::{PlansModal, list_plans, plans_dir};
-use crate::settings::{self, SettingsModal};
+use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
+
+/// Pie de las listas con buscador que se abren con Enter (planes y docs).
+const HINT_SEARCH_OPEN: &str = "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra";
+/// Aviso del panel CONFIG cuando no hay dónde guardar.
+const NO_CONFIG_PATH: &str = "no hay ruta de configuración (falta HOME): los cambios no se guardan";
 
 impl App {
     pub(super) fn click_modal(&mut self, row: u16, col: u16) -> bool {
@@ -40,7 +44,9 @@ impl App {
                 true
             }
             Some(Modal::Settings(m)) if m.editing.is_none() => {
+                // Un clic elige otra fila: lo que esperaba confirmación era de la anterior.
                 m.sel = i;
+                m.confirm = None;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
@@ -85,86 +91,57 @@ impl App {
         Some(Modal::Swarm { scroll })
     }
 
-    /// Abre el panel CONFIG.
+    /// Abre el panel CONFIG; sin ruta (falta HOME) avisa de que no se podrá guardar.
     pub(super) fn open_settings(&mut self) {
         let path = self.config_path.clone().unwrap_or_default();
-        self.modal = Some(Modal::Settings(SettingsModal::new(path, &self.cfg)));
+        let mut m = SettingsModal::new(path, &self.cfg, &self.overrides);
+        if self.config_path.is_none() {
+            m.error = Some(NO_CONFIG_PATH.into());
+        }
+        self.modal = Some(Modal::Settings(m));
     }
 
-    /// Guarda un cambio del panel y, si es válido, lo aplica en caliente (colores, atajos, interfaz y panel;
-    /// lo de los agentes vale para las sesiones nuevas).
+    /// Guarda un cambio del panel, lo aplica en caliente y deja en el panel qué pasó.
+    ///
+    /// Un valor que quita protecciones pide un segundo Enter antes de guardarse. Si el guardado falla, el
+    /// error queda a la vista y el editor sigue abierto con lo escrito.
     ///
     /// @param value valor nuevo, o `None` para volver al valor por defecto.
     fn apply_setting(&mut self, m: &mut SettingsModal, value: Option<toml::Value>) {
         let Some(field) = m.selected().cloned() else { return };
         if self.config_path.is_none() {
-            m.error = Some("no hay ruta de configuración (falta HOME)".into());
+            m.error = Some(NO_CONFIG_PATH.into());
             return;
         }
+        let request = (field.label(), value.clone());
+        if m.confirm.as_ref() != Some(&request)
+            && let Some(why) = settings::risk(&field, value.as_ref(), &self.cfg)
+        {
+            m.confirm = Some(request);
+            m.status = Some(Status::Warn(format!("⚠ {why} · Enter otra vez para confirmar")));
+            return;
+        }
+        m.confirm = None;
         match settings::save(&m.path, field.section, &field.key, value) {
-            Ok(cfg) => {
-                let keys = cfg.keymap();
-                if std::env::var_os("NO_COLOR").is_none() {
-                    self.theme = Theme::from_cfg(&cfg.theme);
-                }
-                if let Ok(keys) = keys {
-                    self.keys = keys;
-                }
-                self.cfg = cfg;
-                m.refresh(&self.cfg);
+            Ok(saved) => {
+                self.reload_config(saved.cfg, saved.keys);
+                self.config_stamp = super::config_stamp(&m.path);
+                m.refresh(&self.cfg, &self.overrides);
+                m.status = Some(saved_status(&field, &m.fields, saved.changed, &saved.notes));
             }
-            Err(e) => m.error = Some(e),
+            Err(e) => {
+                m.error = Some(e);
+                m.status = None;
+            }
         }
     }
 
-    /// Teclas del panel CONFIG: buscar, moverse, rotar o editar, y restaurar con Supr.
+    /// Teclas del panel CONFIG: el panel decide qué hacer y aquí solo se guarda o se cierra.
     fn settings_key(&mut self, key: KeyEvent, mut m: SettingsModal) -> Option<Modal> {
-        if let Some(mut editor) = m.editing.take() {
-            match key.code {
-                KeyCode::Esc => m.error = None,
-                KeyCode::Enter => {
-                    let kind = m.selected().map(|f| f.kind.clone());
-                    match kind.map(|k| settings::parse_value(&k, &editor.text())) {
-                        Some(Ok(value)) => self.apply_setting(&mut m, Some(value)),
-                        Some(Err(e)) => {
-                            m.error = Some(e);
-                            m.editing = Some(editor);
-                        }
-                        None => {}
-                    }
-                }
-                _ => {
-                    editor.handle_key(key);
-                    m.editing = Some(editor);
-                }
-            }
-            return Some(Modal::Settings(m));
-        }
-        m.error = None;
-        match key.code {
-            KeyCode::Esc if !m.query.is_empty() => {
-                m.query.clear();
-                m.sel = 0;
-            }
-            KeyCode::Esc => return None,
-            KeyCode::Up => m.move_by(-1),
-            KeyCode::Down | KeyCode::Tab => m.move_by(1),
-            KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
-            KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
-            KeyCode::Left | KeyCode::Right | KeyCode::Enter => {
-                let forward = key.code != KeyCode::Left;
-                match m.selected().map(|f| settings::step(f, forward)) {
-                    Some(Some(value)) => self.apply_setting(&mut m, Some(value)),
-                    Some(None) if key.code == KeyCode::Enter => m.start_edit(),
-                    _ => {}
-                }
-            }
-            KeyCode::Delete => self.apply_setting(&mut m, None),
-            _ => {
-                if Self::edit_query(&mut m.query, &key) {
-                    m.sel = 0;
-                }
-            }
+        match m.handle_key(&key, &self.cfg) {
+            SettingsAction::Close => return None,
+            SettingsAction::Apply(value) => self.apply_setting(&mut m, value),
+            SettingsAction::None => {}
         }
         Some(Modal::Settings(m))
     }
@@ -210,7 +187,7 @@ impl App {
                 }
             }
             _ => {
-                if Self::edit_query(&mut m.query, &key) {
+                if edit_query(&mut m.query, &key) {
                     m.sel = 0;
                 }
             }
@@ -257,7 +234,7 @@ impl App {
                 }
             }
             _ => {
-                if Self::edit_query(&mut m.query, &key) {
+                if edit_query(&mut m.query, &key) {
                     m.sel = 0;
                 }
             }
@@ -265,17 +242,6 @@ impl App {
         Some(Modal::Docs(m))
     }
 
-    /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
-    fn edit_query(query: &mut String, key: &KeyEvent) -> bool {
-        match key.code {
-            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
-                query.push(c);
-                true
-            }
-            KeyCode::Backspace => query.pop().is_some(),
-            _ => false,
-        }
-    }
 
     fn projects_key(&mut self, key: KeyEvent, mut query: String, sel: usize) -> Option<Modal> {
         let matches = self.project_matches(&query);
@@ -306,7 +272,7 @@ impl App {
             }
             _ => {}
         }
-        if Self::edit_query(&mut query, &key) {
+        if edit_query(&mut query, &key) {
             return Some(Modal::Projects { query, sel: 0 });
         }
         Some(Modal::Projects { query, sel })
@@ -395,7 +361,7 @@ impl App {
             }
             _ => {}
         }
-        if Self::edit_query(&mut query, &key) {
+        if edit_query(&mut query, &key) {
             return Some(Modal::Sessions { project, items, query, sel: 0 });
         }
         Some(Modal::Sessions { project, items, query, sel })
@@ -502,7 +468,7 @@ impl App {
                 input_label: "buscar: ".into(),
                 input: Some((m.query.clone(), m.query.chars().count())),
                 message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
-                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
+                hint: HINT_SEARCH_OPEN.into(),
                 ..ModalView::default()
             },
             Modal::Docs(m) => ModalView {
@@ -512,11 +478,11 @@ impl App {
                 input_label: "buscar: ".into(),
                 input: Some((m.query.clone(), m.query.chars().count())),
                 message: m.items.is_empty().then(|| "Este proyecto no tiene README ni docs/. Pídele a Claude /normalizar-docs para crearlos.".to_string()),
-                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
+                hint: HINT_SEARCH_OPEN.into(),
                 ..ModalView::default()
             },
             Modal::Swarm { .. } => return None,
-            Modal::Settings(m) => Self::settings_view(m),
+            Modal::Settings(m) => m.view(),
         })
     }
 
@@ -525,30 +491,21 @@ impl App {
         let group = if d.group.is_empty() { String::new() } else { format!("{}/ ", d.group) };
         if d.description.is_empty() { format!("{group}{}", d.title) } else { format!("{group}{}  ·  {}", d.title, d.description) }
     }
+}
 
-    /// Vista del panel CONFIG:buscador (o editor de la opción), filas, ayuda de la opción y dónde se guarda.
-    fn settings_view(m: &SettingsModal) -> ModalView {
-        let field = m.selected();
-        let (input_label, input, hint) = match (&m.editing, field) {
-            (Some(editor), Some(f)) => (format!("{}.{} = ", f.section, f.key), Some((editor.text(), editor.cursor().1)), "Enter guarda · Esc cancela · listas separadas por comas"),
-            _ => ("buscar: ".to_string(), Some((m.query.clone(), m.query.chars().count())), "escribe para buscar · ↑↓ elegir · Enter edita · ←→ opciones · Supr por defecto · Esc cierra"),
-        };
-        let help = field.map(|f| {
-            let applies = if matches!(f.section, "claude" | "codex" | "cursor") { "se aplica a las sesiones nuevas" } else { "se aplica al momento" };
-            match f.help() {
-                Some(h) => format!("{h} · {applies}"),
-                None => applies.to_string(),
-            }
-        });
-        ModalView {
-            title: format!("CONFIG · {}", m.path.display()),
-            rows: m.rows(),
-            selected: Some(m.sel),
-            input_label,
-            input,
-            error: m.error.clone(),
-            message: help,
-            hint: hint.into(),
-        }
+/// Estado del panel tras guardar: el valor que quedó, cuándo tiene efecto y los ajustes hechos de paso.
+fn saved_status(field: &Field, fields: &[Field], changed: bool, notes: &[String]) -> Status {
+    let now = fields.iter().find(|f| f.section == field.section && f.key == field.key).map(Field::shown).unwrap_or_default();
+    if !changed {
+        return Status::Info(format!("sin cambios: {} ya vale {now}", field.label()));
     }
+    let mut parts = vec![format!("✓ {} = {now} · guardado · {}", field.label(), field.apply().label())];
+    if let Some(flag) = field.forced {
+        parts.push(format!("{flag} lo fuerza en esta ejecución"));
+    }
+    if field.section == "theme" && std::env::var_os("NO_COLOR").is_some() {
+        parts.push("NO_COLOR activo: los colores no se ven".into());
+    }
+    parts.extend(notes.iter().cloned());
+    Status::Ok(parts.join(" · "))
 }
