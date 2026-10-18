@@ -75,7 +75,7 @@ Las barras de la cabecera (`CTX`, `SEM` y `5H`) tienen resolución de 1/8 de cel
 
 El lado del panel del agente (info y respuestas) lo eliges tú con `layout.side = "right" | "left"`; ningún tema lo cambia. El resto de `[layout]` (`tabs`, `frames`, `side_width_pct`, `modules`) manda en todos los temas si lo escribes; en `auto`, `0` o `[]` decide el tema. Cada color básico escrito en `[theme]` anula el del tema, y los roles (`border`, `focus`, `muted` y fondos) se derivan de ellos mezclando hacia el fondo del tema, así que también funcionan en el tema claro. Con `NO_COLOR` se quitan los colores y se conservan la estructura, los marcos y los textos del tema.
 
-La cabecera muestra también el uso de la cuenta (`SEM` semanal con su reinicio y `5H`), compartido entre pestañas y guardado en `usage.toml` para verlo al abrir la app; la ventana de contexto arranca con la última vista (o `claude.context_window`). La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
+La cabecera muestra también el uso de la cuenta (`SEM` semanal con su reinicio y `5H`) del agente de la pestaña: Claude y Codex llevan cada uno el de su cuenta, compartido entre sus pestañas; Cursor no lo informa. Se guarda en `usage.toml` para verlo al abrir la app; la ventana de contexto arranca con la última vista (o `claude.context_window`). La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
 
 ### Panel CONFIG
 

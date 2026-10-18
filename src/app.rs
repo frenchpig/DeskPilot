@@ -588,7 +588,7 @@ impl App {
         let mut dirty = false;
         for s in &mut self.sessions {
             if let Some(limit) = s.state.rate_limit.take() {
-                let (changed, alert) = self.usage.update(limit, store::now_secs());
+                let (changed, alert) = self.usage.update(s.backend, limit, store::now_secs());
                 if let Some(alert) = alert {
                     s.state.notice = Some((alert, Instant::now()));
                 }
@@ -1117,11 +1117,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend) };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: &self.usage };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()) };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };

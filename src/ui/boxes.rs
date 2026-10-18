@@ -12,7 +12,7 @@ use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, shor
 use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{FRESH, Kind, State};
 use crate::robots::{Art, RobotStatus, action_art, activity_bar, mini_robot, noise, robot_art, status_label};
-use crate::usage::{AccountUsage, Window};
+use crate::usage::{Limits, Window};
 use crate::workflows::WorkflowRun;
 
 const LOG_ROWS: usize = 8;
@@ -52,7 +52,7 @@ pub struct Ctx<'a> {
     pub said_open: bool,
     pub now: Instant,
     pub home: Option<&'a str>,
-    pub usage: &'a AccountUsage,
+    pub usage: Option<&'a Limits>,
     /// Contorno, hueco y margen de las cajas.
     pub chrome: Chrome,
     /// Cajas del panel, de arriba abajo.
@@ -165,9 +165,11 @@ fn window_rows(label: &str, w: Window, window_secs: u64, now: u64, c: &Ctx) -> V
     vec![gauge_row(label, pct, color, &marks, c), truncate_line(Line::from(detail), c.inner())]
 }
 
-/// Uso de la cuenta (semana y 5 h); nada si aún no se conoce.
+/// Uso de la cuenta del agente de la pestaña (semana y 5 h); nada si aún no se conoce.
 fn usage_rows(c: &Ctx, now: u64) -> Vec<Line<'static>> {
-    let u = c.usage;
+    let Some(u) = c.usage else {
+        return vec![one("SEM sin dato · este agente no informa su límite", fg(c.theme.muted))];
+    };
     let Some(week) = u.seven_day else { return Vec::new() };
     // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
     if week.resets_at > 0 && now >= week.resets_at {
