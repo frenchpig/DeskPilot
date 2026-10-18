@@ -1,3 +1,10 @@
+---
+title: Backends alternativos
+description: Codex y Cursor Agent como agente principal, protocolo verificado
+order: 40
+updated: 2026-10-17
+---
+
 # Backends alternativos: Codex y Cursor Agent
 
 Spike de protocolos (2026-10-17). Versiones probadas: `codex-cli 0.158.0` (`codex app-server`, experimental) y `cursor-agent 2026.10.16-e3cb207`. Todo lo marcado "verificado" salió de una sesión real guardada en `tests/fixtures/`; lo marcado "sin verificar" se dedujo del esquema o de la ayuda del CLI.
