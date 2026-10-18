@@ -1,6 +1,5 @@
-//! Uso de la cuenta: límites de 5 h y semanal de cada agente, y la última ventana de contexto vista.
-//! Es de la cuenta y no de una sesión, así que lo comparten las pestañas del mismo agente y se
-//! guarda en `usage.toml` para mostrarlo al abrir la app antes del primer mensaje.
+//! Uso de la cuenta: límites (5 h / semanal) y ventana de contexto por agente.
+//! Se guarda en `usage.toml` para mostrarlo al abrir la app antes del primer mensaje.
 
 use std::path::Path;
 
@@ -13,6 +12,8 @@ use crate::store::{self, StoreError};
 const USAGE_FILE: &str = "usage.toml";
 /// Umbrales de uso semanal (%) que disparan un aviso, de menor a mayor.
 const WEEK_ALERTS: [f64; 2] = [80.0, 95.0];
+/// Ventana de contexto típica de Codex si aún no informó otra.
+pub const DEFAULT_CODEX_WINDOW: u64 = 258_400;
 
 /// Una ventana de límite: fracción usada (0-1) y cuándo se reinicia (epoch en segundos).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -65,6 +66,11 @@ impl Limits {
         (changed, self.week_alert())
     }
 
+    /// Si aún no hay ninguna ventana de límites.
+    pub fn is_empty(&self) -> bool {
+        self.five_hour.is_none() && self.seven_day.is_none()
+    }
+
     /// Aviso único por umbral semanal y ventana.
     fn week_alert(&mut self) -> Option<String> {
         let week = self.seven_day?;
@@ -83,23 +89,35 @@ impl Limits {
     }
 }
 
-/// Último uso conocido de las cuentas.
+/// Último uso conocido de las cuentas, con ventana de contexto por agente.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountUsage {
     pub claude: Limits,
     pub codex: Limits,
+    /// Cursor tiene límite de plan; se rellena cuando haya fuente (hoy a menudo vacío).
+    pub cursor: Limits,
     /// Última ventana de contexto informada por Claude; 0 = desconocida.
-    pub context_window: u64,
+    pub claude_window: u64,
+    /// Última ventana de contexto informada por Codex; 0 = desconocida.
+    pub codex_window: u64,
+    /// Compatibilidad: ventana antigua global (solo migración; no usar en código nuevo).
+    #[serde(default, skip_serializing)]
+    context_window: u64,
 }
 
 impl AccountUsage {
-    /// Carga `usage.toml` desde `dir`; si no existe devuelve un uso vacío.
+    /// Carga `usage.toml` desde `dir`; migra el formato plano antiguo si hace falta.
     ///
     /// # Errores
     /// `StoreError::Toml` si el archivo es inválido (se aparta a `.bad`); `StoreError::Io` si falla la E/S.
     pub fn load(dir: &Path) -> Result<Self, StoreError> {
-        store::load_toml(&dir.join(USAGE_FILE))
+        let path = dir.join(USAGE_FILE);
+        let mut usage = store::load_toml::<AccountUsage>(&path)?;
+        if usage.migrate_legacy(&path)? {
+            let _ = usage.save(dir);
+        }
+        Ok(usage)
     }
 
     /// Guarda el uso en `usage.toml` dentro de `dir` (atómico, 0600).
@@ -110,42 +128,107 @@ impl AccountUsage {
         store::save_toml(&dir.join(USAGE_FILE), self)
     }
 
-    /// Límites de la cuenta de un agente; `None` si ese agente no los informa (Cursor).
-    pub fn of(&self, kind: BackendKind) -> Option<&Limits> {
-        match kind {
-            BackendKind::Claude => Some(&self.claude),
-            BackendKind::Codex => Some(&self.codex),
-            BackendKind::Cursor => None,
+    /// Si el TOML es el formato plano (antes de separar agentes), pasa límites y ventana a Claude.
+    ///
+    /// @returns true si hubo que migrar.
+    fn migrate_legacy(&mut self, path: &Path) -> Result<bool, StoreError> {
+        let mut changed = false;
+        // Ventana global antigua → Claude (era el único agente que la informaba).
+        if self.claude_window == 0 && self.context_window > 0 {
+            self.claude_window = self.context_window;
+            self.context_window = 0;
+            changed = true;
         }
+        if !self.claude.is_empty() {
+            return Ok(changed);
+        }
+        let Ok(raw) = std::fs::read_to_string(path) else { return Ok(changed) };
+        let Ok(legacy) = toml::from_str::<LegacyFlat>(&raw) else { return Ok(changed) };
+        // Formato nuevo ya trae [claude] con datos.
+        if !legacy.claude.is_empty() {
+            return Ok(changed);
+        }
+        if legacy.five_hour.is_none() && legacy.seven_day.is_none() && legacy.updated_at == 0 {
+            return Ok(changed);
+        }
+        self.claude = Limits {
+            five_hour: legacy.five_hour,
+            seven_day: legacy.seven_day,
+            updated_at: legacy.updated_at,
+            week_alerted: 0,
+            alerted_window: 0,
+        };
+        if self.claude_window == 0 && legacy.context_window > 0 {
+            self.claude_window = legacy.context_window;
+        }
+        Ok(true)
+    }
+
+    /// Límites de la cuenta de un agente (Cursor incluido: vacío hasta que haya fuente).
+    pub fn of(&self, kind: BackendKind) -> Option<&Limits> {
+        Some(match kind {
+            BackendKind::Claude => &self.claude,
+            BackendKind::Codex => &self.codex,
+            BackendKind::Cursor => &self.cursor,
+        })
     }
 
     /// Incorpora un evento de límites en la cuenta del agente que lo emitió.
-    ///
-    /// @param kind agente de la pestaña que recibió el evento.
-    /// @param limit ventanas recibidas.
-    /// @param now epoch actual en segundos.
-    /// @returns igual que `Limits::update`; (false, None) si el agente no lleva límites.
     pub fn update(&mut self, kind: BackendKind, limit: RateLimit, now: u64) -> (bool, Option<String>) {
         match kind {
             BackendKind::Claude => self.claude.update(limit, now),
             BackendKind::Codex => self.codex.update(limit, now),
-            BackendKind::Cursor => (false, None),
+            BackendKind::Cursor => self.cursor.update(limit, now),
         }
     }
 
-    /// Registra la ventana de contexto vista en un turno; true si cambió.
-    pub fn observe_window(&mut self, window: u64) -> bool {
-        if window == 0 || window == self.context_window {
+    /// Registra la ventana de contexto vista en un turno del agente; true si cambió.
+    pub fn observe_window(&mut self, kind: BackendKind, window: u64) -> bool {
+        if window == 0 {
             return false;
         }
-        self.context_window = window;
+        let slot = match kind {
+            BackendKind::Claude => &mut self.claude_window,
+            BackendKind::Codex => &mut self.codex_window,
+            BackendKind::Cursor => return false,
+        };
+        if window == *slot {
+            return false;
+        }
+        *slot = window;
         true
     }
 
-    /// Ventana con la que arranca una sesión nueva: la última vista, o `fallback` si no hay.
-    pub fn initial_window(&self, fallback: u64) -> u64 {
-        if self.context_window > 0 { self.context_window } else { fallback }
+    /// Ventana con la que arranca una sesión del agente: la última vista, o `fallback` si no hay.
+    /// Cursor siempre 0: el CLI headless no informa ventana fiable.
+    pub fn initial_window(&self, kind: BackendKind, fallback: u64) -> u64 {
+        match kind {
+            BackendKind::Cursor => 0,
+            BackendKind::Claude if self.claude_window > 0 => self.claude_window,
+            BackendKind::Codex if self.codex_window > 0 => self.codex_window,
+            _ => fallback,
+        }
     }
+
+    /// Fallback de ventana si aún no hay observación: Claude usa config; Codex el valor típico; Cursor 0.
+    pub fn default_fallback(kind: BackendKind, claude_cfg: u64) -> u64 {
+        match kind {
+            BackendKind::Claude => claude_cfg,
+            BackendKind::Codex => DEFAULT_CODEX_WINDOW,
+            BackendKind::Cursor => 0,
+        }
+    }
+}
+
+/// Formato antiguo de `usage.toml` (límites en la raíz, sin `[claude]`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct LegacyFlat {
+    updated_at: u64,
+    context_window: u64,
+    five_hour: Option<Window>,
+    seven_day: Option<Window>,
+    claude: Limits,
 }
 
 #[cfg(test)]
@@ -190,20 +273,44 @@ mod tests {
         let mut u = AccountUsage::default();
         u.update(BackendKind::Claude, week(0.7), 1);
         u.update(BackendKind::Codex, week(0.2), 2);
-        assert!(!u.update(BackendKind::Cursor, week(0.9), 3).0, "Cursor no informa límites");
+        u.update(BackendKind::Cursor, week(0.4), 3);
         let pct = |k| u.of(k).and_then(|l| l.seven_day).map(|w| w.percent().round());
         assert_eq!(pct(BackendKind::Claude), Some(70.0));
         assert_eq!(pct(BackendKind::Codex), Some(20.0));
-        assert!(u.of(BackendKind::Cursor).is_none());
+        assert_eq!(pct(BackendKind::Cursor), Some(40.0));
     }
 
     #[test]
-    fn ventana_inicial_usa_la_ultima_vista() {
+    fn ventanas_de_contexto_no_se_cruzan() {
         let mut u = AccountUsage::default();
-        assert_eq!(u.initial_window(1_000_000), 1_000_000);
-        assert!(u.observe_window(200_000));
-        assert!(!u.observe_window(200_000) && !u.observe_window(0));
-        assert_eq!(u.initial_window(1_000_000), 200_000);
+        assert_eq!(u.initial_window(BackendKind::Claude, 1_000_000), 1_000_000);
+        assert!(u.observe_window(BackendKind::Claude, 1_000_000));
+        assert!(u.observe_window(BackendKind::Codex, 258_400));
+        assert!(!u.observe_window(BackendKind::Cursor, 200_000), "Cursor no persiste ventana");
+        assert_eq!(u.initial_window(BackendKind::Claude, 1), 1_000_000);
+        assert_eq!(u.initial_window(BackendKind::Codex, 1), 258_400);
+        assert_eq!(u.initial_window(BackendKind::Cursor, 99), 0);
+    }
+
+    #[test]
+    fn migra_usage_toml_plano() {
+        let dir = std::env::temp_dir().join(format!("atc-usage-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(USAGE_FILE),
+            "updated_at = 9\ncontext_window = 1000000\n\n[five_hour]\nutilization = 0.02\nresets_at = 100\n\n[seven_day]\nutilization = 0.91\nresets_at = 200\n",
+        )
+        .unwrap();
+        let u = AccountUsage::load(&dir).unwrap();
+        assert_eq!(u.claude_window, 1_000_000);
+        assert_eq!(u.claude.seven_day.map(|w| w.percent().round()), Some(91.0));
+        assert_eq!(u.claude.five_hour.map(|w| (w.utilization * 100.0).round()), Some(2.0));
+        assert!(u.codex.is_empty());
+        let saved = std::fs::read_to_string(dir.join(USAGE_FILE)).unwrap();
+        assert!(saved.contains("[claude]"), "{saved}");
+        assert!(!saved.contains("context_window ="), "ya no escribe la clave global");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -214,7 +321,7 @@ mod tests {
         let mut u = AccountUsage::default();
         u.update(BackendKind::Claude, week(0.74), 9);
         u.update(BackendKind::Codex, week(0.3), 9);
-        u.observe_window(1_000_000);
+        u.observe_window(BackendKind::Claude, 1_000_000);
         u.save(&dir).unwrap();
         let mut expected = u.clone();
         expected.claude.week_alerted = 0;

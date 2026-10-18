@@ -629,6 +629,11 @@ impl State {
             self.context_window = context_window;
             self.window_report = Some(context_window);
         }
+        // Solo con ventana conocida: el usage del turno en Cursor no es tamaño de contexto.
+        let used = usage.context();
+        if used > 0 && self.context_window > 0 {
+            self.context_tokens = used;
+        }
         match (is_error, self.turn_error.take()) {
             (true, Some(why)) => self.chat.push(ChatItem::Error(format!("el turno terminó con error: {why}"))),
             (true, None) => self.chat.push(ChatItem::Note(format!("turno interrumpido ({stop_reason})"))),
@@ -815,7 +820,10 @@ impl State {
 
     /// Porcentaje de contexto usado, 0-100.
     pub fn context_percent(&self) -> f64 {
-        (self.context_tokens as f64 / self.context_window.max(1) as f64 * 100.0).min(100.0)
+        if self.context_window == 0 {
+            return 0.0;
+        }
+        (self.context_tokens as f64 / self.context_window as f64 * 100.0).min(100.0)
     }
 
     /// Cuántos agentes principales/sub trabajan ahora.

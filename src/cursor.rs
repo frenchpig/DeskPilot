@@ -107,11 +107,16 @@ impl Translator {
         self.finished = true;
         let u = &v["usage"];
         let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+        // Uso del turno (no del contexto): va al recap vía TurnResult, sin AssistantUsage que pinte CTX.
         let usage = Usage { input: n("inputTokens"), cache_read: n("cacheReadTokens"), cache_create: n("cacheWriteTokens"), output: n("outputTokens") };
-        vec![
-            Event::AssistantUsage { parent: None, usage },
-            Event::TurnResult { cost_usd: 0.0, is_error: v["is_error"].as_bool().unwrap_or(false), stop_reason: text(v, "subtype"), duration_ms: v["duration_ms"].as_u64().unwrap_or(0), context_window: 0, usage },
-        ]
+        vec![Event::TurnResult {
+            cost_usd: 0.0,
+            is_error: v["is_error"].as_bool().unwrap_or(false),
+            stop_reason: text(v, "subtype"),
+            duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
+            context_window: 0,
+            usage,
+        }]
     }
 
     /// Cierre de un proceso que terminó sin `result` (interrumpido o caído).

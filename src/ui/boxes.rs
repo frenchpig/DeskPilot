@@ -131,9 +131,15 @@ fn gauge_row(label: &str, pct: f64, color: Color, marks: &[(f64, bool)], c: &Ctx
 /// Contexto: barra con marcas en los umbrales de aviso y detalle de tokens y costo.
 fn context_rows(c: &Ctx) -> Vec<Line<'static>> {
     let (s, t) = (c.state, c.theme);
+    if s.context_window == 0 {
+        return vec![one("CTX sin dato · este agente no informa la ventana de contexto", fg(t.muted))];
+    }
     let pct = s.context_percent();
     let marks = [(c.cfg.ui.context_warn_pct, false), (c.cfg.ui.context_hot_pct, false)];
-    let mut detail = vec![Span::styled(format!("    {}/{} tokens · ", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.muted)), Span::styled(format!("${:.4}", s.cost_usd), fg(t.warn))];
+    let mut detail = vec![Span::styled(format!("    {}/{} tokens", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.muted))];
+    if s.cost_usd > 0.0 {
+        detail.push(Span::styled(format!(" · ${:.4}", s.cost_usd), fg(t.warn)));
+    }
     if let Some(last) = s.recap.last().filter(|r| r.cost_usd > 0.0) {
         detail.push(Span::styled(format!(" · turno ${:.3}", last.cost_usd), fg(t.muted)));
     }
@@ -168,9 +174,11 @@ fn window_rows(label: &str, w: Window, window_secs: u64, now: u64, c: &Ctx) -> V
 /// Uso de la cuenta del agente de la pestaña (semana y 5 h); nada si aún no se conoce.
 fn usage_rows(c: &Ctx, now: u64) -> Vec<Line<'static>> {
     let Some(u) = c.usage else {
-        return vec![one("SEM sin dato · este agente no informa su límite", fg(c.theme.muted))];
+        return vec![one("SEM sin dato · aún no hay lectura de límites para este agente", fg(c.theme.muted))];
     };
-    let Some(week) = u.seven_day else { return Vec::new() };
+    let Some(week) = u.seven_day else {
+        return vec![one("SEM sin dato · llega con el próximo mensaje (o /usage en Cursor)", fg(c.theme.muted))];
+    };
     // Pasado el reinicio el porcentaje guardado ya no vale: sin dato hasta el próximo evento.
     if week.resets_at > 0 && now >= week.resets_at {
         return vec![one("SEM sin dato · la semana se reinició, llega con el próximo mensaje", fg(c.theme.muted))];
