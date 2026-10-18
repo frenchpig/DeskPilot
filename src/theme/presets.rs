@@ -253,7 +253,7 @@ static SYNTH_STRUCTURE: Structure = Structure {
     tab_sep: " ▸ ",
     tab_active: Modifier::BOLD.union(Modifier::REVERSED),
     hint_sep: " ✦ ",
-    compact_rows: 36,
+    compact_rows: 30,
 };
 
 static SYNTH_MOTION: Motion = Motion {

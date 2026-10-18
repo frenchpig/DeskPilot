@@ -66,10 +66,27 @@ pub struct ThemeCfg {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct LayoutCfg {
-    /// Ancho del panel lateral en % de la pantalla (10-70).
+    /// Ancho del panel lateral en % de la pantalla (10-70); 0 = el del tema.
     pub side_width_pct: u16,
-    /// Módulos del panel lateral, de arriba abajo.
+    /// Módulos del panel lateral, de arriba abajo; vacío = los del tema.
     pub modules: Vec<String>,
+    /// Lado del panel: auto (el del tema), left o right.
+    pub side: String,
+    /// Barra de pestañas: auto, top o bottom.
+    pub tabs: String,
+    /// Contorno de cajas y chat: auto, box, rule o bare.
+    pub frames: String,
+}
+
+/// Disposición efectiva: lo escrito en `[layout]` y, donde está en `auto`/vacío, lo del tema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout<'a> {
+    pub side: crate::theme::Side,
+    pub tabs: crate::theme::Edge,
+    pub side_pct: u16,
+    pub modules: Vec<&'a str>,
+    pub panel_frame: crate::theme::Outline,
+    pub pane_frame: crate::theme::Outline,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -393,7 +410,46 @@ impl Default for ThemeCfg {
 
 impl Default for LayoutCfg {
     fn default() -> Self {
-        LayoutCfg { side_width_pct: 38, modules: MODULES.iter().map(|s| s.to_string()).collect() }
+        let auto = || "auto".to_string();
+        LayoutCfg { side_width_pct: 0, modules: Vec::new(), side: auto(), tabs: auto(), frames: auto() }
+    }
+}
+
+/// Ancho del panel que traía el ejemplo antiguo; junto con los 12 módulos congela la disposición en todos los temas.
+const LEGACY_SIDE_PCT: u16 = 38;
+
+impl LayoutCfg {
+    /// Disposición efectiva para la estructura de un tema.
+    ///
+    /// @param s estructura del tema activo.
+    /// @returns lado, pestañas, ancho, cajas y contornos ya resueltos.
+    pub fn resolve(&self, s: &crate::theme::Structure) -> Layout<'_> {
+        use crate::theme::{Edge, Outline, Side};
+        let side = match self.side.as_str() {
+            "left" => Side::Left,
+            "right" => Side::Right,
+            _ => s.side,
+        };
+        let tabs = match self.tabs.as_str() {
+            "top" => Edge::Top,
+            "bottom" => Edge::Bottom,
+            _ => s.tabs,
+        };
+        let (panel_frame, pane_frame) = match self.frames.as_str() {
+            "box" => (Outline::Box, Outline::Box),
+            "rule" => (Outline::Rule, Outline::Rule),
+            "bare" => (Outline::Bare, Outline::Rule),
+            _ => (s.panel_frame, s.pane_frame),
+        };
+        let side_pct = if self.side_width_pct == 0 { s.side_pct } else { self.side_width_pct };
+        let modules = if self.modules.is_empty() { s.modules.to_vec() } else { self.modules.iter().map(String::as_str).collect() };
+        Layout { side, tabs, side_pct, modules, panel_frame, pane_frame }
+    }
+
+    /// Aviso si la disposición quedó fijada con los valores del ejemplo antiguo (no sigue al tema).
+    fn legacy_warning(&self) -> Option<String> {
+        let legacy = self.side_width_pct == LEGACY_SIDE_PCT && self.modules.iter().map(String::as_str).eq(MODULES);
+        legacy.then(|| "layout.side_width_pct y layout.modules fijan ancho y cajas en todos los temas; bórralos (o pon 0 y []) para que sigan al tema".to_string())
     }
 }
 
@@ -562,9 +618,13 @@ impl Config {
     /// @throws `toml::de::Error` si el TOML es inválido.
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
         let mut cfg: Config = toml::from_str(text)?;
-        cfg.layout.side_width_pct = cfg.layout.side_width_pct.clamp(10, 70);
+        // 0 significa "el del tema": solo se acota un ancho escrito.
+        if cfg.layout.side_width_pct != 0 {
+            cfg.layout.side_width_pct = cfg.layout.side_width_pct.clamp(10, 70);
+        }
         cfg.ui.busy_tick_ms = cfg.ui.busy_tick_ms.clamp(50, 1000);
         cfg.warnings = cfg.mode_warnings();
+        cfg.warnings.extend(cfg.layout.legacy_warning());
         if crate::theme::find(&cfg.theme.preset).is_none() {
             cfg.warnings.push(format!("theme.preset = {} no existe: se usa {}; disponibles: {}", cfg.theme.preset, crate::theme::DEFAULT, crate::theme::names().join(", ")));
         }
@@ -637,7 +697,8 @@ mod tests {
     fn vacio_da_valores_por_defecto() {
         let cfg = Config::parse("").expect("parse");
         assert_eq!(cfg.claude.bin, "claude");
-        assert_eq!(cfg.layout.modules.len(), 12);
+        assert!(cfg.layout.modules.is_empty(), "vacío = las cajas del tema");
+        assert_eq!(cfg.layout.resolve(cfg.theme.resolved().look.structure).modules.len(), 12, "v1.0 muestra las 12");
         assert_eq!(cfg.claude.max_sessions, 12);
         assert_eq!(cfg.claude.context_window, 1_000_000);
         assert!(cfg.claude.plugin_dirs.is_empty());
@@ -648,6 +709,9 @@ mod tests {
         let example = Config::parse(include_str!("../config.example.toml")).expect("ejemplo");
         let default = Config::default();
         assert_eq!(example.layout.modules, default.layout.modules);
+        assert_eq!(example.layout.side_width_pct, default.layout.side_width_pct);
+        assert_eq!((example.layout.side.as_str(), example.layout.tabs.as_str(), example.layout.frames.as_str()), ("auto", "auto", "auto"));
+        assert!(example.warnings.is_empty(), "{:?}", example.warnings);
         assert_eq!(example.claude.max_sessions, default.claude.max_sessions);
         assert_eq!(example.ui.chat_mode, default.ui.chat_mode);
         assert_eq!(example.theme.accent, default.theme.accent);
@@ -662,6 +726,28 @@ mod tests {
         assert_eq!(cfg.layout.side_width_pct, 70);
         assert_eq!(cfg.layout.modules, vec!["log"]);
         assert_eq!(Theme::from_cfg(&cfg.theme).accent, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn la_disposicion_sigue_al_tema_salvo_lo_escrito() {
+        use crate::theme::{Edge, Outline, Side};
+        let ambar = crate::theme::find("ambar").expect("ambar").look.structure;
+        let auto = Config::default();
+        let l = auto.layout.resolve(ambar);
+        assert_eq!((l.side, l.tabs, l.side_pct), (Side::Left, Edge::Bottom, 34), "en auto manda el tema");
+        let cfg = Config::parse("[layout]\nside = \"right\"\ntabs = \"top\"\nframes = \"rule\"\nside_width_pct = 50\nmodules = [\"log\"]\n").expect("parse");
+        let l = cfg.layout.resolve(ambar);
+        assert_eq!((l.side, l.tabs, l.side_pct, l.modules.clone()), (Side::Right, Edge::Top, 50, vec!["log"]), "lo escrito manda");
+        assert_eq!((l.panel_frame, l.pane_frame), (Outline::Rule, Outline::Rule));
+        assert_eq!(Config::parse("[layout]\nside_width_pct = 0\n").expect("parse").layout.side_width_pct, 0, "0 no se acota: es el del tema");
+    }
+
+    #[test]
+    fn avisa_si_la_disposicion_antigua_congela_los_temas() {
+        let modules = MODULES.map(|m| format!("\"{m}\"")).join(", ");
+        let cfg = Config::parse(&format!("[layout]\nside_width_pct = 38\nmodules = [{modules}]\n")).expect("parse");
+        assert!(cfg.warnings.iter().any(|w| w.contains("sigan al tema")), "{:?}", cfg.warnings);
+        assert!(Config::parse("[layout]\nside_width_pct = 40\n").expect("parse").warnings.is_empty());
     }
 
     #[test]

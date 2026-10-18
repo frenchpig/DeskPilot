@@ -6,7 +6,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::gauge;
-use super::panel::{Action, BoxSpec, button_line, button_rows, inner_width, mini_box, truncate_line};
+use super::panel::{Action, BoxSpec, Chrome, button_line, button_rows, mini_box, truncate_line};
 use crate::config::{Config, Theme};
 use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress, typing_steps};
 use crate::markdown::{MdTheme, wrap_spans};
@@ -53,11 +53,15 @@ pub struct Ctx<'a> {
     pub now: Instant,
     pub home: Option<&'a str>,
     pub usage: &'a AccountUsage,
+    /// Contorno, hueco y margen de las cajas.
+    pub chrome: Chrome,
+    /// Cajas del panel, de arriba abajo.
+    pub modules: &'a [&'a str],
 }
 
 impl Ctx<'_> {
     fn inner(&self) -> usize {
-        inner_width(self.width)
+        self.chrome.inner_width(self.width)
     }
 }
 
@@ -408,7 +412,8 @@ pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
     let s = c.state;
     let t = c.theme;
     if s.said.is_empty() {
-        let dots = ".".repeat((s.frame % 3) as usize + 1);
+        let m = t.look.motion;
+        let dots = if m.blink { ".".repeat((m.step(s.frame) % 3) as usize + 1) } else { "…".to_string() };
         return (s.busy && !s.asked.is_empty()).then(|| BoxSpec::new("orquestador", t.dim, vec![one(format!("{} respondiendo{dots}", t.look.assistant), fg(t.dim))]));
     }
     let folded_rows = (rows.saturating_sub(20)).clamp(SAID_FOLDED_MIN, SAID_FOLDED_MAX);
@@ -654,8 +659,8 @@ fn fresh_any(s: &State, now: Instant) -> bool {
 /// Todas las cajas del panel en el orden configurado.
 pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
     let mut out = Vec::new();
-    for name in &c.cfg.layout.modules {
-        match name.as_str() {
+    for name in c.modules {
+        match *name {
             "header" => out.push(header(c, rows)),
             "plan" => out.extend(plan(c)),
             "diff" => out.extend(diff(c)),

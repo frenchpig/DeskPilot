@@ -79,13 +79,19 @@ pub fn mini_robot(m: &Mascot, step: u64, using_tool: bool) -> String {
     if using_tool { format!("{face}{}", m.mini_tool) } else { face.to_string() }
 }
 
+/// Alfabeto de referencia del ruido: con 16 símbolos se usan los bits bajos tal cual.
+const NOISE_SPAN: u64 = 16;
+
 /// Línea de "datos corriendo": símbolos deterministas del alfabeto por paso.
+///
+/// Los alfabetos cortos toman bits más altos del valor: los bajos alternan con la paridad del paso.
 pub fn noise(alphabet: &[u8], step: u64, length: usize) -> String {
     let base = alphabet.len().max(1) as u64;
+    let spread = (NOISE_SPAN / base).max(1);
     (0..length as u64)
         .map(|i| {
             let n = step.wrapping_mul(7919).wrapping_add(i.wrapping_mul(104_729)).wrapping_add((i * i) ^ step);
-            alphabet.get((n % base) as usize).copied().unwrap_or(b' ') as char
+            alphabet.get(((n / spread) % base) as usize).copied().unwrap_or(b' ') as char
         })
         .collect()
 }
@@ -184,7 +190,10 @@ mod tests {
         assert_eq!(noise(hex, 3, 12), noise(hex, 3, 12));
         assert_eq!(noise(hex, 3, 12).len(), 12);
         assert_ne!(noise(hex, 3, 12), noise(hex, 4, 12));
-        assert!(noise(b"01", 5, 16).chars().all(|c| c == '0' || c == '1'));
+        for step in 0..4 {
+            let bits = noise(b"01", step, 16);
+            assert!(bits.contains('0') && bits.contains('1'), "paso {step}: {bits}");
+        }
     }
 
     #[test]

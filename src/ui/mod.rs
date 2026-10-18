@@ -24,7 +24,7 @@ use ratatui::widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarStat
 use unicode_width::UnicodeWidthStr;
 
 use crate::attach::Attachment;
-use crate::config::{Config, Theme};
+use crate::config::{Config, Layout as ScreenLayout, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
 use crate::model::State;
@@ -32,7 +32,7 @@ use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
 use boxes::Ctx;
 use panel::truncate_line;
-use crate::theme::Weight;
+use crate::theme::{Edge, Outline, Side};
 pub use chat::ChatMode;
 pub use panel::Action;
 
@@ -215,8 +215,9 @@ fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
         f.render_widget(Paragraph::new(Span::styled(format!("{} · sin sesiones · F2 abre una", t.look.brand), fg(t.muted))), area);
         return Vec::new();
     }
+    let sep = t.look.structure.tab_sep;
     let all: Vec<Vec<Span<'static>>> = s.tabs.iter().enumerate().map(|(i, tab)| tab_spans(tab, i == s.active_tab, s)).collect();
-    let widths: Vec<usize> = all.iter().map(|spans| spans.iter().map(|sp| sp.content.width()).sum::<usize>() + 1).collect();
+    let widths: Vec<usize> = all.iter().map(|spans| spans.iter().map(|sp| sp.content.width()).sum::<usize>() + sep.width()).collect();
     let total: usize = widths.iter().sum();
     let room = if total <= area.width as usize { area.width as usize } else { (area.width as usize).saturating_sub(TAB_MORE_COLS * 2) };
     let (lo, hi) = tab_window(&widths, s.active_tab, room);
@@ -230,9 +231,9 @@ fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
     }
     for (i, tab) in all.into_iter().enumerate().take(hi).skip(lo) {
         let w = widths[i] as u16;
-        hits.push((Rect::new(x, area.y, w.saturating_sub(1), 1), i));
+        hits.push((Rect::new(x, area.y, w.saturating_sub(sep.width() as u16), 1), i));
         spans.extend(tab);
-        spans.push(Span::raw(" "));
+        spans.push(Span::styled(sep, fg(t.border)));
         x += w;
     }
     if hi < s.tabs.len() {
@@ -247,7 +248,7 @@ fn hints_line(hints: &[(String, String)], width: usize, t: &Theme) -> Line<'stat
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut used = 0;
     for (key, label) in hints {
-        let sep = if spans.is_empty() { "" } else { " · " };
+        let sep = if spans.is_empty() { "" } else { t.look.structure.hint_sep };
         let w = sep.width() + key.width() + 1 + label.width();
         if used + w > width {
             continue;
@@ -262,10 +263,16 @@ fn hints_line(hints: &[(String, String)], width: usize, t: &Theme) -> Line<'stat
     Line::from(spans)
 }
 
-fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
-    let t = s.theme;
-    let block = t.block_styled(Weight::Pane, &format!("CHAT · {}", ui.chat_mode.label()), t.border, fg(t.accent).add_modifier(Modifier::BOLD));
+/// Interior de una zona con contorno; sin bordes laterales se deja una columna para la barra de desplazamiento.
+fn pane_inner(block: &ratatui::widgets::Block, area: Rect, outline: Outline) -> Rect {
     let inner = block.inner(area);
+    if outline == Outline::Box { inner } else { Rect { width: inner.width.saturating_sub(1), ..inner } }
+}
+
+fn draw_chat(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme, outline: Outline) {
+    let t = s.theme;
+    let block = t.pane(outline, &format!("CHAT · {}", ui.chat_mode.label()), t.border, fg(t.accent).add_modifier(Modifier::BOLD));
+    let inner = pane_inner(&block, area, outline);
     let view = chat::view(s.state, ui.chat_mode, t, md, inner.width as usize, &mut ui.chat_cache);
     let total = view.len();
     let height = inner.height as usize;
@@ -304,11 +311,25 @@ fn search_footer(search: &chat::ChatSearch) -> String {
     format!("buscar en el chat: {}█ · {pos} · ↑/Enter anterior · ↓ siguiente · Esc cierra", search.query)
 }
 
-fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme) {
+fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &MdTheme, layout: &ScreenLayout) {
     let t = s.theme;
-    let ctx = Ctx { state: s.state, flows: s.flows, cfg: s.cfg, theme: t, md, width: area.width.saturating_sub(1), said_open: ui.said_open, now: Instant::now(), home: s.home, usage: s.usage };
+    let chrome = panel::Chrome::new(layout.panel_frame, t.look.structure);
+    let ctx = Ctx {
+        state: s.state,
+        flows: s.flows,
+        cfg: s.cfg,
+        theme: t,
+        md,
+        width: area.width.saturating_sub(1),
+        said_open: ui.said_open,
+        now: Instant::now(),
+        home: s.home,
+        usage: s.usage,
+        chrome,
+        modules: &layout.modules,
+    };
     let specs = boxes::side_boxes(&ctx, area.height as usize);
-    let stack = panel::build(&specs, area.width.saturating_sub(1), t);
+    let stack = panel::build(&specs, area.width.saturating_sub(1), t, chrome);
     let max_scroll = stack.height().saturating_sub(area.height as usize);
     ui.panel_scroll = ui.panel_scroll.min(max_scroll);
     ui.hits = panel::blit(&stack, f.buffer_mut(), Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height), ui.panel_scroll);
@@ -318,11 +339,11 @@ fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &Md
     }
 }
 
-fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
+fn draw_input(f: &mut Frame, area: Rect, s: &Screen, outline: Outline) {
     let t = s.theme;
     // La entrada siempre recibe el teclado: su borde lleva el color de foco (ámbar mientras el agente trabaja).
     let color = if s.state.busy { t.warn } else { t.focus };
-    let block = t.block(Weight::Pane, "ENTRADA", color, true);
+    let block = t.pane(outline, "ENTRADA", color, fg(color).add_modifier(Modifier::BOLD));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let prompt = t.look.prompt;
@@ -345,35 +366,70 @@ fn draw_input(f: &mut Frame, area: Rect, s: &Screen) {
     }
 }
 
+/// Zonas de la pantalla de una sesión.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rects {
+    pub tabs: Rect,
+    pub chat: Rect,
+    pub panel: Rect,
+    pub input: Rect,
+    pub footer: Rect,
+}
+
+/// Reparte la pantalla según la disposición: pestañas arriba o abajo, panel a un lado u otro y pie al final.
+///
+/// @param area pantalla completa.
+/// @param input_rows líneas de texto de la entrada (sin contorno).
+/// @param layout disposición resuelta (tema + `[layout]`).
+/// @returns las cinco zonas.
+pub fn screen_rects(area: Rect, input_rows: u16, layout: &ScreenLayout) -> Rects {
+    let input_h = input_rows + if layout.pane_frame == Outline::Box { 2 } else { 1 };
+    let (tabs_i, body_i, input_i) = match layout.tabs {
+        Edge::Top => (0, 1, 2),
+        Edge::Bottom => (2, 0, 1),
+    };
+    let mut constraints = [Constraint::Length(1); 4];
+    constraints[body_i] = Constraint::Min(4);
+    constraints[input_i] = Constraint::Length(input_h);
+    let rows = Layout::default().direction(Direction::Vertical).constraints(constraints).split(area);
+    let side_cols = ((area.width as u32 * layout.side_pct as u32 / 100) as u16).max(MIN_SIDE_COLS).min(area.width.saturating_sub(20));
+    let (chat, panel) = match layout.side {
+        Side::Right => {
+            let cols = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Min(10), Constraint::Length(side_cols)]).split(rows[body_i]);
+            (cols[0], cols[1])
+        }
+        Side::Left => {
+            let cols = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Length(side_cols), Constraint::Min(10)]).split(rows[body_i]);
+            (cols[1], cols[0])
+        }
+    };
+    Rects { tabs: rows[tabs_i], chat, panel, input: rows[input_i], footer: rows[3] }
+}
+
 /// Dibuja toda la pantalla de la sesión activa y devuelve las zonas clicables de las pestañas.
 pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     let md = md_theme(s.theme);
     let area = f.area();
     f.buffer_mut().set_style(area, s.theme.base());
+    let layout = s.cfg.layout.resolve(s.theme.look.structure);
     let input_rows = s.editor.layout((area.width as usize).saturating_sub(s.theme.look.prompt.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(4), Constraint::Length(input_rows + 2), Constraint::Length(1)])
-        .split(area);
-    let tab_hits = draw_tabs(f, rows[0], s);
-    let side_cols = (area.width as u32 * s.cfg.layout.side_width_pct as u32 / 100) as u16;
-    let side_cols = side_cols.max(MIN_SIDE_COLS).min(area.width.saturating_sub(20));
-    let cols = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Min(10), Constraint::Length(side_cols)]).split(rows[1]);
-    ui.chat_area = cols[0];
-    ui.panel_area = cols[1];
-    draw_chat(f, cols[0], s, ui, &md);
-    draw_panel(f, cols[1], s, ui, &md);
-    draw_input(f, rows[2], s);
+    let r = screen_rects(area, input_rows, &layout);
+    let tab_hits = draw_tabs(f, r.tabs, s);
+    ui.chat_area = r.chat;
+    ui.panel_area = r.panel;
+    draw_chat(f, r.chat, s, ui, &md, layout.pane_frame);
+    draw_panel(f, r.panel, s, ui, &md, &layout);
+    draw_input(f, r.input, s, layout.pane_frame);
     if let Some(p) = &ui.popup {
-        popup::draw(f, rows[2], p, s.theme);
+        popup::draw(f, r.input, p, s.theme);
     }
     // La búsqueda va después del chat: así el pie ya sabe cuántas coincidencias hay.
     let footer = match &ui.search {
         Some(search) => Line::from(Span::styled(search_footer(search), fg(s.theme.warn))),
         None if !s.footer.is_empty() => Line::from(Span::styled(s.footer.to_string(), fg(s.theme.warn))),
-        None => hints_line(s.hints, rows[3].width as usize, s.theme),
+        None => hints_line(s.hints, r.footer.width as usize, s.theme),
     };
-    f.render_widget(Paragraph::new(footer), rows[3]);
+    f.render_widget(Paragraph::new(footer), r.footer);
     permission::draw(f, area, s.state, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
     tab_hits
 }
@@ -489,6 +545,73 @@ mod tests {
             snapshot(&format!("v1_trabajando_f{frame}"), &rows_text(&render_with(&working_state(frame), &[], 120, 40, &theme).1));
         }
         snapshot("v1_compacto_trabajando", &rows_text(&render_with(&working_state(1), &[], 100, 30, &theme).1));
+    }
+
+    fn theme_named(name: &str) -> Theme {
+        Theme::from_cfg(&crate::config::ThemeCfg { preset: name.into(), ..crate::config::ThemeCfg::default() })
+    }
+
+    #[test]
+    fn cada_tema_conserva_su_pantalla() {
+        for p in crate::theme::PRESETS.iter().skip(1) {
+            let theme = theme_named(p.look.name);
+            snapshot(&format!("tema_{}_trabajando", p.look.name), &rows_text(&render_with(&working_state(1), &[], 120, 40, &theme).1));
+            snapshot(&format!("tema_{}_reposo", p.look.name), &rows_text(&render_with(&busy_state(), &[], 120, 40, &theme).1));
+        }
+    }
+
+    #[test]
+    fn la_disposicion_mueve_panel_y_pestanas() {
+        let area = Rect::new(0, 0, 120, 40);
+        let ambar = crate::theme::find("ambar").expect("ambar").look.structure;
+        let cfg = Config::default();
+        let l = cfg.layout.resolve(ambar);
+        let r = screen_rects(area, 1, &l);
+        assert_eq!(r.panel.x, 0, "panel a la izquierda");
+        assert!(r.chat.x >= r.panel.width, "el chat va a la derecha del panel");
+        assert_eq!(r.tabs.y, 38, "pestañas abajo, justo encima del pie");
+        assert_eq!(r.footer.y, 39);
+        assert!(r.input.y + r.input.height <= r.tabs.y, "la entrada queda encima de las pestañas");
+        let v1 = cfg.layout.resolve(crate::theme::default_preset().look.structure);
+        let r = screen_rects(area, 1, &v1);
+        assert_eq!((r.tabs.y, r.chat.x), (0, 0), "v1.0: pestañas arriba y chat a la izquierda");
+        assert_eq!(r.input.height, 3, "entrada enmarcada: texto + 2 bordes");
+    }
+
+    #[test]
+    fn cada_tema_dibuja_su_propia_pantalla_sin_romperse() {
+        let mut seen = Vec::new();
+        for p in &crate::theme::PRESETS {
+            let theme = theme_named(p.look.name);
+            for (w, h) in [(60, 20), (120, 40), (170, 60)] {
+                render_with(&working_state(2), &[], w, h, &theme);
+            }
+            let (text, _) = render_with(&working_state(2), &[], 140, 44, &theme);
+            assert!(!seen.contains(&text), "{}: igual que otro tema", p.look.name);
+            seen.push(text);
+        }
+    }
+
+    #[test]
+    fn cajas_en_regla_o_sueltas_no_dibujan_cajas_en_el_panel() {
+        for name in ["nordico", "papel"] {
+            let theme = theme_named(name);
+            let (_, buf) = render_with(&busy_state(), &[], 140, 50, &theme);
+            let rows = rows_text(&buf);
+            let panel: String = rows.lines().skip(1).take(30).map(|l| l.chars().skip(100).collect::<String>()).collect();
+            assert!(!panel.contains('┌') && !panel.contains('╭') && !panel.contains('└'), "{name}:\n{rows}");
+        }
+    }
+
+    #[test]
+    fn el_tema_contraste_no_se_mueve_entre_cuadros() {
+        let theme = theme_named("contraste");
+        let first = render_with(&working_state(0), &[], 120, 40, &theme).0;
+        for frame in 1..8 {
+            assert_eq!(render_with(&working_state(frame), &[], 120, 40, &theme).0, first, "cuadro {frame}");
+        }
+        let synth = theme_named("synthwave");
+        assert_ne!(render_with(&working_state(0), &[], 120, 40, &synth).0, render_with(&working_state(1), &[], 120, 40, &synth).0, "synthwave sí se anima");
     }
 
     /// Todas las cajas del panel, en un terminal alto para que quepan sin scroll.
