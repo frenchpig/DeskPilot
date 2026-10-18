@@ -456,7 +456,8 @@ mod tests {
         s.apply(Event::TaskStarted { task_id: "t1".into(), tool_use_id: "id-Agent".into(), description: "revisar".into(), agent_type: "Explore".into() });
         s.apply(Event::TaskDone { task_id: "t1".into(), status: "completed".into(), summary: "todo bien".into() });
         s.apply(Event::AssistantUsage { parent: None, usage: Usage { input: 1000, cache_read: 150_000, cache_create: 0, output: 50 } });
-        s.apply(Event::TurnResult { cost_usd: 0.05, is_error: false, stop_reason: "end_turn".into(), duration_ms: 12_000, context_window: 200_000, usage: Usage { input: 5, cache_read: 0, cache_create: 0, output: 300 } });
+        // El usage del result es el de la última petición (= tamaño de contexto), no un parcial.
+        s.apply(Event::TurnResult { cost_usd: 0.05, is_error: false, stop_reason: "end_turn".into(), duration_ms: 12_000, context_window: 200_000, usage: Usage { input: 1000, cache_read: 150_000, cache_create: 0, output: 300 } });
         s.frame = 3;
         s
     }
