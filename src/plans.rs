@@ -79,7 +79,8 @@ pub fn list_plans_in(dir: &Path, source: PlanSource) -> Vec<PlanFile> {
     plans
 }
 
-/// Lista los planes `.md` de `dir` (origen Claude, compatibilidad de tests).
+/// Lista los planes `.md` de `dir` (origen Claude; solo tests).
+#[cfg(test)]
 pub fn list_plans(dir: &Path) -> Vec<PlanFile> {
     list_plans_in(dir, PlanSource::Claude)
 }
