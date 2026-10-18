@@ -73,7 +73,7 @@ Las barras de la cabecera (`CTX`, `SEM` y `5H`) tienen resolución de 1/8 de cel
 
 El lado del panel del agente (info y respuestas) lo eliges tú con `layout.side = "right" | "left"`; ningún tema lo cambia. El resto de `[layout]` (`tabs`, `frames`, `side_width_pct`, `modules`) manda en todos los temas si lo escribes; en `auto`, `0` o `[]` decide el tema. Cada color básico escrito en `[theme]` anula el del tema, y los roles (`border`, `focus`, `muted` y fondos) se derivan de ellos mezclando hacia el fondo del tema, así que también funcionan en el tema claro. Con `NO_COLOR` se quitan los colores y se conservan la estructura, los marcos y los textos del tema.
 
-La cabecera muestra el uso de la cuenta (`SEM` / `5H`) y el contexto (`CTX`) **del agente de la pestaña**: Claude y Codex informan límites y ventana; Cursor tiene límite de plan pero el CLI headless aún no lo envía (mensaje «sin dato»). `usage.toml` guarda límites y ventanas por agente (un archivo antiguo plano se migra solo a Claude). CTX no se inventa si la ventana es 0. La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
+La cabecera muestra el uso de la cuenta (`SEM` / `5H`) y el contexto (`CTX`) **del agente de la pestaña**: Claude y Codex informan límites y ventana; Cursor pinta `CTX` con los tokens del `result` y una ventana inferida del modelo (`1M` en el nombre, `[context=…]`, o 200k por defecto). El límite de plan (`SEM`) aún no llega por el CLI headless. `usage.toml` guarda límites y ventanas por agente (un archivo antiguo plano se migra solo a Claude). CTX no se inventa si la ventana es 0. La caja ORIGEN (`origin` en `layout.modules`) guarda la primera solicitud de la conversación.
 
 ### Panel CONFIG
 

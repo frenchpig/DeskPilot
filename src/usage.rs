@@ -14,6 +14,8 @@ const USAGE_FILE: &str = "usage.toml";
 const WEEK_ALERTS: [f64; 2] = [80.0, 95.0];
 /// Ventana de contexto típica de Codex si aún no informó otra.
 pub const DEFAULT_CODEX_WINDOW: u64 = 258_400;
+/// Ventana típica de Cursor (Composer/Auto) si aún no se infirió otra del modelo.
+pub const DEFAULT_CURSOR_WINDOW: u64 = crate::cursor::DEFAULT_CURSOR_WINDOW;
 
 /// Una ventana de límite: fracción usada (0-1) y cuándo se reinicia (epoch en segundos).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -101,6 +103,8 @@ pub struct AccountUsage {
     pub claude_window: u64,
     /// Última ventana de contexto informada por Codex; 0 = desconocida.
     pub codex_window: u64,
+    /// Última ventana inferida/observada de Cursor; 0 = desconocida.
+    pub cursor_window: u64,
     /// Compatibilidad: ventana antigua global (solo migración; no usar en código nuevo).
     #[serde(default, skip_serializing)]
     context_window: u64,
@@ -190,7 +194,7 @@ impl AccountUsage {
         let slot = match kind {
             BackendKind::Claude => &mut self.claude_window,
             BackendKind::Codex => &mut self.codex_window,
-            BackendKind::Cursor => return false,
+            BackendKind::Cursor => &mut self.cursor_window,
         };
         if window == *slot {
             return false;
@@ -200,22 +204,21 @@ impl AccountUsage {
     }
 
     /// Ventana con la que arranca una sesión del agente: la última vista, o `fallback` si no hay.
-    /// Cursor siempre 0: el CLI headless no informa ventana fiable.
     pub fn initial_window(&self, kind: BackendKind, fallback: u64) -> u64 {
         match kind {
-            BackendKind::Cursor => 0,
             BackendKind::Claude if self.claude_window > 0 => self.claude_window,
             BackendKind::Codex if self.codex_window > 0 => self.codex_window,
+            BackendKind::Cursor if self.cursor_window > 0 => self.cursor_window,
             _ => fallback,
         }
     }
 
-    /// Fallback de ventana si aún no hay observación: Claude usa config; Codex el valor típico; Cursor 0.
+    /// Fallback de ventana si aún no hay observación: Claude usa config; Codex/Cursor valores típicos.
     pub fn default_fallback(kind: BackendKind, claude_cfg: u64) -> u64 {
         match kind {
             BackendKind::Claude => claude_cfg,
             BackendKind::Codex => DEFAULT_CODEX_WINDOW,
-            BackendKind::Cursor => 0,
+            BackendKind::Cursor => DEFAULT_CURSOR_WINDOW,
         }
     }
 }
@@ -286,10 +289,11 @@ mod tests {
         assert_eq!(u.initial_window(BackendKind::Claude, 1_000_000), 1_000_000);
         assert!(u.observe_window(BackendKind::Claude, 1_000_000));
         assert!(u.observe_window(BackendKind::Codex, 258_400));
-        assert!(!u.observe_window(BackendKind::Cursor, 200_000), "Cursor no persiste ventana");
+        assert!(u.observe_window(BackendKind::Cursor, 200_000));
         assert_eq!(u.initial_window(BackendKind::Claude, 1), 1_000_000);
         assert_eq!(u.initial_window(BackendKind::Codex, 1), 258_400);
-        assert_eq!(u.initial_window(BackendKind::Cursor, 99), 0);
+        assert_eq!(u.initial_window(BackendKind::Cursor, 99), 200_000);
+        assert_eq!(AccountUsage::default_fallback(BackendKind::Cursor, 1), DEFAULT_CURSOR_WINDOW);
     }
 
     #[test]

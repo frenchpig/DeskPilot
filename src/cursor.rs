@@ -19,9 +19,75 @@ use crate::host::{HostConfig, HostMsg};
 
 /// Nombre que muestra Cursor cuando no se eligió modelo.
 const AUTO_MODEL: &str = "auto";
+/// Ventana típica si el id/etiqueta no traen pista (Composer / Auto / GPT sin «1M»).
+pub const DEFAULT_CURSOR_WINDOW: u64 = 200_000;
 
 fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Ventana de contexto inferida del id (`[context=1m]`) o de la etiqueta («… 1M …»).
+///
+/// El stream headless no manda `contextWindow`; el catálogo sí etiqueta muchos modelos con `1M`
+/// y los parametrizados aceptan `[context=…]`. Sin pista → [`DEFAULT_CURSOR_WINDOW`].
+///
+/// @param model_id id pasado a `--model` (puede ir vacío).
+/// @param label nombre que trae el `init` del stream (p. ej. «Claude Opus 5 1M»).
+pub fn infer_context_window(model_id: &str, label: &str) -> u64 {
+    parse_context_hint(model_id).or_else(|| parse_context_hint(label)).unwrap_or(DEFAULT_CURSOR_WINDOW)
+}
+
+/// Busca `context=1m` / `context=200k` o un token tipo `1M` / `200k` en el texto.
+fn parse_context_hint(s: &str) -> Option<u64> {
+    let lower = s.to_ascii_lowercase();
+    if let Some(w) = parse_context_equals(&lower) {
+        return Some(w);
+    }
+    parse_size_token(&lower)
+}
+
+fn parse_context_equals(s: &str) -> Option<u64> {
+    let key = "context=";
+    let i = s.find(key)?;
+    let rest = &s[i + key.len()..];
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+    parse_size_token(&rest[..end])
+}
+
+/// Un número seguido de `k`/`m` (p. ej. `1m`, `200k`) como token suelto o valor completo.
+fn parse_size_token(s: &str) -> Option<u64> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let unit = bytes[i];
+        let prev_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let next_ok = i + 1 >= bytes.len() || !bytes[i + 1].is_ascii_alphanumeric();
+        if prev_ok && next_ok {
+            let n: u64 = s[start..i].parse().ok()?;
+            let mult = match unit {
+                b'm' => 1_000_000,
+                b'k' => 1_000,
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            return Some(n.saturating_mul(mult));
+        }
+        i += 1;
+    }
+    None
 }
 
 /// La clave `<nombre>ToolCall` de un `tool_call` y su contenido.
@@ -63,12 +129,22 @@ fn tool_output(key: &str, result: &Value) -> (String, bool) {
 }
 
 /// Traductor de un turno (un proceso).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Translator {
     /// Modo con que se lanzó (el `init` siempre dice `default`).
     pub mode: String,
     /// Si llegó el `result`; si no, el proceso se cortó.
     pub finished: bool,
+    /// Id de `--model` al lanzar (para inferir ventana).
+    pub model_id: String,
+    /// Ventana de contexto inferida (se afina con la etiqueta del `init`).
+    pub window: u64,
+}
+
+impl Default for Translator {
+    fn default() -> Self {
+        Self { mode: String::new(), finished: false, model_id: String::new(), window: DEFAULT_CURSOR_WINDOW }
+    }
 }
 
 impl Translator {
@@ -78,7 +154,11 @@ impl Translator {
     /// @returns eventos del TUI (vacío para los que se ignoran).
     pub fn translate(&mut self, v: &Value) -> Vec<Event> {
         match v["type"].as_str() {
-            Some("system") if v["subtype"] == "init" => vec![Event::Init { session_id: text(v, "session_id"), model: text(v, "model"), permission_mode: self.mode.clone() }],
+            Some("system") if v["subtype"] == "init" => {
+                let model = text(v, "model");
+                self.window = infer_context_window(&self.model_id, &model);
+                vec![Event::Init { session_id: text(v, "session_id"), model, permission_mode: self.mode.clone() }]
+            }
             Some("assistant") => {
                 let body: String = v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text").map(|b| text(b, "text")).collect();
                 let delta = v.get("timestamp_ms").is_some() && v.get("model_call_id").is_none();
@@ -107,21 +187,28 @@ impl Translator {
         self.finished = true;
         let u = &v["usage"];
         let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-        // Uso del turno (no del contexto): va al recap vía TurnResult, sin AssistantUsage que pinte CTX.
+        // input + cache* ≈ tokens del prompt (mismo criterio que Claude/Codex); la ventana se infiere del modelo.
         let usage = Usage { input: n("inputTokens"), cache_read: n("cacheReadTokens"), cache_create: n("cacheWriteTokens"), output: n("outputTokens") };
         vec![Event::TurnResult {
             cost_usd: 0.0,
             is_error: v["is_error"].as_bool().unwrap_or(false),
             stop_reason: text(v, "subtype"),
             duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
-            context_window: 0,
+            context_window: self.window,
             usage,
         }]
     }
 
     /// Cierre de un proceso que terminó sin `result` (interrumpido o caído).
     pub fn cut_short(&self) -> Option<Event> {
-        (!self.finished).then(|| Event::TurnResult { cost_usd: 0.0, is_error: true, stop_reason: "interrumpido".into(), duration_ms: 0, context_window: 0, usage: Usage::default() })
+        (!self.finished).then(|| Event::TurnResult {
+            cost_usd: 0.0,
+            is_error: true,
+            stop_reason: "interrumpido".into(),
+            duration_ms: 0,
+            context_window: self.window,
+            usage: Usage::default(),
+        })
     }
 }
 
@@ -239,7 +326,9 @@ impl CursorHost {
         drop(stdin);
         forward_stderr(stderr, self.tx.clone());
         *self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))? = Some(child);
-        let t = Translator { mode: self.cfg.permission_mode.clone(), finished: false };
+        let model_id = if self.cfg.model.is_empty() { AUTO_MODEL.to_string() } else { self.cfg.model.clone() };
+        let window = infer_context_window(&model_id, "");
+        let t = Translator { mode: self.cfg.permission_mode.clone(), finished: false, model_id, window };
         let (session, slot, tx) = (Arc::clone(&self.session), Arc::clone(&self.child), self.tx.clone());
         thread::spawn(move || read_turn(stdout, t, session, slot, tx));
         Ok(())
@@ -292,7 +381,7 @@ mod tests {
     use super::*;
 
     fn replay(path: &str) -> (Vec<Event>, Translator) {
-        let mut t = Translator { mode: "ask".into(), finished: false };
+        let mut t = Translator { mode: "ask".into(), finished: false, model_id: "auto".into(), window: DEFAULT_CURSOR_WINDOW };
         let events = std::fs::read_to_string(path).expect("fixture").lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).flat_map(|v| t.translate(&v)).collect();
         (events, t)
     }
@@ -306,8 +395,21 @@ mod tests {
         assert!(ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Read" && tool.input["file_path"].as_str().is_some_and(|p| p.ends_with("a.txt")))));
         assert!(ev.iter().any(|e| matches!(e, Event::ToolResult { text, is_error: false, .. } if text.contains("contenido de prueba"))));
         assert!(ev.iter().any(|e| matches!(e, Event::AssistantText { text, .. } if text.contains("a.txt"))));
-        assert!(matches!(ev.last(), Some(Event::TurnResult { is_error: false, .. })));
+        assert!(matches!(
+            ev.last(),
+            Some(Event::TurnResult { is_error: false, context_window, usage, .. })
+                if *context_window == DEFAULT_CURSOR_WINDOW && usage.context() == 10_441 + 17_920
+        ));
         assert!(t.cut_short().is_none());
+    }
+
+    #[test]
+    fn infiere_ventana_desde_id_y_etiqueta() {
+        assert_eq!(infer_context_window("claude-opus-5-high", "Claude Opus 5 1M"), 1_000_000);
+        assert_eq!(infer_context_window("claude-opus-4-8[context=1m,effort=high]", ""), 1_000_000);
+        assert_eq!(infer_context_window("x[context=200k]", ""), 200_000);
+        assert_eq!(infer_context_window("composer-2.5", "Composer 2.5"), DEFAULT_CURSOR_WINDOW);
+        assert_eq!(infer_context_window("auto", "Auto"), DEFAULT_CURSOR_WINDOW);
     }
 
     #[test]
