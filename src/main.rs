@@ -110,8 +110,7 @@ fn run(app: &mut App) -> Result<(), String> {
         if app.startup_visible() {
             dirty = true;
         }
-        // El modo de renderizado del tema (CRT, neón, aurora…) también pide cuadros mientras se anima.
-        let wait = if (app.any_busy() || app.startup_visible() || app.fx_animating()) && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
+        let wait = if (app.any_busy() || app.startup_visible()) && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
         match term::poll(wait) {
             Ok(true) => match term::read() {
                 Ok(TermEvent::Key(key)) => dirty |= app.on_key(key),

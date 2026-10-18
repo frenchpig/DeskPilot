@@ -11,7 +11,7 @@ use ratatui::text::Span;
 use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::config::Theme;
-pub use look::{Bar, Edge, Fx, Glyphs, MdGlyphs, Mascot, Motion, Outline, Side, Structure, Weight};
+pub use look::{Bar, Edge, Glyphs, MdGlyphs, Mascot, Motion, Outline, Side, Structure, Weight};
 pub use presets::{PRESETS, Preset};
 
 /// Tema por defecto y el que se usa si el nombre no existe.
@@ -53,8 +53,6 @@ pub struct Look {
     pub glyphs: &'static Glyphs,
     /// Glifos del Markdown.
     pub md: &'static MdGlyphs,
-    /// Modo de renderizado propio del tema.
-    pub fx: Fx,
 }
 
 impl Look {

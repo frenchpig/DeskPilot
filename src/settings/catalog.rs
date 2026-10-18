@@ -175,7 +175,6 @@ const OPTIONS: &[OptionMeta] = &[
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
     opt("ui", "motion", "animaciones (robot, escritura); --no-motion las apaga en esta ejecución"),
-    opt("ui", "effects", "modo de renderizado del tema: fósforo, aurora, CRT, papel, neón o señalética; false = pantalla sin efectos"),
     opt("ui", "context_warn_pct", "% de contexto desde el que la barra pasa a ámbar (0-100)").check(Check::Pct),
     opt("ui", "context_hot_pct", "% de contexto desde el que la barra pasa a rojo (0-100, no menor que context_warn_pct)").check(Check::Pct),
     opt("ui", "chat_mode", "modo del chat: auto (el del tema), zen, marcos u original; cambia todas las pestañas").choices(&["auto", "zen", "marcos", "original"]),
@@ -215,7 +214,7 @@ const OPTIONS: &[OptionMeta] = &[
     opt("keys", "perm_mode", "pasa al siguiente modo disponible (mode_cycle)").check(Check::Key),
     opt("keys", "restart", "relanza el agente de una pestaña cuyo proceso terminó").check(Check::Key),
     opt("keys", "model", "pasa al siguiente modelo de model_cycle").check(Check::Key),
-    opt("keys", "plans", "abre los planes guardados").check(Check::Key),
+    opt("keys", "plans", "abre los planes guardados (~/.claude/plans y ~/.cursor/plans)").check(Check::Key),
     opt("keys", "docs", "abre la documentación del proyecto de la pestaña").check(Check::Key),
     opt("keys", "swarm", "abre el historial de rondas del swarm").check(Check::Key),
     opt("keys", "paste_image", "adjunta la imagen del portapapeles").check(Check::Key),

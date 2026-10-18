@@ -25,7 +25,7 @@ cargo build --release
 | Modo del chat (zen → marcos → original; con `ui.chat_mode = auto` arranca en el del tema) | `F3` |
 | Tema de toda la app (v1.0 → nordico → ambar → papel → synthwave → contraste; se guarda en `config.toml`) | `Alt+T` |
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
-| Planes guardados (`~/.claude/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
+| Planes guardados (`~/.claude/plans` y `~/.cursor/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
 | Historial del swarm: todas las rondas de subagentes de la sesión, la más reciente primero (la caja SWARM muestra solo la ronda actual; una ronda nueva empieza al lanzar un subagente cuando todos los anteriores terminaron) | `F12` |
 | Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Copiar la última respuesta al portapapeles | `Alt+C` |
@@ -62,16 +62,14 @@ Las barras de la cabecera (`CTX`, `SEM` y `5H`) tienen resolución de 1/8 de cel
 - **Personaje y animación:** mascota, indicador de trabajo, cursor, barra de actividad, ruido de datos, velocidad del tecleo y si hay parpadeo.
 - **Glifos:** iconos de estado y de herramientas, caracteres de barras y sparklines, y viñetas, citas y reglas del Markdown.
 
-- **Modo de renderizado:** una pasada final sobre toda la pantalla, modales incluidos, distinta en cada tema (`ui.effects = false` la apaga; necesita una terminal truecolor).
-
-| Tema | Estructura | Personaje y animación | Renderizado |
-|---|---|---|---|
-| `v1.0` | el clásico: todo enmarcado | robot, braille, barrido `█▓▒░` y hex | fósforo: el acento brilla y, de vez en cuando, una fila hace glitch |
-| `nordico` | cajas en regla, chat sin marco, menos cajas | búho, animación pausada | aurora: cielo frío y una franja verde-violeta que ondula arriba |
-| `ambar` | pestañas abajo, denso y en MAYÚSCULAS | terminal VT100, ASCII y tecleo lento | monocromo: todo en tonos de un solo fósforo ámbar, como un monitor de un color; los errores van en negrita y subrayados |
-| `papel` | tema claro, cajas solo con título | sin personaje ni parpadeo, texto instantáneo | papel: grano, sombra bajo las cajas y títulos como tinta |
-| `synthwave` | panel ancho | casete con bobinas que giran y ecualizador | neón: cielo en degradado, bordes rosa→cian, halo y pulso |
-| `contraste` | bordes dobles, margen amplio | nada se mueve ni parpadea | señalética: títulos como placas invertidas y errores como etiquetas |
+| Tema | Estructura | Personaje y animación |
+|---|---|---|
+| `v1.0` | el clásico: todo enmarcado | robot, braille, barrido `█▓▒░` y hex |
+| `nordico` | cajas en regla, chat sin marco, menos cajas | búho, animación pausada |
+| `ambar` | pestañas abajo, denso y en MAYÚSCULAS | terminal VT100, ASCII y tecleo lento |
+| `papel` | tema claro, cajas solo con título | sin personaje ni parpadeo, texto instantáneo |
+| `synthwave` | panel ancho | casete con bobinas que giran y ecualizador |
+| `contraste` | bordes dobles, margen amplio | nada se mueve ni parpadea |
 
 El lado del panel del agente (info y respuestas) lo eliges tú con `layout.side = "right" | "left"`; ningún tema lo cambia. El resto de `[layout]` (`tabs`, `frames`, `side_width_pct`, `modules`) manda en todos los temas si lo escribes; en `auto`, `0` o `[]` decide el tema. Cada color básico escrito en `[theme]` anula el del tema, y los roles (`border`, `focus`, `muted` y fondos) se derivan de ellos mezclando hacia el fondo del tema, así que también funcionan en el tema claro. Con `NO_COLOR` se quitan los colores y se conservan la estructura, los marcos y los textos del tema.
 

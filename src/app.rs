@@ -91,9 +91,6 @@ pub struct App {
     /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
     pub startup: Option<Startup>,
     startup_frame: u64,
-    /// Cuadro del modo de renderizado del tema; avanza con el reloj solo si el efecto anima y hay `motion`.
-    fx_frame: u64,
-    fx_started: Instant,
     /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
     last_saved: Option<SavedSessions>,
     projects: Projects,
@@ -181,8 +178,6 @@ impl App {
             sync_task: None,
             startup: None,
             startup_frame: 0,
-            fx_frame: 0,
-            fx_started: Instant::now(),
             last_saved: None,
             projects,
             usage,
@@ -488,26 +483,7 @@ impl App {
         self.notify(&alerts);
         self.collect_usage();
         self.autosave();
-        changed | self.advance_fx(animate)
-    }
-
-    /// Si el modo de renderizado del tema se anima ahora (y por tanto pide cuadros aunque nada trabaje).
-    pub fn fx_animating(&self) -> bool {
-        self.cfg.ui.effects && self.theme.look.fx.animated()
-    }
-
-    /// Avanza el cuadro del efecto con el reloj, a la cadencia de `ui.busy_tick_ms`.
-    ///
-    /// @param animate false congela el efecto (`--no-motion`).
-    /// @returns true si cambió el cuadro y hay que redibujar.
-    fn advance_fx(&mut self, animate: bool) -> bool {
-        if !animate || !self.fx_animating() {
-            return false;
-        }
-        let tick = u128::from(self.cfg.ui.busy_tick_ms.max(1));
-        let frame = (self.fx_started.elapsed().as_millis() / tick) as u64;
-        let changed = frame != self.fx_frame;
-        self.fx_frame = frame;
+        let _ = animate;
         changed
     }
 
@@ -1156,10 +1132,6 @@ impl App {
             self.startup_frame += 1;
             ui::startup::draw(f, s, self.startup_frame, &theme);
         }
-        // El modo de renderizado va al final: retoca toda la pantalla, modales incluidos.
-        if self.cfg.ui.effects {
-            ui::fx::apply(f.buffer_mut(), &theme, self.fx_frame);
-        }
     }
 }
 
@@ -1302,33 +1274,6 @@ mod tests {
         type_text(&mut app, "zz");
         app.on_key(key(KeyCode::Enter));
         assert!(matches!(app.modal, Some(Modal::AddPath { .. })), "sin coincidencias Enter cae en «agregar proyecto»");
-    }
-
-    /// Búfer final de `App::draw`, con el modo de renderizado incluido.
-    fn frame_buffer(app: &mut App) -> ratatui::buffer::Buffer {
-        let mut t = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
-        t.draw(|f| app.draw(f)).expect("draw");
-        t.backend().buffer().clone()
-    }
-
-    #[test]
-    fn el_modo_de_renderizado_se_aplica_a_toda_la_pantalla_y_se_puede_apagar() {
-        for p in &crate::theme::PRESETS {
-            let mut app = app_with_cat(None);
-            app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: p.look.name.into(), ..crate::config::ThemeCfg::default() });
-            app.fx_frame = 39;
-            let with_fx = frame_buffer(&mut app);
-            app.cfg.ui.effects = false;
-            let plain = frame_buffer(&mut app);
-            assert_ne!(with_fx, plain, "{}: el efecto no se ve", p.look.name);
-            assert!(!app.fx_animating(), "{}: apagado no pide cuadros", p.look.name);
-        }
-        let mut app = app_with_cat(None);
-        app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: "synthwave".into(), ..crate::config::ThemeCfg::default() });
-        assert!(app.fx_animating(), "el neón pide cuadros");
-        assert!(!app.advance_fx(false), "sin motion el efecto queda quieto");
-        app.theme = Theme::from_cfg(&crate::config::ThemeCfg { preset: "ambar".into(), ..crate::config::ThemeCfg::default() });
-        assert!(!app.fx_animating(), "el monocromo es estático: no redibuja en reposo");
     }
 
     #[test]

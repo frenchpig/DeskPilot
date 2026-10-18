@@ -105,8 +105,6 @@ pub struct UiCfg {
     pub compact: String,
     /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
     pub notify: String,
-    /// Modo de renderizado del tema (CRT, neón, aurora…); false = pantalla sin efectos.
-    pub effects: bool,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -130,7 +128,7 @@ pub struct KeysCfg {
     pub restart: String,
     /// Pasa al siguiente modelo de `claude.model_cycle`.
     pub model: String,
-    /// Abre los planes guardados (`~/.claude/plans`).
+    /// Abre los planes guardados (`~/.claude/plans` y `~/.cursor/plans`).
     pub plans: String,
     /// Abre la documentación del proyecto de la pestaña activa (`README.md` + `docs/`).
     pub docs: String,
@@ -454,7 +452,7 @@ impl LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into(), effects: true }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into() }
     }
 }
 
