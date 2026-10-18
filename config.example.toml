@@ -36,13 +36,23 @@ permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~
 mode_cycle = ["ask", "plan", "default", "force"] # modos disponibles (como en [claude])
 model_cycle = ["auto", "composer-2.5"]
 
+# El tema cambia toda la app: colores, fondo, marcos, títulos, textos y estilo del chat.
+#   v1.0      neón verde sobre el fondo de tu terminal, marcos dobles, voz de consola (el clásico)
+#   nordico   azules fríos sobre gris pizarra, todo redondeado, sobrio
+#   ambar     monitor CRT ámbar sobre negro, bordes gruesos, MAYÚSCULAS
+#   papel     tema claro: tinta sobre crema, líneas finas
+#   synthwave rosa y cian sobre violeta noche
+#   contraste alto contraste: amarillo y blanco sobre negro, bordes dobles
+# Alt+T pasa al siguiente y lo guarda aquí.
 [theme]
-accent = "#00ff9c"
-dim = "#1f8f63"
-warn = "#ffb000"
-error = "#ff3860"
-info = "#00d4ff"
-magenta = "#ff4fd8"
+preset = "v1.0"
+# Colores básicos: vacío = los del tema; uno escrito anula al del tema.
+accent = ""
+dim = ""
+warn = ""
+error = ""
+info = ""
+magenta = ""
 # Roles derivados: vacío = se calculan de los colores de arriba.
 border = ""                 # bordes de las cajas (= dim)
 focus = ""                  # borde del panel con el foco (= accent)
@@ -64,6 +74,7 @@ close_tab = "ctrl+w"
 prev_tab = "f5"
 next_tab = "f6"
 chat_mode = "f3"
+theme = "alt+t"             # siguiente tema (se guarda)
 quit = "f10"
 interrupt = "ctrl+c"
 perm_allow = "alt+y"
@@ -90,7 +101,7 @@ busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaj
 motion = true
 context_warn_pct = 70.0
 context_hot_pct = 85.0
-chat_mode = "hacker"        # zen | hacker | original (F3 lo cambia al vuelo)
+chat_mode = "auto"          # auto (el del tema) | zen | marcos | original (F3 lo cambia al vuelo)
 compact = "auto"            # cabecera sin robot: auto (menos de 36 filas) | on | off
 notify = "bell"             # pestaña de fondo terminó o pide permiso: bell | osc9 | off
 

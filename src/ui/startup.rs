@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 
 use super::panel::truncate_line;
 use crate::config::Theme;
+use crate::theme::Weight;
 use crate::startup::{Startup, Step};
 use crate::sync::COMPONENTS;
 
@@ -41,7 +42,7 @@ pub fn draw(f: &mut Frame, s: &Startup, frame: u64, t: &Theme) {
     let width = WIDTH.min(area.width.saturating_sub(2));
     let inner = width.saturating_sub(4) as usize;
     let mut lines = vec![
-        Line::from(Span::styled("▓▒░ AGENT://TEAM ░▒▓", fg(t.accent).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(t.look.brand, fg(t.accent).add_modifier(Modifier::BOLD))),
         Line::from(Span::styled("verificando la instalación compartida con Codex y Cursor", fg(t.muted))),
         Line::from(""),
     ];
@@ -74,7 +75,7 @@ pub fn draw(f: &mut Frame, s: &Startup, frame: u64, t: &Theme) {
     lines.push(Line::from(Span::styled(hint, fg(t.muted).add_modifier(Modifier::ITALIC))));
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect { x: area.x + area.width.saturating_sub(width) / 2, y: area.y + area.height.saturating_sub(height) / 2, width, height };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.accent)).title(Span::styled("┤ INICIO ├", fg(t.accent).add_modifier(Modifier::BOLD)));
+    let block = t.block(Weight::Modal, "INICIO", t.accent, true);
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }

@@ -19,27 +19,27 @@ use crate::robots::mini_robot;
 pub enum ChatMode {
     /// Respuestas plegadas a una línea y herramientas ocultas salvo errores.
     Zen,
-    /// Respuestas enmarcadas y herramientas como insignias.
-    Hacker,
+    /// Respuestas enmarcadas y herramientas como insignias (antes `hacker`).
+    Marcos,
     /// Texto corrido sin marcos.
     Original,
 }
 
 impl ChatMode {
-    /// Lee el modo del config; un valor desconocido da `Hacker`.
+    /// Lee el modo ya resuelto (`Config::chat_mode_name`); un valor desconocido da `Marcos`.
     pub fn parse(name: &str) -> ChatMode {
         match name {
             "zen" => ChatMode::Zen,
             "original" => ChatMode::Original,
-            _ => ChatMode::Hacker,
+            _ => ChatMode::Marcos,
         }
     }
 
-    /// Siguiente modo del ciclo zen → hacker → original.
+    /// Siguiente modo del ciclo zen → marcos → original.
     pub fn next(self) -> ChatMode {
         match self {
-            ChatMode::Zen => ChatMode::Hacker,
-            ChatMode::Hacker => ChatMode::Original,
+            ChatMode::Zen => ChatMode::Marcos,
+            ChatMode::Marcos => ChatMode::Original,
             ChatMode::Original => ChatMode::Zen,
         }
     }
@@ -47,7 +47,7 @@ impl ChatMode {
     pub fn label(self) -> &'static str {
         match self {
             ChatMode::Zen => "zen",
-            ChatMode::Hacker => "hacker",
+            ChatMode::Marcos => "marcos",
             ChatMode::Original => "original",
         }
     }
@@ -58,7 +58,7 @@ fn fg(color: ratatui::style::Color) -> Style {
 }
 
 fn user_lines(text: &str, t: &Theme, width: usize) -> Vec<Line<'static>> {
-    let spans = [Span::styled(format!("❯ {text}"), fg(t.info))];
+    let spans = [Span::styled(format!("{} {text}", t.look.user), fg(t.info))];
     wrap_spans(&spans, width)
 }
 
@@ -70,7 +70,7 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
             let suffix = if more > 0 { format!(" (+{more} líneas)") } else { String::new() };
             vec![truncate_line(Line::from(vec![Span::styled("◀ ", fg(t.accent)), Span::raw(first.to_string()), Span::styled(suffix, fg(t.dim))]), width)]
         }
-        ChatMode::Hacker => mini_box("◀ orquestador ::", t.accent, render(text, width.saturating_sub(4), md), width),
+        ChatMode::Marcos => mini_box(t.look.assistant, t.accent, render(text, width.saturating_sub(4), md), width, t.look.pane),
         ChatMode::Original => render(text, width, md),
     }
 }
@@ -245,6 +245,7 @@ fn refresh_body(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
         previous.clear();
         cache.width = width;
         cache.mode = Some(mode);
+        cache.stream = None;
     }
     let mut body: Vec<Line<'static>> = Vec::new();
     if state.trimmed > 0 {
@@ -279,7 +280,7 @@ fn stable_prefix_len(text: &str) -> usize {
 /// Texto en streaming: los párrafos cerrados salen de la caché y solo se reinterpreta el último.
 fn stream_lines(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize, cache: &mut ChatCache) -> Vec<Line<'static>> {
     let mode = if mode == ChatMode::Zen { ChatMode::Original } else { mode };
-    let inner = if mode == ChatMode::Hacker { width.saturating_sub(4) } else { width };
+    let inner = if mode == ChatMode::Marcos { width.saturating_sub(4) } else { width };
     let cut = stable_prefix_len(text);
     let key = ChatCache::hash(&text[..cut]) ^ (inner as u64).rotate_left(32);
     let stable = match &cache.stream {
@@ -296,7 +297,7 @@ fn stream_lines(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
     }
     body.extend(render(&format!("{}█", &text[cut..]), inner, md));
     match mode {
-        ChatMode::Hacker => mini_box("◀ orquestador ::", t.accent, body, width),
+        ChatMode::Marcos => mini_box(t.look.assistant, t.accent, body, width, t.look.pane),
         _ => body,
     }
 }
@@ -385,19 +386,19 @@ mod tests {
         }
         let mut cache = ChatCache::default();
         let start = std::time::Instant::now();
-        let first = lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let first = lines(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         let cold = start.elapsed();
         let start = std::time::Instant::now();
-        let second = lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let second = lines(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         let warm = start.elapsed();
         println!("en frío {cold:?} · con caché {warm:?}");
         assert_eq!(text_of(&first), text_of(&second));
         assert_eq!(cache.entries.len(), 300);
         s.chat.drain(..200);
-        lines(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        lines(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         assert_eq!(cache.entries.len(), 100, "solo guarda lo que sigue en el chat");
-        let narrow = lines(&s, ChatMode::Hacker, &t, &md, 40, &mut cache);
-        assert_eq!(text_of(&narrow), text_of(&lines(&s, ChatMode::Hacker, &t, &md, 40, &mut ChatCache::default())));
+        let narrow = lines(&s, ChatMode::Marcos, &t, &md, 40, &mut cache);
+        assert_eq!(text_of(&narrow), text_of(&lines(&s, ChatMode::Marcos, &t, &md, 40, &mut ChatCache::default())));
     }
 
     #[test]
@@ -410,16 +411,16 @@ mod tests {
         }
         s.chat.push(ChatItem::Tool { id: "t".into(), name: "Bash".into(), label: "ejecutando".into(), kind: crate::model::Kind::Shell, status: ToolStatus::Running, detail: String::new() });
         let mut cache = ChatCache::default();
-        let first = view(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let first = view(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         let start = std::time::Instant::now();
-        let again = view(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let again = view(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         let warm = start.elapsed();
         println!("cuadro sin cambios con 500 respuestas: {warm:?}");
         assert!(Rc::ptr_eq(&first.body, &again.body), "el cuerpo se reutiliza tal cual");
         if let Some(ChatItem::Tool { status, .. }) = s.chat.iter_mut().find(|c| matches!(c, ChatItem::Tool { .. })) {
             *status = ToolStatus::Failed;
         }
-        let changed = view(&s, ChatMode::Hacker, &t, &md, 80, &mut cache);
+        let changed = view(&s, ChatMode::Marcos, &t, &md, 80, &mut cache);
         assert!(!Rc::ptr_eq(&first.body, &changed.body));
         assert!(text_of(&changed.window(changed.len() - 2, 2)).contains('✗'), "el cambio de estado se ve");
     }

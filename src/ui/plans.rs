@@ -4,9 +4,10 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 
 use crate::config::Theme;
+use crate::theme::Weight;
 
 const MARGIN: u16 = 4;
 
@@ -45,7 +46,7 @@ pub fn draw(f: &mut Frame, title: &str, text: &str, scroll: &mut u16, action: Op
     ]);
     lines.push(Line::from(keys));
     let pos = if max_scroll > 0 { format!(" · {}/{}", *scroll, max_scroll) } else { String::new() };
-    let block = Block::default().borders(Borders::ALL).border_type(BorderType::Double).border_style(fg(t.info)).title(Span::styled(format!("┤ {title}{pos} ├"), fg(t.info)));
+    let block = t.block(Weight::Modal, &format!("{title}{pos}"), t.info, false);
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(lines).block(block), rect);
 }

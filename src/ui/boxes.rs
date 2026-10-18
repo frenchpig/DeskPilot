@@ -226,8 +226,8 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     let (art, label) = activity_now(s);
     let mut lines = vec![
         Line::from(vec![
-            Span::styled("▓▒░ AGENT://TEAM ░▒▓ ", fg(lead_color).add_modifier(Modifier::BOLD)),
-            Span::styled(if live { "[ACTIVE]" } else { "[STANDBY]" }, fg(if live { t.warn } else { t.muted })),
+            Span::styled(format!("{} ", t.look.brand), fg(lead_color).add_modifier(Modifier::BOLD)),
+            Span::styled(if live { t.look.live } else { t.look.idle }, fg(if live { t.warn } else { t.muted })),
         ]),
         one(format!("📁 {}", short_path(&s.cwd, c.home)), fg(t.muted)),
     ];
@@ -245,7 +245,7 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     } else {
         let working = s.working_agents();
         let right = [
-            format!("root@orquestador:~$ {label}{cursor}"),
+            format!("{}{label}{cursor}", t.look.prompt),
             format!("{} {working}/{} nodos", activity_bar(frame, 18, live || working > 0), s.agents.len()),
             if live || working > 0 { format!("0x{}", noise(frame, 12)) } else { "0x············".to_string() },
         ];
@@ -259,7 +259,7 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
         thought.truncate(if compact { 1 } else { THOUGHT_MAX_LINES });
         lines.extend(thought);
     }
-    let mut spec = BoxSpec::double("AGENT", lead_color, lines);
+    let mut spec = BoxSpec::header("AGENT", lead_color, lines);
     spec.title = if s.model.is_empty() { "iniciando…".to_string() } else { s.model.clone() };
     spec.buttons = hits;
     spec
@@ -326,7 +326,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
         for a in &p.agents {
             body.extend(agent_rows(a, s.frame, w.saturating_sub(4), t));
         }
-        lines.extend(mini_box(&title, tone, body, w));
+        lines.extend(mini_box(&title, tone, body, w, t.look.pane));
     }
     let title = format!("PLAN {done}/{total} {}", meter(done as f64 / total.max(1) as f64 * 100.0, 12));
     Some(BoxSpec::new(&title, t.dim, lines))
@@ -367,7 +367,7 @@ pub fn origin(c: &Ctx) -> Option<BoxSpec> {
 /// Último mensaje real del usuario.
 pub fn asked(c: &Ctx) -> Option<BoxSpec> {
     let s = c.state;
-    (!s.asked.is_empty()).then(|| BoxSpec::new("usuario", c.theme.dim, wrapped(&format!("❯ usuario :: {}", s.asked), fg(c.theme.info), c.inner())))
+    (!s.asked.is_empty()).then(|| BoxSpec::new("usuario", c.theme.dim, wrapped(&format!("{} usuario :: {}", c.theme.look.user, s.asked), fg(c.theme.info), c.inner())))
 }
 
 /// Respuesta final del orquestador con Markdown, plegada por párrafos.
@@ -376,14 +376,14 @@ pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
     let t = c.theme;
     if s.said.is_empty() {
         let dots = ".".repeat((s.frame % 3) as usize + 1);
-        return (s.busy && !s.asked.is_empty()).then(|| BoxSpec::new("orquestador", t.dim, vec![one(format!("◀ orquestador :: respondiendo{dots}"), fg(t.dim))]));
+        return (s.busy && !s.asked.is_empty()).then(|| BoxSpec::new("orquestador", t.dim, vec![one(format!("{} respondiendo{dots}", t.look.assistant), fg(t.dim))]));
     }
     let folded_rows = (rows.saturating_sub(20)).clamp(SAID_FOLDED_MIN, SAID_FOLDED_MAX);
     let folded = fold_lines(&s.said, folded_rows, c.inner());
     let full = fold_lines(&s.said, usize::MAX, c.inner());
     let can_fold = folded.hidden > 0;
     let text = if c.said_open { s.said.clone() } else { folded.visible.join("\n") };
-    let mut lines = vec![one("◀ orquestador ::", fg(t.accent).add_modifier(Modifier::BOLD))];
+    let mut lines = vec![one(t.look.assistant, fg(t.accent).add_modifier(Modifier::BOLD))];
     lines.extend(super::memo::render_md(&text, c.inner(), c.md).iter().cloned());
     let mut buttons = Vec::new();
     if !c.said_open && can_fold {
@@ -438,9 +438,9 @@ pub fn flows(c: &Ctx) -> Vec<BoxSpec> {
                         body.push(one(format!("  ↳ {} {}", a.last_tool, a.last_summary), fg(t.dim)));
                     }
                 }
-                lines.extend(mini_box(&head, tone, body, w));
+                lines.extend(mini_box(&head, tone, body, w, t.look.pane));
             }
-            BoxSpec::double(&format!("ULTRACODE ├ {}", run.name), if live { t.magenta } else { t.dim }, lines)
+            BoxSpec::header(&format!("ULTRACODE · {}", run.name), if live { t.magenta } else { t.dim }, lines)
         })
         .collect()
 }
@@ -561,7 +561,7 @@ pub fn recap(c: &Ctx) -> BoxSpec {
     for r in s.recap.iter().rev().take(RECAP_SHOWN) {
         let asked: String = r.asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_ASK_CHARS).collect();
         let mark = if r.failed { Span::styled("✗ ", fg(t.error)) } else { Span::raw("") };
-        lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(format!("#{} ❯ ", r.n), fg(t.info)), mark, Span::styled(asked, fg(t.info))]), w));
+        lines.push(super::panel::truncate_line(Line::from(vec![Span::styled(format!("#{} {} ", r.n, t.look.user), fg(t.info)), mark, Span::styled(asked, fg(t.info))]), w));
         let said: String = r.said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(RECAP_SAID_CHARS).collect();
         let cost = if r.cost_usd > 0.0 { format!(" · ${:.3}", r.cost_usd) } else { String::new() };
         lines.push(super::panel::truncate_line(
