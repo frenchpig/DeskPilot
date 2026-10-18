@@ -416,7 +416,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &AMBER_MOTION,
             glyphs: &AMBER_GLYPHS,
             md: &AMBER_MD,
-            fx: Fx::Crt { glow: 9, vignette: 60, scanline: 35, sweep: 7 },
+            fx: Fx::Mono { dark: "#0d0900", light: "#ffc04d" },
         },
     },
     Preset {

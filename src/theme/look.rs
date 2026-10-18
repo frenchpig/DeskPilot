@@ -177,9 +177,9 @@ pub enum Fx {
     Phosphor { every: u64, glitch: [&'static str; 2] },
     /// Cielo frío en degradado y una franja de aurora que ondula por arriba.
     Aurora { sky: [&'static str; 2], band: [&'static str; 2], strength: u8 },
-    /// Monitor CRT: resplandor del cristal (claro al centro, oscuro en las esquinas), líneas de barrido en el
-    /// fondo y una línea tenue que baja; el texto queda nítido.
-    Crt { glow: u8, vignette: u8, scanline: u8, sweep: u8 },
+    /// Monitor monocromo de fósforo: todo color pasa a un tono entre `dark` y `light` según su brillo, y los
+    /// errores se distinguen por negrita y subrayado en vez de por color.
+    Mono { dark: &'static str, light: &'static str },
     /// Papel: grano en el fondo, sombra bajo las cajas y títulos como tinta.
     Paper { grain: u8, shadow: u8 },
     /// Neón: cielo en degradado, bordes de rosa a cian, halo de resplandor y pulso.
@@ -191,6 +191,6 @@ pub enum Fx {
 impl Fx {
     /// Si el efecto cambia con el tiempo y necesita cuadros aunque nadie trabaje.
     pub fn animated(&self) -> bool {
-        !matches!(self, Fx::Paper { .. } | Fx::Signage)
+        !matches!(self, Fx::Mono { .. } | Fx::Paper { .. } | Fx::Signage)
     }
 }

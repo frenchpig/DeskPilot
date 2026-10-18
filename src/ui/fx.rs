@@ -1,7 +1,7 @@
 //! Modos de renderizado de los temas: una pasada sobre la pantalla ya dibujada.
 //!
-//! Cada tema combina efectos que ningún otro repite (fósforo con glitch, aurora, CRT, papel, neón,
-//! señalética). Solo se tocan colores RGB: con `NO_COLOR` la pantalla queda igual. Todo es determinista
+//! Cada tema combina efectos que ningún otro repite (fósforo con glitch, aurora, monocromo ámbar, papel,
+//! neón, señalética). Solo se tocan colores RGB: con `NO_COLOR` la pantalla queda igual. Todo es determinista
 //! (ruido por hash de la posición y tiempo por `frame`), así que se puede probar.
 
 use ratatui::buffer::Buffer;
@@ -10,13 +10,8 @@ use ratatui::style::{Color, Modifier};
 use crate::config::{BLACK, Theme, WHITE, hex, mix};
 use crate::theme::Fx;
 
-/// Distancia al centro (0-1) desde la que empieza la viñeta.
-const VIGNETTE_START: f32 = 0.45;
-/// Parte de la viñeta que alcanza al texto (el resto solo oscurece el fondo).
-const VIGNETTE_TEXT: f32 = 0.35;
-/// Cuadros por fila que baja la línea de barrido, y filas de pausa antes de volver a empezar.
-const SWEEP_STRIDE: u64 = 2;
-const SWEEP_PAUSE: u16 = 12;
+/// Curva del monocromo: menos de 1 aclara los tonos medios para que el texto tenue se siga leyendo.
+const MONO_GAMMA: f32 = 0.8;
 /// Filas que ocupa la aurora y su ondulación.
 const AURORA_ROWS: u16 = 7;
 const AURORA_WAVE: f32 = 0.05;
@@ -49,12 +44,7 @@ pub fn apply(buf: &mut Buffer, t: &Theme, frame: u64) {
             gradient_sky(buf, t.bg, sky);
             aurora(buf, band, pct(strength), frame);
         }
-        Fx::Crt { glow, vignette: edge, scanline, sweep: line } => {
-            screen_glow(buf, t.accent, pct(glow));
-            sweep(buf, t.accent, pct(line), frame);
-            scanlines(buf, pct(scanline));
-            vignette(buf, pct(edge));
-        }
+        Fx::Mono { dark, light } => monochrome(buf, t, dark, light),
         Fx::Paper { grain: amount, shadow } => {
             grain(buf, t.bg, pct(amount));
             shadows(buf, pct(shadow));
@@ -86,7 +76,6 @@ fn shade(c: Color, amount: f32) -> Color {
 }
 
 /// Brillo percibido 0-255; 0 si no es RGB.
-#[cfg(test)]
 fn luma(c: Color) -> f32 {
     let Color::Rgb(r, g, b) = c else { return 0.0 };
     0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)
@@ -191,59 +180,24 @@ fn aurora(buf: &mut Buffer, band: [&str; 2], strength: f32, frame: u64) {
     }
 }
 
-/// Distancia 0-1 de una celda al centro de la pantalla (1 = esquina).
-fn center_distance(buf: &Buffer, x: u16, y: u16) -> f32 {
-    let a = buf.area;
-    let (cx, cy) = (f32::from(a.width) / 2.0, f32::from(a.height) / 2.0);
-    let dx = (f32::from(x - a.left()) + 0.5 - cx) / cx.max(1.0);
-    let dy = (f32::from(y - a.top()) + 0.5 - cy) / cy.max(1.0);
-    ((dx * dx + dy * dy).sqrt() / std::f32::consts::SQRT_2).min(1.0)
-}
-
-/// Resplandor del cristal: el fondo toma un poco del color del fósforo, más en el centro.
-fn screen_glow(buf: &mut Buffer, phosphor: Color, amount: f32) {
-    for (x, y) in positions(buf) {
-        let k = amount * (1.0 - center_distance(buf, x, y)).powf(1.5);
-        let cell = &mut buf[(x, y)];
-        cell.bg = mix(cell.bg, phosphor, k);
+/// Tono del fósforo para un color: entre `dark` y `light` según su brillo; los no RGB quedan igual.
+fn tone(c: Color, dark: Color, light: Color) -> Color {
+    if !matches!(c, Color::Rgb(..)) {
+        return c;
     }
+    mix(dark, light, (luma(c) / 255.0).powf(MONO_GAMMA))
 }
 
-/// Líneas de barrido: las filas impares con el fondo más oscuro; el texto no se toca.
-fn scanlines(buf: &mut Buffer, amount: f32) {
-    let top = buf.area.top();
-    for (x, y) in positions(buf) {
-        if (y - top) % 2 == 1 {
-            let cell = &mut buf[(x, y)];
-            cell.bg = shade(cell.bg, -amount);
+/// Monitor monocromo: todo pasa a tonos del fósforo; los errores, que pierden su color, ganan negrita y subrayado.
+fn monochrome(buf: &mut Buffer, t: &Theme, dark: &str, light: &str) {
+    let (dark, light) = (hex(dark, BLACK), hex(light, WHITE));
+    for p in positions(buf) {
+        let cell = &mut buf[p];
+        if cell.fg == t.error && !is_blank(cell.symbol()) {
+            cell.modifier.insert(Modifier::BOLD | Modifier::UNDERLINED);
         }
-    }
-}
-
-/// Línea fina y tenue que baja por el fondo, con una pausa antes de volver a empezar.
-fn sweep(buf: &mut Buffer, phosphor: Color, amount: f32, frame: u64) {
-    let a = buf.area;
-    let span = u64::from(a.height + SWEEP_PAUSE);
-    let row = ((frame / SWEEP_STRIDE) % span) as u16;
-    if row >= a.height {
-        return;
-    }
-    for x in a.left()..a.right() {
-        let cell = &mut buf[(x, a.top() + row)];
-        cell.bg = mix(cell.bg, phosphor, amount);
-    }
-}
-
-/// Viñeta: oscurece hacia las esquinas como el cristal curvo; el texto, solo en parte para que se lea.
-fn vignette(buf: &mut Buffer, amount: f32) {
-    for (x, y) in positions(buf) {
-        let d = center_distance(buf, x, y);
-        let k = ((d - VIGNETTE_START).max(0.0) / (1.0 - VIGNETTE_START)).powi(2) * amount;
-        if k > 0.0 {
-            let cell = &mut buf[(x, y)];
-            cell.bg = shade(cell.bg, -k);
-            cell.fg = shade(cell.fg, -k * VIGNETTE_TEXT);
-        }
+        cell.fg = tone(cell.fg, dark, light);
+        cell.bg = tone(cell.bg, dark, light);
     }
 }
 
@@ -413,16 +367,23 @@ mod tests {
     }
 
     #[test]
-    fn el_crt_tiene_lineas_vineta_y_barrido() {
+    fn el_monocromo_pasa_todo_a_tonos_de_ambar() {
         let t = theme("ambar");
+        let Fx::Mono { dark, light } = t.look.fx else { panic!("ámbar usa monocromo") };
+        let (dark, light) = (hex(dark, BLACK), hex(light, WHITE));
         let buf = after(&t, 0);
-        assert!(luma(buf[(30, 3)].bg) < luma(buf[(30, 4)].bg), "fila impar más oscura");
-        assert!(luma(buf[(39, 0)].bg) < luma(buf[(20, 6)].bg), "esquina más oscura que el centro");
-        assert!(luma(buf[(20, 6)].bg) > luma(t.bg), "el centro del cristal brilla");
-        let before = sample(&t);
-        assert_eq!((buf[(20, 8)].fg, buf[(20, 8)].modifier), (before[(20, 8)].fg, before[(20, 8)].modifier), "el texto del centro queda nítido");
-        assert!(positions(&buf).all(|p| !is_blank(buf[p].symbol()) || buf[p].symbol() == before[p].symbol()), "no cambia ningún carácter");
-        assert_ne!(after(&t, 2), after(&t, 6), "la línea de barrido baja");
+        // En la recta de `dark` a `light`: los tres canales avanzan en la misma proporción (salvo redondeo).
+        let on_ramp = |c: Color| {
+            let (Color::Rgb(r, g, b), Color::Rgb(r0, g0, b0), Color::Rgb(r1, g1, b1)) = (c, dark, light) else { return false };
+            let at = |v: u8, v0: u8, v1: u8| (f32::from(v) - f32::from(v0)) / (f32::from(v1) - f32::from(v0));
+            let k = at(r, r0, r1);
+            (at(g, g0, g1) - k).abs() < 0.02 && (at(b, b0, b1) - k).abs() < 0.02
+        };
+        assert!(positions(&buf).all(|p| on_ramp(buf[p].fg) && on_ramp(buf[p].bg)), "solo tonos del fósforo");
+        assert!(luma(buf[(20, 8)].fg) > luma(buf[(20, 8)].bg) + 80.0, "el texto se sigue leyendo");
+        assert!(buf[(20, 9)].modifier.contains(Modifier::UNDERLINED), "el error se marca sin color");
+        assert_eq!(after(&t, 0), after(&t, 9), "estático: no pide cuadros");
+        assert!(!t.look.fx.animated());
     }
 
     #[test]
