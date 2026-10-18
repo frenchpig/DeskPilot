@@ -9,26 +9,22 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use crate::theme::MdGlyphs;
+
 /// Ancho mínimo efectivo de renderizado y de `wrap_spans`.
 const MIN_WIDTH: usize = 8;
 /// Ancho mínimo reservado para el texto dentro de listas y citas.
 const MIN_INNER: usize = 4;
-/// Viñeta de las listas sin orden.
-const BULLET: &str = "•";
-/// Barra que precede a cada nivel de cita.
-const QUOTE_BAR: &str = "│ ";
 /// Separador entre celdas de tabla.
 const TABLE_SEP: &str = " │ ";
-/// Carácter de las reglas horizontales.
-const RULE_CHAR: char = '─';
+/// Línea horizontal de los bordes de tabla.
+const TABLE_RULE: char = '─';
 /// Marca de recorte en bloques de código.
 const ELLIPSIS: char = '…';
 /// Máximo de dígitos aceptados en un marcador de lista ordenada.
 const MAX_ORDERED_DIGITS: usize = 3;
 /// Espacios que sustituyen a cada tabulador.
 const TAB_SPACES: &str = "    ";
-/// Barra lateral de los bloques de código y de su etiqueta de lenguaje.
-const CODE_GUTTER: &str = "▎ ";
 
 /// Estilos usados al renderizar Markdown.
 #[derive(Debug, Clone)]
@@ -56,6 +52,8 @@ pub struct MdTheme {
     pub code_num: Style,
     /// Fondo de los bloques de código.
     pub code_bg: Color,
+    /// Viñeta, barra de cita, barra lateral del código y regla del tema.
+    pub glyphs: &'static MdGlyphs,
 }
 
 impl MdTheme {
@@ -82,6 +80,7 @@ impl MdTheme {
             code_comment: Style::default().fg(dim).add_modifier(Modifier::ITALIC),
             code_num: Style::default().fg(warn),
             code_bg: Color::Reset,
+            glyphs: crate::theme::default_preset().look.md,
         }
     }
 }
@@ -219,7 +218,7 @@ pub fn render(text: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
         if is_fence(&line) {
             let lang = line.trim_start().trim_start_matches('`').trim().to_lowercase();
             if !lang.is_empty() {
-                doc.push(vec![Line::from(vec![Span::styled(CODE_GUTTER, theme.dim), Span::styled(lang.clone(), theme.dim.add_modifier(Modifier::ITALIC))])]);
+                doc.push(vec![Line::from(vec![Span::styled(theme.glyphs.code_gutter, theme.dim), Span::styled(lang.clone(), theme.dim.add_modifier(Modifier::ITALIC))])]);
             }
             code = Some(lang);
             list_stack.clear();
@@ -302,7 +301,7 @@ fn render_block(
         return wrap_exact(&spans, width);
     }
     if is_rule(line) {
-        let rule = RULE_CHAR.to_string().repeat(width);
+        let rule = theme.glyphs.rule.to_string().repeat(width);
         return vec![Line::from(Span::styled(rule, theme.dim))];
     }
     if let Some((depth, text)) = parse_quote(line) {
@@ -377,7 +376,7 @@ fn is_table_row(line: &str) -> bool {
 struct ListItem<'a> {
     /// Espacios de sangría de la línea fuente.
     leading: usize,
-    /// Viñeta `•` o número con punto (`1.`).
+    /// Número con punto (`1.`); vacío = viñeta del tema.
     marker: String,
     /// Texto tras el marcador.
     text: &'a str,
@@ -394,7 +393,7 @@ fn parse_list_item(line: &str) -> Option<ListItem<'_>> {
 
     if matches!(first, '-' | '*' | '+') {
         let text = chars.as_str().strip_prefix(' ')?;
-        return Some(ListItem { leading, marker: BULLET.to_string(), text });
+        return Some(ListItem { leading, marker: String::new(), text });
     }
 
     let digits = rest.chars().take_while(char::is_ascii_digit).count();
@@ -432,7 +431,8 @@ fn list_level(stack: &mut Vec<usize>, leading: usize) -> usize {
 ///
 /// Retorna las líneas visuales del elemento.
 fn list_lines(item: &ListItem<'_>, level: usize, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
-    let marker_w = item.marker.width();
+    let marker = if item.marker.is_empty() { theme.glyphs.bullet } else { item.marker.as_str() };
+    let marker_w = marker.width();
     let cap = width.saturating_sub(marker_w + 1 + MIN_INNER);
     let indent = (level * 2).min(cap);
     let prefix_w = indent + marker_w + 1;
@@ -447,7 +447,7 @@ fn list_lines(item: &ListItem<'_>, level: usize, width: usize, theme: &MdTheme) 
             let mut spans = Vec::with_capacity(line.spans.len() + 3);
             if idx == 0 {
                 spans.push(Span::styled(" ".repeat(indent), theme.text));
-                spans.push(Span::styled(item.marker.clone(), theme.bullet));
+                spans.push(Span::styled(marker.to_string(), theme.bullet));
                 spans.push(Span::styled(" ", theme.text));
             } else {
                 spans.push(Span::styled(pad.clone(), theme.text));
@@ -467,9 +467,10 @@ fn list_lines(item: &ListItem<'_>, level: usize, width: usize, theme: &MdTheme) 
 ///
 /// Retorna las líneas visuales de la cita.
 fn quote_lines(depth: usize, text: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
-    let bar_w = QUOTE_BAR.width();
+    let quote_bar = theme.glyphs.quote_bar;
+    let bar_w = quote_bar.width().max(1);
     let depth = depth.min(width.saturating_sub(MIN_INNER) / bar_w).max(1);
-    let bars = QUOTE_BAR.repeat(depth);
+    let bars = quote_bar.repeat(depth);
     let inline = parse_inline_str(text, theme.quote, theme);
     let body = wrap_exact(&inline, width.saturating_sub(depth * bar_w).max(1));
 
@@ -498,7 +499,7 @@ fn is_separator_row(cells: &[&str]) -> bool {
 
 /// Línea de borde de tabla: `izq` + `─` por columna unidas con `medio` + `der`.
 fn table_border(widths: &[usize], (left, mid, right): (char, char, char), theme: &MdTheme) -> Line<'static> {
-    let inner: Vec<String> = widths.iter().map(|w| RULE_CHAR.to_string().repeat(w + 2)).collect();
+    let inner: Vec<String> = widths.iter().map(|w| TABLE_RULE.to_string().repeat(w + 2)).collect();
     Line::from(Span::styled(format!("{left}{}{right}", inner.join(&mid.to_string())), theme.dim))
 }
 
@@ -580,9 +581,10 @@ fn table_lines(line: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> 
 
 /// Renderiza una línea de bloque de código: barra lateral, resaltado y fondo, recortada al ancho con `…`.
 fn code_line(line: &str, lang: &str, width: usize, theme: &MdTheme) -> Line<'static> {
-    let room = width.saturating_sub(CODE_GUTTER.width());
+    let gutter = theme.glyphs.code_gutter;
+    let room = width.saturating_sub(gutter.width());
     let clipped = truncate_to_width(line, room);
-    let mut spans = vec![Span::styled(CODE_GUTTER, theme.dim)];
+    let mut spans = vec![Span::styled(gutter, theme.dim)];
     spans.extend(highlight(&clipped, lang, theme));
     // Sin color de fondo (p. ej. NO_COLOR) no se rellena: el bloque se distingue por la barra.
     if theme.code_bg == Color::Reset {

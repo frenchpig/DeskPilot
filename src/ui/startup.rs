@@ -12,7 +12,6 @@ use crate::theme::Weight;
 use crate::startup::{Startup, Step};
 use crate::sync::COMPONENTS;
 
-const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const WIDTH: u16 = 72;
 /// Detalles (ajenos, fallos, avisos) que se listan como mucho.
 const MAX_DETAILS: usize = 8;
@@ -23,11 +22,12 @@ fn fg(color: ratatui::style::Color) -> Style {
 
 /// Fila de una parte: icono, nombre y estado.
 fn step_line(name: &str, step: &Step, frame: u64, t: &Theme) -> Line<'static> {
+    let g = t.look.glyphs;
     let (icon, color, status) = match step {
-        Step::Pending => ("○".to_string(), t.border, "pendiente".to_string()),
-        Step::Checking => (SPIN[(frame as usize) % SPIN.len()].to_string(), t.warn, "verificando…".to_string()),
-        Step::Ok(0) => ("✓".to_string(), t.accent, "al día".to_string()),
-        Step::Ok(n) => ("✓".to_string(), t.info, format!("sincronizado · {n} cambios")),
+        Step::Pending => (g.todo.to_string(), t.border, "pendiente".to_string()),
+        Step::Checking => (t.look.motion.spin(frame).to_string(), t.warn, "verificando…".to_string()),
+        Step::Ok(0) => (g.check.to_string(), t.accent, "al día".to_string()),
+        Step::Ok(n) => (g.check.to_string(), t.info, format!("sincronizado · {n} cambios")),
         Step::Issues { applied, foreign, errors } => ("!".to_string(), if errors.is_empty() { t.warn } else { t.error }, format!("{applied} cambios · {} ajenos · {} fallos", foreign.len(), errors.len())),
     };
     Line::from(vec![Span::styled(format!("  {icon} "), fg(color).add_modifier(Modifier::BOLD)), Span::styled(format!("{name:<16}"), fg(t.muted)), Span::styled(status, fg(color))])
@@ -51,12 +51,12 @@ pub fn draw(f: &mut Frame, s: &Startup, frame: u64, t: &Theme) {
     for step in &s.steps {
         if let Step::Issues { foreign, errors, .. } = step {
             details.extend(foreign.iter().map(|d| (format!("~ ajeno, sin tocar: {d}"), t.warn)));
-            details.extend(errors.iter().map(|e| (format!("✗ {e}"), t.error)));
+            details.extend(errors.iter().map(|e| (format!("{} {e}", t.look.glyphs.fail), t.error)));
         }
     }
     details.extend(s.notes.iter().map(|n| (format!("· {n}"), t.info)));
     if let Some(e) = &s.failed {
-        details.push((format!("✗ {e}"), t.error));
+        details.push((format!("{} {e}", t.look.glyphs.fail), t.error));
     }
     if !details.is_empty() {
         lines.push(Line::from(""));

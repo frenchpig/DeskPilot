@@ -61,10 +61,15 @@ code_bg = ""                # fondo de los bloques de código
 add_bg = ""                 # fondo de las líneas añadidas en un diff
 del_bg = ""                 # fondo de las líneas quitadas en un diff
 
+# Disposición de la pantalla. Lo que quede en auto, 0 o [] lo decide el tema; lo escrito manda en todos.
 [layout]
-side_width_pct = 38         # 10-70
-# Cajas del panel, de arriba abajo; quita o reordena a gusto.
-modules = ["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"]
+side_width_pct = 0          # 10-70 % · 0 = el del tema
+side = "auto"               # lado del panel: auto | left | right
+tabs = "auto"               # barra de pestañas: auto | top | bottom
+frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
+# Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
+# header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log
+modules = []
 
 # Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
 # Los de por defecto evitan los de Zellij (Ctrl+p/t/n/h/s/o/g/q, Alt+n/f/i/o/h/j/k/l/flechas).

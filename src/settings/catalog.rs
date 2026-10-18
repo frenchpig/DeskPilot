@@ -78,10 +78,12 @@ pub enum Check {
     None,
     /// `#rrggbb` o vacío.
     Color,
-    /// Lista no vacía de cajas conocidas, sin repetir.
+    /// Lista de cajas conocidas, sin repetir; vacía = las del tema.
     Modules,
     /// Entero entre los dos límites, ambos incluidos.
     Range(i64, i64),
+    /// Como `Range`, o 0 = el valor del tema.
+    RangeOrTheme(i64, i64),
     /// Porcentaje 0-100.
     Pct,
     /// Programa: no vacío; avisa si no está en el PATH.
@@ -179,8 +181,11 @@ const OPTIONS: &[OptionMeta] = &[
     opt("ui", "compact", "cabecera compacta: auto (con menos de 36 filas) · on siempre · off nunca").choices(&["auto", "on", "off"]),
     opt("ui", "notify", "aviso cuando una pestaña de fondo termina o pide permiso: campana, notificación OSC 9 o nada").choices(&["bell", "osc9", "off"]),
     // Panel lateral.
-    opt("layout", "side_width_pct", "ancho del panel lateral, 10-70 %").check(Check::Range(10, 70)),
-    opt("layout", "modules", "cajas del panel de arriba abajo: header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log").check(Check::Modules),
+    opt("layout", "side_width_pct", "ancho del panel lateral, 10-70 %; 0 = el del tema").check(Check::RangeOrTheme(10, 70)),
+    opt("layout", "modules", "cajas del panel de arriba abajo (vacío = las del tema): header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log").check(Check::Modules),
+    opt("layout", "side", "lado del panel: auto (el del tema), left o right").choices(&["auto", "left", "right"]),
+    opt("layout", "tabs", "barra de pestañas: auto (la del tema), top o bottom").choices(&["auto", "top", "bottom"]),
+    opt("layout", "frames", "contorno de cajas y chat: auto (el del tema), box, rule o bare").choices(&["auto", "box", "rule", "bare"]),
     // Tema y colores.
     opt("theme", "preset", "tema de toda la app (colores, fondo, marcos, textos y chat); Alt+T lo cambia al vuelo").choices(&crate::theme::NAMES),
     opt("theme", "accent", "color principal, #rrggbb; vacío = el del tema").check(Check::Color),
@@ -299,6 +304,8 @@ pub fn check_value(meta: &OptionMeta, value: &Value) -> Result<Vec<String>, Stri
         Check::Color => check_color(value).map(|()| Vec::new()),
         Check::Modules => check_modules(value).map(|()| Vec::new()),
         Check::Range(lo, hi) => check_range(value, lo, hi).map(|()| Vec::new()),
+        Check::RangeOrTheme(..) if value.as_integer() == Some(0) => Ok(Vec::new()),
+        Check::RangeOrTheme(lo, hi) => check_range(value, lo, hi).map_err(|e| format!("{e}, o 0 para el del tema")).map(|()| Vec::new()),
         Check::Pct => check_pct(value).map(|()| Vec::new()),
         Check::Command => check_command(value),
         Check::Dirs => Ok(missing_dirs(value)),
@@ -315,9 +322,6 @@ fn check_color(value: &Value) -> Result<(), String> {
 
 fn check_modules(value: &Value) -> Result<(), String> {
     let names = strings(value);
-    if names.is_empty() {
-        return Err("deja al menos una caja".into());
-    }
     if let Some(bad) = names.iter().find(|n| !MODULES.contains(n)) {
         return Err(format!("«{bad}» no es una caja; usa: {}", MODULES.join(", ")));
     }
@@ -390,8 +394,10 @@ mod tests {
         assert!(check_value(&m("layout", "modules"), &list(&["header", "log"])).is_ok());
         assert!(check_value(&m("layout", "modules"), &list(&["header", "nada"])).is_err());
         assert!(check_value(&m("layout", "modules"), &list(&["log", "log"])).is_err());
-        assert!(check_value(&m("layout", "modules"), &list(&[])).is_err());
+        assert!(check_value(&m("layout", "modules"), &list(&[])).is_ok(), "vacío = las del tema");
         assert!(check_value(&m("layout", "side_width_pct"), &Value::Integer(99)).is_err());
+        assert!(check_value(&m("layout", "side_width_pct"), &Value::Integer(0)).is_ok(), "0 = el del tema");
+        assert!(check_value(&m("layout", "side_width_pct"), &Value::Integer(5)).is_err());
         assert!(check_value(&m("claude", "max_sessions"), &Value::Integer(0)).is_err());
         assert!(check_value(&m("ui", "context_hot_pct"), &Value::Float(f64::NAN)).is_err());
         assert!(check_value(&m("claude", "bin"), &s(" ")).is_err());

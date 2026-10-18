@@ -12,13 +12,11 @@ use crate::model::{Kind, LogEntry};
 
 /// Bloques de 1/8 a 8/8 de celda.
 const EIGHTHS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
-/// Relleno de la parte vacía de una barra.
-const EMPTY: char = '░';
+/// Lleno de las barras con bloques; un tema con otro nivel máximo dibuja celdas enteras.
+const BLOCK: char = '█';
 /// Marca de umbral (sobre la parte vacía) y de ritmo esperado.
 const TICK: char = '┊';
 const PACE: char = '┃';
-/// Niveles de una sparkline.
-const SPARK: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 fn fg(color: Color) -> Style {
     Style::default().fg(color)
@@ -46,19 +44,21 @@ pub fn cells(percent: f64, width: usize) -> (usize, Option<char>, usize) {
 /// @param t tema (lo vacío y las marcas van en `border`/`muted`).
 /// @returns spans listos para una línea.
 pub fn bar(percent: f64, width: usize, color: Color, marks: &[(f64, bool)], t: &Theme) -> Vec<Span<'static>> {
-    let (full, part, empty) = cells(percent, width);
+    let g = t.look.glyphs;
+    let fill = g.levels[7];
+    let (full, part, empty) = if fill == BLOCK { cells(percent, width) } else { whole_cells(percent, width) };
     let mut chars: Vec<(char, Style)> = Vec::with_capacity(width);
-    chars.extend(std::iter::repeat_n(('█', fg(color)), full));
+    chars.extend(std::iter::repeat_n((fill, fg(color)), full));
     if let Some(p) = part {
         chars.push((p, fg(color)));
     }
-    chars.extend(std::iter::repeat_n((EMPTY, fg(t.border)), empty));
+    chars.extend(std::iter::repeat_n((g.empty, fg(t.border)), empty));
     for &(at, pace) in marks {
         let i = ((at.clamp(0.0, 100.0) / 100.0) * width as f64).floor() as usize;
         let i = i.min(width.saturating_sub(1));
         let Some(cell) = chars.get_mut(i) else { continue };
         // Sobre lo lleno, una marca de umbral no aporta; la de ritmo sí (se dibuja invertida).
-        let filled = cell.0 != EMPTY;
+        let filled = cell.0 != g.empty;
         *cell = match (pace, filled) {
             (true, true) => (PACE, fg(t.muted).add_modifier(Modifier::REVERSED)),
             (true, false) => (PACE, fg(t.muted).add_modifier(Modifier::BOLD)),
@@ -67,6 +67,12 @@ pub fn bar(percent: f64, width: usize, color: Color, marks: &[(f64, bool)], t: &
         };
     }
     group(chars)
+}
+
+/// Como `cells`, sin fracciones: para temas cuyas barras no son bloques.
+fn whole_cells(percent: f64, width: usize) -> (usize, Option<char>, usize) {
+    let full = ((percent.clamp(0.0, 100.0) / 100.0) * width as f64).round() as usize;
+    (full.min(width), None, width.saturating_sub(full))
 }
 
 /// Une caracteres contiguos del mismo estilo en un solo span.
@@ -109,13 +115,13 @@ pub fn pace_delta(used_pct: f64, elapsed_pct: f64) -> f64 {
     used_pct - elapsed_pct
 }
 
-/// Sparkline escalada al máximo de la serie.
-pub fn spark(values: &[f64]) -> String {
+/// Sparkline escalada al máximo de la serie con los niveles del tema.
+pub fn spark(values: &[f64], levels: &[char; 8]) -> String {
     let max = values.iter().copied().fold(0.0_f64, f64::max);
     if max <= 0.0 {
-        return SPARK[0].to_string().repeat(values.len());
+        return levels[0].to_string().repeat(values.len());
     }
-    values.iter().map(|v| SPARK[((v / max) * 7.0).round().clamp(0.0, 7.0) as usize]).collect()
+    values.iter().map(|v| levels[((v / max) * 7.0).round().clamp(0.0, 7.0) as usize]).collect()
 }
 
 /// Color de cada clase de acción para la franja temporal.
@@ -159,7 +165,7 @@ pub fn timeline(log: &[LogEntry], now: Instant, span: Duration, width: usize, t:
             }
             let level = ((f64::from(total) / f64::from(peak)) * 7.0).round().clamp(1.0, 7.0) as usize;
             let top = (0..6).max_by_key(|i| c[*i]).unwrap_or(5);
-            (SPARK[level], fg(kind_color(KINDS[top], t)))
+            (t.look.glyphs.levels[level], fg(kind_color(KINDS[top], t)))
         })
         .collect();
     group(chars)
@@ -235,8 +241,10 @@ mod tests {
 
     #[test]
     fn sparkline_y_gantt() {
-        assert_eq!(spark(&[0.0, 0.0]), "▁▁");
-        assert_eq!(spark(&[1.0, 2.0, 4.0]).chars().last(), Some('█'));
+        let levels = Theme::mono().look.glyphs.levels;
+        assert_eq!(spark(&[0.0, 0.0], &levels), "▁▁");
+        assert_eq!(spark(&[1.0, 2.0, 4.0], &levels).chars().last(), Some('█'));
+        assert_eq!(spark(&[0.0, 4.0], &[' ', '.', ':', '-', '=', '+', '*', '#']), " #", "niveles ASCII");
         assert_eq!(gantt(0.0, 5.0, 10.0, 10, false), "█████·····");
         assert_eq!(gantt(5.0, 10.0, 10.0, 10, true), "·····████▶");
         assert_eq!(gantt(9.99, 10.0, 10.0, 10, false).chars().filter(|c| *c == '█').count(), 1, "un tramo mínimo se ve");

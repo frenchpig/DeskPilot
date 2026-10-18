@@ -8,17 +8,15 @@ const DIFF_LINE_CHARS: usize = 90;
 const DIFF_CONTEXT: usize = 1;
 const ALERT_ON_PERCENT: f64 = 85.0;
 const ALERT_OFF_PERCENT: f64 = 70.0;
-/// Caracteres "tecleados" por cuadro de animación.
-pub const TYPING_CHARS_PER_FRAME: usize = 10;
 const TYPING_ROWS: usize = 10;
 const TYPING_LINE_CHARS: usize = 100;
 const PATH_KEEP_SEGMENTS: usize = 3;
 
-/// Barra `▓▓▓░░` para un porcentaje 0-100 (ancho mínimo 4).
-pub fn meter(percent: f64, width: usize) -> String {
+/// Barra `▓▓▓░░` para un porcentaje 0-100 (ancho mínimo 4) con los caracteres `(lleno, vacío)` del tema.
+pub fn meter(percent: f64, width: usize, (full, empty): (char, char)) -> String {
     let w = width.max(4);
     let filled = ((percent.clamp(0.0, 100.0) / 100.0) * w as f64).round() as usize;
-    format!("{}{}", "▓".repeat(filled), "░".repeat(w - filled))
+    format!("{}{}", full.to_string().repeat(filled), empty.to_string().repeat(w - filled))
 }
 
 /// Tokens abreviados: `950`, `12.3k`, `120k`, `1.2M`.
@@ -102,17 +100,32 @@ pub fn context_alert(percent: f64, was_alerted: bool) -> (bool, bool) {
     (false, if percent < ALERT_OFF_PERCENT { false } else { was_alerted })
 }
 
-fn typed_chars(text: &str, frames: u64) -> String {
-    text.chars().take((frames as usize + 1) * TYPING_CHARS_PER_FRAME).collect()
+/// Lo tecleado tras `frames` pasos a `cps` caracteres por paso; `cps = 0` lo da entero.
+fn typed_chars(text: &str, frames: u64, cps: usize) -> String {
+    if cps == 0 {
+        return text.to_string();
+    }
+    text.chars().take((frames as usize + 1) * cps).collect()
 }
 
-/// Últimas líneas del código tecleado hasta ahora, con `█` mientras no termine.
-pub fn typed_window(text: &str, frames: u64) -> Vec<String> {
-    let typed = typed_chars(text, frames);
+/// Pasos que hacen falta para teclear todo `text` (para mostrarlo completo sin animación).
+pub fn typing_steps(text: &str, cps: usize) -> u64 {
+    (text.chars().count() / cps.max(1)) as u64 + 1
+}
+
+/// Últimas líneas del código tecleado hasta ahora, con `cursor` mientras no termine.
+///
+/// @param text código completo.
+/// @param frames pasos transcurridos.
+/// @param cps caracteres por paso (0 = entero).
+/// @param cursor marca del final mientras teclea.
+/// @returns como mucho `TYPING_ROWS` líneas recortadas.
+pub fn typed_window(text: &str, frames: u64, cps: usize, cursor: &str) -> Vec<String> {
+    let typed = typed_chars(text, frames, cps);
     let done = typed.chars().count() >= text.chars().count();
     let mut lines: Vec<String> = typed.split('\n').map(str::to_string).collect();
     if !done && let Some(last) = lines.last_mut() {
-        last.push('█');
+        last.push_str(cursor);
     }
     let skip = lines.len().saturating_sub(TYPING_ROWS);
     lines
@@ -123,9 +136,9 @@ pub fn typed_window(text: &str, frames: u64) -> Vec<String> {
 }
 
 /// `escribiendo 42%` o `listo`.
-pub fn typing_progress(text: &str, frames: u64) -> String {
+pub fn typing_progress(text: &str, frames: u64, cps: usize) -> String {
     let total = text.chars().count().max(1);
-    let done = typed_chars(text, frames).chars().count();
+    let done = typed_chars(text, frames, cps).chars().count();
     if done >= total { "listo".to_string() } else { format!("escribiendo {}%", done * 100 / total) }
 }
 
@@ -233,8 +246,9 @@ mod tests {
 
     #[test]
     fn formatos_numericos() {
-        assert_eq!(meter(50.0, 10), "▓▓▓▓▓░░░░░");
-        assert_eq!(meter(150.0, 2), "▓▓▓▓");
+        assert_eq!(meter(50.0, 10, ('▓', '░')), "▓▓▓▓▓░░░░░");
+        assert_eq!(meter(150.0, 2, ('▓', '░')), "▓▓▓▓");
+        assert_eq!(meter(25.0, 4, ('#', '.')), "#...");
         assert_eq!(short_tokens(950), "950");
         assert_eq!(short_tokens(12_300), "12.3k");
         assert_eq!(short_tokens(120_400), "120k");
@@ -269,11 +283,14 @@ mod tests {
     #[test]
     fn tecleo_revela_por_tramos() {
         let text = "x".repeat(100);
-        assert!(typed_window(&text, 0)[0].ends_with('█'));
-        assert_eq!(typing_progress(&text, 0), "escribiendo 10%");
-        assert_eq!(typing_progress(&text, 20), "listo");
-        assert!(!typed_window(&text, 20)[0].ends_with('█'));
-        assert!(typed_window(&"a\n".repeat(50), 100).len() <= TYPING_ROWS);
+        assert!(typed_window(&text, 0, 10, "█")[0].ends_with('█'));
+        assert_eq!(typing_progress(&text, 0, 10), "escribiendo 10%");
+        assert_eq!(typing_progress(&text, 0, 3), "escribiendo 3%", "teletipo: más lento");
+        assert_eq!(typing_progress(&text, 20, 10), "listo");
+        assert!(!typed_window(&text, 20, 10, "█")[0].ends_with('█'));
+        assert!(typed_window(&"a\n".repeat(50), 100, 10, "█").len() <= TYPING_ROWS);
+        assert_eq!(typing_progress(&text, 0, 0), "listo", "cps 0: aparece entero");
+        assert_eq!(typing_progress(&text, typing_steps(&text, 3), 3), "listo");
     }
 
     #[test]

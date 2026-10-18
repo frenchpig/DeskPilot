@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use unicode_width::UnicodeWidthStr;
 
 use crate::config::Theme;
-use crate::theme::Weight;
+use crate::theme::{Outline, Weight};
 
 /// Acción que dispara un botón o una tecla.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,15 +55,51 @@ impl BoxSpec {
         BoxSpec { weight: Weight::Header, ..BoxSpec::new(title, color, lines) }
     }
 
-    /// Alto total con bordes.
-    pub fn height(&self) -> u16 {
-        self.lines.len() as u16 + 2
+    /// Alto total con la cabecera y los bordes del contorno.
+    pub fn height(&self, chrome: Chrome) -> u16 {
+        self.lines.len() as u16 + chrome.frame_rows()
     }
 }
 
-/// Ancho interior disponible para contenido en una caja de `width` celdas (borde + 1 de margen a cada lado).
-pub fn inner_width(width: u16) -> usize {
-    (width as usize).saturating_sub(4).max(1)
+/// Forma de las cajas del panel: contorno, filas entre cajas y margen interior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chrome {
+    pub frame: Outline,
+    pub gap: u16,
+    pub pad: u16,
+}
+
+impl Chrome {
+    /// Forma del panel según la disposición resuelta y la estructura del tema.
+    pub fn new(frame: Outline, s: &crate::theme::Structure) -> Chrome {
+        Chrome { frame, gap: s.box_gap, pad: s.box_pad }
+    }
+
+    /// Filas que ocupan cabecera y bordes: caja completa 2, regla o título suelto 1.
+    fn frame_rows(self) -> u16 {
+        if self.frame == Outline::Box { 2 } else { 1 }
+    }
+
+    /// Columnas de borde a cada lado.
+    fn side_border(self) -> u16 {
+        u16::from(self.frame == Outline::Box)
+    }
+
+    /// Ancho interior disponible para contenido en una caja de `width` celdas.
+    pub fn inner_width(self, width: u16) -> usize {
+        (width as usize).saturating_sub(2 * (self.side_border() + self.pad) as usize).max(1)
+    }
+
+    /// Bloque de una caja: caja completa, regla con el título o solo el título.
+    fn block(self, spec: &BoxSpec, t: &Theme) -> Block<'static> {
+        let title = Span::styled(t.look.title(&spec.title), Style::default().fg(t.accent).add_modifier(Modifier::BOLD));
+        let border = Style::default().fg(spec.color);
+        match self.frame {
+            Outline::Box => Block::default().borders(Borders::ALL).border_type(t.look.border(spec.weight)).border_style(border).title(title),
+            Outline::Rule => Block::default().borders(Borders::TOP).border_type(t.look.border(spec.weight)).border_style(border).title(title),
+            Outline::Bare => Block::default().title(title),
+        }
+    }
 }
 
 /// Ancho en celdas de una línea.
@@ -193,34 +229,30 @@ impl Stack {
     }
 }
 
-/// Apila las cajas (con una fila en blanco entre ellas) en un búfer de `width` celdas.
+/// Apila las cajas (con `chrome.gap` filas en blanco entre ellas) en un búfer de `width` celdas.
 ///
 /// @param boxes cajas en orden de arriba abajo.
 /// @param width ancho del panel.
 /// @param t tema: marcos, títulos y fondo.
-pub fn build(boxes: &[BoxSpec], width: u16, t: &Theme) -> Stack {
-    let total: u16 = boxes.iter().map(|b| b.height() + 1).sum::<u16>().saturating_sub(1).max(1);
+/// @param chrome contorno, hueco y margen de las cajas.
+pub fn build(boxes: &[BoxSpec], width: u16, t: &Theme, chrome: Chrome) -> Stack {
+    let total: u16 = boxes.iter().map(|b| b.height(chrome) + chrome.gap).sum::<u16>().saturating_sub(chrome.gap).max(1);
     let area = Rect::new(0, 0, width, total);
     let mut buf = Buffer::empty(area);
     buf.set_style(area, t.base());
-    let title_style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
     let mut y = 0;
     let mut hits = Vec::new();
     for spec in boxes {
-        let rect = Rect::new(0, y, width, spec.height());
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(t.look.border(spec.weight))
-            .border_style(Style::default().fg(spec.color))
-            .title(Span::styled(t.look.title(&spec.title), title_style));
+        let rect = Rect::new(0, y, width, spec.height(chrome));
+        let block = chrome.block(spec, t);
         let inner = block.inner(rect);
         block.render(rect, &mut buf);
-        let inner = Rect::new(inner.x + 1, inner.y, inner.width.saturating_sub(2), inner.height);
+        let inner = Rect::new(inner.x + chrome.pad, inner.y, inner.width.saturating_sub(2 * chrome.pad), inner.height);
         Paragraph::new(spec.lines.clone()).render(inner, &mut buf);
         for b in &spec.buttons {
             hits.push((Rect::new(inner.x + b.x0, inner.y + b.line as u16, b.x1 - b.x0, 1), b.action));
         }
-        y += spec.height() + 1;
+        y += spec.height(chrome) + chrome.gap;
     }
     Stack { buf, hits }
 }
@@ -260,13 +292,32 @@ mod tests {
         buf.content().iter().map(|c| c.symbol()).collect()
     }
 
+    /// Cajas completas, una fila entre cajas y un espacio de margen (v1.0).
+    const BOXED: Chrome = Chrome { frame: Outline::Box, gap: 1, pad: 1 };
+
     #[test]
     fn apila_cajas_y_calcula_altura() {
         let boxes = vec![BoxSpec::new("A", Color::Green, vec![Line::from("uno")]), BoxSpec::header("B", Color::Red, vec![Line::from("dos"), Line::from("tres")])];
-        let stack = build(&boxes, 30, &Theme::mono());
+        let stack = build(&boxes, 30, &Theme::mono(), BOXED);
         assert_eq!(stack.height(), 3 + 1 + 4);
         let t = text(&stack.buf);
         assert!(t.contains("┤ A ├") && t.contains("uno") && t.contains("tres"));
+    }
+
+    #[test]
+    fn las_cajas_pueden_ser_reglas_o_titulos_sueltos_y_pegadas() {
+        let boxes = vec![BoxSpec::new("A", Color::Green, vec![Line::from("uno")]), BoxSpec::new("B", Color::Red, vec![Line::from("dos")])];
+        for frame in [Outline::Rule, Outline::Bare] {
+            let chrome = Chrome { frame, gap: 0, pad: 0 };
+            let stack = build(&boxes, 20, &Theme::mono(), chrome);
+            assert_eq!(stack.height(), 2 + 2, "{frame:?}: título + línea por caja, sin hueco");
+            let t = text(&stack.buf);
+            assert!(!t.contains('┌') && !t.contains('└') && !t.contains('│'), "{frame:?}: sin caja\n{t}");
+            assert!(t.contains("uno") && t.contains("dos"));
+            assert_eq!(chrome.inner_width(20), 20, "sin bordes ni margen se usa todo el ancho");
+        }
+        assert_eq!(BOXED.inner_width(20), 16);
+        assert_eq!(Chrome { frame: Outline::Box, gap: 1, pad: 2 }.inner_width(20), 14, "contraste: más margen");
     }
 
     #[test]
@@ -276,7 +327,7 @@ mod tests {
         assert_eq!((hits[0].x0, hits[0].x1, hits[1].x0), (0, 5, 7));
         let mut spec = BoxSpec::new("X", Color::Green, vec![line]);
         spec.buttons = hits;
-        let stack = build(&[spec], 30, &Theme::mono());
+        let stack = build(&[spec], 30, &Theme::mono(), BOXED);
         let mut frame = Buffer::empty(Rect::new(0, 0, 40, 10));
         let screen = blit(&stack, &mut frame, Rect::new(2, 3, 30, 6), 0);
         assert_eq!(screen[0].0, Rect::new(2 + 2, 3 + 1, 5, 1));
@@ -298,7 +349,7 @@ mod tests {
 
     #[test]
     fn blit_no_se_sale_del_buffer_con_scroll_enorme() {
-        let stack = build(&[BoxSpec::new("A", Color::Green, vec![Line::from("x")])], 20, &Theme::mono());
+        let stack = build(&[BoxSpec::new("A", Color::Green, vec![Line::from("x")])], 20, &Theme::mono(), BOXED);
         let mut frame = Buffer::empty(Rect::new(0, 0, 20, 5));
         blit(&stack, &mut frame, Rect::new(0, 0, 20, 5), 999);
     }

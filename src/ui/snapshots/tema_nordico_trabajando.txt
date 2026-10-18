@@ -1,0 +1,40 @@
+ ◜ proyecto · sesión 1 ▁0%
+ CHAT · marcos ─────────────────────────────────────────────────────────────────── iniciando… ─────────────────────────
+› construye algo                                                                   ◆ agent team ● trabajando
+                                                                                   ⌂ ~/proyecto
+╭─ ◆ orquestador ───────────────────────────────────────────────────────────────╮  CTX ──────────────────┊───┊───   0%
+│ voy a trabajar                                                                │      0/1.0M tokens · $0.0000
+╰───────────────────────────────────────────────────────────────────────────────╯  SEM ██████████████┃████▎──────  74%
+                                                                                       ↻ 3 d 0 h · +17 % sobre ritmo
+  [› EXEC ] ejecutando cargo test …                                                5H  ┃██████▌──────────────────  29%
+{o,o}· trabajando…                                                                     ↻ 3 d 0 h · +29 % sobre ritmo
+                                                                                   [ ⇄ modo: … ]  [ ◆ … ]
+                                                                                   [ ⚙ config ]
+                                                                                   [ ⇣ compactar ]  [ ↑ ship it ]
+                                                                                   [ ■ interrumpir ]
+                                                                                    {o,o}  › ejecutando cargo test▏
+                                                                                    /)__)  ━────────────────━ 0/0 nodo
+                                                                                     >_
+                                                                                   … voy a trabajar
+
+                                                                                   orquestador ────────────────────────
+                                                                                   ◆ orquestador respondiendo.
+
+                                                                                   ACTIVIDAD ──────────────────────────
+                                                                                   ⏱ 60s ························█ aho
+                                                                                   › EXEC  ██████████████ 1
+                                                                                   Δ código +0 −0
+
+                                                                                   LOG ├ 1 eventos ────────────────────
+                                                                                   › EXEC  root ejecutando cargo test
+
+
+
+
+
+
+
+
+ ENTRADA ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+›
+pie

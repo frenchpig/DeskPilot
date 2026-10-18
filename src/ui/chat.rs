@@ -57,6 +57,11 @@ fn fg(color: ratatui::style::Color) -> Style {
     Style::default().fg(color)
 }
 
+/// Líneas en blanco tras un mensaje, según la densidad del tema.
+fn gap(t: &Theme) -> impl Iterator<Item = Line<'static>> {
+    std::iter::repeat_n(Line::from(""), t.look.structure.msg_gap as usize)
+}
+
 fn user_lines(text: &str, t: &Theme, width: usize) -> Vec<Line<'static>> {
     let spans = [Span::styled(format!("{} {text}", t.look.user), fg(t.info))];
     wrap_spans(&spans, width)
@@ -68,7 +73,7 @@ fn assistant(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize) 
             let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
             let more = text.lines().filter(|l| !l.trim().is_empty()).count().saturating_sub(1);
             let suffix = if more > 0 { format!(" (+{more} líneas)") } else { String::new() };
-            vec![truncate_line(Line::from(vec![Span::styled("◀ ", fg(t.accent)), Span::raw(first.to_string()), Span::styled(suffix, fg(t.dim))]), width)]
+            vec![truncate_line(Line::from(vec![Span::styled(format!("{} ", t.look.glyphs.zen), fg(t.accent)), Span::raw(first.to_string()), Span::styled(suffix, fg(t.dim))]), width)]
         }
         ChatMode::Marcos => mini_box(t.look.assistant, t.accent, render(text, width.saturating_sub(4), md), width, t.look.pane),
         ChatMode::Original => render(text, width, md),
@@ -80,12 +85,12 @@ fn welcome(state: &State, t: &Theme) -> Vec<Line<'static>> {
     let model = if state.model.is_empty() { "iniciando…".to_string() } else { state.model.strip_prefix("claude-").unwrap_or(&state.model).to_string() };
     let tip = |key: &str, what: &str| vec![Span::styled(format!("  {key} "), fg(t.accent).add_modifier(Modifier::BOLD)), Span::styled(what.to_string(), fg(t.muted))];
     vec![
-        Line::from(vec![Span::styled("◇ sesión lista · ", fg(t.accent)), Span::styled(model, fg(t.magenta).add_modifier(Modifier::BOLD)), Span::styled(format!(" · {}", state.cwd), fg(t.muted))]),
+        Line::from(vec![Span::styled(format!("{} sesión lista · ", t.look.glyphs.idle), fg(t.accent)), Span::styled(model, fg(t.magenta).add_modifier(Modifier::BOLD)), Span::styled(format!(" · {}", state.cwd), fg(t.muted))]),
         Line::from(""),
         Line::from(tip("Enter", "envía · Ctrl+J salto de línea · ↑ repite lo anterior")),
         Line::from(tip("/", "comandos y skills de la sesión")),
         Line::from(tip("@", "menciona un archivo del proyecto")),
-        Line::from(tip("📎", "arrastra o pega una imagen para adjuntarla")),
+        Line::from(tip(t.look.glyphs.attach, "arrastra o pega una imagen para adjuntarla")),
         Line::from(""),
     ]
 }
@@ -186,7 +191,7 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
     match item {
         ChatItem::User(text) => {
             let mut out = user_lines(text, t, width);
-            out.push(Line::from(""));
+            out.extend(gap(t));
             out
         }
         ChatItem::Assistant(text) => {
@@ -200,7 +205,7 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
                 }
             };
             let mut out = rendered.to_vec();
-            out.push(Line::from(""));
+            out.extend(gap(t));
             out
         }
         ChatItem::Tool { label, kind, status, detail, .. } => {
@@ -208,16 +213,18 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
                 return Vec::new();
             }
             let (icon, tag, color) = kind_style(*kind, t);
+            let g = t.look.glyphs;
             let mark = match status {
                 ToolStatus::Running => ("…", t.warn),
-                ToolStatus::Done => ("✔", t.dim),
-                ToolStatus::Failed => ("✗", t.error),
+                ToolStatus::Done => (g.ok, t.dim),
+                ToolStatus::Failed => (g.fail, t.error),
             };
+            let indent = " ".repeat(t.look.structure.tool_indent as usize);
             let mut out = vec![truncate_line(
-                Line::from(vec![Span::styled(format!("  [{icon} {tag}] "), fg(color)), Span::styled(label.clone(), fg(t.dim)), Span::styled(format!(" {}", mark.0), fg(mark.1))]),
+                Line::from(vec![Span::styled(format!("{indent}[{icon} {tag}] "), fg(color)), Span::styled(label.clone(), fg(t.dim)), Span::styled(format!(" {}", mark.0), fg(mark.1))]),
                 width,
             )];
-            out.extend(detail.lines().map(|line| truncate_line(Line::from(vec![Span::styled("     ▏ ", fg(t.error)), Span::styled(line.to_string(), fg(t.dim))]), width)));
+            out.extend(detail.lines().map(|line| truncate_line(Line::from(vec![Span::styled(format!("{indent}   ▏ "), fg(t.error)), Span::styled(line.to_string(), fg(t.dim))]), width)));
             out
         }
         ChatItem::Note(text) => vec![Line::from(Span::styled(format!("· {text}"), fg(t.warn)))],
@@ -225,7 +232,7 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
             .lines()
             .enumerate()
             .map(|(i, line)| {
-                let lead = if i == 0 { "▌ ✗ " } else { "▌   " };
+                let lead = if i == 0 { format!("▌ {} ", t.look.glyphs.fail) } else { "▌   ".to_string() };
                 Line::from(vec![Span::styled(lead, fg(t.error)), Span::styled(line.to_string(), fg(t.error).add_modifier(Modifier::BOLD))])
             })
             .collect(),
@@ -295,7 +302,7 @@ fn stream_lines(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
     if !body.is_empty() {
         body.push(Line::from(""));
     }
-    body.extend(render(&format!("{}█", &text[cut..]), inner, md));
+    body.extend(render(&format!("{}{}", &text[cut..], t.look.motion.cursor[0]), inner, md));
     match mode {
         ChatMode::Marcos => mini_box(t.look.assistant, t.accent, body, width, t.look.pane),
         _ => body,
@@ -309,7 +316,11 @@ fn tail_lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usi
     }
     cache.stream = None;
     if state.busy {
-        let robot = mini_robot(state.frame, state.current_action().is_some());
+        let m = t.look.motion;
+        let robot = match m.mascot {
+            Some(mascot) => mini_robot(mascot, m.step(state.frame), state.current_action().is_some()),
+            None => m.spin(state.frame).to_string(),
+        };
         return vec![Line::from(vec![Span::styled(format!("{robot} "), fg(t.accent)), Span::styled("trabajando…", fg(t.dim).add_modifier(Modifier::ITALIC))])];
     }
     if state.chat.is_empty() { welcome(state, t) } else { Vec::new() }

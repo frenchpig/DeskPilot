@@ -1,0 +1,40 @@
+ • proyecto · sesión 1 ▁0%  ·
+ CHAT · marcos ───────────────────────────────────────────────────────────────────── iniciando…
+› construye algo                                                                     agent team ● trabajando
+                                                                                     ~ ~/proyecto
+╭─ orquestador · ─────────────────────────────────────────────────────────────────╮  CTX ················┊···┊···   0%
+│ voy a trabajar                                                                  │      0/1.0M tokens · $0.0000
+╰─────────────────────────────────────────────────────────────────────────────────╯  SEM █████████████┃███▊······  74%
+                                                                                         ↻ 3 d 0 h · +17 % sobre ritmo
+    [$ EXEC ] ejecutando cargo test …                                                5H  ┃██████·················  29%
+· trabajando…                                                                            ↻ 3 d 0 h · +29 % sobre ritmo
+                                                                                     [ ⇄ modo: … ]  [ ◆ … ]
+                                                                                     [ ⚙ config ]
+                                                                                     [ ⇣ compactar ]  [ ↗ ship it ]
+                                                                                     [ ■ interrumpir ]
+                                                                                     · ejecutando cargo test▏
+                                                                                     … voy a trabajar
+
+                                                                                     orquestador
+                                                                                     orquestador · respondiendo…
+
+                                                                                     RECAP · 0 turnos
+                                                                                     // aún sin turnos
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ENTRADA ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+$
+pie

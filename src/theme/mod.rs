@@ -1,31 +1,24 @@
-//! Temas: cada uno fija paleta, fondo, marcos, títulos, voz y estilo del chat para toda la app.
+//! Temas: cada uno fija paleta, fondo, marcos, voz, estructura de pantalla, animación y glifos de toda la app.
 //!
-//! `[theme] preset` elige uno; los colores escritos en `[theme]` lo anulan campo a campo.
+//! `[theme] preset` elige uno; los colores escritos en `[theme]` y la disposición de `[layout]` lo anulan campo a campo.
+
+mod look;
+mod mascot;
+mod presets;
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, BorderType, Borders};
 
 use crate::config::Theme;
+pub use look::{Bar, Edge, Glyphs, MdGlyphs, Mascot, Motion, Outline, Side, Structure, Weight};
+pub use presets::{PRESETS, Preset};
 
 /// Tema por defecto y el que se usa si el nombre no existe.
 pub const DEFAULT: &str = "v1.0";
 
 /// Nombres de los temas en el orden de `PRESETS` (para el panel CONFIG).
 pub const NAMES: [&str; 6] = ["v1.0", "nordico", "ambar", "papel", "synthwave", "contraste"];
-
-/// Peso de un marco: de menos a más llamativo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Weight {
-    /// Cajas del panel lateral.
-    Panel,
-    /// Cabeceras destacadas del panel (AGENT, ULTRACODE).
-    Header,
-    /// Chat, entrada y popups que no bloquean.
-    Pane,
-    /// Ventanas que bloquean (picker, planes, permisos, preguntas, inicio).
-    Modal,
-}
 
 /// Rasgos no cromáticos de un tema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +45,14 @@ pub struct Look {
     pub idle: &'static str,
     /// Estilo del chat cuando `ui.chat_mode = "auto"`: zen, marcos u original.
     pub chat: &'static str,
+    /// Disposición y densidad de la pantalla.
+    pub structure: &'static Structure,
+    /// Personaje, indicadores y velocidad.
+    pub motion: &'static Motion,
+    /// Iconos y caracteres de medidores.
+    pub glyphs: &'static Glyphs,
+    /// Glifos del Markdown.
+    pub md: &'static MdGlyphs,
 }
 
 impl Look {
@@ -72,145 +73,27 @@ impl Look {
     }
 }
 
-/// Un tema completo tal como se declara: colores en `#rrggbb`.
-pub struct Preset {
-    /// Colores básicos: accent, dim, warn, error, info, magenta.
-    pub colors: [&'static str; 6],
-    /// Fondo y texto; `None` respeta los de la terminal.
-    pub bg: Option<&'static str>,
-    pub fg: Option<&'static str>,
-    pub look: Look,
-}
+impl Motion {
+    /// Paso de animación de un cuadro: `stride` cuadros por paso.
+    pub fn step(&self, frame: u64) -> u64 {
+        frame / self.stride.max(1)
+    }
 
-/// Temas disponibles, en el orden en que se ciclan.
-pub static PRESETS: [Preset; 6] = [
-    Preset {
-        colors: ["#00ff9c", "#1f8f63", "#ffb000", "#ff3860", "#00d4ff", "#ff4fd8"],
-        bg: None,
-        fg: None,
-        look: Look {
-            name: "v1.0",
-            panel: BorderType::Plain,
-            header: BorderType::Double,
-            pane: BorderType::Rounded,
-            modal: BorderType::Double,
-            title: ("┤ ", " ├"),
-            upper: false,
-            brand: "▓▒░ AGENT://TEAM ░▒▓",
-            prompt: "root@orquestador:~$ ",
-            assistant: "◀ orquestador ::",
-            user: "❯",
-            live: "[ACTIVE]",
-            idle: "[STANDBY]",
-            chat: "marcos",
-        },
-    },
-    Preset {
-        colors: ["#88c0d0", "#7b88a1", "#ebcb8b", "#f28b94", "#81a1c1", "#b48ead"],
-        bg: Some("#2e3440"),
-        fg: Some("#e5e9f0"),
-        look: Look {
-            name: "nordico",
-            panel: BorderType::Rounded,
-            header: BorderType::Rounded,
-            pane: BorderType::Rounded,
-            modal: BorderType::Rounded,
-            title: (" ", " "),
-            upper: false,
-            brand: "◆ agent team",
-            prompt: "› ",
-            assistant: "◆ orquestador",
-            user: "›",
-            live: "● trabajando",
-            idle: "○ en espera",
-            chat: "original",
-        },
-    },
-    Preset {
-        colors: ["#ffb000", "#a87400", "#ffd24a", "#ff5a36", "#ffcf6b", "#ff8c42"],
-        bg: Some("#0d0900"),
-        fg: Some("#ffcc66"),
-        look: Look {
-            name: "ambar",
-            panel: BorderType::Plain,
-            header: BorderType::Thick,
-            pane: BorderType::Thick,
-            modal: BorderType::Thick,
-            title: ("▐ ", " ▌"),
-            upper: true,
-            brand: "[ AGENT-TEAM ]",
-            prompt: "> ",
-            assistant: "> AGENT",
-            user: ">",
-            live: "[RUN]",
-            idle: "[IDLE]",
-            chat: "marcos",
-        },
-    },
-    Preset {
-        colors: ["#0b6e4f", "#6f6a5d", "#9a5b00", "#b3122e", "#1f5fa8", "#8e3b8e"],
-        bg: Some("#faf6ee"),
-        fg: Some("#2b2b2b"),
-        look: Look {
-            name: "papel",
-            panel: BorderType::Plain,
-            header: BorderType::Plain,
-            pane: BorderType::Rounded,
-            modal: BorderType::Rounded,
-            title: (" ", " "),
-            upper: false,
-            brand: "agent team",
-            prompt: "$ ",
-            assistant: "orquestador ·",
-            user: "›",
-            live: "● trabajando",
-            idle: "○ en espera",
-            chat: "original",
-        },
-    },
-    Preset {
-        colors: ["#ff5fd2", "#9a7fd6", "#ffd166", "#ff4d6d", "#4cc9f0", "#b388ff"],
-        bg: Some("#1a1033"),
-        fg: Some("#f2e9ff"),
-        look: Look {
-            name: "synthwave",
-            panel: BorderType::Rounded,
-            header: BorderType::Thick,
-            pane: BorderType::Rounded,
-            modal: BorderType::Thick,
-            title: ("◢ ", " ◣"),
-            upper: true,
-            brand: "▀▄▀ AGENT TEAM ▀▄▀",
-            prompt: "λ ",
-            assistant: "◢ orquestador",
-            user: "λ",
-            live: "▶ ON AIR",
-            idle: "■ OFF",
-            chat: "marcos",
-        },
-    },
-    Preset {
-        colors: ["#ffff00", "#c0c0c0", "#ffa500", "#ff6b6b", "#55ffff", "#ff77ff"],
-        bg: Some("#000000"),
-        fg: Some("#ffffff"),
-        look: Look {
-            name: "contraste",
-            panel: BorderType::Double,
-            header: BorderType::Double,
-            pane: BorderType::Double,
-            modal: BorderType::Double,
-            title: ("[ ", " ]"),
-            upper: true,
-            brand: "AGENT TEAM",
-            prompt: "> ",
-            assistant: "[ORQUESTADOR]",
-            user: ">",
-            live: "[ACTIVO]",
-            idle: "[EN ESPERA]",
-            chat: "marcos",
-        },
-    },
-];
+    /// Fotograma del indicador de "en marcha".
+    pub fn spin(&self, frame: u64) -> &'static str {
+        self.spinner[(self.step(frame) as usize) % self.spinner.len().max(1)]
+    }
+
+    /// Cursor del cuadro: alterna visible y oculto si el tema parpadea.
+    pub fn cursor(&self, frame: u64) -> &'static str {
+        if self.blink && !self.step(frame).is_multiple_of(2) { self.cursor[1] } else { self.cursor[0] }
+    }
+
+    /// Si un marcador que parpadea se ve en este cuadro (sin parpadeo, siempre).
+    pub fn lit(&self, frame: u64) -> bool {
+        !self.blink || self.step(frame).is_multiple_of(2)
+    }
+}
 
 /// Busca un tema por nombre (sin distinguir mayúsculas).
 ///
@@ -270,11 +153,32 @@ impl Theme {
             .style(self.base())
             .title(Span::styled(self.look.title(title), title_style))
     }
+
+    /// Zona del chat o de la entrada con el contorno del tema (`pane_frame`): caja, regla arriba o nada.
+    ///
+    /// @param outline contorno pedido.
+    /// @param title texto del título, sin delimitadores.
+    /// @param border color del borde o de la regla.
+    /// @param title_style estilo del título.
+    /// @returns el bloque listo para dibujar.
+    pub fn pane(&self, outline: Outline, title: &str, border: Color, title_style: Style) -> Block<'static> {
+        match outline {
+            Outline::Box => self.block_styled(Weight::Pane, title, border, title_style),
+            Outline::Rule => Block::default()
+                .borders(Borders::TOP)
+                .border_type(BorderType::Plain)
+                .border_style(Style::default().fg(border))
+                .style(self.base())
+                .title(Span::styled(format!(" {} ", self.look.title(title).trim()), title_style.add_modifier(Modifier::BOLD))),
+            Outline::Bare => Block::default().style(self.base()).title(Span::styled(self.look.title(title).trim().to_string(), title_style.add_modifier(Modifier::BOLD))),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unicode_width::UnicodeWidthStr;
 
     #[test]
     fn hay_al_menos_cinco_temas_con_nombres_unicos_y_colores_validos() {
@@ -291,6 +195,52 @@ mod tests {
             }
             assert!(["zen", "marcos", "original"].contains(&p.look.chat), "{}", p.look.name);
         }
+    }
+
+    #[test]
+    fn las_estructuras_son_validas() {
+        for p in &PRESETS {
+            let s = p.look.structure;
+            assert!((10..=70).contains(&s.side_pct), "{}", p.look.name);
+            assert!(!s.modules.is_empty() && s.modules.iter().all(|m| crate::config::MODULES.contains(m)), "{}: {:?}", p.look.name, s.modules);
+            assert!(!p.look.motion.spinner.is_empty() && p.look.motion.stride > 0, "{}", p.look.name);
+        }
+    }
+
+    /// Ancho en celdas de cada línea de un fotograma.
+    fn widths(art: &look::Art3) -> [usize; 3] {
+        art.map(UnicodeWidthStr::width)
+    }
+
+    #[test]
+    fn los_personajes_nuevos_no_bailan_de_ancho() {
+        for p in PRESETS.iter().skip(1) {
+            let Some(m) = p.look.motion.mascot else { continue };
+            let w = widths(&m.status[0][0]);
+            assert!(w.iter().all(|x| *x == w[0]), "{}: {w:?}", p.look.name);
+            let frames = m.status.iter().flatten().chain(m.poses.iter().flatten());
+            for art in frames {
+                assert_eq!(widths(art), w, "{}: {art:?}", p.look.name);
+            }
+            let mini = m.mini[0].width();
+            assert!(m.mini.iter().all(|f| f.width() == mini), "{}: mini", p.look.name);
+        }
+    }
+
+    #[test]
+    fn el_tema_contraste_no_parpadea_ni_se_anima() {
+        let m = find("contraste").expect("contraste").look.motion;
+        assert!(m.mascot.is_none() && m.bar == Bar::Off && m.typing_cps == 0);
+        assert!((0..8).all(|f| m.spin(f) == m.spin(0) && m.cursor(f) == m.cursor(0) && m.lit(f)));
+    }
+
+    #[test]
+    fn el_paso_de_animacion_respeta_la_velocidad() {
+        let m = find("nordico").expect("nordico").look.motion;
+        assert_eq!(m.spin(0), m.spin(1), "stride 2: dos cuadros por paso");
+        assert_ne!(m.spin(1), m.spin(2));
+        let v1 = default_preset().look.motion;
+        assert_eq!((v1.cursor(0), v1.cursor(1)), ("█", " "), "v1.0 parpadea como siempre");
     }
 
     #[test]
