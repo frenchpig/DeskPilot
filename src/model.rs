@@ -629,7 +629,7 @@ impl State {
             self.context_window = context_window;
             self.window_report = Some(context_window);
         }
-        // Solo con ventana conocida: el usage del turno en Cursor no es tamaño de contexto.
+        // Con ventana conocida: input+cache del turno ≈ ocupación del contexto (Claude/Codex/Cursor).
         let used = usage.context();
         if used > 0 && self.context_window > 0 {
             self.context_tokens = used;

@@ -555,6 +555,9 @@ impl Session {
         match host.set_model(&model) {
             Ok(request_id) => {
                 self.state.chat.push(ChatItem::Note(format!("modelo → {model}")));
+                if self.backend == BackendKind::Cursor {
+                    self.state.context_window = crate::cursor::infer_context_window(&model, "");
+                }
                 self.model_before = Some((request_id, std::mem::replace(&mut self.state.model, model)));
             }
             Err(e) => self.state.chat.push(ChatItem::Note(format!("no se pudo cambiar el modelo: {e}"))),

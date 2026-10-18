@@ -254,7 +254,10 @@ impl App {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
         let mut session = Session::spawn(&self.cfg, kind, name, project, cwd, resume)?;
-        let fallback = crate::usage::AccountUsage::default_fallback(kind, self.cfg.claude.context_window);
+        let fallback = match kind {
+            BackendKind::Cursor => crate::cursor::infer_context_window(&session.state.model, ""),
+            _ => crate::usage::AccountUsage::default_fallback(kind, self.cfg.claude.context_window),
+        };
         session.state.context_window = self.usage.initial_window(kind, fallback);
         self.sessions.push(session);
         self.active = self.sessions.len() - 1;
