@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use ratatui::widgets::BorderType;
 
 use super::Look;
-use super::look::{Bar, Edge, Glyphs, MdGlyphs, Motion, Noise, Outline, Structure};
+use super::look::{Bar, Edge, Fx, Glyphs, MdGlyphs, Motion, Noise, Outline, Structure};
 use super::mascot::{CASSETTE, OWL, ROBOT, TERMINAL};
 use crate::config::MODULES;
 
@@ -364,6 +364,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &V1_MOTION,
             glyphs: &V1_GLYPHS,
             md: &V1_MD,
+            fx: Fx::Phosphor { every: 40, glitch: ["#ff4fd8", "#00d4ff"] },
         },
     },
     Preset {
@@ -389,6 +390,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &NORD_MOTION,
             glyphs: &NORD_GLYPHS,
             md: &NORD_MD,
+            fx: Fx::Aurora { sky: ["#323a48", "#262b35"], band: ["#5fb3a1", "#9a7fd6"], strength: 22 },
         },
     },
     Preset {
@@ -414,6 +416,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &AMBER_MOTION,
             glyphs: &AMBER_GLYPHS,
             md: &AMBER_MD,
+            fx: Fx::Crt { scanline: 28, bloom: 14, vignette: 45, flicker: 4, sweep_rows: 3 },
         },
     },
     Preset {
@@ -439,6 +442,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &PAPER_MOTION,
             glyphs: &PAPER_GLYPHS,
             md: &PAPER_MD,
+            fx: Fx::Paper { grain: 3, shadow: 10 },
         },
     },
     Preset {
@@ -464,6 +468,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &SYNTH_MOTION,
             glyphs: &SYNTH_GLYPHS,
             md: &SYNTH_MD,
+            fx: Fx::Neon { sky: ["#1a1033", "#3a1048"], edge: ["#ff5fd2", "#4cc9f0"], glow: 18, pulse: 12 },
         },
     },
     Preset {
@@ -489,6 +494,7 @@ pub static PRESETS: [Preset; 6] = [
             motion: &CONTRAST_MOTION,
             glyphs: &CONTRAST_GLYPHS,
             md: &CONTRAST_MD,
+            fx: Fx::Signage,
         },
     },
 ];

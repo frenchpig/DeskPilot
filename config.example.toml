@@ -104,6 +104,7 @@ goto_tab_modifier = "alt"   # con un dígito 1-9
 [ui]
 busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaja
 motion = true
+effects = true              # modo de renderizado del tema (fósforo, aurora, CRT, papel, neón, señalética)
 context_warn_pct = 70.0
 context_hot_pct = 85.0
 chat_mode = "auto"          # auto (el del tema) | zen | marcos | original (F3 lo cambia al vuelo)

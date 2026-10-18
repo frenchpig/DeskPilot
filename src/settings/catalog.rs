@@ -175,6 +175,7 @@ const OPTIONS: &[OptionMeta] = &[
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
     opt("ui", "motion", "animaciones (robot, escritura); --no-motion las apaga en esta ejecución"),
+    opt("ui", "effects", "modo de renderizado del tema: fósforo, aurora, CRT, papel, neón o señalética; false = pantalla sin efectos"),
     opt("ui", "context_warn_pct", "% de contexto desde el que la barra pasa a ámbar (0-100)").check(Check::Pct),
     opt("ui", "context_hot_pct", "% de contexto desde el que la barra pasa a rojo (0-100, no menor que context_warn_pct)").check(Check::Pct),
     opt("ui", "chat_mode", "modo del chat: auto (el del tema), zen, marcos u original; cambia todas las pestañas").choices(&["auto", "zen", "marcos", "original"]),

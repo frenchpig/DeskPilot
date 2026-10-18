@@ -105,6 +105,8 @@ pub struct UiCfg {
     pub compact: String,
     /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
     pub notify: String,
+    /// Modo de renderizado del tema (CRT, neón, aurora…); false = pantalla sin efectos.
+    pub effects: bool,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -452,7 +454,7 @@ impl LayoutCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into(), effects: true }
     }
 }
 
@@ -481,7 +483,7 @@ pub struct Theme {
 }
 
 /// Mezcla dos colores RGB: `amount` 0 = `a`, 1 = `b`. Si alguno no es RGB devuelve `a`.
-fn mix(a: Color, b: Color, amount: f32) -> Color {
+pub(crate) fn mix(a: Color, b: Color, amount: f32) -> Color {
     let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else { return a };
     let blend = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * amount).round() as u8;
     Color::Rgb(blend(r1, r2), blend(g1, g2), blend(b1, b2))
@@ -492,11 +494,11 @@ fn role(value: &str, derived: Color) -> Color {
     if value.trim().is_empty() { derived } else { hex(value, derived) }
 }
 
-const BLACK: Color = Color::Rgb(0, 0, 0);
-const WHITE: Color = Color::Rgb(255, 255, 255);
+pub(crate) const BLACK: Color = Color::Rgb(0, 0, 0);
+pub(crate) const WHITE: Color = Color::Rgb(255, 255, 255);
 
 /// Convierte `#rrggbb` en color; un valor inválido cae al color de respaldo.
-fn hex(value: &str, fallback: Color) -> Color {
+pub(crate) fn hex(value: &str, fallback: Color) -> Color {
     let v = value.trim_start_matches('#');
     // Solo ASCII: con caracteres multibyte el corte por bytes caería en mitad de uno.
     if v.len() != 6 || !v.is_ascii() {

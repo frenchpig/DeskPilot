@@ -167,3 +167,29 @@ pub struct MdGlyphs {
     pub code_gutter: &'static str,
     pub rule: char,
 }
+
+/// Modo de renderizado: una pasada sobre la pantalla ya dibujada, distinta en cada tema.
+///
+/// Las intensidades van en % (0-100) y los colores en `#rrggbb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fx {
+    /// Fósforo verde: el acento brilla y, cada `every` pasos, una fila sufre un glitch de color y se desplaza.
+    Phosphor { every: u64, glitch: [&'static str; 2] },
+    /// Cielo frío en degradado y una franja de aurora que ondula por arriba.
+    Aurora { sky: [&'static str; 2], band: [&'static str; 2], strength: u8 },
+    /// Monitor CRT: líneas de barrido, resplandor del fósforo, viñeta, franja que baja y parpadeo.
+    Crt { scanline: u8, bloom: u8, vignette: u8, flicker: u8, sweep_rows: u16 },
+    /// Papel: grano en el fondo, sombra bajo las cajas y títulos como tinta.
+    Paper { grain: u8, shadow: u8 },
+    /// Neón: cielo en degradado, bordes de rosa a cian, halo de resplandor y pulso.
+    Neon { sky: [&'static str; 2], edge: [&'static str; 2], glow: u8, pulse: u8 },
+    /// Señalética: títulos como placas invertidas, errores como etiquetas y bordes gruesos; nada se mueve.
+    Signage,
+}
+
+impl Fx {
+    /// Si el efecto cambia con el tiempo y necesita cuadros aunque nadie trabaje.
+    pub fn animated(&self) -> bool {
+        !matches!(self, Fx::Paper { .. } | Fx::Signage)
+    }
+}
