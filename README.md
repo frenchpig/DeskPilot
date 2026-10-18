@@ -87,10 +87,14 @@ Con 2 sesiones inactivas: ~4,5 MB de RAM, 0 % de CPU, 3 hilos. Redibuja solo si 
 
 ## Desarrollo
 
-`cargo test` (359 pruebas; los fixtures de `tests/fixtures` son salidas reales de `claude -p` y JSON de workflows con el mismo formato pero sin contenido), `cargo clippy --all-targets -- -D warnings`. Vista previa en texto de la pantalla: `ATC_SIZE=120x40 cargo test vista_previa -- --ignored --nocapture`.
+`cargo test` (369 pruebas; los fixtures de `tests/fixtures` son salidas reales de `claude -p` y JSON de workflows con el mismo formato pero sin contenido), `cargo clippy --all-targets -- -D warnings`. Vista previa en texto de la pantalla: `ATC_SIZE=120x40 cargo test vista_previa -- --ignored --nocapture`.
 
 Módulos:
 - Procesos y protocolo: `host` (hijo `claude`), `codex`, `cursor`, `backend` (despacho, perfil por agente, `ChildProc`), `event` (parser).
 - Estado: `model`, `session`/`app` (pestañas; `app/modals` con las ventanas), `startup` (verificación al arrancar), `task` (trabajo en otro hilo).
-- Datos: `store` (persistencia), `history` (transcripts), `workflows`, `ask`, `input` (editor), `export`, `attach`, `diff`, `markdown`.
+- Datos: `store` (persistencia), `history` (transcripts), `workflows`, `plans`, `docs` (vista F1), `ask`, `input` (editor), `export`, `attach`, `diff`, `markdown`.
 - Interfaz: `ui/` (cajas, `gauge` con barras, sparklines y Gantt, `diffview`, panel con scroll, chat con caché, selector).
+
+## Documentación
+
+Índice en [docs/index.md](docs/index.md): [uso y atajos](docs/uso.md), [arquitectura](docs/arquitectura.md), [desarrollo](docs/desarrollo.md), [backends](docs/backends.md), [MCP](docs/mcp.md) y [sync](docs/sync.md). Dentro de la app, **F1** abre la documentación del proyecto de la pestaña activa (`README.md` + `docs/`), normalizada con la skill `normalizar-docs`.

@@ -8,6 +8,7 @@ mod cursor;
 mod complete;
 mod config;
 mod diff;
+mod docs;
 mod export;
 mod event;
 mod fuzzy;

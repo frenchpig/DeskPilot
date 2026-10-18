@@ -1,3 +1,10 @@
+---
+title: Sistema compartido
+description: agent-claude sync lleva ~/.claude a Codex y Cursor
+order: 60
+updated: 2026-10-17
+---
+
 # Sistema compartido: Claude, Codex y Cursor
 
 `~/.claude` es la única fuente. `agent-claude sync` lleva su contenido a Codex y Cursor de forma global, así que también vale al usarlos fuera de la app.

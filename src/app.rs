@@ -13,6 +13,7 @@ use crate::config::{Config, Theme};
 use crate::ask::Row as AskRow;
 use crate::attach;
 use crate::clipboard;
+use crate::docs::DocsModal;
 use crate::input::{Editor, KeyOutcome};
 use crate::keys::{Cmd, Keymap};
 use crate::model::{PermissionReply, State, set_mode_update};
@@ -46,6 +47,8 @@ pub enum Modal {
     ConfirmQuit,
     /// Planes guardados (`~/.claude/plans`): lista con buscador y visor.
     Plans(PlansModal),
+    /// Documentación del proyecto de la pestaña activa: lista con buscador y visor.
+    Docs(DocsModal),
     /// Historial de todas las rondas del swarm de la pestaña activa, con su desplazamiento.
     Swarm { scroll: u16 },
     /// Panel CONFIG: todas las opciones de `config.toml`.
@@ -583,6 +586,7 @@ impl App {
             Some(Cmd::Restart) => self.restart_active(),
             Some(Cmd::Model) => self.do_action(Action::CycleModel),
             Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::Docs) => self.open_docs(),
             Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
             Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
@@ -616,7 +620,7 @@ impl App {
     fn passes_dialog(&self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
         let plan = self.sessions.get(self.active).and_then(|s| s.state.pending.as_ref()).is_some_and(|r| r.is_plan());
         match cmd {
-            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings) => true,
+            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings | Cmd::Docs) => true,
             Some(Cmd::ChatUp | Cmd::ChatDown) => !plan,
             _ => self.keys.goto_tab(key).is_some(),
         }
@@ -638,6 +642,7 @@ impl App {
             Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
             Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
             Some(Cmd::Settings) => self.open_settings(),
+            Some(Cmd::Docs) => self.open_docs(),
             _ => {}
         }
         true
@@ -955,7 +960,7 @@ impl App {
         if self.sessions.len() > 1 {
             hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
         }
-        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Plans, "planes"), pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
+        hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Plans, "planes"), pair(Cmd::Docs, "docs"),pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
         hints
     }
 
@@ -989,6 +994,12 @@ impl App {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
                 ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("i", "pedir que lo implemente")), "volver a la lista", &theme);
+            }
+        }
+        if let Some(Modal::Docs(m)) = &mut self.modal {
+            let title = format!("DOCS · {} · {}", m.project, m.selected().map(|d| d.rel.clone()).unwrap_or_default());
+            if let Some((text, scroll)) = &mut m.viewing {
+                ui::plans::draw(f, &title, text, scroll, None, "volver a la lista", &theme);
             }
         }
         if let Some(Modal::Swarm { scroll }) = &mut self.modal {
@@ -1480,6 +1491,30 @@ mod tests {
         assert!(s.contains("PLAN · Migrar a Postgres") && s.contains("paso uno"), "{s}");
         press(&mut app, KeyCode::Esc);
         assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn f1_abre_los_docs_del_proyecto_activo() {
+        let mut app = app_with_cat(None);
+        app.on_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+        assert!(app.modal.is_none() && app.notice.as_deref().is_some_and(|n| n.contains("abre una sesión")), "sin sesión avisa");
+
+        let proj = temp("proj-docs");
+        std::fs::create_dir_all(proj.join("docs")).expect("docs");
+        std::fs::write(proj.join("docs/uso.md"), "---\ntitle: Uso\ndescription: Comandos\norder: 10\n---\n# Uso\n\n| Comando | Qué hace |\n|---|---|\n| run | arranca |\n").expect("uso");
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.modal = None;
+        app.on_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("DOCS") && s.contains("Uso  ·  Comandos"), "{s}");
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("docs/uso.md") && s.contains("│ run     │ arranca  │") && !s.contains("order: 10"), "{s}");
+        press(&mut app, KeyCode::Esc);
+        assert!(matches!(&app.modal, Some(Modal::Docs(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
         press(&mut app, KeyCode::Esc);
         assert!(app.modal.is_none());
     }

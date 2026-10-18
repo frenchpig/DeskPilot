@@ -1,3 +1,10 @@
+---
+title: Servidor MCP
+description: agent-team por stdio para que un agente consulte a los otros
+order: 50
+updated: 2026-10-17
+---
+
 # Servidor MCP `agent-team`
 
 `agent-claude mcp` sirve MCP por stdio (JSON-RPC por líneas). `agent-claude sync` lo registra en Claude, Codex y Cursor para que cualquiera consulte a los otros.

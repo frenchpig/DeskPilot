@@ -1,11 +1,14 @@
 //! Ventanas modales de la app: teclas, clics y vista de cada una (proyectos, sesiones, planes,
-//! CONFIG, confirmaciones e historial del swarm).
+//! docs, CONFIG, confirmaciones e historial del swarm).
+
+use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, IMPLEMENT_PLAN_TEXT, Modal, PAGE_STEP, ago};
 use crate::backend::BackendKind;
 use crate::config::Theme;
+use crate::docs::{DocFile, DocsModal, list_docs};
 use crate::fuzzy;
 use crate::input::{Editor, KeyOutcome};
 use crate::insights::short_path;
@@ -25,8 +28,8 @@ impl App {
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
-            Some(Modal::Plans(m)) if m.viewing.is_none() => {
-                m.sel = i;
+            Some(Modal::Plans(PlansModal { sel, viewing: None, .. }) | Modal::Docs(DocsModal { sel, viewing: None, .. })) => {
+                *sel = i;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
             }
@@ -56,6 +59,7 @@ impl App {
             Modal::ConfirmClose => self.confirm_key(key),
             Modal::ConfirmQuit => self.confirm_quit_key(key),
             Modal::Plans(plans) => self.plans_key(key, plans),
+            Modal::Docs(docs) => self.docs_key(key, docs),
             Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
             Modal::Settings(m) => self.settings_key(key, m),
         };
@@ -208,6 +212,53 @@ impl App {
         Some(Modal::Plans(m))
     }
 
+    /// Abre la documentación del proyecto de la pestaña activa.
+    pub(super) fn open_docs(&mut self) {
+        let Some(s) = self.sessions.get(self.active) else {
+            self.notice = Some("abre una sesión de un proyecto para ver su documentación".into());
+            return;
+        };
+        let items = list_docs(Path::new(&s.cwd));
+        self.modal = Some(Modal::Docs(DocsModal::new(s.project.clone(), items)));
+    }
+
+    /// Teclas del selector y del visor de docs.
+    fn docs_key(&mut self, key: KeyEvent, mut m: DocsModal) -> Option<Modal> {
+        if m.viewing.is_some() {
+            match key.code {
+                KeyCode::Esc => m.viewing = None,
+                KeyCode::Up => m.move_by(-1),
+                KeyCode::Down => m.move_by(1),
+                KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
+                KeyCode::PageDown | KeyCode::Char(' ') => m.move_by(PAGE_STEP as isize),
+                KeyCode::Home => m.move_by(-(u16::MAX as isize)),
+                KeyCode::End => m.move_by(u16::MAX as isize),
+                _ => {}
+            }
+            return Some(Modal::Docs(m));
+        }
+        match key.code {
+            KeyCode::Esc if !m.query.is_empty() => {
+                m.query.clear();
+                m.sel = 0;
+            }
+            KeyCode::Esc => return None,
+            KeyCode::Up => m.move_by(-1),
+            KeyCode::Down | KeyCode::Tab => m.move_by(1),
+            KeyCode::Enter => {
+                if let Err(e) = m.open_selected() {
+                    self.notice = Some(e);
+                }
+            }
+            _ => {
+                if Self::edit_query(&mut m.query, &key) {
+                    m.sel = 0;
+                }
+            }
+        }
+        Some(Modal::Docs(m))
+    }
+
     /// Edita la búsqueda con una tecla; devuelve true si la tecla cambió el texto.
     fn edit_query(query: &mut String, key: &KeyEvent) -> bool {
         match key.code {
@@ -341,7 +392,7 @@ impl App {
 
     pub(super) fn modal_view(&self) -> Option<ModalView> {
         let now = store::now_secs();
-        if matches!(&self.modal, Some(Modal::Plans(m)) if m.viewing.is_some()) {
+        if matches!(&self.modal, Some(Modal::Plans(PlansModal { viewing: Some(_), .. }) | Modal::Docs(DocsModal { viewing: Some(_), .. }))) {
             return None;
         }
         Some(match self.modal.as_ref()? {
@@ -414,12 +465,28 @@ impl App {
                 hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
                 ..ModalView::default()
             },
+            Modal::Docs(m) => ModalView {
+                title: format!("DOCS · {} · {}", m.project, m.items.len()),
+                rows: m.matches().into_iter().map(|i| Self::doc_row(&m.items[i])).collect(),
+                selected: Some(m.sel),
+                input_label: "buscar: ".into(),
+                input: Some((m.query.clone(), m.query.chars().count())),
+                message: m.items.is_empty().then(|| "Este proyecto no tiene README ni docs/. Pídele a Claude /normalizar-docs para crearlos.".to_string()),
+                hint: "escribe para buscar · ↑↓ elegir · Enter lo abre · Esc limpia/cierra".into(),
+                ..ModalView::default()
+            },
             Modal::Swarm { .. } => return None,
             Modal::Settings(m) => Self::settings_view(m),
         })
     }
 
-    /// Vista del panel CONFIG: buscador (o editor de la opción), filas, ayuda de la opción y dónde se guarda.
+    /// Fila de un doc en la lista: carpeta, título y descripción si la tiene.
+    fn doc_row(d: &DocFile) -> String {
+        let group = if d.group.is_empty() { String::new() } else { format!("{}/ ", d.group) };
+        if d.description.is_empty() { format!("{group}{}", d.title) } else { format!("{group}{}  ·  {}", d.title, d.description) }
+    }
+
+    /// Vista del panel CONFIG:buscador (o editor de la opción), filas, ayuda de la opción y dónde se guarda.
     fn settings_view(m: &SettingsModal) -> ModalView {
         let field = m.selected();
         let (input_label, input, hint) = match (&m.editing, field) {

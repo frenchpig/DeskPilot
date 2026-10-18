@@ -195,9 +195,19 @@ pub fn render(text: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
     // `Some(lenguaje)` dentro de un bloque de código.
     let mut code: Option<String> = None;
     let mut list_stack: Vec<usize> = Vec::new();
+    // Filas de la tabla en curso: se dibujan juntas para alinear columnas.
+    let mut table: Vec<String> = Vec::new();
 
     for raw in text.lines() {
         let line = raw.replace('\t', TAB_SPACES);
+        if code.is_none() && is_table_row(&line) {
+            table.push(line);
+            list_stack.clear();
+            continue;
+        }
+        if !table.is_empty() {
+            doc.push(table_block(&std::mem::take(&mut table), width, theme));
+        }
         if let Some(lang) = &code {
             if is_fence(&line) {
                 code = None;
@@ -221,6 +231,9 @@ pub fn render(text: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
         }
         let lines = render_block(&line, width, theme, &mut list_stack);
         doc.push(lines);
+    }
+    if !table.is_empty() {
+        doc.push(table_block(&table, width, theme));
     }
 
     doc.finish()
@@ -294,9 +307,6 @@ fn render_block(
     }
     if let Some((depth, text)) = parse_quote(line) {
         return quote_lines(depth, text, width, theme);
-    }
-    if is_table_row(line) {
-        return table_lines(line, width, theme);
     }
     let spans = parse_inline_str(line.trim_end(), theme.text, theme);
     wrap_exact(&spans, width)
@@ -473,6 +483,76 @@ fn quote_lines(depth: usize, text: &str, width: usize, theme: &MdTheme) -> Vec<L
         .collect()
 }
 
+/// Celdas de una fila `| a | b |`, sin espacios alrededor.
+fn table_cells(line: &str) -> Vec<&str> {
+    let trimmed = line.trim();
+    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner.split('|').map(str::trim).collect()
+}
+
+/// Indica si las celdas forman una fila separadora (`|---|:---:|`).
+fn is_separator_row(cells: &[&str]) -> bool {
+    cells.iter().all(|cell| cell.contains('-') && cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
+}
+
+/// Línea de borde de tabla: `izq` + `─` por columna unidas con `medio` + `der`.
+fn table_border(widths: &[usize], (left, mid, right): (char, char, char), theme: &MdTheme) -> Line<'static> {
+    let inner: Vec<String> = widths.iter().map(|w| RULE_CHAR.to_string().repeat(w + 2)).collect();
+    Line::from(Span::styled(format!("{left}{}{right}", inner.join(&mid.to_string())), theme.dim))
+}
+
+/// Renderiza una tabla completa con columnas alineadas y bordes de caja.
+///
+/// La fila anterior a la primera separadora se trata como cabecera (negrita y regla debajo). Si la tabla
+/// no cabe en `width`, cae a filas planas que se ajustan al ancho (`table_lines`).
+///
+/// - `rows`: filas fuente consecutivas.
+/// - `width`: ancho total efectivo.
+/// - `theme`: estilos.
+///
+/// Retorna las líneas visuales de la tabla.
+fn table_block(rows: &[String], width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
+    let header = rows.get(1).is_some_and(|r| is_separator_row(&table_cells(r)));
+    let body: Vec<Vec<Vec<Span<'static>>>> = rows
+        .iter()
+        .map(|r| table_cells(r))
+        .filter(|cells| !is_separator_row(cells))
+        .enumerate()
+        .map(|(i, cells)| {
+            let base = if header && i == 0 { theme.text.add_modifier(Modifier::BOLD) } else { theme.text };
+            cells.iter().map(|c| parse_inline_str(c, base, theme)).collect()
+        })
+        .collect();
+    let cols = body.iter().map(Vec::len).max().unwrap_or(0);
+    let cell_width = |spans: &[Span<'static>]| spans.iter().map(|s| s.content.width()).sum::<usize>();
+    let widths: Vec<usize> = (0..cols).map(|c| body.iter().filter_map(|r| r.get(c)).map(|s| cell_width(s)).max().unwrap_or(0)).collect();
+    let total = widths.iter().sum::<usize>() + 3 * cols + 1;
+    if cols == 0 || total > width {
+        return rows.iter().flat_map(|r| table_lines(r, width, theme)).collect();
+    }
+
+    let mut out = vec![table_border(&widths, ('┌', '┬', '┐'), theme)];
+    for (i, row) in body.iter().enumerate() {
+        let mut spans = vec![Span::styled("│ ", theme.dim)];
+        for (c, w) in widths.iter().enumerate() {
+            if c > 0 {
+                spans.push(Span::styled(TABLE_SEP, theme.dim));
+            }
+            let cell = row.get(c).map_or(&[][..], Vec::as_slice);
+            spans.extend(cell.iter().cloned());
+            spans.push(Span::raw(" ".repeat(w - cell_width(cell))));
+        }
+        spans.push(Span::styled(" │", theme.dim));
+        out.push(Line::from(spans));
+        if header && i == 0 && body.len() > 1 {
+            out.push(table_border(&widths, ('├', '┼', '┤'), theme));
+        }
+    }
+    out.push(table_border(&widths, ('└', '┴', '┘'), theme));
+    out
+}
+
 /// Renderiza una fila de tabla como línea plana con ` │ ` entre celdas.
 ///
 /// Las filas separadoras (`|---|---|`) no producen líneas.
@@ -483,15 +563,8 @@ fn quote_lines(depth: usize, text: &str, width: usize, theme: &MdTheme) -> Vec<L
 ///
 /// Retorna las líneas visuales de la fila (vacío si es separadora).
 fn table_lines(line: &str, width: usize, theme: &MdTheme) -> Vec<Line<'static>> {
-    let trimmed = line.trim();
-    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    let cells: Vec<&str> = inner.split('|').map(str::trim).collect();
-
-    let is_separator = cells
-        .iter()
-        .all(|cell| cell.contains('-') && cell.chars().all(|c| matches!(c, '-' | ':' | ' ')));
-    if is_separator {
+    let cells = table_cells(line);
+    if is_separator_row(&cells) {
         return Vec::new();
     }
 
@@ -1155,8 +1228,23 @@ mod tests {
     fn tablas_simples() {
         let md = "| a | **b** | c |\n|---|:---:|---|\n| 1 | 2 | 3 |";
         let lines = render(md, 40, &theme());
-        assert_eq!(texts(&lines), vec!["a │ b │ c", "1 │ 2 │ 3"]);
+        assert_eq!(texts(&lines), vec!["┌───┬───┬───┐", "│ a │ b │ c │", "├───┼───┼───┤", "│ 1 │ 2 │ 3 │", "└───┴───┴───┘"]);
         assert!(span_with(&lines, "b").unwrap().style.add_modifier.contains(Modifier::BOLD));
+        assert!(span_with(&lines, "a").unwrap().style.add_modifier.contains(Modifier::BOLD), "la cabecera va en negrita");
+        assert!(!span_with(&lines, "1").unwrap().style.add_modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn tabla_alinea_columnas_con_acentos_y_filas_cortas() {
+        let md = "| Módulo | Archivo |\n|---|---|\n| canción | src/a.rs |\n| x |";
+        let lines = render(md, 40, &theme());
+        assert_eq!(
+            texts(&lines),
+            vec!["┌─────────┬──────────┐", "│ Módulo  │ Archivo  │", "├─────────┼──────────┤", "│ canción │ src/a.rs │", "│ x       │          │", "└─────────┴──────────┘"]
+        );
+        assert_fits(&lines, 40);
+        let sin_cabecera = render("| a | bb |\n| ccc | d |\nfin", 40, &theme());
+        assert_eq!(texts(&sin_cabecera), vec!["┌─────┬────┐", "│ a   │ bb │", "│ ccc │ d  │", "└─────┴────┘", "fin"]);
     }
 
     #[test]
