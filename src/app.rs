@@ -2,6 +2,7 @@
 
 mod modals;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -26,6 +27,7 @@ use crate::settings::{self, Editing, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
 use crate::task::{Task, take_ready};
 use crate::ui::picker;
+use crate::ui::tree::{TreeHit, TreeTarget, TreeView};
 use crate::ui::{self, Action, Screen, SessionUi, TabHit};
 use crate::usage::AccountUsage;
 use crate::workflows::WorkflowRun;
@@ -107,6 +109,15 @@ pub struct App {
     config_checked: Instant,
     state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
+    /// Proyectos (carpetas) plegados en el árbol lateral.
+    folded: BTreeSet<String>,
+    /// Primera fila visible del árbol lateral.
+    tree_scroll: usize,
+    /// Zona del árbol lateral en el último dibujo (para la rueda) y sus filas clicables.
+    tree_area: Option<Rect>,
+    tree_hits: Vec<TreeHit>,
+    /// Sesión activa en el último dibujo del árbol: si cambia, el árbol se desplaza hasta ella.
+    tree_seen: Option<usize>,
     modal_hits: Vec<(Rect, usize)>,
     /// Sesiones anteriores de un proyecto que se están leyendo en otro hilo.
     previous_task: Option<Task<Vec<PreviousSession>>>,
@@ -190,6 +201,11 @@ impl App {
             overrides: CliOverrides::default(),
             state_dir,
             tab_hits: Vec::new(),
+            folded: BTreeSet::new(),
+            tree_scroll: 0,
+            tree_area: None,
+            tree_hits: Vec::new(),
+            tree_seen: None,
             modal_hits: Vec::new(),
             previous_task: None,
             previous_for: None,
@@ -205,17 +221,28 @@ impl App {
     pub fn restore(&mut self) {
         let saved = self.state_dir.as_ref().and_then(|d| SavedSessions::load(d).ok()).unwrap_or_default();
         let mut failures = Vec::new();
-        for s in &saved.sessions {
-            if let Err(e) = self.open_in(BackendKind::parse(&s.backend), &s.project, &s.name, &s.cwd, s.session_id.clone()) {
-                failures.push(format!("{}: {e}", s.name));
-            } else if let (Some(mode), Some(session)) = (&s.collaboration_mode, self.sessions.last_mut()) {
-                session.set_collaboration_mode(mode);
+        let mut active = None;
+        let cwds: Vec<&str> = saved.sessions.iter().map(|s| s.cwd.as_str()).collect();
+        // En orden agrupado cada sesión cae al final, así su índice ya no cambia.
+        for i in crate::grouping::group_order(&cwds) {
+            let s = &saved.sessions[i];
+            match self.open_in(BackendKind::parse(&s.backend), &s.project, &s.name, &s.cwd, s.session_id.clone()) {
+                Err(e) => failures.push(format!("{}: {e}", s.name)),
+                Ok(at) => {
+                    if let Some(mode) = &s.collaboration_mode {
+                        self.sessions[at].set_collaboration_mode(mode);
+                    }
+                    if i == saved.active {
+                        active = Some(at);
+                    }
+                }
             }
         }
         if !failures.is_empty() {
             self.notice = Some(failures.join(" | "));
         }
-        self.active = saved.active.min(self.sessions.len().saturating_sub(1));
+        self.active = active.unwrap_or(0).min(self.sessions.len().saturating_sub(1));
+        self.folded = saved.folded.into_iter().filter(|cwd| self.sessions.iter().any(|s| &s.cwd == cwd)).collect();
         if self.sessions.is_empty() {
             self.modal = Some(Modal::start());
         }
@@ -224,7 +251,7 @@ impl App {
     /// Sesiones abiertas tal como se guardan.
     fn saved_sessions(&self) -> SavedSessions {
         let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string(), collaboration_mode: (s.backend == BackendKind::Codex).then(|| s.state.collaboration_mode.clone()) }).collect();
-        SavedSessions { active: self.active, sessions }
+        SavedSessions { active: self.active, sessions, folded: self.folded.iter().cloned().collect() }
     }
 
     /// Guarda las sesiones abiertas para restaurarlas la próxima vez.
@@ -253,8 +280,10 @@ impl App {
         }
     }
 
-    /// Abre una sesión en la ruta dada.
-    fn open_in(&mut self, kind: BackendKind, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<(), String> {
+    /// Abre una sesión en la ruta dada, junto a las demás de su proyecto, y la deja activa.
+    ///
+    /// @returns el índice de la sesión abierta, o el motivo si no se pudo.
+    fn open_in(&mut self, kind: BackendKind, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<usize, String> {
         if self.sessions.len() >= self.cfg.claude.max_sessions {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
@@ -264,9 +293,15 @@ impl App {
             _ => crate::usage::AccountUsage::default_fallback(kind, self.cfg.claude.context_window),
         };
         session.state.context_window = self.usage.initial_window(kind, fallback);
-        self.sessions.push(session);
-        self.active = self.sessions.len() - 1;
-        Ok(())
+        let at = crate::grouping::group_slot(&self.cwds(), cwd);
+        self.sessions.insert(at, session);
+        self.active = at;
+        Ok(at)
+    }
+
+    /// Carpeta de cada sesión abierta, en orden.
+    fn cwds(&self) -> Vec<&str> {
+        self.sessions.iter().map(|s| s.cwd.as_str()).collect()
     }
 
     /// Abre una sesión de Claude en un proyecto de la lista (nueva o retomando una anterior).
@@ -285,7 +320,7 @@ impl App {
             (None, other) => format!("{} {n}", other.as_str()),
         };
         match self.open_in(kind, &p.name, &name, &p.path, resume.map(|r| r.session_id)) {
-            Ok(()) => {
+            Ok(_) => {
                 self.projects.touch(project, store::now_secs());
                 self.save_projects();
                 self.modal = None;
@@ -612,6 +647,41 @@ impl App {
         }
     }
 
+    /// Muestra u oculta el árbol lateral (según se ve ahora) y lo guarda en `config.toml` si hay archivo.
+    fn toggle_tree(&mut self) {
+        let next = if self.tree_area.is_some() { "hide" } else { "show" };
+        let saved = self.config_path.clone().map(|path| (settings::save(&path, "layout", "tree", Some(toml::Value::String(next.into()))), path));
+        match saved {
+            Some((Ok(saved), path)) => {
+                self.reload_config(saved.cfg, saved.keys);
+                self.config_stamp = config_stamp(&path);
+            }
+            Some((Err(e), _)) => self.notice = Some(format!("no se pudo guardar el árbol: {e}")),
+            None => self.cfg.layout.tree = next.into(),
+        }
+        // Al mostrarlo se desplaza hasta la sesión activa.
+        self.tree_seen = None;
+    }
+
+    /// Salta a la primera sesión del proyecto a `step` proyectos del activo.
+    fn cycle_project(&mut self, step: isize) {
+        if let Some(to) = crate::grouping::project_step(&self.cwds(), self.active, step) {
+            self.active = to;
+        }
+    }
+
+    /// Clic en el árbol: una sesión pasa a ser la activa; un proyecto se pliega o despliega.
+    fn click_tree(&mut self, target: TreeTarget) {
+        match target {
+            TreeTarget::Session(i) => self.switch(i),
+            TreeTarget::Project(group) => {
+                if !self.folded.remove(&group) {
+                    self.folded.insert(group);
+                }
+            }
+        }
+    }
+
     /// Hay alguna sesión trabajando (para elegir la cadencia de dibujo).
     pub fn any_busy(&self) -> bool {
         self.sessions.iter().any(Session::is_busy)
@@ -751,6 +821,9 @@ impl App {
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::PrevProject) => self.cycle_project(-1),
+            Some(Cmd::NextProject) => self.cycle_project(1),
+            Some(Cmd::ToggleTree) => self.toggle_tree(),
             Some(Cmd::PanelUp) => self.scroll_panel(PAGE_STEP as isize),
             Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
             Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
@@ -771,7 +844,7 @@ impl App {
     fn passes_dialog(&self, cmd: Option<Cmd>, key: &KeyEvent) -> bool {
         let plan = self.sessions.get(self.active).and_then(|s| s.state.pending.as_ref()).is_some_and(|r| r.is_plan());
         match cmd {
-            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings | Cmd::Docs) => true,
+            Some(Cmd::PrevTab | Cmd::NextTab | Cmd::PrevProject | Cmd::NextProject | Cmd::Interrupt | Cmd::PanelUp | Cmd::PanelDown | Cmd::NewSession | Cmd::Settings | Cmd::Docs) => true,
             Some(Cmd::ChatUp | Cmd::ChatDown) => !plan,
             _ => self.keys.goto_tab(key).is_some(),
         }
@@ -786,6 +859,8 @@ impl App {
         match cmd {
             Some(Cmd::PrevTab) => self.cycle(-1),
             Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::PrevProject) => self.cycle_project(-1),
+            Some(Cmd::NextProject) => self.cycle_project(1),
             Some(Cmd::Interrupt) => self.do_action(Action::Interrupt),
             Some(Cmd::PanelUp) => self.scroll_panel(PAGE_STEP as isize),
             Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
@@ -1027,6 +1102,10 @@ impl App {
                 if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some()) {
                     return self.click_ask(m.row, m.column);
                 }
+                if let Some((_, target)) = self.tree_hits.iter().find(|(r, _)| at(r)).cloned() {
+                    self.click_tree(target);
+                    return true;
+                }
                 if let Some((_, i)) = self.tab_hits.iter().find(|(r, _)| at(r)).copied() {
                     self.switch(i);
                     return true;
@@ -1040,6 +1119,11 @@ impl App {
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let up = m.kind == MouseEventKind::ScrollUp;
+                if self.tree_area.as_ref().is_some_and(at) {
+                    // El dibujo recorta el desplazamiento al total de filas.
+                    self.tree_scroll = if up { self.tree_scroll.saturating_sub(WHEEL_STEP) } else { self.tree_scroll + WHEEL_STEP };
+                    return true;
+                }
                 let Some(s) = self.sessions.get_mut(self.active) else { return false };
                 if at(&s.ui.panel_area) {
                     s.ui.panel_scroll = if up { s.ui.panel_scroll.saturating_sub(WHEEL_STEP) } else { s.ui.panel_scroll + WHEEL_STEP };
@@ -1113,6 +1197,8 @@ impl App {
         hints.extend([pair(Cmd::NewSession, "nueva"), pair(Cmd::PermMode, "modo"), pair(Cmd::Model, "modelo"), pair(Cmd::Search, "busca"), pair(Cmd::Settings, "config")]);
         if self.sessions.len() > 1 {
             hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
+            hints.push((format!("{}/{}", k.label(Cmd::PrevProject), k.label(Cmd::NextProject)), "proyectos".into()));
+            hints.push(pair(Cmd::ToggleTree, "árbol"));
         }
         hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Theme, "tema"), pair(Cmd::Plans, "planes"), pair(Cmd::Docs, "docs"),pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
         if active.is_some_and(|s| s.backend == BackendKind::Cursor) {
@@ -1129,17 +1215,24 @@ impl App {
         let hints = self.hints();
         let theme = self.theme;
         let no_flows: &[WorkflowRun] = &[];
-        let hits = match self.sessions.get_mut(self.active) {
+        let tree = Some(TreeView { folded: &self.folded, scroll: self.tree_scroll, follow: self.tree_seen != Some(self.active) });
+        let drawn = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default() };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
-        self.tab_hits = hits;
+        self.tab_hits = drawn.tab_hits;
+        self.tree_hits = drawn.tree_hits;
+        self.tree_area = drawn.tree_area;
+        if drawn.tree_area.is_some() {
+            self.tree_scroll = drawn.tree_scroll;
+            self.tree_seen = Some(self.active);
+        }
         self.ask_hits = match self.sessions.get(self.active).and_then(|s| s.state.pending_ask.as_ref()) {
             Some(form) => ui::ask::draw(f, form, &theme),
             None => Vec::new(),
@@ -1264,6 +1357,63 @@ mod tests {
         let saved = SavedSessions::load(&state).expect("guardado");
         assert_eq!(saved.sessions.len(), 2);
         let _ = std::fs::remove_dir_all(&state);
+    }
+
+    fn click_at(app: &mut App, rect: Rect) {
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 1, row: rect.y, modifiers: KeyModifiers::NONE });
+    }
+
+    #[test]
+    fn agrupa_por_proyecto_y_se_navega_con_el_arbol() {
+        let dir = temp("arbol");
+        let (a, b) = (temp("arbol-a").to_string_lossy().into_owned(), temp("arbol-b").to_string_lossy().into_owned());
+        let mut app = app_with_cat(Some(dir.clone()));
+        app.config_path = Some(dir.join("config.toml"));
+        app.open_in(BackendKind::Claude, "a", "s1", &a, None).expect("a");
+        app.open_in(BackendKind::Claude, "b", "s1", &b, None).expect("b");
+        assert_eq!(app.open_in(BackendKind::Claude, "a", "s2", &a, None), Ok(1), "queda junto a las de su proyecto");
+        assert_eq!(app.cwds(), [a.as_str(), a.as_str(), b.as_str()]);
+        assert_eq!(app.active, 1);
+        app.on_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::SHIFT));
+        assert_eq!(app.active, 2, "Shift+F6 salta al proyecto siguiente, no a la pestaña");
+        app.on_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::SHIFT));
+        assert_eq!(app.active, 0, "da la vuelta");
+        app.on_key(key(KeyCode::F(6)));
+        assert_eq!(app.active, 1);
+        let s = screen(&mut app, 140, 40);
+        assert!(s.contains("PROYECTOS") && s.contains("▾ a (2)") && s.contains("▾ b (1)"), "{s}");
+        let (rect, target) = app.tree_hits[0].clone();
+        assert_eq!(target, TreeTarget::Project(a.clone()));
+        click_at(&mut app, rect);
+        assert!(app.folded.contains(&a));
+        screen(&mut app, 140, 40);
+        assert_eq!(app.tree_hits.len(), 4, "plegado: cabecera + activa, y el otro proyecto con su sesión");
+        let last = app.tree_hits[3].0;
+        click_at(&mut app, last);
+        assert_eq!(app.active, 2);
+        app.save();
+        assert_eq!(SavedSessions::load(&dir).expect("guardado").folded, vec![a.clone()]);
+        app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::ALT));
+        assert_eq!(app.cfg.layout.tree, "hide", "Alt+P lo oculta y lo guarda");
+        assert!(!screen(&mut app, 140, 40).contains("PROYECTOS") && app.tree_area.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restaurar_agrupa_las_sesiones_y_conserva_la_activa() {
+        let dir = temp("arbol-restore");
+        let saved_session = |name: &str, cwd: &str| SavedSession { name: name.into(), cwd: cwd.into(), session_id: None, project: cwd.into(), backend: String::new(), collaboration_mode: None };
+        let tmp = std::env::temp_dir().to_string_lossy().into_owned();
+        let other = dir.to_string_lossy().into_owned();
+        let saved = SavedSessions { active: 1, folded: vec![other.clone(), "/ya/no/esta".into()], sessions: vec![saved_session("x1", &tmp), saved_session("y1", &other), saved_session("x2", &tmp)] };
+        saved.save(&dir).expect("guardar");
+        let mut app = app_with_cat(Some(dir.clone()));
+        app.restore();
+        let names: Vec<&str> = app.sessions.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["x1", "x2", "y1"]);
+        assert_eq!(app.sessions[app.active].name, "y1", "la activa sigue siendo la misma sesión");
+        assert_eq!(app.folded.iter().collect::<Vec<_>>(), [&other], "descarta plegados sin sesiones");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn type_text(app: &mut App, text: &str) {

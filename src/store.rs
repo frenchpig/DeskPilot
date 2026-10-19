@@ -337,6 +337,9 @@ pub struct SavedSessions {
     /// Índice de la sesión activa.
     #[serde(default)]
     pub active: usize,
+    /// Carpetas de los proyectos plegados en el árbol lateral.
+    #[serde(default)]
+    pub folded: Vec<String>,
     /// Sesiones en orden de pestaña.
     #[serde(default, rename = "session")]
     pub sessions: Vec<SavedSession>,
@@ -803,6 +806,7 @@ mod tests {
         assert_eq!(SavedSessions::load(tmp.path()).unwrap(), SavedSessions::default());
         let saved = SavedSessions {
             active: 1,
+            folded: vec!["/home/x/otro".into()],
             sessions: vec![
                 SavedSession {
                     name: "Principal".into(),
@@ -831,7 +835,7 @@ mod tests {
     #[test]
     fn guardar_sobrescribe_el_anterior() {
         let tmp = TempDir::new();
-        let mut saved = SavedSessions { active: 3, sessions: Vec::new() };
+        let mut saved = SavedSessions { active: 3, ..SavedSessions::default() };
         saved.save(tmp.path()).unwrap();
         saved.active = 0;
         saved.save(tmp.path()).unwrap();

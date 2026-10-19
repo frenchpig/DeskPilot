@@ -73,6 +73,8 @@ side_width_pct = 0          # 10-70 % · 0 = el del tema
 side = "right"              # panel del agente (info y respuestas): right | left · el tema no lo cambia
 tabs = "auto"               # barra de pestañas: auto | top | bottom
 frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
+tree = "auto"               # árbol lateral de proyectos y sesiones: auto (2+ sesiones y ≥110 col) | show | hide
+tree_width = 28             # ancho del árbol, 18-50 columnas
 # Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
 # header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log
 modules = []
@@ -84,6 +86,9 @@ new_session = "f2"
 close_tab = "ctrl+w"
 prev_tab = "f5"
 next_tab = "f6"
+prev_project = "shift+f5"   # primera sesión del proyecto anterior
+next_project = "shift+f6"   # primera sesión del proyecto siguiente
+toggle_tree = "alt+p"       # muestra u oculta el árbol lateral (se guarda)
 chat_mode = "f3"
 theme = "alt+t"             # siguiente tema (se guarda)
 quit = "f10"

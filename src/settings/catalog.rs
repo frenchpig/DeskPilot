@@ -193,6 +193,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("layout", "side", "lado del panel del agente (info y respuestas): right o left; el tema no lo cambia").choices(&["right", "left"]),
     opt("layout", "tabs", "barra de pestañas: auto (la del tema), top o bottom").choices(&["auto", "top", "bottom"]),
     opt("layout", "frames", "contorno de cajas y chat: auto (el del tema), box, rule o bare").choices(&["auto", "box", "rule", "bare"]),
+    opt("layout", "tree", "árbol lateral de proyectos y sesiones: auto (con 2+ sesiones si cabe), show o hide; Alt+P lo alterna").choices(&["auto", "show", "hide"]),
+    opt("layout", "tree_width", "ancho del árbol lateral en columnas, 18-50").check(Check::Range(crate::config::TREE_WIDTH_MIN as i64, crate::config::TREE_WIDTH_MAX as i64)),
     // Tema y colores.
     opt("theme", "preset", "tema de toda la app (colores, fondo, marcos, textos y chat); Alt+T lo cambia al vuelo").choices(&crate::theme::NAMES),
     opt("theme", "accent", "color principal, #rrggbb; vacío = el del tema").check(Check::Color),
@@ -212,6 +214,9 @@ const OPTIONS: &[OptionMeta] = &[
     opt("keys", "close_tab", "cierra la pestaña activa").check(Check::Key),
     opt("keys", "next_tab", "pasa a la pestaña siguiente").check(Check::Key),
     opt("keys", "prev_tab", "pasa a la pestaña anterior").check(Check::Key),
+    opt("keys", "next_project", "salta a la primera sesión del proyecto siguiente").check(Check::Key),
+    opt("keys", "prev_project", "salta a la primera sesión del proyecto anterior").check(Check::Key),
+    opt("keys", "toggle_tree", "muestra u oculta el árbol lateral de proyectos y lo guarda").check(Check::Key),
     opt("keys", "chat_mode", "cambia el modo del chat (zen, marcos, original)").check(Check::Key),
     opt("keys", "theme", "pasa al siguiente tema y lo guarda").check(Check::Key),
     opt("keys", "quit", "sale de la app").check(Check::Key),

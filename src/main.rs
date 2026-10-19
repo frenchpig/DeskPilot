@@ -12,6 +12,7 @@ mod docs;
 mod export;
 mod event;
 mod fuzzy;
+mod grouping;
 mod history;
 mod host;
 mod input;
