@@ -326,6 +326,9 @@ pub struct SavedSession {
     /// Agente principal (`claude`, `codex`, `cursor`); vacío en sesiones guardadas antes de existir = Claude.
     #[serde(default)]
     pub backend: String,
+    /// Preferencia de colaboración de la pestaña Codex; None conserva el valor de configuración.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collaboration_mode: Option<String>,
 }
 
 /// Conjunto de sesiones guardadas, persistido en `sessions.toml`.
@@ -750,6 +753,7 @@ mod tests {
                     session_id: Some("abc-123".into()),
                     project: "proj".into(),
                     backend: "codex".into(),
+                    collaboration_mode: Some("plan".into()),
                 },
                 SavedSession {
                     name: "Nueva \"con comillas\"".into(),
@@ -757,6 +761,7 @@ mod tests {
                     session_id: None,
                     project: "otro".into(),
                     backend: String::new(),
+                    collaboration_mode: None,
                 },
             ],
         };

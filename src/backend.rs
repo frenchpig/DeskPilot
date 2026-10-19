@@ -63,7 +63,7 @@ impl BackendKind {
 
     /// Si el agente sabe compactar su contexto con `/compact`.
     pub fn can_compact(self) -> bool {
-        self == BackendKind::Claude
+        matches!(self, BackendKind::Claude | BackendKind::Codex)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -88,7 +88,7 @@ impl BackendKind {
 pub enum Backend {
     Claude(Host),
     Codex(CodexHost),
-    Cursor(CursorHost),
+    Cursor(Box<CursorHost>),
 }
 
 impl Backend {
@@ -142,6 +142,7 @@ impl Backend {
     pub fn respond(&mut self, request_id: &str, response: serde_json::Value) -> io::Result<()> {
         match self {
             Backend::Claude(h) => h.respond(request_id, response),
+            Backend::Codex(h) => h.respond(request_id, response),
             _ => Err(io::Error::other("este agente no hace preguntas")),
         }
     }
@@ -165,7 +166,7 @@ pub fn spawn(kind: BackendKind, cfg: &HostConfig) -> io::Result<(Backend, std::s
         }
         BackendKind::Cursor => {
             let (h, rx) = CursorHost::spawn(cfg);
-            (Backend::Cursor(h), rx)
+            (Backend::Cursor(Box::new(h)), rx)
         }
     })
 }
@@ -191,6 +192,20 @@ pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMs
 
 /// Proceso hijo de una sesión; al soltarlo se mata y se recoge para no dejar huérfanos.
 pub struct ChildProc(Child);
+
+impl ChildProc {
+    /// Da al proceso tiempo para cerrar y liberar su sesión después de recibir EOF.
+    /// @param timeout espera máxima; Drop mata y recoge el hijo si no termina.
+    pub fn wait_gracefully(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(None) => thread::sleep(Duration::from_millis(10)),
+                _ => return,
+            }
+        }
+    }
+}
 
 impl Drop for ChildProc {
     fn drop(&mut self) {
@@ -381,7 +396,7 @@ mod tests {
     fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> TurnOutcome {
         let dir = std::env::temp_dir().join(format!("atc-live-{}-{}", kind.as_str(), std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into() };
+        let cfg = HostConfig { bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         run_turn(kind, &cfg, "Responde solo con la palabra: hola", Duration::from_secs(180)).expect("turno")
     }
 
@@ -404,7 +419,7 @@ mod tests {
     fn codex_aprobacion_de_verdad() {
         let dir = std::env::temp_dir().join(format!("atc-live-aprobacion-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into() };
+        let cfg = HostConfig { bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         let (mut backend, rx) = spawn(BackendKind::Codex, &cfg).expect("arranca");
         backend.send_user("Ejecuta `ls -la` con tu herramienta de shell y dime cuántas entradas hay. Sé breve.", &[]).expect("envía");
         let (mut asked, mut done) = (false, None);

@@ -147,7 +147,10 @@ Todos aceptan texto e imagen. La lista depende de la cuenta; ids que no figuren 
 | `AssistantUsage` | `thread/tokenUsage/updated.tokenUsage.last` | `Usage{input = inputTokens - cachedInputTokens - cacheWriteInputTokens, cache_read = cachedInputTokens, cache_create = cacheWriteInputTokens, output = outputTokens}`. En Codex `inputTokens` ya incluye lo cacheado (verificado: total = input + output), por eso se resta. `total` es acumulado del thread, `last` es la última llamada: `context()` = `last.inputTokens` |
 | `TurnResult` | `turn/completed` | `duration_ms = turn.durationMs`; `stop_reason = turn.status`; `is_error = status != "completed"` (replica que Claude cierra con error un turno interrumpido); `cost_usd = 0.0` (no hay costo por turno; solo saldo de créditos en rate limits); `context_window` = último `modelContextWindow`; `usage` = último `total`/`last` visto |
 | `Permission {request_id, tool, input, suggestions, description}` | `item/commandExecution/requestApproval` y `item/fileChange/requestApproval` | `request_id` = `id` JSON-RPC pasado a String (hay que devolverlo como número); `tool:"Bash"`/`"Edit"`; `input:{command,cwd}`; `suggestions = availableDecisions`; `description = reason` |
-| `Ask` | `item/tool/requestUserInput` | sin verificar |
+| `Ask` | `item/tool/requestUserInput` | formulario existente de opciones/texto; respuestas por id de pregunta, cancelación con `answers:{}`; verificado con Codex real |
+| `PlanUpdated` | `turn/plan/updated` | convierte fases pendientes/en curso/terminadas al panel existente |
+| `AssistantText` / `TextDelta` | `item/completed` tipo `plan` / `item/plan/delta` | propuesta de planificación en el chat |
+| `ModelCatalog` | `model/list` | páginas acumuladas sin modelos ocultos; F7 lo usa cuando `codex.model_cycle` está vacío |
 | `RateLimit` | `account/rateLimits/updated.rateLimits` | `usedPercent/100` → `utilization`; ventana por `windowDurationMins` (10080 → `seven_day`; 300 → `five_hour`); `resetsAt` ya es epoch en segundos. En la cuenta probada solo llegó `primary` semanal (`secondary:null`). Las notificaciones son parciales: fusionar con el último valor |
 | `Status` | `thread/status/changed.status.type` | `active`/`idle`/`systemError` |
 | `SlashCommands` | `skills/list` | sin verificar; Codex no tiene `/` equivalentes en el protocolo |
@@ -165,18 +168,30 @@ Todos aceptan texto e imagen. La lista depende de la cuenta; ids que no figuren 
 | Enviar mensaje | `turn/start {threadId, input:[{type:"text",text}, {type:"localImage",path}...]}` |
 | Interrumpir | `turn/interrupt {threadId, turnId}` |
 | Aprobar / denegar | responder la petición con `{"id":<id original>,"result":{"decision":"accept"\|"acceptForSession"\|"decline"\|"cancel"}}` |
-| Cambiar modelo / esfuerzo | `model` y `effort` en el siguiente `turn/start` |
+| Cambiar modelo / esfuerzo | `collaborationMode.settings.model` y `reasoning_effort` en el siguiente `turn/start`; CONFIG expone `codex.reasoning_effort` para nuevas sesiones |
 | Cambiar modo de permisos | `approvalPolicy` / `sandboxPolicy` en `turn/start` |
 | Reanudar | `thread/resume {threadId}` tras `initialize` |
+| Normal / Plan | botón de modo, `/normal` o `/plan`; `turn/start.collaborationMode.mode` es `default` o `plan`, con `developer_instructions:null` para las instrucciones nativas |
+| Compactar | `thread/compact/start`; la pestaña queda ocupada hasta terminar, y los mensajes esperan en su cola |
+
+### Integración de planificación (2026-10-18)
+
+Planificación y aprobaciones son independientes: entrar y salir de Plan conserva `approvalPolicy` y el sandbox. `never` evita consultas de aprobación de ejecución, pero no elimina las restricciones del sandbox ni las preguntas de planificación. El sandbox se elige al abrir/reanudar; `danger-full-access` concede acceso completo. Los requisitos administrados del servidor siguen aplicándose.
+
+La elección Normal/Plan se guarda por pestaña y se conserva al reiniciar su proceso. Para ejecutar una propuesta se vuelve a Normal y se envía la instrucción de implementarla. F8 mantiene su función de explorar los archivos de planes de Claude; el plan nativo de Codex aparece en el chat y sus fases en el panel.
+
+La app espera la respuesta de `initialize` antes de crear o reanudar el thread. Al cerrar envía EOF y da al proceso un plazo acotado para liberar su escritor: matarlo inmediatamente dejaba `already has an active writer` al reanudar. Las preguntas resueltas se retiran, los ids JSON-RPC numéricos y de texto se conservan, y un error al responder mantiene el formulario para reintentar.
+
+Verificación: pruebas de protocolo, configuración, formulario, persistencia y renderizado del panel; conversación real mínima y prueba `codex_plan_y_preguntas_de_verdad` (pregunta de Plan, respuesta, vuelta a Normal y reanudación inmediata) con Codex 0.158.0. Estas pruebas reales se ejecutan explícitamente con `cargo test <nombre> -- --ignored` y usan la cuenta local. La compactación y la paginación del catálogo también se contrastaron con el esquema de esa versión; no se afirma cobertura completa del protocolo.
 
 ### Limitaciones Codex
 
 - Protocolo experimental: la API cambia entre versiones (ya hay `deprecationNotice` en `thread/resume`). Fijar la versión probada y tolerar campos desconocidos.
 - No hay costo en USD por turno; el contexto sale de `modelContextWindow` + `last.inputTokens`.
 - Rate limits: ventana semanal en la cuenta probada; la de 5 h no apareció (`secondary:null`).
-- El `id` de las peticiones del servidor es numérico y propio; no choca con los nuestros pero hay que guardarlo para responder.
+- El `id` de las peticiones del servidor puede ser numérico o de texto; se conserva el tipo original al responder.
 - Los hooks de `~/.codex/hooks.json` del usuario se ejecutan (`hook/started`); pueden alargar el cierre del turno.
-- Verificado únicamente: comandos con aprobación, texto, imagen local, interrupción, reanudar, cambio de modelo. Sin verificar: `fileChange`, `requestUserInput`, subagentes, MCP.
+- El protocolo de actividades de subagentes y las solicitudes especializadas de MCP/permisos (`mcpServer/elicitation/request`, `item/permissions/requestApproval`) aún no tienen interfaz propia; las solicitudes no soportadas se rechazan explícitamente. La app hereda la autenticación y la configuración nativa de Codex; no incorpora un gestor de login/plugins/MCP.
 
 ---
 

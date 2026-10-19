@@ -162,6 +162,7 @@ impl Session {
         let mut state = State::new(cwd);
         state.permission_mode = hc.permission_mode.clone();
         state.model = hc.model.clone();
+        state.collaboration_mode = hc.collaboration_mode.clone();
         Ok(Session {
             backend: kind,
             name: name.to_string(),
@@ -297,7 +298,12 @@ impl Session {
         }
         // Si cayó antes de su `init`, retoma la conversación con la que se abrió la pestaña.
         let resume = self.claude_id().or_else(|| self.resumed_from.clone());
-        let hc = host_config(cfg, self.backend, &self.cwd, resume);
+        let mut hc = host_config(cfg, self.backend, &self.cwd, resume);
+        if self.backend == BackendKind::Codex {
+            hc.collaboration_mode = self.state.collaboration_mode.clone();
+            hc.permission_mode = self.state.permission_mode.clone();
+            hc.model = self.state.model.clone();
+        }
         let (host, rx) = backend::spawn(self.backend, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
         self.host = Some(host);
         self.rx = Some(rx);
@@ -343,6 +349,14 @@ impl Session {
     ///
     /// @param text texto del editor; puede ir vacío si hay imágenes.
     pub fn submit(&mut self, text: &str) {
+        if self.backend == BackendKind::Codex {
+            match text.trim() {
+                "/plan" => { self.set_collaboration_mode("plan"); return; }
+                "/normal" => { self.set_collaboration_mode("default"); return; }
+                "/compact" => { self.compact(); return; }
+                _ => {}
+            }
+        }
         let images = std::mem::take(&mut self.attachments);
         if !self.backend.accepts_while_busy() && self.state.busy {
             self.outbox.push_back((text.to_string(), images));
@@ -465,7 +479,10 @@ impl Session {
         }
         let dismissed = self.ui.popup_dismissed.is_some();
         let local = crate::export::LOCAL_COMMANDS.iter().map(|(n, d)| crate::event::SlashCommand { name: n.to_string(), description: d.to_string() });
-        let commands: Vec<crate::event::SlashCommand> = self.state.slash_commands.iter().cloned().chain(local).collect();
+        let mut commands: Vec<crate::event::SlashCommand> = self.state.slash_commands.iter().cloned().chain(local).collect();
+        if self.backend == BackendKind::Codex {
+            commands.extend([("plan", "Planificar sin implementar"), ("normal", "Volver a ejecución normal"), ("compact", "Compactar contexto")].map(|(name, description)| crate::event::SlashCommand { name: name.into(), description: description.into() }));
+        }
         self.ui.popup = if dismissed { None } else { complete::suggest(row, start, &word, &commands, &self.files) };
     }
 
@@ -516,10 +533,22 @@ impl Session {
         }
     }
 
-    /// Pide a Claude que compacte el contexto.
+    /// Pide compactar el contexto al backend de la pestaña.
     pub fn compact(&mut self) {
+        if let Some(Backend::Codex(host)) = self.host.as_mut() {
+            let note = match host.compact() {
+                Ok(()) => {
+                    self.state.busy = true;
+                    self.state.turn_started = Some(Instant::now());
+                    "compactación solicitada a Codex".into()
+                }
+                Err(e) => format!("no se pudo compactar: {e}"),
+            };
+            self.state.chat.push(ChatItem::Note(note));
+            return;
+        }
         if !self.backend.can_compact() {
-            self.state.chat.push(ChatItem::Note(format!("compactar solo existe en Claude; {} gestiona su contexto solo", self.backend.label())));
+            self.state.chat.push(ChatItem::Note(format!("compactar está disponible en Claude y Codex; {} gestiona su contexto solo", self.backend.label())));
             return;
         }
         self.send(COMPACT_TEXT);
@@ -546,10 +575,29 @@ impl Session {
         }
     }
 
+    /// Cambia la colaboración de Codex para el próximo turno, sin enviar mensajes ni conceder permisos.
+    /// @param mode `default` o `plan`; los fallos se muestran en el chat y conservan el estado.
+    pub fn set_collaboration_mode(&mut self, mode: &str) {
+        let Some(Backend::Codex(host)) = self.host.as_mut() else { return };
+        match host.set_collaboration_mode(mode) {
+            Ok(()) => {
+                self.state.collaboration_mode = mode.into();
+                let label = if mode == "plan" { "plan" } else { "normal" };
+                self.state.chat.push(ChatItem::Note(format!("Codex: {label} desde el próximo turno · permisos: {}", self.state.permission_mode)));
+            }
+            Err(e) => self.state.chat.push(ChatItem::Error(format!("no se pudo cambiar el modo: {e}"))),
+        }
+    }
+
     /// Pasa al siguiente modelo de la lista; se aplica desde el próximo turno.
     ///
     /// @param cycle alias o ids de modelo, en orden.
     pub fn cycle_model(&mut self, cycle: &[String]) {
+        let cycle = if self.backend == BackendKind::Codex && cycle.is_empty() { &self.state.available_models } else { cycle };
+        if cycle.is_empty() && self.backend == BackendKind::Codex {
+            self.state.chat.push(ChatItem::Note("el catálogo de modelos aún no está disponible; configura codex.model o codex.model_cycle".into()));
+            return;
+        }
         let Some(model) = next_in(cycle, &self.state.model) else { return };
         let Some(host) = self.host.as_mut() else { return };
         match host.set_model(&model) {
@@ -600,13 +648,17 @@ impl Session {
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).
     pub fn answer_ask(&mut self, send: bool) {
-        let Some(form) = self.state.take_ask() else { return };
-        let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
-        if let Some(host) = self.host.as_mut()
-            && let Err(e) = host.respond(&form.request_id, response)
-        {
-            self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
+        let Some(form) = self.state.pending_ask.as_ref() else { return };
+        if send && !form.is_complete() {
+            return;
         }
+        let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
+        let Some(host) = self.host.as_mut() else { return };
+        if let Err(e) = host.respond(&form.request_id, response) {
+            self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
+            return;
+        }
+        self.state.take_ask();
     }
 
     /// Qué espera respuesta, en orden de prioridad: motivo en curso, pregunta, permiso.

@@ -55,6 +55,11 @@ pub enum Event {
     SlashCommands(Vec<SlashCommand>),
     /// Modo de permisos vigente (llega en `system/status` tras `set_permission_mode`).
     PermissionMode(String),
+    /// Colaboración de Codex, independiente de la política de aprobaciones.
+    CollaborationMode(String),
+    ModelCatalog(Vec<String>),
+    /// Fases nativas del agente, normalizadas al seguimiento existente.
+    PlanUpdated(Vec<crate::insights::PlanItem>),
     /// Una petición de control nuestra que Claude aceptó.
     ControlOk { request_id: String },
     /// Una petición de control nuestra que Claude rechazó.

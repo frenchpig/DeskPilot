@@ -26,8 +26,13 @@ bin = "codex"               # se lanza como `codex app-server`
 model = ""                  # vacío = el de la cuenta; p. ej. "gpt-6-sol"
 permission_mode = "on-request" # política de aprobación: untrusted | on-request | never
 mode_cycle = ["untrusted", "on-request", "never"] # modos disponibles (como en [claude])
-model_cycle = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]
+model_cycle = []            # vacío = catálogo de Codex; una lista propia fija la rotación de F7
 sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
+collaboration_mode = "default" # default ejecuta | plan investiga y propone; independiente de permisos
+reasoning_effort = ""       # vacío conserva el de Codex; acepta los esfuerzos admitidos por tu modelo
+# En cada pestaña: /plan y /normal (o botón modo). Shift+Tab cambia solo las aprobaciones.
+# Para no consultar aprobaciones: permission_mode = "never" (debe figurar en mode_cycle).
+# never mantiene el sandbox: danger-full-access concede acceso completo sin aislamiento.
 
 [cursor]
 bin = "cursor-agent"        # un proceso por mensaje, la conversación sigue con --resume

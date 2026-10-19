@@ -205,6 +205,8 @@ impl App {
         for s in &saved.sessions {
             if let Err(e) = self.open_in(BackendKind::parse(&s.backend), &s.project, &s.name, &s.cwd, s.session_id.clone()) {
                 failures.push(format!("{}: {e}", s.name));
+            } else if let (Some(mode), Some(session)) = (&s.collaboration_mode, self.sessions.last_mut()) {
+                session.set_collaboration_mode(mode);
             }
         }
         if !failures.is_empty() {
@@ -218,7 +220,7 @@ impl App {
 
     /// Sesiones abiertas tal como se guardan.
     fn saved_sessions(&self) -> SavedSessions {
-        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string() }).collect();
+        let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string(), collaboration_mode: (s.backend == BackendKind::Codex).then(|| s.state.collaboration_mode.clone()) }).collect();
         SavedSessions { active: self.active, sessions }
     }
 
@@ -614,6 +616,10 @@ impl App {
             (Action::Settings, _) => self.open_settings(),
             (_, None) => {}
             (Action::CycleMode, Some(s)) => s.cycle_permission_mode(&cycles.0),
+            (Action::TogglePlan, Some(s)) => {
+                let mode = if s.state.collaboration_mode == "plan" { "default" } else { "plan" };
+                s.set_collaboration_mode(mode);
+            }
             (Action::CycleModel, Some(s)) => s.cycle_model(&cycles.1),
             (Action::Compact, Some(s)) => s.compact(),
             (Action::Ship, Some(s)) => {
@@ -1368,6 +1374,35 @@ mod tests {
         assert_eq!(app.sessions[0].backend, BackendKind::Codex);
         app.save();
         assert_eq!(SavedSessions::load(&state).expect("guardado").sessions[0].backend, "codex");
+    }
+
+    #[test]
+    fn codex_plan_se_controla_desde_la_app_y_se_restaura_sin_cambiar_permisos() {
+        let dir = temp("codex-plan-ui");
+        let state = temp("codex-plan-estado");
+        let mut app = app_with_cat(Some(state.clone()));
+        app.cfg = Config::parse(&format!("[codex]\nbin = {:?}\npermission_mode = 'never'\n", fake_claude())).unwrap();
+        app.open_in(BackendKind::Codex, "P", "Codex", &dir.to_string_lossy(), None).unwrap();
+        app.do_action(Action::TogglePlan);
+        assert_eq!(app.sessions[0].state.collaboration_mode, "plan");
+        assert_eq!(app.sessions[0].state.permission_mode, "never");
+        let wide = screen(&mut app, 140, 40);
+        assert!(wide.contains("modo: plan") && wide.contains("permisos: never"), "{wide}");
+        screen(&mut app, 80, 24);
+        app.save();
+        let saved = SavedSessions::load(&state).unwrap();
+        assert_eq!(saved.sessions[0].collaboration_mode.as_deref(), Some("plan"));
+        let mut restored = App::new(app.cfg.clone(), Theme::mono(), app.cfg.keymap().unwrap(), Some(state));
+        restored.restore();
+        assert_eq!(restored.sessions[0].state.collaboration_mode, "plan");
+        restored.sessions[0].submit("/normal");
+        assert_eq!(restored.sessions[0].state.collaboration_mode, "default");
+        assert_eq!(restored.sessions[0].state.permission_mode, "never");
+        assert!(!restored.sessions[0].state.chat.iter().any(|c| matches!(c, crate::model::ChatItem::User(_))));
+        restored.sessions[0].state.busy = true;
+        restored.sessions[0].submit("/plan");
+        assert_eq!(restored.sessions[0].queued_messages(), 0, "el comando local no se envía al modelo");
+        assert_eq!(restored.sessions[0].state.collaboration_mode, "plan");
     }
 
     #[test]

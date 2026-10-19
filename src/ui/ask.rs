@@ -62,7 +62,8 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
         let selected = form.cursor == row_index;
         let typing = if selected { "█" } else { "" };
         let style = if selected { fg(t.info).add_modifier(Modifier::REVERSED) } else { fg(t.info) };
-        push_wrapped(&mut lines, &mut hit_lines, format!("  {}: {}{typing}", AskForm::other_label(), form.others[q]), style, text_w, Some(row_index));
+        let answer = if question.secret { "•".repeat(form.others[q].chars().count()) } else { form.others[q].clone() };
+        push_wrapped(&mut lines, &mut hit_lines, format!("  {}: {answer}{typing}", AskForm::other_label()), style, text_w, Some(row_index));
         row_index += 1;
     }
     lines.push(Line::from(""));
@@ -118,6 +119,16 @@ mod tests {
             assert!(s.contains(expected), "falta {expected}");
         }
         assert_eq!(hits.len(), 4, "dos opciones, otra y enviar");
+    }
+
+    #[test]
+    fn las_preguntas_secretas_no_muestran_el_texto_libre() {
+        let mut form = AskForm::from_input("r", &json!({ "questions": [{ "id": "s", "question": "Dato", "isSecret": true }] })).unwrap();
+        for c in "dato-privado".chars() { form.type_other(0, c); }
+        let (screen, _) = render(&form);
+        assert!(!screen.contains("dato-privado"));
+        assert!(screen.contains("••••"));
+        assert_eq!(form.answers()["s"], "dato-privado");
     }
 
     #[test]
