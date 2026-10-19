@@ -29,6 +29,8 @@ pub enum Cmd {
     Plans,
     Docs,
     Swarm,
+    /// Worktrees del proyecto activo.
+    Worktrees,
     PasteImage,
     CopyLast,
     Search,
@@ -195,6 +197,7 @@ impl Keymap {
             (Cmd::Plans, "plans", &cfg.plans),
             (Cmd::Docs, "docs", &cfg.docs),
             (Cmd::Swarm, "swarm", &cfg.swarm),
+            (Cmd::Worktrees, "worktrees", &cfg.worktrees),
             (Cmd::PasteImage, "paste_image", &cfg.paste_image),
             (Cmd::CopyLast, "copy_last", &cfg.copy_last),
             (Cmd::Search, "search", &cfg.search),

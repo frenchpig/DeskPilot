@@ -23,6 +23,8 @@ pub enum Action {
     CycleModel,
     /// Abre el historial de todas las rondas del swarm.
     SwarmHistory,
+    /// Abre el detalle de los worktrees del proyecto activo.
+    Worktrees,
     Settings,
 }
 

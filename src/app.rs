@@ -63,6 +63,8 @@ pub enum Modal {
     Docs(DocsModal),
     /// Historial de todas las rondas del swarm de la pestaña activa, con su desplazamiento.
     Swarm { scroll: u16 },
+    /// Worktrees del proyecto activo y sus cambios recientes, con su desplazamiento.
+    Worktrees { scroll: u16 },
     /// Panel CONFIG: todas las opciones de `config.toml`.
     Settings(SettingsModal),
     /// Equipos definidos en `teams.toml`.
@@ -99,6 +101,8 @@ pub struct App {
     copy_label: &'static str,
     /// Sincronización de `~/.claude` hacia Codex y Cursor en curso sin pantalla (resumen al terminar).
     sync_task: Option<Task<Option<String>>>,
+    /// Vigilancia de los worktrees del proyecto de la pestaña activa.
+    pub worktrees: crate::worktrees::Watch,
     /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
     pub startup: Option<Startup>,
     startup_frame: u64,
@@ -208,6 +212,7 @@ impl App {
             copy_task: None,
             copy_label: "",
             sync_task: None,
+            worktrees: crate::worktrees::Watch::new(),
             startup: None,
             startup_frame: 0,
             last_motion_at: Instant::now(),
@@ -438,6 +443,16 @@ impl App {
         true
     }
 
+    /// Sigue el proyecto de la pestaña activa y recoge o lanza la lectura de sus worktrees.
+    ///
+    /// @returns true si cambió algo que la caja o el visor muestran.
+    fn poll_worktrees(&mut self, now: Instant) -> bool {
+        let dir = self.sessions.get(self.active).map(|s| s.cwd.as_str()).unwrap_or_default();
+        self.worktrees.follow(dir);
+        let period = Duration::from_secs(self.cfg.ui.worktrees_secs);
+        self.worktrees.tick(now, period, store::now_secs())
+    }
+
     /// Activa o quita el modo selección (el ratón vuelve a la terminal para seleccionar y copiar).
     fn toggle_selection_mode(&mut self) {
         self.mouse_capture = !self.mouse_capture;
@@ -543,7 +558,7 @@ impl App {
     ///
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
-        let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config();
+        let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config() | self.poll_worktrees(now);
         if let Some(Modal::Missions(ui)) = &mut self.modal { changed |= ui.tick(); }
         self.poll_rpc();
         let mut alerts = Vec::new();
@@ -750,6 +765,7 @@ impl App {
         let s = self.sessions.get_mut(self.active);
         match (action, s) {
             (Action::SwarmHistory, _) => self.modal = Some(Modal::Swarm { scroll: 0 }),
+            (Action::Worktrees, _) => self.modal = Some(Modal::Worktrees { scroll: 0 }),
             (Action::Settings, _) => self.open_settings(),
             (_, None) => {}
             (Action::CycleMode, Some(s)) => s.cycle_permission_mode(&cycles.0),
@@ -857,6 +873,7 @@ impl App {
             Some(Cmd::Plans) => self.open_plans(),
             Some(Cmd::Docs) => self.open_docs(),
             Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
+            Some(Cmd::Worktrees) => self.do_action(Action::Worktrees),
             Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::TeamMenu) => self.open_teams_modal(),
             Some(Cmd::Missions) => self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions))),
@@ -1132,6 +1149,10 @@ impl App {
         s.refresh_popup();
         let Some(text) = submitted else { return };
         if let Some((name, arg)) = crate::export::local_command(&text) {
+            if name == "worktrees" {
+                self.do_action(Action::Worktrees);
+                return;
+            }
             if name == "mision" {
                 self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions)));
                 return;
@@ -1317,11 +1338,11 @@ impl App {
         let tree = Some(TreeView { folded: &self.folded, scroll: self.tree_scroll, follow: self.tree_seen != Some(self.active) });
         let drawn = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree, team: team_panel, team_cwds };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees) };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree, team: team_panel, team_cwds };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees) };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1368,6 +1389,11 @@ impl App {
             };
             let title = format!("HISTORIAL DEL SWARM · rondas: {}", state.swarm_rounds());
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
+        }
+        if let Some(Modal::Worktrees { scroll }) = &mut self.modal {
+            let text = crate::worktrees::markdown(&self.worktrees, store::now_secs());
+            let title = format!("WORKTREES · {} · cada {} s", self.worktrees.items.len(), self.cfg.ui.worktrees_secs);
+            ui::plans::draw(f, &title, &text, scroll, Some(("r", "releer")), "cerrar", &theme);
         }
         if let Some(s) = self.startup.as_ref().filter(|s| !s.hidden) {
             ui::startup::draw(f, s, self.startup_frame, &theme);
@@ -2130,6 +2156,18 @@ mod tests {
         assert!(app.modal.is_none());
         app.do_action(Action::SwarmHistory);
         assert!(matches!(app.modal, Some(Modal::Swarm { .. })), "el botón de la caja SWARM también lo abre");
+    }
+
+    #[test]
+    fn alt_w_abre_los_worktrees_r_relee_y_esc_cierra() {
+        let mut app = app_with_cat(None);
+        app.on_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::ALT));
+        let s = screen(&mut app, 120, 30);
+        assert!(s.contains("WORKTREES · 0") && s.contains("Abre una pestaña de un proyecto"), "{s}");
+        press(&mut app, KeyCode::Char('r'));
+        assert!(matches!(app.modal, Some(Modal::Worktrees { .. })), "r relee sin cerrar");
+        press(&mut app, KeyCode::Esc);
+        assert!(app.modal.is_none());
     }
 
     #[test]

@@ -29,6 +29,7 @@ cargo build --release
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
 | Planes guardados (Claude + Cursor; en pestaña Cursor con plan enlazado abre ese plan primero, `Esc` lista todos): `i`/`y`/Enter implementar | `F8` |
 | Historial del swarm: todas las rondas de subagentes de la sesión, la más reciente primero (la caja SWARM muestra solo la ronda actual; una ronda nueva empieza al lanzar un subagente cuando todos los anteriores terminaron) | `F12` |
+| Worktrees del proyecto activo: rama, archivos con cambios (`+` indexados, `~` modificados, `?` nuevos, `!` conflictos), commits por delante/detrás de la base, último commit y cambios recientes (worktree nuevo o retirado, commits, archivos). Se relee cada `ui.worktrees_secs` (5 s); `r` relee al momento. También `/worktrees` y el botón de la caja WORKTREES, que aparece con 2+ worktrees | `Alt+W` |
 | Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Copiar la última respuesta al portapapeles | `Alt+C` |
 | Buscar en el chat (resalta, `↑`/`Enter` anterior, `↓` siguiente, `Esc` cierra) | `Ctrl+F` |
