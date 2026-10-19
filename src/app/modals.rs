@@ -73,7 +73,8 @@ impl App {
             Modal::ConfirmQuit => self.confirm_quit_key(key),
             Modal::Plans(plans) => self.plans_key(key, plans),
             Modal::Docs(docs) => self.docs_key(key, docs),
-            Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
+            Modal::Swarm { scroll } => Self::scroll_key(key, scroll).map(|scroll| Modal::Swarm { scroll }),
+            Modal::Worktrees { scroll } => self.worktrees_key(key, scroll),
             Modal::Settings(m) => self.settings_key(key, m),
             Modal::Teams { sel } => self.teams_key(key, sel),
             Modal::Missions(mut ui) => if ui.key(key) { Some(Modal::Missions(ui)) } else { None },
@@ -100,9 +101,11 @@ impl App {
         }
     }
 
-    /// Teclas del historial del swarm: desplazar o cerrar.
-    fn swarm_key(key: KeyEvent, scroll: u16) -> Option<Modal> {
-        let scroll = match key.code {
+    /// Teclas de un visor de solo lectura (swarm, worktrees): desplazar o cerrar.
+    ///
+    /// @returns el desplazamiento nuevo, o `None` si se cierra.
+    fn scroll_key(key: KeyEvent, scroll: u16) -> Option<u16> {
+        Some(match key.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Up => scroll.saturating_sub(1),
             KeyCode::Down => scroll.saturating_add(1),
@@ -110,8 +113,16 @@ impl App {
             KeyCode::PageDown => scroll.saturating_add(PAGE_STEP as u16),
             KeyCode::Home => 0,
             _ => scroll,
-        };
-        Some(Modal::Swarm { scroll })
+        })
+    }
+
+    /// Teclas del visor de worktrees: `r` relee al momento; el resto desplaza o cierra.
+    fn worktrees_key(&mut self, key: KeyEvent, scroll: u16) -> Option<Modal> {
+        if key.code == KeyCode::Char('r') {
+            self.worktrees.refresh();
+            return Some(Modal::Worktrees { scroll });
+        }
+        Self::scroll_key(key, scroll).map(|scroll| Modal::Worktrees { scroll })
     }
 
     /// Abre el panel CONFIG; sin ruta (falta HOME) avisa de que no se podrá guardar.
@@ -590,7 +601,7 @@ impl App {
                 hint: HINT_SEARCH_OPEN.into(),
                 ..ModalView::default()
             },
-            Modal::Swarm { .. } => return None,
+            Modal::Swarm { .. } | Modal::Worktrees { .. } => return None,
             Modal::Settings(m) => m.view(),
         })
     }

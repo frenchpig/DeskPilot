@@ -82,7 +82,7 @@ frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
 tree = "auto"               # árbol lateral de proyectos y sesiones: auto (2+ sesiones y ≥110 col) | show | hide
 tree_width = 28             # ancho del árbol, 18-50 columnas
 # Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
-# header, plan, team, diff, code, origin, asked, said, flows, swarm, activity, recap, log
+# header, plan, team, worktrees, diff, code, origin, asked, said, flows, swarm, activity, recap, log
 modules = []
 
 # Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
@@ -107,6 +107,7 @@ model = "f7"                # siguiente modelo
 plans = "f8"                # planes guardados
 docs = "f1"                 # documentación del proyecto (README.md + docs/)
 swarm = "f12"               # historial de todas las rondas del swarm
+worktrees = "alt+w"         # worktrees del proyecto activo y sus cambios recientes
 paste_image = "alt+v"       # adjunta la imagen del portapapeles
 copy_last = "alt+c"         # copia la última respuesta
 search = "ctrl+f"           # busca en el chat
@@ -130,6 +131,7 @@ context_hot_pct = 85.0
 chat_mode = "auto"          # auto (el del tema) | zen | marcos | original (F3 lo cambia al vuelo)
 compact = "auto"            # cabecera sin robot: auto (menos de 36 filas) | on | off
 notify = "bell"             # pestaña de fondo terminó o pide permiso: bell | osc9 | off
+worktrees_secs = 5          # segundos entre lecturas de los worktrees del proyecto activo; 0 = no vigilar
 
 # Copia reglas, skills, agentes, hooks y el MCP agent-team de ~/.claude a Codex y Cursor
 # (ver docs/sync.md). A mano: `agent-claude sync --dry-run` / `agent-claude sync`.

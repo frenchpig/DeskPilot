@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
 
 /// Cajas del panel lateral que existen, en su orden por defecto.
-pub const MODULES: [&str; 13] = ["header", "plan", "team", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+pub const MODULES: [&str; 14] = ["header", "plan", "team", "worktrees", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+/// Cajas del ejemplo antiguo, que fijaba la disposición en todos los temas.
+const LEGACY_MODULES: [&str; 13] = ["header", "plan", "team", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -126,6 +128,8 @@ pub struct UiCfg {
     pub compact: String,
     /// Aviso cuando una pestaña de fondo termina o pide permiso: `bell` (campana de la terminal), `osc9` (notificación) u `off`.
     pub notify: String,
+    /// Segundos entre lecturas de los worktrees del proyecto activo; 0 desactiva la vigilancia.
+    pub worktrees_secs: u64,
 }
 
 /// Atajos de teclado; los valores por defecto evitan los de Zellij.
@@ -160,6 +164,8 @@ pub struct KeysCfg {
     pub docs: String,
     /// Abre el historial de todas las rondas del swarm de la sesión.
     pub swarm: String,
+    /// Abre el detalle de los worktrees del proyecto activo.
+    pub worktrees: String,
     /// Adjunta la imagen del portapapeles (captura o archivo copiado).
     pub paste_image: String,
     /// Copia la última respuesta al portapapeles.
@@ -208,6 +214,7 @@ impl Default for KeysCfg {
             plans: s("f8"),
             docs: s("f1"),
             swarm: s("f12"),
+            worktrees: s("alt+w"),
             paste_image: s("alt+v"),
             copy_last: s("alt+c"),
             search: s("ctrl+f"),
@@ -527,14 +534,14 @@ impl LayoutCfg {
 
     /// Aviso si la disposición quedó fijada con los valores del ejemplo antiguo (no sigue al tema).
     fn legacy_warning(&self) -> Option<String> {
-        let legacy = self.side_width_pct == LEGACY_SIDE_PCT && self.modules.iter().map(String::as_str).eq(MODULES);
+        let legacy = self.side_width_pct == LEGACY_SIDE_PCT && self.modules.iter().map(String::as_str).eq(LEGACY_MODULES);
         legacy.then(|| "layout.side_width_pct y layout.modules fijan ancho y cajas en todos los temas; bórralos (o pon 0 y []) para que sigan al tema".to_string())
     }
 }
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into() }
+        UiCfg { busy_tick_ms: 120, motion: true, context_warn_pct: 70.0, context_hot_pct: 85.0, chat_mode: "auto".into(), compact: "auto".into(), notify: "bell".into(), worktrees_secs: 5 }
     }
 }
 
@@ -780,7 +787,7 @@ mod tests {
         let cfg = Config::parse("").expect("parse");
         assert_eq!(cfg.claude.bin, "claude");
         assert!(cfg.layout.modules.is_empty(), "vacío = las cajas del tema");
-        assert_eq!(cfg.layout.resolve(cfg.theme.resolved().look.structure).modules.len(), 13, "v1.0 muestra las 13 cajas");
+        assert_eq!(cfg.layout.resolve(cfg.theme.resolved().look.structure).modules.len(), 14, "v1.0 muestra las 14 cajas");
         assert_eq!(cfg.claude.max_sessions, 12);
         assert_eq!(cfg.claude.context_window, 1_000_000);
         assert!(cfg.claude.plugin_dirs.is_empty());
@@ -840,7 +847,7 @@ mod tests {
 
     #[test]
     fn avisa_si_la_disposicion_antigua_congela_los_temas() {
-        let modules = MODULES.map(|m| format!("\"{m}\"")).join(", ");
+        let modules = LEGACY_MODULES.map(|m| format!("\"{m}\"")).join(", ");
         let cfg = Config::parse(&format!("[layout]\nside_width_pct = 38\nmodules = [{modules}]\n")).expect("parse");
         assert!(cfg.warnings.iter().any(|w| w.contains("sigan al tema")), "{:?}", cfg.warnings);
         assert!(Config::parse("[layout]\nside_width_pct = 40\n").expect("parse").warnings.is_empty());

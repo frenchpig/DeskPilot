@@ -37,6 +37,7 @@ Se cambian en la sección `[keys]` de `config.toml` (ver `config.example.toml`).
 | F9 | Soltar el ratón para seleccionar texto |
 | F10 | Salir |
 | F12 | Historial del swarm |
+| Alt+W | Worktrees del proyecto y sus cambios recientes (`r` relee) |
 | Alt+S | Panel CONFIG |
 | Alt+1…9 | Ir a la pestaña N |
 | Shift+Tab | Siguiente modo de permisos |

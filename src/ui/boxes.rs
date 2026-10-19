@@ -15,8 +15,11 @@ use crate::model::{FRESH, Kind, State};
 use crate::robots::{Art, RobotStatus, action_art, activity_bar, mini_robot, noise, robot_art, status_label};
 use crate::usage::{Limits, Window};
 use crate::workflows::WorkflowRun;
+use crate::worktrees::{self, Worktree};
 
 const LOG_ROWS: usize = 8;
+/// Cambios de worktrees que muestra la caja (el resto, en el detalle).
+const WORKTREE_EVENTS_SHOWN: usize = 3;
 const RECAP_SHOWN: usize = 5;
 const RECAP_ASK_CHARS: usize = 60;
 const RECAP_SAID_CHARS: usize = 110;
@@ -59,6 +62,8 @@ pub struct Ctx<'a> {
     /// Cajas del panel, de arriba abajo.
     pub modules: &'a [&'a str],
     pub team: Option<&'a crate::team::TeamPanelView>,
+    /// Worktrees del proyecto activo.
+    pub worktrees: Option<&'a crate::worktrees::Watch>,
 }
 
 impl Ctx<'_> {
@@ -653,6 +658,52 @@ pub fn team(c: &Ctx) -> BoxSpec {
     BoxSpec::new("EQUIPO", t.border, lines)
 }
 
+/// Fila de un worktree: marca, rama, cambios de archivos, distancia a la base y edad del último commit.
+fn worktree_row(w: &Worktree, current: &str, now: u64, width: usize, t: &Theme) -> Line<'static> {
+    let here = w.path == current || current.starts_with(&format!("{}/", w.path));
+    let (mark, name_style) = match (w.prunable, here) {
+        (true, _) => ("⚠", fg(t.warn)),
+        (false, true) => ("▶", fg(t.accent).add_modifier(Modifier::BOLD)),
+        (false, false) if w.main => ("◆", fg(t.info)),
+        _ => ("·", fg(t.dim)),
+    };
+    let mut spans = vec![Span::styled(format!("{mark} {}", w.label()), name_style)];
+    let dirty = worktrees::dirty_label(w);
+    if !dirty.is_empty() {
+        spans.push(Span::styled(format!("  {dirty}"), fg(if w.conflicts > 0 { t.error } else { t.warn })));
+    }
+    let distance = worktrees::distance_label(w);
+    if !distance.is_empty() {
+        spans.push(Span::styled(format!("  {distance}"), fg(t.magenta)));
+    }
+    if w.commit_ts > 0 {
+        spans.push(Span::styled(format!("  {}", worktrees::ago(now, w.commit_ts)), fg(t.muted)));
+    }
+    truncate_line(Line::from(spans), width)
+}
+
+/// Caja WORKTREES: los worktrees del proyecto activo y sus últimos cambios; solo si hay más de uno o algo cambió.
+pub fn worktrees(c: &Ctx) -> Option<BoxSpec> {
+    let watch = c.worktrees?;
+    if !watch.loaded || watch.error.is_some() || (watch.items.len() < 2 && watch.events.is_empty()) {
+        return None;
+    }
+    let t = c.theme;
+    let w = c.inner();
+    let now = crate::store::now_secs();
+    let (button, buttons) = button_line(0, &[("≡ detalle y cambios".to_string(), fg(t.info), Action::Worktrees)]);
+    let mut lines = vec![button];
+    lines.extend(watch.items.iter().map(|item| worktree_row(item, &watch.dir, now, w, t)));
+    for e in watch.events.iter().rev().take(WORKTREE_EVENTS_SHOWN) {
+        lines.push(truncate_line(one(format!("{} {}", worktrees::ago(now, e.at), e.text), fg(t.muted)), w));
+    }
+    let dirty = watch.items.iter().filter(|i| i.dirty() > 0).count();
+    let title = if dirty > 0 { format!("WORKTREES {} · {dirty} con cambios", watch.items.len()) } else { format!("WORKTREES {}", watch.items.len()) };
+    let mut spec = BoxSpec::new(&title, t.border, lines);
+    spec.buttons = buttons;
+    Some(spec)
+}
+
 pub fn recap(c: &Ctx) -> BoxSpec {
     let s = c.state;
     let t = c.theme;
@@ -726,6 +777,7 @@ pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
             "header" => out.push(header(c, rows)),
             "plan" => out.extend(plan(c)),
             "team" => out.push(team(c)),
+            "worktrees" => out.extend(worktrees(c)),
             "diff" => out.extend(diff(c)),
             "code" => out.extend(code(c)),
             "origin" => out.extend(origin(c)),

@@ -42,6 +42,7 @@ mod tui_rpc;
 mod ui;
 mod usage;
 mod workflows;
+mod worktrees;
 
 use std::io::Write;
 use std::path::PathBuf;
