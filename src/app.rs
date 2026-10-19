@@ -787,7 +787,7 @@ impl App {
         }
         let cmd = self.keys.cmd(&key);
         if cmd == Some(Cmd::Missions) {
-            self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new()));
+            self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions)));
             return true;
         }
         if cmd != Some(Cmd::Quit) && self.startup_key(&key) {
@@ -859,7 +859,7 @@ impl App {
             Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
             Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::TeamMenu) => self.open_teams_modal(),
-            Some(Cmd::Missions) => self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new())),
+            Some(Cmd::Missions) => self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions))),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -1133,7 +1133,7 @@ impl App {
         let Some(text) = submitted else { return };
         if let Some((name, arg)) = crate::export::local_command(&text) {
             if name == "mision" {
-                self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new()));
+                self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions)));
                 return;
             }
             if name == "equipo" || name == "team" {
