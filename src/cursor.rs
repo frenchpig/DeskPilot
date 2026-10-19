@@ -5,17 +5,22 @@
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Output};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde_json::{Value, json};
 
+use std::path::{Path, PathBuf};
+
 use crate::attach::Attachment;
 use crate::backend::{emit, forward_stderr, spawn_piped, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
+use crate::insights::PlanItem;
+use crate::plans::plan_items_from_file;
+use crate::plans::plan_items_from_markdown;
 
 /// Nombre que muestra Cursor cuando no se eligió modelo.
 const AUTO_MODEL: &str = "auto";
@@ -103,15 +108,57 @@ fn tool_name(key: &str) -> String {
         "editToolCall" => "Edit".into(),
         "globToolCall" => "Glob".into(),
         "grepToolCall" => "Grep".into(),
+        "createPlanToolCall" => "CreatePlan".into(),
+        "writeToolCall" => "Write".into(),
+        "deleteToolCall" => "Delete".into(),
+        "switchModeToolCall" => "SwitchMode".into(),
+        "mcpToolCall" => "MCP".into(),
+        "listDirToolCall" => "ListDir".into(),
         other => other.trim_end_matches("ToolCall").to_string(),
     }
+}
+
+fn is_switch_mode_tool(key: &str) -> bool {
+    key.eq_ignore_ascii_case("switchModeToolCall")
+}
+
+fn is_create_plan_tool(key: &str) -> bool {
+    key.eq_ignore_ascii_case("createPlanToolCall") || key.to_ascii_lowercase().contains("createplan")
+}
+
+/// Ruta del plan en el resultado de CreatePlan (`path`, `planUri`, `uri`).
+fn plan_path_from_result(result: &Value) -> Option<PathBuf> {
+    let ok = result.get("success").or_else(|| result.get("result"))?;
+    for key in ["path", "planPath", "planUri", "uri", "filePath"] {
+        if let Some(p) = ok.get(key).and_then(Value::as_str) {
+            let path = p.trim_start_matches("file://");
+            if !path.is_empty() {
+                return Some(PathBuf::from(path));
+            }
+        }
+    }
+    None
+}
+
+fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanItem>> {
+    if let Some(path) = plan_path_from_result(result) {
+        if let Some(items) = plan_items_from_file(&path) {
+            return Some(items);
+        }
+    }
+    if let Some(markdown) = args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        return plan_items_from_markdown(markdown);
+    }
+    None
 }
 
 /// Entrada con los campos que el TUI sabe describir (`command`, `file_path`, `pattern`).
 fn tool_input(key: &str, args: &Value) -> Value {
     match key {
-        "readToolCall" | "editToolCall" => json!({ "file_path": args["path"] }),
+        "readToolCall" | "editToolCall" | "writeToolCall" | "deleteToolCall" => json!({ "file_path": args["path"] }),
         "globToolCall" => json!({ "pattern": args["globPattern"] }),
+        "grepToolCall" => json!({ "pattern": args["pattern"] }),
+        "shellToolCall" => json!({ "command": args["command"] }),
         _ => args.clone(),
     }
 }
@@ -124,6 +171,16 @@ fn tool_output(key: &str, result: &Value) -> (String, bool) {
         "readToolCall" => (text(ok, "content"), false),
         "editToolCall" => (text(ok, "diffString"), false),
         "globToolCall" => (ok["files"].as_array().map(|f| f.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default(), false),
+        "grepToolCall" => {
+            let t = text(ok, "content");
+            let t = if t.is_empty() { text(ok, "output") } else { t };
+            (t, false)
+        }
+        "writeToolCall" => {
+            let t = text(ok, "diffString");
+            let t = if t.is_empty() { text(ok, "content") } else { t };
+            (t, false)
+        }
         _ => (ok.to_string(), false),
     }
 }
@@ -139,11 +196,15 @@ pub struct Translator {
     pub model_id: String,
     /// Ventana de contexto inferida (se afina con la etiqueta del `init`).
     pub window: u64,
+    /// Llamadas al modelo del turno: una inicial más una por cada lote de herramientas.
+    model_calls: u64,
+    /// Si el último evento fue de herramientas (agrupa llamadas paralelas en un solo lote).
+    in_tools: bool,
 }
 
 impl Default for Translator {
     fn default() -> Self {
-        Self { mode: String::new(), finished: false, model_id: String::new(), window: DEFAULT_CURSOR_WINDOW }
+        Self { mode: String::new(), finished: false, model_id: String::new(), window: DEFAULT_CURSOR_WINDOW, model_calls: 1, in_tools: false }
     }
 }
 
@@ -153,33 +214,65 @@ impl Translator {
     /// @param v evento ya parseado.
     /// @returns eventos del TUI (vacío para los que se ignoran).
     pub fn translate(&mut self, v: &Value) -> Vec<Event> {
+        if v["type"] != "tool_call" {
+            self.in_tools = false;
+        }
         match v["type"].as_str() {
             Some("system") if v["subtype"] == "init" => {
                 let model = text(v, "model");
                 self.window = infer_context_window(&self.model_id, &model);
                 vec![Event::Init { session_id: text(v, "session_id"), model, permission_mode: self.mode.clone() }]
             }
+            Some("thinking") => match v["subtype"].as_str() {
+                Some("delta") => vec![Event::ThinkingDelta { text: text(v, "text") }],
+                _ => Vec::new(),
+            },
             Some("assistant") => {
                 let body: String = v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text").map(|b| text(b, "text")).collect();
-                let delta = v.get("timestamp_ms").is_some() && v.get("model_call_id").is_none();
-                vec![if delta { Event::TextDelta { parent: None, text: body } } else { Event::AssistantText { parent: None, text: body } }]
+                let has_ts = v.get("timestamp_ms").is_some();
+                let has_call = v.get("model_call_id").is_some();
+                if has_ts && !has_call {
+                    vec![Event::TextDelta { parent: None, text: body }]
+                } else if !body.is_empty() {
+                    vec![Event::AssistantText { parent: None, text: body }]
+                } else {
+                    Vec::new()
+                }
             }
-            Some("tool_call") => self.tool_call(v).into_iter().collect(),
+            Some("tool_call") => {
+                if v["subtype"] == "started" && !std::mem::replace(&mut self.in_tools, true) {
+                    self.model_calls += 1;
+                }
+                self.tool_call(v)
+            }
             Some("result") => self.result(v),
             _ => Vec::new(),
         }
     }
 
-    fn tool_call(&self, v: &Value) -> Option<Event> {
-        let (key, body) = tool_entry(v)?;
+    fn tool_call(&self, v: &Value) -> Vec<Event> {
+        let Some((key, body)) = tool_entry(v) else { return Vec::new() };
         let id = text(v, "call_id");
-        match v["subtype"].as_str()? {
-            "started" => Some(Event::ToolUse { parent: None, tool: ToolUse { id, name: tool_name(key), input: tool_input(key, &body["args"]) } }),
-            "completed" => {
+        match v["subtype"].as_str() {
+            Some("started") => vec![Event::ToolUse { parent: None, tool: ToolUse { id, name: tool_name(key), input: tool_input(key, &body["args"]) } }],
+            Some("completed") => {
                 let (text, is_error) = tool_output(key, &body["result"]);
-                Some(Event::ToolResult { parent: None, id, is_error, text })
+                let mut out = vec![Event::ToolResult { parent: None, id, is_error, text }];
+                if is_create_plan_tool(key) {
+                    let args = &body["args"];
+                    if let Some(plan) = plan_items_from_create_plan(args, &body["result"]) {
+                        out.push(Event::PlanUpdated(plan));
+                        if let Some(path) = plan_path_from_result(&body["result"]) {
+                            out.push(Event::Status(format!("plan guardado: {}", short_plan_path(&path))));
+                        }
+                    }
+                } else if is_switch_mode_tool(key) {
+                    let mode = body["args"]["target_mode_id"].as_str().or_else(|| body["args"]["mode"].as_str()).unwrap_or("?");
+                    out.push(Event::Status(format!("Cursor pidió modo {mode} (cámbialo con Shift+Tab antes del siguiente mensaje)")));
+                }
+                out
             }
-            _ => None,
+            _ => Vec::new(),
         }
     }
 
@@ -187,8 +280,9 @@ impl Translator {
         self.finished = true;
         let u = &v["usage"];
         let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-        // input + cache* ≈ tokens del prompt (mismo criterio que Claude/Codex); la ventana se infiere del modelo.
-        let usage = Usage { input: n("inputTokens"), cache_read: n("cacheReadTokens"), cache_create: n("cacheWriteTokens"), output: n("outputTokens") };
+        // El `usage` suma el prompt de cada llamada del turno; sin uso por llamada se estima el contexto con la media.
+        let per_call = |k: &str| n(k) / self.model_calls.max(1);
+        let usage = Usage { input: per_call("inputTokens"), cache_read: per_call("cacheReadTokens"), cache_create: per_call("cacheWriteTokens"), output: n("outputTokens") };
         vec![Event::TurnResult {
             cost_usd: 0.0,
             is_error: v["is_error"].as_bool().unwrap_or(false),
@@ -210,6 +304,32 @@ impl Translator {
             usage: Usage::default(),
         })
     }
+}
+
+fn short_plan_path(path: &Path) -> String {
+    crate::insights::short_path(path.to_string_lossy().as_ref(), std::env::var("HOME").ok().as_deref())
+}
+
+/// Parsea la salida de `cursor-agent models` (`id - nombre`).
+pub fn parse_models_list(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.eq_ignore_ascii_case("available models") {
+                return None;
+            }
+            line.split_once(" - ").map(|(id, _)| id.trim().to_string()).filter(|id| !id.is_empty())
+        })
+        .collect()
+}
+
+/// Lista de ids de modelo de la cuenta (`cursor-agent models`).
+pub fn list_models(bin: &str) -> Result<Vec<String>, io::Error> {
+    let out: Output = Command::new(bin).arg("models").output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+    }
+    Ok(parse_models_list(&String::from_utf8_lossy(&out.stdout)))
 }
 
 /// Banderas de `cursor-agent` para un modo del TUI.
@@ -310,6 +430,9 @@ impl CursorHost {
         }
         let paths = write_images(images)?;
         let mut prompt = text.to_string();
+        if self.cfg.permission_mode == "plan" && !self.cfg.system_prompt.is_empty() {
+            prompt = format!("{}\n\n{}", self.cfg.system_prompt, prompt);
+        }
         if !paths.is_empty() {
             let list = paths.iter().map(|p| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
             prompt.push_str(&format!("\n\nArchivos adjuntos, imágenes o PDF (ábrelos con tu herramienta de lectura):\n{list}"));
@@ -328,7 +451,7 @@ impl CursorHost {
         *self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))? = Some(child);
         let model_id = if self.cfg.model.is_empty() { AUTO_MODEL.to_string() } else { self.cfg.model.clone() };
         let window = infer_context_window(&model_id, "");
-        let t = Translator { mode: self.cfg.permission_mode.clone(), finished: false, model_id, window };
+        let t = Translator { mode: self.cfg.permission_mode.clone(), model_id, window, ..Translator::default() };
         let (session, slot, tx) = (Arc::clone(&self.session), Arc::clone(&self.child), self.tx.clone());
         thread::spawn(move || read_turn(stdout, t, session, slot, tx));
         Ok(())
@@ -381,7 +504,7 @@ mod tests {
     use super::*;
 
     fn replay(path: &str) -> (Vec<Event>, Translator) {
-        let mut t = Translator { mode: "ask".into(), finished: false, model_id: "auto".into(), window: DEFAULT_CURSOR_WINDOW };
+        let mut t = Translator { mode: "ask".into(), model_id: "auto".into(), ..Translator::default() };
         let events = std::fs::read_to_string(path).expect("fixture").lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).flat_map(|v| t.translate(&v)).collect();
         (events, t)
     }
@@ -398,9 +521,18 @@ mod tests {
         assert!(matches!(
             ev.last(),
             Some(Event::TurnResult { is_error: false, context_window, usage, .. })
-                if *context_window == DEFAULT_CURSOR_WINDOW && usage.context() == 10_441 + 17_920
+                if *context_window == DEFAULT_CURSOR_WINDOW && usage.context() == (10_441 + 17_920) / 2
         ));
         assert!(t.cut_short().is_none());
+    }
+
+    #[test]
+    fn el_contexto_promedia_el_uso_acumulado_por_llamada() {
+        let (ev, t) = replay("tests/fixtures/cursor/turn-edit.jsonl");
+        assert_eq!(t.model_calls, 3, "dos lotes de herramientas = tres llamadas");
+        let usage = ev.iter().find_map(|e| match e { Event::TurnResult { usage, .. } => Some(*usage), _ => None }).expect("result");
+        assert_eq!(usage.context(), 10_480 / 3 + 32_128 / 3);
+        assert_eq!(usage.output, 174);
     }
 
     #[test]
@@ -425,5 +557,22 @@ mod tests {
         assert_eq!(mode_args("ask"), ["--mode", "ask"]);
         assert_eq!(mode_args("force"), ["--force"]);
         assert!(mode_args("default").is_empty());
+    }
+
+    #[test]
+    fn parsea_lista_de_modelos() {
+        let ids = parse_models_list(&std::fs::read_to_string("tests/fixtures/cursor/models.txt").expect("fixture"));
+        assert!(ids.contains(&"auto".to_string()));
+        assert!(ids.contains(&"composer-2.5".to_string()));
+    }
+
+    #[test]
+    fn create_plan_emite_fases_y_no_duplica_texto_final() {
+        let (ev, _) = replay("tests/fixtures/cursor/turn1.jsonl");
+        let assistant_full: Vec<_> = ev.iter().filter(|e| matches!(e, Event::AssistantText { text, .. } if text.contains("a.txt"))).collect();
+        assert_eq!(assistant_full.len(), 2, "un segmento por ronda del modelo, sin repetir cada delta");
+        let (plan_ev, _) = replay("tests/fixtures/cursor/turn-create-plan.jsonl");
+        assert!(plan_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "CreatePlan")));
+        assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanUpdated(items) if items.len() == 2)));
     }
 }

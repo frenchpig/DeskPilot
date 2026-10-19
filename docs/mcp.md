@@ -23,4 +23,6 @@ Límites:
 
 Codex registra el servidor con `default_tools_approval_mode = "approve"`, porque sin eso `codex exec` (aprobación `never`) bloquea las herramientas. Las tres herramientas son de solo lectura.
 
+`ask_agent` con Cursor acumula `TextDelta` del stream y evita duplicar el `AssistantText` final (misma regla que la TUI).
+
 Pendiente: conectar con la instancia viva del TUI (socket) para enviar mensajes a una pestaña abierta (`send_to_tab`).

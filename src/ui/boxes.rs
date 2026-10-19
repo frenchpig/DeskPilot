@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 
 use super::gauge;
 use super::panel::{Action, BoxSpec, Chrome, button_line, button_rows, mini_box, truncate_line};
+use crate::backend::BackendKind;
 use crate::config::{Config, Theme};
 use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress, typing_steps};
 use crate::markdown::{MdTheme, wrap_spans};
@@ -53,6 +54,7 @@ pub struct Ctx<'a> {
     pub now: Instant,
     pub home: Option<&'a str>,
     pub usage: Option<&'a Limits>,
+    pub backend: BackendKind,
     /// Contorno, hueco y margen de las cajas.
     pub chrome: Chrome,
     /// Cajas del panel, de arriba abajo.
@@ -136,14 +138,18 @@ fn context_rows(c: &Ctx) -> Vec<Line<'static>> {
     }
     let pct = s.context_percent();
     let marks = [(c.cfg.ui.context_warn_pct, false), (c.cfg.ui.context_hot_pct, false)];
+    let label = if s.context_inferred { "CTX~" } else { "CTX" };
     let mut detail = vec![Span::styled(format!("    {}/{} tokens", short_tokens(s.context_tokens), short_tokens(s.context_window)), fg(t.muted))];
+    if s.context_inferred {
+        detail.push(Span::styled(" · ventana estimada", fg(t.dim)));
+    }
     if s.cost_usd > 0.0 {
         detail.push(Span::styled(format!(" · ${:.4}", s.cost_usd), fg(t.warn)));
     }
     if let Some(last) = s.recap.last().filter(|r| r.cost_usd > 0.0) {
         detail.push(Span::styled(format!(" · turno ${:.3}", last.cost_usd), fg(t.muted)));
     }
-    vec![gauge_row("CTX", pct, context_color(pct, c.cfg, t), &marks, c), truncate_line(Line::from(detail), c.inner())]
+    vec![gauge_row(label, pct, context_color(pct, c.cfg, t), &marks, c), truncate_line(Line::from(detail), c.inner())]
 }
 
 /// Una ventana de uso de la cuenta: barra con la marca del ritmo parejo y, debajo, reinicio y desvío del ritmo.
@@ -349,6 +355,9 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let total = s.plan.len();
     let w = c.inner();
     let mut lines = Vec::new();
+    if c.backend == BackendKind::Cursor {
+        lines.push(one("Cursor: plan en disco · F8 · i implementar", fg(t.dim)));
+    }
     for (i, p) in s.phases.iter().enumerate() {
         let doing = p.status == PlanStatus::InProgress;
         let tone = if doing { t.warn } else if p.status == PlanStatus::Completed { t.info } else { t.dim };

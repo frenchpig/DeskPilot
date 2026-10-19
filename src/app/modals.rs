@@ -13,7 +13,7 @@ use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
-use crate::plans::{PlansModal, list_all_plans};
+use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd};
 use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
@@ -148,7 +148,12 @@ impl App {
 
     /// Abre el selector de planes guardados (Claude y Cursor).
     pub(super) fn open_plans(&mut self) {
-        self.modal = Some(Modal::Plans(PlansModal::new(list_all_plans())));
+        let items = self
+            .sessions
+            .get(self.active)
+            .map(|s| list_plans_for_cwd(std::path::Path::new(&s.cwd)))
+            .unwrap_or_else(list_all_plans);
+        self.modal = Some(Modal::Plans(PlansModal::new(items)));
     }
 
     /// Teclas del selector y del visor de planes.
@@ -437,7 +442,7 @@ impl App {
                 let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
                 rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
                     let p = &items[i];
-                    format!("{}  ·  {}  ·  {}", p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
+                    format!("[{}] {}  ·  {}  ·  {}", p.source, p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
                 }));
                 ModalView {
                     title: format!("SESIONES · {name}"),

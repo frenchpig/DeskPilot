@@ -170,12 +170,14 @@ const OPTIONS: &[OptionMeta] = &[
     opt("codex", "sandbox", "qué puede tocar Codex: solo leer, escribir en el proyecto o todo").new_sessions().choices(SANDBOXES),
     opt("codex", "collaboration_mode", "default ejecuta · plan investiga y propone; independiente de los permisos; /plan y /normal cambian la sesión").new_sessions().choices(&["default", "plan"]),
     opt("codex", "reasoning_effort", "esfuerzo de razonamiento admitido por tu modelo; vacío conserva el de Codex").new_sessions(),
+    opt("codex", "plan_prompt", "").hidden(),
     opt("cursor", "collaboration_mode", "").hidden(),
     opt("cursor", "reasoning_effort", "").hidden(),
     // Cursor.
     opt("cursor", "model", "vacío = auto; lista con `cursor-agent models`").new_sessions(),
     opt("cursor", "permission_mode", "ask solo lectura · plan planifica · default lo que diga cli-config.json · force ejecuta todo; solo entre los disponibles").new_sessions().choices(CURSOR_MODES),
     opt("cursor", "mode_cycle", MODES_HELP).set(CURSOR_MODES),
+    opt("cursor", "plan_prompt", "antepone al prompt un bloque ```plan``` si CreatePlan no se usa (modo plan)").new_sessions(),
     opt("cursor", "sandbox", "").hidden(),
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),

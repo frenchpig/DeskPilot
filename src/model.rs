@@ -238,7 +238,13 @@ pub struct State {
     pub turn_tools: u64,
     pub cost_usd: f64,
     pub context_tokens: u64,
+    /// Si el turno en curso ya trajo uso por llamada (`AssistantUsage`), más fiable que el acumulado del `result`.
+    usage_this_turn: bool,
     pub context_window: u64,
+    /// Ventana de contexto inferida del modelo (Cursor), no informada por el CLI.
+    pub context_inferred: bool,
+    /// Razonamiento en curso (stream `thinking` de Cursor).
+    pub thinking: String,
     pub pending: Option<PermissionRequest>,
     /// Pregunta del modelo esperando respuesta.
     pub pending_ask: Option<AskForm>,
@@ -302,7 +308,10 @@ impl Default for State {
             turn_tools: 0,
             cost_usd: 0.0,
             context_tokens: 0,
+            usage_this_turn: false,
             context_window: crate::config::DEFAULT_CONTEXT_WINDOW,
+            context_inferred: false,
+            thinking: String::new(),
             pending: None,
             pending_ask: None,
             queued: VecDeque::new(),
@@ -607,6 +616,33 @@ impl State {
         }
     }
 
+    /// Cierra un segmento de texto: si ya se mostró por deltas, no duplica en el chat.
+    fn assistant_text_after_stream(&mut self, text: String) {
+        self.thinking.clear();
+        if text.trim().is_empty() {
+            self.streaming.clear();
+            return;
+        }
+        if !self.streaming.is_empty() {
+            let streamed = self.streaming.clone();
+            self.streaming.clear();
+            if text == streamed || (!streamed.is_empty() && text.starts_with(&streamed)) {
+                if let Some(plan) = parse_plan(&text) {
+                    self.sync_phases(plan);
+                }
+                let stripped = strip_plan_block(&text);
+                if !stripped.is_empty() {
+                    self.last_text = stripped.clone();
+                    if self.busy {
+                        self.thought = stripped;
+                    }
+                }
+                return;
+            }
+        }
+        self.assistant_text(text);
+    }
+
     fn assistant_text(&mut self, text: String) {
         self.streaming.clear();
         if text.trim().is_empty() {
@@ -633,9 +669,11 @@ impl State {
             self.context_window = context_window;
             self.window_report = Some(context_window);
         }
-        // Con ventana conocida: input+cache del turno ≈ ocupación del contexto (Claude/Codex/Cursor).
+        self.thinking.clear();
+        // El `usage` del resultado suma todas las llamadas del turno: solo sirve de respaldo si no llegó uso por llamada.
+        let per_call = std::mem::take(&mut self.usage_this_turn);
         let used = usage.context();
-        if used > 0 && self.context_window > 0 {
+        if used > 0 && self.context_window > 0 && !per_call {
             self.context_tokens = used;
         }
         match (is_error, self.turn_error.take()) {
@@ -744,10 +782,21 @@ impl State {
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
-            Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
-            Event::AssistantText { parent: None, text } => self.assistant_text(text),
+            Event::TextDelta { parent: None, text } => {
+                self.thinking.clear();
+                self.streaming.push_str(&text);
+            }
+            Event::ThinkingDelta { text } => {
+                if self.busy {
+                    self.thinking.push_str(&text);
+                }
+            }
+            Event::AssistantText { parent: None, text } => self.assistant_text_after_stream(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
-            Event::AssistantUsage { parent: None, usage } => self.context_tokens = usage.context(),
+            Event::AssistantUsage { parent: None, usage } => {
+                self.context_tokens = usage.context();
+                self.usage_this_turn = true;
+            }
             Event::RateLimit(limit) => self.rate_limit = Some(limit),
             Event::ToolResult { parent: None, id, is_error, text } => self.tool_result(&id, is_error, &text),
             Event::TurnError(message) => self.turn_error = Some(message),
@@ -787,6 +836,7 @@ impl State {
                 None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
+            Event::Status(msg) if !msg.is_empty() => self.chat.push(ChatItem::Note(msg)),
             Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
         }
         self.trim();
@@ -1037,6 +1087,17 @@ mod tests {
         s.apply(Event::UserText { parent: None, text: "<task-notification><summary>Agente listo</summary></task-notification>".into() });
         assert_eq!(s.log[0].label, "Agente listo");
         assert!(s.chat.is_empty());
+    }
+
+    #[test]
+    fn el_uso_acumulado_del_resultado_no_pisa_el_de_la_ultima_llamada() {
+        use crate::event::Usage;
+        let mut s = State { context_window: 200_000, ..State::default() };
+        s.apply(Event::AssistantUsage { parent: None, usage: Usage { input: 10, cache_read: 120_000, ..Usage::default() } });
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: String::new(), duration_ms: 0, context_window: 200_000, usage: Usage { input: 50, cache_read: 900_000, ..Usage::default() } });
+        assert_eq!(s.context_tokens, 120_010);
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: String::new(), duration_ms: 0, context_window: 200_000, usage: Usage { input: 5, cache_read: 80_000, ..Usage::default() } });
+        assert_eq!(s.context_tokens, 80_005, "sin uso por llamada, el resultado sirve de respaldo");
     }
 
     #[test]

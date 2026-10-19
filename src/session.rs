@@ -14,6 +14,8 @@ use crate::host::{HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::history::{self, History};
 use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
+use crate::cursor;
+use crate::plans::{newest_plan_for_cwd, plan_items_from_file};
 use crate::store;
 use crate::task::{Task, take_ready};
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
@@ -62,6 +64,10 @@ pub struct Session {
     files_task: Option<Task<std::sync::Arc<Vec<String>>>>,
     /// Mensajes escritos con el turno en marcha (Codex y Cursor no los aceptan hasta que termina).
     outbox: VecDeque<(String, Vec<Attachment>)>,
+    /// Catálogo de `cursor-agent models` en otro hilo.
+    models_task: Option<Task<Vec<String>>>,
+    /// Último plan en disco sincronizado con la caja PLAN.
+    last_plan_sync: Option<(std::path::PathBuf, u64)>,
     /// Terminó un turno sin que la pestaña estuviera a la vista.
     pub unseen: bool,
     /// Lo que se vio en la última comprobación: trabajando y esperando respuesta.
@@ -110,6 +116,8 @@ fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String
     if kind == BackendKind::Claude {
         hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
         hc.system_prompt = if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() };
+    } else if kind == BackendKind::Cursor && cfg.cursor().plan_prompt {
+        hc.system_prompt = PLAN_PROMPT.to_string();
     }
     hc
 }
@@ -163,6 +171,16 @@ impl Session {
         state.permission_mode = hc.permission_mode.clone();
         state.model = hc.model.clone();
         state.collaboration_mode = hc.collaboration_mode.clone();
+        if kind == BackendKind::Cursor {
+            state.context_inferred = true;
+            state.context_window = crate::cursor::infer_context_window(&state.model, "");
+        }
+        let models_task = if kind == BackendKind::Cursor {
+            let bin = hc.bin.clone();
+            Some(Task::spawn(move || cursor::list_models(&bin).unwrap_or_default()))
+        } else {
+            None
+        };
         Ok(Session {
             backend: kind,
             name: name.to_string(),
@@ -192,6 +210,8 @@ impl Session {
             unseen: false,
             seen_busy: false,
             seen_waiting: false,
+            models_task,
+            last_plan_sync: None,
         })
     }
 
@@ -210,6 +230,7 @@ impl Session {
     /// Aplica los mensajes pendientes del hijo y vigila los workflows. Devuelve si cambió algo.
     pub fn drain(&mut self) -> bool {
         let mut changed = false;
+        let mut refresh_cursor_plan = false;
         if let Some(rx) = &self.rx {
             loop {
                 match rx.try_recv() {
@@ -244,6 +265,9 @@ impl Session {
                                 }
                                 _ => {}
                             }
+                            if matches!(&event, Event::TurnResult { .. }) && self.backend == BackendKind::Cursor {
+                                refresh_cursor_plan = true;
+                            }
                             self.state.apply(event);
                         }
                         changed = true;
@@ -263,7 +287,11 @@ impl Session {
                 }
             }
         }
-        changed | self.flush_outbox() | self.poll_history() | self.poll_clipboard() | self.poll_paths() | self.poll_files() | self.poll_workflows()
+        if refresh_cursor_plan {
+            self.refresh_cursor_plan_from_disk();
+            changed = true;
+        }
+        changed | self.flush_outbox() | self.poll_history() | self.poll_models() | self.poll_clipboard() | self.poll_paths() | self.poll_files() | self.poll_workflows()
     }
 
     fn mark_exited(&mut self) {
@@ -311,6 +339,30 @@ impl Session {
         self.stderr_tail.clear();
         self.state.chat.push(ChatItem::Note(format!("{} reiniciado", self.backend.label())));
         Ok(())
+    }
+
+    /// Tras un turno de Cursor, sincroniza la caja PLAN con el `.plan.md` más reciente del proyecto o de `~/.cursor/plans`.
+    fn refresh_cursor_plan_from_disk(&mut self) {
+        let cwd = std::path::Path::new(&self.cwd);
+        let Some(plan) = newest_plan_for_cwd(cwd) else { return };
+        let key = (plan.path.clone(), plan.modified);
+        if self.last_plan_sync.as_ref() == Some(&key) {
+            return;
+        }
+        if let Some(items) = plan_items_from_file(&plan.path) {
+            self.state.apply(Event::PlanUpdated(items));
+            self.last_plan_sync = Some(key);
+        }
+    }
+
+    fn poll_models(&mut self) -> bool {
+        match take_ready(&mut self.models_task) {
+            Some(Ok(models)) if !models.is_empty() => {
+                self.state.apply(Event::ModelCatalog(models));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Vigila los workflows en otro hilo cada `WORKFLOW_POLL`: leer el disco no frena la interfaz.
@@ -593,9 +645,14 @@ impl Session {
     ///
     /// @param cycle alias o ids de modelo, en orden.
     pub fn cycle_model(&mut self, cycle: &[String]) {
-        let cycle = if self.backend == BackendKind::Codex && cycle.is_empty() { &self.state.available_models } else { cycle };
-        if cycle.is_empty() && self.backend == BackendKind::Codex {
-            self.state.chat.push(ChatItem::Note("el catálogo de modelos aún no está disponible; configura codex.model o codex.model_cycle".into()));
+        let cycle = if matches!(self.backend, BackendKind::Codex | BackendKind::Cursor) && cycle.is_empty() { &self.state.available_models } else { cycle };
+        if cycle.is_empty() && matches!(self.backend, BackendKind::Codex | BackendKind::Cursor) {
+            let hint = if self.backend == BackendKind::Cursor {
+                "el catálogo de modelos aún no está disponible; configura cursor.model, cursor.model_cycle o espera a que cargue `cursor-agent models`"
+            } else {
+                "el catálogo de modelos aún no está disponible; configura codex.model o codex.model_cycle"
+            };
+            self.state.chat.push(ChatItem::Note(hint.into()));
             return;
         }
         let Some(model) = next_in(cycle, &self.state.model) else { return };

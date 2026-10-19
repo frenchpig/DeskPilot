@@ -232,6 +232,8 @@ pub struct AgentCfg {
     pub collaboration_mode: String,
     /// Codex: vacío conserva el esfuerzo elegido por el servidor.
     pub reasoning_effort: String,
+    /// Cursor: antepone al prompt un pedido de bloque ```plan``` (respaldo si no usa CreatePlan).
+    pub plan_prompt: bool,
     pub extra_args: Vec<String>,
 }
 
@@ -249,6 +251,7 @@ impl AgentCfg {
             sandbox: s(&self.sandbox, base.sandbox),
             collaboration_mode: s(&self.collaboration_mode, base.collaboration_mode),
             reasoning_effort: s(&self.reasoning_effort, base.reasoning_effort),
+            plan_prompt: self.plan_prompt || base.plan_prompt,
             extra_args: v(&self.extra_args, base.extra_args),
         }
     }
@@ -263,6 +266,7 @@ impl AgentCfg {
             sandbox: "workspace-write".into(),
             collaboration_mode: "default".into(),
             reasoning_effort: String::new(),
+            plan_prompt: false,
             extra_args: Vec::new(),
         }
     }
@@ -277,6 +281,7 @@ impl AgentCfg {
             sandbox: String::new(),
             collaboration_mode: String::new(),
             reasoning_effort: String::new(),
+            plan_prompt: true,
             extra_args: Vec::new(),
         }
     }
@@ -636,6 +641,7 @@ impl Config {
                     sandbox: String::new(),
                     collaboration_mode: String::new(),
                     reasoning_effort: String::new(),
+                    plan_prompt: false,
                     extra_args: c.extra_args.clone(),
                 }
             }

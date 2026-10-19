@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::fuzzy;
+use crate::insights::{PlanItem, PlanStatus, parse_plan};
 use crate::store;
 
 /// Bytes que se leen de cada plan para sacar su título.
@@ -49,6 +50,29 @@ pub fn plans_dir(claude_home: &Path) -> PathBuf {
 /// Carpeta de planes de Cursor (`~/.cursor/plans`).
 pub fn cursor_plans_dir(home: &Path) -> PathBuf {
     home.join(".cursor").join(PLANS_SUBDIR)
+}
+
+/// Planes del proyecto (`{cwd}/.cursor/plans`).
+pub fn project_cursor_plans_dir(cwd: &Path) -> PathBuf {
+    cwd.join(".cursor").join(PLANS_SUBDIR)
+}
+
+/// Carpetas de planes visibles para una sesión (Claude global, Cursor global y del proyecto).
+pub fn plan_dirs_for_cwd(cwd: &Path) -> Vec<(PathBuf, PlanSource)> {
+    let mut dirs = Vec::new();
+    if let Some(h) = store::claude_home() {
+        dirs.push((plans_dir(&h), PlanSource::Claude));
+    }
+    if let Some(h) = store::home_dir() {
+        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
+    }
+    dirs.push((project_cursor_plans_dir(cwd), PlanSource::Cursor));
+    dirs
+}
+
+/// Lista planes de Claude y Cursor para el cwd de la sesión activa.
+pub fn list_plans_for_cwd(cwd: &Path) -> Vec<PlanFile> {
+    list_plans_from(&plan_dirs_for_cwd(cwd))
 }
 
 /// Primer encabezado (`# …`) de los primeros bytes del archivo.
@@ -104,7 +128,7 @@ pub fn list_plans_from(dirs: &[(PathBuf, PlanSource)]) -> Vec<PlanFile> {
     plans
 }
 
-/// Planes de Claude y Cursor según el entorno del usuario.
+/// Planes de Claude y Cursor según el entorno del usuario (sin carpeta del proyecto).
 pub fn list_all_plans() -> Vec<PlanFile> {
     let mut dirs = Vec::new();
     if let Some(h) = store::claude_home() {
@@ -114,6 +138,94 @@ pub fn list_all_plans() -> Vec<PlanFile> {
         dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
     }
     list_plans_from(&dirs)
+}
+
+fn yaml_todo_status(line: &str) -> Option<PlanStatus> {
+    let s = line.trim();
+    let rest = s.strip_prefix("status:")?.trim();
+    match rest.trim_matches('"').trim_matches('\'') {
+        "pending" => Some(PlanStatus::Pending),
+        "in_progress" | "inProgress" => Some(PlanStatus::InProgress),
+        "completed" | "done" => Some(PlanStatus::Completed),
+        _ => None,
+    }
+}
+
+fn yaml_todo_content(line: &str) -> Option<String> {
+    let s = line.trim();
+    let rest = s.strip_prefix("content:")?.trim();
+    if let Some(q) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
+        let inner = rest[1..].split(q).next()?;
+        return Some(inner.trim().to_string());
+    }
+    Some(rest.to_string())
+}
+
+/// Fases desde el front matter YAML de un `.plan.md` de Cursor o desde un bloque ```plan```.
+pub fn plan_items_from_markdown(text: &str) -> Option<Vec<PlanItem>> {
+    if let Some(block) = parse_plan(text) {
+        return Some(block);
+    }
+    let mut items = Vec::new();
+    let mut in_todos = false;
+    let mut status = PlanStatus::Pending;
+    let mut content = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "todos:" {
+            in_todos = true;
+            continue;
+        }
+        if in_todos {
+            if trimmed.starts_with("- id:") || trimmed.starts_with("- id ") {
+                if !content.is_empty() {
+                    items.push(PlanItem { text: content.clone(), status });
+                }
+                content.clear();
+                status = PlanStatus::Pending;
+                continue;
+            }
+            if let Some(s) = yaml_todo_status(trimmed) {
+                status = s;
+                continue;
+            }
+            if let Some(c) = yaml_todo_content(trimmed) {
+                content = c;
+            }
+        } else if trimmed.starts_with("## ") {
+            let title = trimmed.trim_start_matches('#').trim();
+            if !title.is_empty() {
+                items.push(PlanItem { text: title.to_string(), status: PlanStatus::Pending });
+            }
+        }
+    }
+    if !content.is_empty() {
+        items.push(PlanItem { text: content, status });
+    }
+    (!items.is_empty()).then_some(items)
+}
+
+/// Lee un archivo de plan y devuelve sus fases para la caja PLAN.
+pub fn plan_items_from_file(path: &Path) -> Option<Vec<PlanItem>> {
+    let text = fs::read_to_string(path).ok()?;
+    plan_items_from_markdown(&text)
+}
+
+/// Plan `.md` más reciente entre las carpetas dadas.
+pub fn newest_plan(dirs: &[(PathBuf, PlanSource)]) -> Option<PlanFile> {
+    list_plans_from(dirs).into_iter().next()
+}
+
+/// Plan Cursor más reciente del proyecto; si no hay, el de `~/.cursor/plans`.
+pub fn newest_plan_for_cwd(cwd: &Path) -> Option<PlanFile> {
+    if let Some(p) = list_plans_in(&project_cursor_plans_dir(cwd), PlanSource::Cursor).first() {
+        return Some(p.clone());
+    }
+    let mut dirs = Vec::new();
+    if let Some(h) = store::home_dir() {
+        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
+    }
+    newest_plan(&dirs)
 }
 
 /// Estado del selector/visor de planes.
@@ -199,6 +311,15 @@ mod tests {
         assert!(plans.iter().any(|p| p.title == "De Claude" && p.source == PlanSource::Claude));
         assert!(plans.iter().any(|p| p.title == "De Cursor" && p.source == PlanSource::Cursor));
         assert_eq!(plans.iter().filter(|p| p.title == "Compartido").count(), 1);
+    }
+
+    #[test]
+    fn parsea_todos_yaml_de_cursor() {
+        let sample = "---\ntodos:\n  - id: a\n    content: \"Hacer login\"\n    status: pending\n  - id: b\n    content: \"Probar API\"\n    status: in_progress\n---\n# Título\n";
+        let items = plan_items_from_markdown(sample).expect("todos");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].text, "Hacer login");
+        assert_eq!(items[1].status, PlanStatus::InProgress);
     }
 
     #[test]

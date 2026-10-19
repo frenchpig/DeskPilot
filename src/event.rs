@@ -43,6 +43,8 @@ pub struct SlashCommand {
 pub enum Event {
     Init { session_id: String, model: String, permission_mode: String },
     TextDelta { parent: Option<String>, text: String },
+    /// Razonamiento parcial de Cursor (`thinking` en el stream); no va al historial del chat.
+    ThinkingDelta { text: String },
     AssistantText { parent: Option<String>, text: String },
     ToolUse { parent: Option<String>, tool: ToolUse },
     AssistantUsage { parent: Option<String>, usage: Usage },

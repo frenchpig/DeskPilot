@@ -311,6 +311,13 @@ fn stream_lines(text: &str, mode: ChatMode, t: &Theme, md: &MdTheme, width: usiz
 
 /// Lo que cambia en cada cuadro bajo el cuerpo: bienvenida, texto en streaming o el robot trabajando.
 fn tail_lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usize, cache: &mut ChatCache) -> Vec<Line<'static>> {
+    if !state.thinking.is_empty() {
+        let preview: String = state.thinking.chars().take(240).collect();
+        return vec![Line::from(vec![
+            Span::styled("💭 ", fg(t.dim)),
+            Span::styled(preview, fg(t.dim).add_modifier(Modifier::ITALIC)),
+        ])];
+    }
     if !state.streaming.is_empty() {
         return stream_lines(&state.streaming, mode, t, md, width, cache);
     }
