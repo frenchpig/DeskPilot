@@ -25,6 +25,10 @@ use crate::session::{self, Attention, Awaiting, Session};
 use crate::startup::Startup;
 use crate::settings::{self, Editing, SettingsModal};
 use crate::store::{self, PreviousSession, Projects, SavedSession, SavedSessions};
+use crate::team::Teams;
+use crate::tui_rpc::RpcServer;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
 use crate::task::{Task, take_ready};
 use crate::ui::picker;
 use crate::ui::tree::{TreeHit, TreeTarget, TreeView};
@@ -46,6 +50,8 @@ pub enum Modal {
     /// Agregar proyecto: ruta escrita a mano o elegida en el selector de carpetas desde `~`.
     AddPath(PathPicker),
     Rename { index: usize, editor: Editor },
+    /// Renombrar la pestaña activa (índice en `sessions`).
+    RenameSession { tab: usize, editor: Editor },
     /// Sesiones de un proyecto con buscador: fila 0 = nueva, luego las anteriores que coinciden.
     Sessions { project: usize, items: Vec<PreviousSession>, query: String, sel: usize },
     ConfirmClose,
@@ -59,6 +65,8 @@ pub enum Modal {
     Swarm { scroll: u16 },
     /// Panel CONFIG: todas las opciones de `config.toml`.
     Settings(SettingsModal),
+    /// Equipos definidos en `teams.toml`.
+    Teams { sel: usize },
 }
 
 impl Modal {
@@ -97,7 +105,7 @@ pub struct App {
     last_motion_at: Instant,
     /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
     last_saved: Option<SavedSessions>,
-    projects: Projects,
+    pub(crate) projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
     /// Archivo donde el panel CONFIG guarda los cambios; `None` lo deja de solo lectura.
@@ -107,7 +115,7 @@ pub struct App {
     /// Fecha y tamaño de `config.toml` la última vez que se leyó o escribió, para recargarlo si cambia.
     config_stamp: Option<(SystemTime, u64)>,
     config_checked: Instant,
-    state_dir: Option<PathBuf>,
+    pub(crate) state_dir: Option<PathBuf>,
     tab_hits: Vec<TabHit>,
     /// Proyectos (carpetas) plegados en el árbol lateral.
     folded: BTreeSet<String>,
@@ -128,6 +136,15 @@ pub struct App {
     empty_state: State,
     empty_editor: Editor,
     empty_ui: SessionUi,
+    pub(crate) teams_catalog: Teams,
+    pub(crate) active_team_id: Option<String>,
+    pub(crate) mission_for_tab: HashMap<usize, String>,
+    pub(crate) delegate_counts: Arc<Mutex<HashMap<String, u32>>>,
+    pub(crate) rpc: Option<RpcServer>,
+    pub(crate) team_log: VecDeque<String>,
+    /// Rellenado en cada `draw` para la caja EQUIPO.
+    pub(crate) team_panel: Option<crate::team::TeamPanelView>,
+    pub(crate) team_cwds: HashSet<String>,
 }
 
 /// Fecha de modificación y tamaño de un archivo; `None` si no existe.
@@ -163,6 +180,7 @@ impl App {
             }),
             None => Projects::default(),
         };
+        let teams_catalog = state_dir.as_deref().map(crate::team_app::load_teams).unwrap_or_default();
         let usage = match &state_dir {
             Some(dir) => AccountUsage::load(dir).unwrap_or_else(|e| {
                 notice = Some(e.to_string());
@@ -214,12 +232,22 @@ impl App {
             empty_state: State::default(),
             empty_editor: Editor::new(),
             empty_ui: SessionUi::new(mode),
+            teams_catalog,
+            active_team_id: None,
+            mission_for_tab: HashMap::new(),
+            delegate_counts: Arc::new(Mutex::new(HashMap::new())),
+            rpc: None,
+            team_log: VecDeque::new(),
+            team_panel: None,
+            team_cwds: HashSet::new(),
         }
     }
 
     /// Reabre las sesiones guardadas; las que fallan se saltan con un aviso. Si no hay ninguna abre el selector.
     pub fn restore(&mut self) {
         let saved = self.state_dir.as_ref().and_then(|d| SavedSessions::load(d).ok()).unwrap_or_default();
+        self.active_team_id = saved.active_team_id.clone();
+        self.start_rpc();
         let mut failures = Vec::new();
         let mut active = None;
         let cwds: Vec<&str> = saved.sessions.iter().map(|s| s.cwd.as_str()).collect();
@@ -243,6 +271,9 @@ impl App {
         }
         self.active = active.unwrap_or(0).min(self.sessions.len().saturating_sub(1));
         self.folded = saved.folded.into_iter().filter(|cwd| self.sessions.iter().any(|s| &s.cwd == cwd)).collect();
+        for s in &mut self.sessions {
+            s.sync_name_from_content();
+        }
         if self.sessions.is_empty() {
             self.modal = Some(Modal::start());
         }
@@ -251,7 +282,7 @@ impl App {
     /// Sesiones abiertas tal como se guardan.
     fn saved_sessions(&self) -> SavedSessions {
         let sessions = self.sessions.iter().map(|s| SavedSession { name: s.name.clone(), cwd: s.cwd.clone(), session_id: s.resume_id(), project: s.project.clone(), backend: s.backend.as_str().to_string(), collaboration_mode: (s.backend == BackendKind::Codex).then(|| s.state.collaboration_mode.clone()) }).collect();
-        SavedSessions { active: self.active, sessions, folded: self.folded.iter().cloned().collect() }
+        SavedSessions { active: self.active, sessions, folded: self.folded.iter().cloned().collect(), active_team_id: self.active_team_id.clone() }
     }
 
     /// Guarda las sesiones abiertas para restaurarlas la próxima vez.
@@ -283,7 +314,7 @@ impl App {
     /// Abre una sesión en la ruta dada, junto a las demás de su proyecto, y la deja activa.
     ///
     /// @returns el índice de la sesión abierta, o el motivo si no se pudo.
-    fn open_in(&mut self, kind: BackendKind, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<usize, String> {
+    pub(crate) fn open_in(&mut self, kind: BackendKind, project: &str, name: &str, cwd: &str, resume: Option<String>) -> Result<usize, String> {
         if self.sessions.len() >= self.cfg.claude.max_sessions {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
@@ -315,7 +346,7 @@ impl App {
         let Some(p) = self.projects.projects.get(project).cloned() else { return };
         let n = self.sessions.iter().filter(|s| s.cwd == p.path).count() + 1;
         let name = match (&resume, kind) {
-            (Some(prev), _) => prev.title.chars().take(24).collect(),
+            (Some(prev), _) => store::session_title_from_text(&prev.title).unwrap_or_else(|| prev.title.clone()),
             (None, BackendKind::Claude) => format!("sesión {n}"),
             (None, other) => format!("{} {n}", other.as_str()),
         };
@@ -512,7 +543,9 @@ impl App {
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config();
+        self.poll_rpc();
         let mut alerts = Vec::new();
+        let mut open_plan_viewer = false;
         for (i, s) in self.sessions.iter_mut().enumerate() {
             changed |= s.drain();
             s.state.tick(now);
@@ -520,9 +553,16 @@ impl App {
                 alerts.push((s.name.clone(), what));
                 changed = true;
             }
+            if i == self.active && s.take_plan_review_pending() {
+                open_plan_viewer = true;
+            }
             if i != self.active {
                 s.ui.chat_cache.release();
             }
+        }
+        if open_plan_viewer && self.modal.is_none() {
+            self.open_active_plan_viewer();
+            changed = true;
         }
         self.notify(&alerts);
         self.collect_usage();
@@ -801,6 +841,7 @@ impl App {
             Some(Cmd::Quit) => self.quit = true,
             Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
             Some(Cmd::CloseTab) => self.request_close(),
+            Some(Cmd::RenameSession) => self.open_rename_session(),
             Some(Cmd::ChatMode) => self.do_action(Action::ToggleChatMode),
             Some(Cmd::Theme) => self.cycle_theme(),
             Some(Cmd::PermMode) => self.do_action(Action::CycleMode),
@@ -810,6 +851,7 @@ impl App {
             Some(Cmd::Docs) => self.open_docs(),
             Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
             Some(Cmd::Settings) => self.open_settings(),
+            Some(Cmd::TeamMenu) => self.open_teams_modal(),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -828,7 +870,26 @@ impl App {
             Some(Cmd::PanelDown) => self.scroll_panel(-(PAGE_STEP as isize)),
             Some(Cmd::ChatUp) => self.scroll_chat(PAGE_STEP as isize),
             Some(Cmd::ChatDown) => self.scroll_chat(-(PAGE_STEP as isize)),
-            Some(Cmd::PermAllow | Cmd::PermDeny) | None => self.editor_key(key),
+            Some(Cmd::TeamSend) => {
+                if let Some(s) = self.sessions.get_mut(self.active) {
+                    let text = s.editor.text();
+                    if !text.trim().is_empty() || !s.attachments.is_empty() {
+                        s.editor.set_text("");
+                        self.broadcast_team(&text);
+                    }
+                }
+            }
+            Some(Cmd::PermAllow | Cmd::PermDeny) | None => {
+                if key.code == KeyCode::Char('i') {
+                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| s.backend == BackendKind::Cursor && !s.exited) {
+                        if s.active_plan_path().is_some() {
+                            s.implement_active_plan(&self.cfg);
+                            return true;
+                        }
+                    }
+                }
+                self.editor_key(key);
+            }
         }
         true
     }
@@ -1019,6 +1080,17 @@ impl App {
         }
     }
 
+    /// Abre el editor para renombrar la pestaña activa.
+    fn open_rename_session(&mut self) {
+        if self.sessions.is_empty() {
+            return;
+        }
+        let tab = self.active;
+        let mut editor = Editor::new();
+        editor.set_text(&self.sessions[tab].name);
+        self.modal = Some(Modal::RenameSession { tab, editor });
+    }
+
     fn editor_key(&mut self, key: KeyEvent) {
         let Some(s) = self.sessions.get_mut(self.active) else { return };
         let plain = key.modifiers.is_empty();
@@ -1052,6 +1124,17 @@ impl App {
         s.refresh_popup();
         let Some(text) = submitted else { return };
         if let Some((name, arg)) = crate::export::local_command(&text) {
+            if name == "equipo" || name == "team" {
+                let arg = arg.trim();
+                if arg.is_empty() {
+                    self.open_teams_modal();
+                } else if let Err(e) = self.activate_team(arg) {
+                    if let Some(s) = self.sessions.get_mut(self.active) {
+                        s.state.chat.push(crate::model::ChatItem::Note(e));
+                    }
+                }
+                return;
+            }
             return Self::run_local(s, name, &arg);
         }
         if s.exited {
@@ -1142,7 +1225,7 @@ impl App {
     pub fn on_paste(&mut self, text: &str) -> bool {
         match &mut self.modal {
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
-            Some(Modal::Rename { editor, .. }) => editor.insert_str(text),
+            Some(Modal::Rename { editor, .. } | Modal::RenameSession { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
             Some(_) => return false,
             None => match self.sessions.get_mut(self.active) {
@@ -1210,7 +1293,10 @@ impl App {
 
     /// Dibuja la pantalla completa.
     pub fn draw(&mut self, f: &mut Frame) {
+        self.refresh_team_view();
         let tabs: Vec<_> = self.sessions.iter().map(Session::tab_info).collect();
+        let team_panel = self.team_panel.as_ref();
+        let team_cwds = &self.team_cwds;
         let footer = self.notice.clone().unwrap_or_else(|| self.footer());
         let hints = self.hints();
         let theme = self.theme;
@@ -1218,11 +1304,11 @@ impl App {
         let tree = Some(TreeView { folded: &self.folded, scroll: self.tree_scroll, follow: self.tree_seen != Some(self.active) });
         let drawn = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree, team: team_panel, team_cwds };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree, team: team_panel, team_cwds };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1405,7 +1491,7 @@ mod tests {
         let saved_session = |name: &str, cwd: &str| SavedSession { name: name.into(), cwd: cwd.into(), session_id: None, project: cwd.into(), backend: String::new(), collaboration_mode: None };
         let tmp = std::env::temp_dir().to_string_lossy().into_owned();
         let other = dir.to_string_lossy().into_owned();
-        let saved = SavedSessions { active: 1, folded: vec![other.clone(), "/ya/no/esta".into()], sessions: vec![saved_session("x1", &tmp), saved_session("y1", &other), saved_session("x2", &tmp)] };
+        let saved = SavedSessions { active: 1, folded: vec![other.clone(), "/ya/no/esta".into()], sessions: vec![saved_session("x1", &tmp), saved_session("y1", &other), saved_session("x2", &tmp)], active_team_id: None };
         saved.save(&dir).expect("guardar");
         let mut app = app_with_cat(Some(dir.clone()));
         app.restore();

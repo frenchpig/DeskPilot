@@ -30,6 +30,7 @@ model_cycle = []            # vacío = catálogo de Codex; una lista propia fija
 sandbox = "workspace-write" # read-only | workspace-write | danger-full-access
 collaboration_mode = "default" # default ejecuta | plan investiga y propone; independiente de permisos
 reasoning_effort = ""       # vacío conserva el de Codex; acepta los esfuerzos admitidos por tu modelo
+plan_prompt = true          # mismo bloque ```plan``` que Claude (caja PLAN de la TUI)
 # En cada pestaña: /plan y /normal (o botón modo). Shift+Tab cambia solo las aprobaciones.
 # Para no consultar aprobaciones: permission_mode = "never" (debe figurar en mode_cycle).
 # never mantiene el sandbox: danger-full-access concede acceso completo sin aislamiento.
@@ -41,6 +42,9 @@ permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~
 mode_cycle = ["ask", "plan", "default", "force"] # modos disponibles (como en [claude])
 model_cycle = ["auto", "composer-2.5"]
 plan_prompt = true           # antepone al prompt un bloque ```plan``` (respaldo si no usa CreatePlan)
+
+[teams]
+max_delegate_per_turn = 5   # tope de send_to_session por misión de equipo
 
 # El tema cambia toda la app: colores, fondo, marcos, títulos, textos y estilo del chat.
 #   v1.0      neón verde sobre el fondo de tu terminal, marcos dobles, voz de consola (el clásico)
@@ -76,7 +80,7 @@ frames = "auto"             # contorno de cajas y chat: auto | box | rule | bare
 tree = "auto"               # árbol lateral de proyectos y sesiones: auto (2+ sesiones y ≥110 col) | show | hide
 tree_width = 28             # ancho del árbol, 18-50 columnas
 # Cajas del panel, de arriba abajo; [] = las del tema. Disponibles:
-# header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log
+# header, plan, team, diff, code, origin, asked, said, flows, swarm, activity, recap, log
 modules = []
 
 # Atajos. Formato: "f2", "ctrl+w", "alt+pageup". Una letra sola no vale (taparía el tecleo).
@@ -110,6 +114,9 @@ chat_down = "pagedown"
 panel_up = "alt+pageup"
 panel_down = "alt+pagedown"
 settings = "alt+s"          # panel CONFIG (también el botón ⚙ config de la cabecera)
+team_menu = "shift+f2"      # equipos multi-proyecto (~/.local/state/.../teams.toml)
+team_send = "ctrl+shift+enter"  # envía a todas las pestañas del equipo activo
+rename_session = "ctrl+r"       # renombra la pestaña activa
 goto_tab_modifier = "alt"   # con un dígito 1-9
 
 [ui]

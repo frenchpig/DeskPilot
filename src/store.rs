@@ -343,6 +343,9 @@ pub struct SavedSessions {
     /// Sesiones en orden de pestaña.
     #[serde(default, rename = "session")]
     pub sessions: Vec<SavedSession>,
+    /// Equipo multi-proyecto activo (`teams.toml`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_team_id: Option<String>,
 }
 
 impl SavedSessions {
@@ -582,6 +585,13 @@ fn summarize_transcript(path: &Path) -> TranscriptSummary {
     TranscriptSummary { title, messages }
 }
 
+/// Normaliza texto libre como título de sesión (primera línea, espacios colapsados, máx. 60 caracteres).
+pub fn session_title_from_text(text: &str) -> Option<String> {
+    let first = text.lines().next().unwrap_or(text);
+    let collapsed = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!collapsed.is_empty()).then(|| collapsed.chars().take(TITLE_MAX_CHARS).collect())
+}
+
 /// Texto de una línea `user` (cadena o primer bloque `text`), con espacios colapsados y
 /// recortado a [`TITLE_MAX_CHARS`] caracteres. `None` si no hay texto.
 fn user_text(line: &[u8]) -> Option<String> {
@@ -596,8 +606,7 @@ fn user_text(line: &[u8]) -> Option<String> {
             .and_then(|t| t.as_str())?,
         _ => return None,
     };
-    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!collapsed.is_empty()).then(|| collapsed.chars().take(TITLE_MAX_CHARS).collect())
+    session_title_from_text(raw)
 }
 
 #[cfg(test)]
@@ -825,6 +834,7 @@ mod tests {
                     collaboration_mode: None,
                 },
             ],
+            active_team_id: None,
         };
         saved.save(tmp.path()).unwrap();
         assert_eq!(SavedSessions::load(tmp.path()).unwrap(), saved);
@@ -866,6 +876,14 @@ mod tests {
         fs::write(&path, text).unwrap();
         let file = OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(UNIX_EPOCH + Duration::from_secs(epoch)).unwrap();
+    }
+
+    #[test]
+    fn session_title_from_text_colapsa_y_recorta() {
+        assert_eq!(session_title_from_text("  hola\nmundo  ").as_deref(), Some("hola"));
+        assert_eq!(session_title_from_text("   ").as_deref(), None);
+        let long = "a".repeat(80);
+        assert_eq!(session_title_from_text(&long).map(|s| s.len()), Some(TITLE_MAX_CHARS));
     }
 
     #[test]
