@@ -164,9 +164,14 @@ const OPTIONS: &[OptionMeta] = &[
     opt("claude", "context_window", "ventana inicial antes de que Claude informe la real (tokens)").new_sessions().check(Check::Range(1_000, 100_000_000)),
     // Codex.
     opt("codex", "model", "vacío = el de tu cuenta; p. ej. gpt-6-sol").new_sessions(),
+    opt("codex", "model_cycle", "vacío = catálogo anunciado por Codex; una lista propia fija los modelos de F7"),
     opt("codex", "permission_mode", "untrusted pide aprobación casi siempre · on-request cuando el modelo lo pide · never nunca; solo entre los disponibles").new_sessions().choices(CODEX_MODES),
     opt("codex", "mode_cycle", MODES_HELP).set(CODEX_MODES),
     opt("codex", "sandbox", "qué puede tocar Codex: solo leer, escribir en el proyecto o todo").new_sessions().choices(SANDBOXES),
+    opt("codex", "collaboration_mode", "default ejecuta · plan investiga y propone; independiente de los permisos; /plan y /normal cambian la sesión").new_sessions().choices(&["default", "plan"]),
+    opt("codex", "reasoning_effort", "esfuerzo de razonamiento admitido por tu modelo; vacío conserva el de Codex").new_sessions(),
+    opt("cursor", "collaboration_mode", "").hidden(),
+    opt("cursor", "reasoning_effort", "").hidden(),
     // Cursor.
     opt("cursor", "model", "vacío = auto; lista con `cursor-agent models`").new_sessions(),
     opt("cursor", "permission_mode", "ask solo lectura · plan planifica · default lo que diga cli-config.json · force ejecuta todo; solo entre los disponibles").new_sessions().choices(CURSOR_MODES),

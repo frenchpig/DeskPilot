@@ -344,6 +344,8 @@ fn readonly_host(cfg: &Config, ask: &AskArgs) -> HostConfig {
     hc.permission_mode = permission_mode.into();
     hc.sandbox = sandbox.into();
     hc.extra_args.clear();
+    // Las consultas A2A son autónomas y no pueden mostrar formularios de planificación.
+    hc.collaboration_mode = "default".into();
     if ask.kind == BackendKind::Claude {
         hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
     }

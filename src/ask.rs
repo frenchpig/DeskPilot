@@ -14,6 +14,8 @@ pub struct AskOption {
 /// Una pregunta con sus opciones.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AskQuestion {
+    pub id: String,
+    pub secret: bool,
     pub question: String,
     pub header: String,
     pub multi: bool,
@@ -64,7 +66,7 @@ impl AskForm {
                     return None;
                 }
                 let options = q.get("options").and_then(Value::as_array).map(|o| o.iter().map(|x| AskOption { label: text(x, "label"), description: text(x, "description") }).filter(|o| !o.label.is_empty()).collect()).unwrap_or_default();
-                Some(AskQuestion { question, header: text(q, "header"), multi: q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false), options })
+                Some(AskQuestion { id: text(q, "id"), secret: q["isSecret"].as_bool().unwrap_or(false), question, header: text(q, "header"), multi: q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false), options })
             })
             .collect();
         if questions.is_empty() {
@@ -142,7 +144,8 @@ impl AskForm {
             if !self.others[q].trim().is_empty() {
                 parts.push(self.others[q].trim().to_string());
             }
-            out.insert(question.question.clone(), Value::String(parts.join(", ")));
+            let key = if question.id.is_empty() { &question.question } else { &question.id };
+            out.insert(key.clone(), Value::String(parts.join(", ")));
         }
         out
     }

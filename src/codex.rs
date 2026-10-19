@@ -25,11 +25,16 @@ const WEEK_MINS: u64 = 10_080;
 const FIVE_HOURS_MINS: u64 = 300;
 /// Error JSON-RPC «método no soportado» para peticiones del servidor que el TUI no atiende.
 const UNSUPPORTED: i64 = -32_601;
+/// Tiempo máximo para que EOF libere el escritor del thread antes de matar el proceso.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Lo que el hilo lector debe hacer además de entregar eventos.
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
     pub events: Vec<Event>,
+    pub initialized: bool,
+    pub resolved_effort: Option<String>,
+    pub models_cursor: Option<String>,
     /// Thread creado o retomado: ya se pueden enviar turnos.
     pub thread_id: Option<String>,
     /// Turno en curso (`Some(id)`) o terminado (`Some(None)`).
@@ -41,6 +46,11 @@ pub struct Effects {
 /// Estado del traductor entre mensajes.
 #[derive(Debug, Default)]
 pub struct Translator {
+    pub initialize_request: Option<u64>,
+    /// Solicitudes de preguntas pendientes; conserva su forma para validar la respuesta.
+    pub questions: HashMap<String, Value>,
+    model_requests: HashSet<u64>,
+    models: Vec<String>,
     /// Ids de nuestras peticiones `thread/start` o `thread/resume`.
     pub thread_requests: HashSet<u64>,
     /// Ids de peticiones cuya respuesta confirma un cambio (`ControlOk`).
@@ -140,20 +150,44 @@ impl Translator {
     }
 
     fn response(&mut self, id: u64, v: &Value, fx: &mut Effects) {
+        if self.model_requests.remove(&id) {
+            if let Some(error) = v.get("error") {
+                fx.events.push(Event::ControlError { request_id: id.to_string(), message: format!("no se pudo obtener el catálogo de modelos: {}", text(error, "message")) });
+                return;
+            }
+            for model in v["result"]["data"].as_array().into_iter().flatten() {
+                let name = text(model, "model");
+                if model["hidden"] != true && !name.is_empty() && !self.models.contains(&name) {
+                    self.models.push(name);
+                }
+            }
+            fx.models_cursor = v["result"]["nextCursor"].as_str().map(str::to_string);
+            fx.events.push(Event::ModelCatalog(self.models.clone()));
+            return;
+        }
         let turn_request = self.turn_requests.remove(&id);
         if let Some(err) = v.get("error") {
-            self.thread_requests.remove(&id);
+            let starting = self.thread_requests.remove(&id) || self.initialize_request == Some(id);
             self.control_requests.remove(&id);
-            if turn_request {
+            if turn_request || starting {
                 fx.turn = Some(None);
+                fx.events.push(Event::TurnResult { cost_usd: 0.0, is_error: true, stop_reason: text(err, "message"), duration_ms: 0, context_window: 0, usage: Usage::default() });
             }
             fx.events.push(Event::ControlError { request_id: id.to_string(), message: text(err, "message") });
             return;
         }
         let r = &v["result"];
+        if self.initialize_request == Some(id) {
+            self.initialize_request = None;
+            fx.initialized = true;
+            return;
+        }
         if turn_request {
-            fx.turn = Some(Some(text(&r["turn"], "id")));
+            if let Some(id) = r["turn"]["id"].as_str() {
+                fx.turn = Some(Some(id.into()));
+            }
         } else if self.thread_requests.remove(&id) {
+            fx.resolved_effort = r["reasoningEffort"].as_str().map(str::to_string);
             let thread = text(&r["thread"], "id");
             let mode = r["approvalPolicy"].as_str().map(str::to_string).unwrap_or_else(|| r["approvalPolicy"].to_string());
             fx.events.push(Event::Init { session_id: thread.clone(), model: text(r, "model"), permission_mode: mode });
@@ -164,6 +198,21 @@ impl Translator {
     }
 
     fn server_request(&mut self, method: &str, id: &Value, p: &Value, fx: &mut Effects) {
+        if method == "item/tool/requestUserInput" {
+            let request_id = id.to_string();
+            let questions = p["questions"].as_array();
+            let valid = questions.is_some_and(|qs| {
+                let mut ids = HashSet::new();
+                !qs.is_empty() && qs.iter().all(|q| !text(q, "id").is_empty() && !text(q, "question").is_empty() && ids.insert(text(q, "id")))
+            });
+            if valid {
+                self.questions.insert(request_id.clone(), p.clone());
+                fx.events.push(Event::Ask { request_id, input: p.clone() });
+            } else {
+                fx.reject = Some(id.clone());
+            }
+            return;
+        }
         let tool = match method {
             "item/commandExecution/requestApproval" => "Bash",
             "item/fileChange/requestApproval" => "Edit",
@@ -180,12 +229,34 @@ impl Translator {
             let path = self.file_paths.get(&text(p, "itemId")).cloned().unwrap_or_else(|| text(p, "grantRoot"));
             (json!({ "file_path": path }), FILE_DECISIONS.map(String::from).to_vec())
         };
+        let suggestions = if available.iter().any(|d| d == "acceptForSession") { vec![json!({ "destination": "session" })] } else { Vec::new() };
         self.decisions.insert(request_id.clone(), available);
-        fx.events.push(Event::Permission { request_id, tool: tool.into(), input, suggestions: Vec::new(), description: text(p, "reason") });
+        fx.events.push(Event::Permission { request_id, tool: tool.into(), input, suggestions, description: text(p, "reason") });
     }
 
     fn notification(&mut self, method: &str, p: &Value, fx: &mut Effects) {
         match method {
+            "serverRequest/resolved" => {
+                let id = p["requestId"].to_string();
+                self.questions.remove(&id);
+                self.decisions.remove(&id);
+                fx.events.push(Event::ControlCancel { request_id: id });
+            }
+            "turn/plan/updated" => {
+                use crate::insights::{PlanItem, PlanStatus};
+                let plan = p["plan"].as_array().into_iter().flatten().filter_map(|step| {
+                    let title = text(step, "step");
+                    let status = match step["status"].as_str()? {
+                        "pending" => PlanStatus::Pending,
+                        "inProgress" => PlanStatus::InProgress,
+                        "completed" => PlanStatus::Completed,
+                        _ => return None,
+                    };
+                    (!title.is_empty()).then_some(PlanItem { text: title, status })
+                }).collect();
+                fx.events.push(Event::PlanUpdated(plan));
+            }
+            "item/plan/delta" => fx.events.push(Event::TextDelta { parent: None, text: text(p, "delta") }),
             "item/agentMessage/delta" => fx.events.push(Event::TextDelta { parent: None, text: text(p, "delta") }),
             "item/started" => {
                 let tool = tool_of(&p["item"]);
@@ -194,7 +265,7 @@ impl Translator {
                 }
                 fx.events.extend(tool.map(|tool| Event::ToolUse { parent: None, tool }));
             }
-            "item/completed" if p["item"]["type"] == "agentMessage" => fx.events.push(Event::AssistantText { parent: None, text: text(&p["item"], "text") }),
+            "item/completed" if matches!(p["item"]["type"].as_str(), Some("agentMessage" | "plan")) => fx.events.push(Event::AssistantText { parent: None, text: text(&p["item"], "text") }),
             "item/completed" => fx.events.extend(tool_result(&p["item"])),
             "thread/tokenUsage/updated" => {
                 let usage = &p["tokenUsage"];
@@ -207,6 +278,9 @@ impl Translator {
             "thread/settings/updated" => fx.events.extend(p["threadSettings"]["approvalPolicy"].as_str().map(|m| Event::PermissionMode(m.to_string()))),
             "turn/started" => fx.turn = Some(Some(text(&p["turn"], "id"))),
             "turn/completed" => {
+                for (request_id, _) in self.questions.drain() {
+                    fx.events.push(Event::ControlCancel { request_id });
+                }
                 let turn = &p["turn"];
                 let status = text(turn, "status");
                 let error = text(&turn["error"], "message");
@@ -230,12 +304,16 @@ impl Translator {
 struct Settings {
     model: String,
     approval: String,
+    collaboration: String,
+    effort: Option<String>,
 }
 
 /// Estado compartido entre la app y el hilo lector. Nunca se escribe al proceso con el candado tomado:
 /// los mensajes van a un hilo escritor por canal, así un stdout lleno no bloquea a nadie.
 struct Inner {
-    out: Sender<String>,
+    startup: Option<HostConfig>,
+    failure: Option<String>,
+    out: Sender<Option<String>>,
     next_id: u64,
     thread_id: Option<String>,
     /// Hay un turno enviado y sin terminar (aunque aún no se sepa su id).
@@ -249,7 +327,7 @@ struct Inner {
 
 impl Inner {
     fn write(&self, msg: &Value) -> io::Result<()> {
-        self.out.send(msg.to_string()).map_err(|_| io::Error::other("Codex ya no recibe mensajes"))
+        self.out.send(Some(msg.to_string())).map_err(|_| io::Error::other("Codex ya no recibe mensajes"))
     }
 
     fn request(&mut self, method: &str, params: Value) -> io::Result<u64> {
@@ -263,6 +341,9 @@ impl Inner {
     ///
     /// @throws `io::Error` si ya hay un turno en curso o el proceso no recibe.
     fn start_turn(&mut self, input: Vec<Value>) -> io::Result<()> {
+        if let Some(error) = &self.failure {
+            return Err(io::Error::other(format!("Codex no pudo iniciar la conversación: {error}")));
+        }
         if self.turn_active {
             return Err(io::Error::other("Codex sigue con el turno anterior (interrúmpelo o espera)"));
         }
@@ -275,6 +356,9 @@ impl Inner {
         if !self.settings.model.is_empty() {
             params["model"] = json!(self.settings.model);
         }
+        params["collaborationMode"] = json!({ "mode": self.settings.collaboration, "settings": {
+            "model": self.settings.model, "reasoning_effort": self.settings.effort, "developer_instructions": null
+        } });
         match self.request("turn/start", params) {
             Ok(id) => {
                 self.translator.turn_requests.insert(id);
@@ -289,6 +373,24 @@ impl Inner {
 
     /// Aplica los efectos de un mensaje del servidor.
     fn apply(&mut self, fx: &Effects) -> io::Result<()> {
+        if fx.initialized && let Some(cfg) = self.startup.take() {
+            start_thread(self, &cfg)?;
+        }
+        if let Some(cursor) = &fx.models_cursor {
+            self.request_models(Some(cursor))?;
+        }
+        for event in &fx.events {
+            if let Event::ControlError { message, .. } = event
+                && self.thread_id.is_none() && fx.turn == Some(None) {
+                self.failure = Some(message.clone());
+            }
+            if let Event::Init { model, .. } = event && self.settings.model.is_empty() {
+                self.settings.model = model.clone();
+            }
+        }
+        if self.settings.effort.is_none() {
+            self.settings.effort = fx.resolved_effort.clone();
+        }
         if let Some(id) = &fx.reject {
             self.write(&json!({ "id": id, "error": { "code": UNSUPPORTED, "message": "agent-team no atiende esta petición" } }))?;
         }
@@ -297,11 +399,13 @@ impl Inner {
             Some(None) => {
                 self.turn_id = None;
                 self.turn_active = false;
+                self.queued = None;
             }
             None => {}
         }
         if let Some(thread) = &fx.thread_id {
             self.thread_id = Some(thread.clone());
+            self.request_models(None)?;
             if let Some(input) = self.queued.take() {
                 self.turn_active = false;
                 self.start_turn(input)?;
@@ -309,11 +413,19 @@ impl Inner {
         }
         Ok(())
     }
+
+    /// Pide una página del catálogo; los ids se registran para separarla de los turnos.
+    fn request_models(&mut self, cursor: Option<&str>) -> io::Result<()> {
+        let id = self.request("model/list", json!({ "cursor": cursor, "limit": 100 }))?;
+        self.translator.model_requests.insert(id);
+        Ok(())
+    }
 }
 
 /// Hilo escritor: una línea por mensaje hasta que el host se suelta o el proceso cierra stdin.
-fn write_loop(mut stdin: ChildStdin, rx: Receiver<String>) {
+fn write_loop(mut stdin: ChildStdin, rx: Receiver<Option<String>>) {
     for line in rx {
+        let Some(line) = line else { return };
         if writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_err() {
             return;
         }
@@ -327,6 +439,15 @@ pub struct CodexHost {
     inner: Arc<Mutex<Inner>>,
     tx: Sender<HostMsg>,
     next_control: u64,
+}
+
+impl Drop for CodexHost {
+    fn drop(&mut self) {
+        if let Ok(inner) = self.inner.lock() {
+            let _ = inner.out.send(None);
+        }
+        self._child.wait_gracefully(SHUTDOWN_GRACE);
+    }
 }
 
 fn lock(inner: &Arc<Mutex<Inner>>) -> io::Result<std::sync::MutexGuard<'_, Inner>> {
@@ -357,6 +478,9 @@ impl CodexHost {
     /// @returns el host y el canal de eventos.
     /// @throws `io::Error` si el ejecutable no arranca o no acepta la escritura inicial.
     pub fn spawn(cfg: &HostConfig) -> io::Result<(CodexHost, Receiver<HostMsg>)> {
+        if !matches!(cfg.collaboration_mode.as_str(), "" | "default" | "plan") {
+            return Err(io::Error::other("collaboration_mode debe ser default o plan"));
+        }
         let mut command = Command::new(&cfg.bin);
         command.arg("app-server").args(&cfg.extra_args);
         if let Some(dir) = &cfg.cwd {
@@ -365,11 +489,11 @@ impl CodexHost {
         let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
         forward_stderr(stderr, tx.clone());
-        let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone() };
+        let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: if cfg.collaboration_mode.is_empty() { "default".into() } else { cfg.collaboration_mode.clone() }, effort: (!cfg.reasoning_effort.is_empty()).then(|| cfg.reasoning_effort.clone()) };
         let (out, out_rx) = mpsc::channel();
         thread::spawn(move || write_loop(stdin, out_rx));
-        let inner = Arc::new(Mutex::new(Inner { out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, settings, translator: Translator::default() }));
-        handshake(&mut *lock(&inner)?, cfg)?;
+        let inner = Arc::new(Mutex::new(Inner { startup: Some(cfg.clone()), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, settings, translator: Translator::default() }));
+        handshake(&mut *lock(&inner)?)?;
         let reader = (Arc::clone(&inner), tx.clone());
         thread::spawn(move || read_loop(stdout, reader.0, reader.1));
         Ok((CodexHost { _child: child, inner, tx, next_control: 0 }, rx))
@@ -412,6 +536,9 @@ impl CodexHost {
 
     /// Cambia la política de aprobación desde el próximo turno.
     pub fn set_permission_mode(&mut self, mode: &str) -> io::Result<()> {
+        if !matches!(mode, "untrusted" | "on-request" | "never") {
+            return Err(io::Error::other("política de aprobación de Codex no válida"));
+        }
         lock(&self.inner)?.settings.approval = mode.to_string();
         emit(&self.tx, vec![Event::PermissionMode(mode.to_string())]);
         Ok(())
@@ -429,28 +556,88 @@ impl CodexHost {
     /// Responde una aprobación: permitir (para la sesión si trae reglas) o rechazar.
     pub fn answer_permission(&mut self, request_id: &str, reply: &PermissionReply) -> io::Result<()> {
         let mut inner = lock(&self.inner)?;
-        let available = inner.translator.decisions.remove(request_id).unwrap_or_default();
-        let id: Value = request_id.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(request_id));
-        inner.write(&json!({ "id": id, "result": { "decision": decision(reply, &available) } }))
+        let available = inner.translator.decisions.get(request_id).ok_or_else(|| io::Error::other("el permiso de Codex ya no está pendiente"))?;
+        let id: Value = serde_json::from_str(request_id).map_err(io::Error::other)?;
+        inner.write(&json!({ "id": id, "result": { "decision": decision(reply, available) } }))?;
+        inner.translator.decisions.remove(request_id);
+        Ok(())
+    }
+
+    /// Configura la colaboración para el siguiente turno sin alterar aprobaciones ni sandbox.
+    /// @param mode `plan` o `default`. @throws modo inválido o canal cerrado.
+    pub fn set_collaboration_mode(&mut self, mode: &str) -> io::Result<()> {
+        if !matches!(mode, "plan" | "default") {
+            return Err(io::Error::other("modo de colaboración inválido"));
+        }
+        lock(&self.inner)?.settings.collaboration = mode.into();
+        emit(&self.tx, vec![Event::CollaborationMode(mode.into())]);
+        Ok(())
+    }
+
+    /// Compacta un thread libre. @throws si no está listo, hay un turno activo o falla el canal.
+    pub fn compact(&mut self) -> io::Result<()> {
+        let mut inner = lock(&self.inner)?;
+        if inner.turn_active {
+            return Err(io::Error::other("espera a que termine el turno para compactar"));
+        }
+        let thread = inner.thread_id.clone().ok_or_else(|| io::Error::other("Codex aún está arrancando"))?;
+        let id = inner.request("thread/compact/start", json!({ "threadId": thread }))?;
+        inner.translator.turn_requests.insert(id);
+        inner.turn_active = true;
+        Ok(())
+    }
+
+    /// Traduce el formulario común a respuestas de Codex por id; cancelar devuelve respuestas vacías.
+    /// @throws si la pregunta caducó, faltan respuestas o falla el canal; conserva la pregunta para reintentar.
+    pub fn respond(&mut self, request_id: &str, response: Value) -> io::Result<()> {
+        let mut inner = lock(&self.inner)?;
+        let questions = inner.translator.questions.get(request_id).ok_or_else(|| io::Error::other("la pregunta de Codex ya no está pendiente"))?;
+        let result = question_response(questions, &response)?;
+        let id: Value = serde_json::from_str(request_id).map_err(io::Error::other)?;
+        inner.write(&json!({ "id": id, "result": result }))?;
+        inner.translator.questions.remove(request_id);
+        Ok(())
     }
 }
 
+/// Convierte respuestas del formulario al protocolo. @throws si falta una respuesta requerida.
+fn question_response(input: &Value, response: &Value) -> io::Result<Value> {
+    let mut answers = serde_json::Map::new();
+    if response["behavior"] == "allow" {
+        for question in input["questions"].as_array().into_iter().flatten() {
+            let id = text(question, "id");
+            let answer = response["updatedInput"]["answers"][&id].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| io::Error::other("faltan respuestas a las preguntas de Codex"))?;
+            answers.insert(id, json!({ "answers": [answer] }));
+        }
+    }
+    Ok(json!({ "answers": answers }))
+}
+
 /// `initialize`, `initialized` y `thread/start` (o `thread/resume`). El servidor los atiende en orden.
-fn handshake(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
+fn handshake(inner: &mut Inner) -> io::Result<()> {
     let version = env!("CARGO_PKG_VERSION");
-    inner.request("initialize", json!({ "clientInfo": { "name": "agent-team", "title": "agent-team", "version": version }, "capabilities": { "experimentalApi": true } }))?;
+    let id = inner.request("initialize", json!({ "clientInfo": { "name": "agent-team", "title": "agent-team", "version": version }, "capabilities": { "experimentalApi": true } }))?;
+    inner.translator.initialize_request = Some(id);
+    Ok(())
+}
+
+/// Crea o reanuda el thread únicamente después de confirmar `initialize`.
+fn start_thread(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
     inner.write(&json!({ "method": "initialized" }))?;
     let cwd = cfg.cwd.clone().unwrap_or_else(|| ".".into());
-    let id = match &cfg.resume {
-        Some(thread) => inner.request("thread/resume", json!({ "threadId": thread, "approvalPolicy": cfg.permission_mode, "sandbox": cfg.sandbox, "excludeTurns": true }))?,
-        None => {
-            let mut params = json!({ "cwd": cwd, "approvalPolicy": cfg.permission_mode, "sandbox": cfg.sandbox });
-            if !cfg.model.is_empty() {
-                params["model"] = json!(cfg.model);
-            }
-            inner.request("thread/start", params)?
+    let mut params = json!({ "approvalPolicy": cfg.permission_mode, "sandbox": cfg.sandbox });
+    if !cfg.model.is_empty() {
+        params["model"] = json!(cfg.model);
+    }
+    let method = match &cfg.resume {
+        Some(thread) => {
+            params["threadId"] = json!(thread);
+            params["excludeTurns"] = json!(true);
+            "thread/resume"
         }
+        None => { params["cwd"] = json!(cwd); "thread/start" }
     };
+    let id = inner.request(method, params)?;
     inner.translator.thread_requests.insert(id);
     Ok(())
 }
@@ -458,6 +645,186 @@ fn handshake(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn inner(cfg: HostConfig) -> (Inner, Receiver<Option<String>>) {
+        let (out, rx) = mpsc::channel();
+        (Inner {
+            settings: Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: cfg.collaboration_mode.clone(), effort: None },
+            startup: Some(cfg), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, translator: Translator::default(),
+        }, rx)
+    }
+
+    fn message(rx: &Receiver<Option<String>>) -> Value {
+        serde_json::from_str(&rx.try_recv().expect("mensaje").expect("petición")).expect("json")
+    }
+
+    fn cfg() -> HostConfig {
+        HostConfig::from_agent(crate::config::Config::default().codex(), Some("/tmp".into()), None)
+    }
+
+    #[test]
+    fn espera_initialize_y_usa_modelo_resuelto_en_plan_con_never() {
+        let mut config = cfg();
+        config.permission_mode = "never".into();
+        config.collaboration_mode = "plan".into();
+        let (mut inner, rx) = inner(config);
+        handshake(&mut inner).unwrap();
+        assert_eq!(message(&rx)["method"], "initialize");
+        inner.start_turn(vec![json!({ "type": "text", "text": "diseña" })]).unwrap();
+        assert!(rx.try_recv().is_err(), "no envía thread ni turno antes del saludo");
+        let fx = inner.translator.translate(&json!({ "id": 1, "result": {} }));
+        inner.apply(&fx).unwrap();
+        assert_eq!(message(&rx)["method"], "initialized");
+        let start = message(&rx);
+        assert_eq!(start["params"]["approvalPolicy"], "never");
+        assert_eq!(start["params"]["sandbox"], "workspace-write");
+        let fx = inner.translator.translate(&json!({ "id": 2, "result": { "thread": { "id": "thread" }, "model": "modelo-cuenta", "approvalPolicy": "never", "reasoningEffort": "high" } }));
+        inner.apply(&fx).unwrap();
+        assert_eq!(message(&rx)["method"], "model/list");
+        let turn = message(&rx);
+        assert_eq!(turn["method"], "turn/start");
+        assert_eq!(turn["params"]["approvalPolicy"], "never");
+        assert_eq!(turn["params"]["collaborationMode"], json!({ "mode": "plan", "settings": { "model": "modelo-cuenta", "reasoning_effort": "high", "developer_instructions": null } }));
+        inner.apply(&Effects { turn: Some(None), ..Effects::default() }).unwrap();
+        inner.settings.collaboration = "default".into();
+        inner.start_turn(Vec::new()).unwrap();
+        let normal = message(&rx);
+        assert_eq!(normal["params"]["collaborationMode"]["mode"], "default");
+        assert_eq!(normal["params"]["approvalPolicy"], "never", "salir de plan no cambia permisos");
+    }
+
+    #[test]
+    fn un_arranque_rechazado_libera_el_turno_y_no_deja_mensajes_atrapados() {
+        let (mut inner, _) = inner(cfg());
+        inner.translator.initialize_request = Some(1);
+        inner.start_turn(Vec::new()).unwrap();
+        let fx = inner.translator.translate(&json!({ "id": 1, "error": { "message": "config inválida" } }));
+        inner.apply(&fx).unwrap();
+        assert!(!inner.turn_active && inner.queued.is_none());
+        assert!(inner.start_turn(Vec::new()).unwrap_err().to_string().contains("config inválida"));
+        assert!(fx.events.iter().any(|e| matches!(e, Event::TurnResult { is_error: true, .. })));
+    }
+
+    #[test]
+    fn preguntas_por_id_admiten_textos_repetidos_texto_libre_y_cancelacion() {
+        let mut translator = Translator::default();
+        let input = json!({ "questions": [
+            { "id": "primera", "question": "¿Cuál?", "header": "Uno", "options": [{ "label": "A" }] },
+            { "id": "segunda", "question": "¿Cuál?", "header": "Dos", "options": null }
+        ] });
+        let fx = translator.translate(&json!({ "method": "item/tool/requestUserInput", "id": "007", "params": input }));
+        let Event::Ask { request_id, input } = &fx.events[0] else { panic!("pregunta") };
+        assert_eq!(serde_json::from_str::<Value>(request_id).unwrap(), json!("007"));
+        let mut form = crate::ask::AskForm::from_input(request_id, input).unwrap();
+        form.toggle(0, 0);
+        form.type_other(1, 'ñ');
+        let reply = question_response(input, &json!({ "behavior": "allow", "updatedInput": form.updated_input() })).unwrap();
+        assert_eq!(reply, json!({ "answers": { "primera": { "answers": ["A"] }, "segunda": { "answers": ["ñ"] } } }));
+        assert_eq!(question_response(input, &crate::ask::cancelled_response()).unwrap(), json!({ "answers": {} }));
+        assert!(question_response(input, &json!({ "behavior": "allow" })).is_err());
+        let done = translator.translate(&json!({ "method": "serverRequest/resolved", "params": { "requestId": "007" } }));
+        assert_eq!(done.events, vec![Event::ControlCancel { request_id: request_id.clone() }]);
+        assert!(translator.questions.is_empty());
+    }
+
+    #[test]
+    fn planes_nativos_actualizan_las_fases_y_el_texto_final() {
+        let mut translator = Translator::default();
+        let fx = translator.translate(&json!({ "method": "turn/plan/updated", "params": { "plan": [
+            { "step": "Investigar", "status": "completed" }, { "step": "Implementar", "status": "inProgress" }
+        ] } }));
+        let mut state = crate::model::State::default();
+        for event in fx.events { state.apply(event); }
+        assert_eq!(state.phases.len(), 2);
+        assert_eq!(state.phases[1].status, crate::insights::PlanStatus::InProgress);
+        let fx = translator.translate(&json!({ "method": "item/completed", "params": { "item": { "type": "plan", "text": "Plan propuesto" } } }));
+        assert!(matches!(&fx.events[0], Event::AssistantText { text, .. } if text == "Plan propuesto"));
+    }
+
+    #[test]
+    fn permisos_de_sesion_se_ofrecen_y_los_ids_de_texto_se_conservan() {
+        let mut translator = Translator::default();
+        let fx = translator.translate(&json!({ "method": "item/commandExecution/requestApproval", "id": "texto", "params": { "availableDecisions": ["accept", "acceptForSession", "cancel"] } }));
+        let Event::Permission { request_id, suggestions, .. } = &fx.events[0] else { panic!("permiso") };
+        assert_eq!(serde_json::from_str::<Value>(request_id).unwrap(), "texto");
+        assert_eq!(suggestions[0]["destination"], "session");
+    }
+
+    #[test]
+    fn el_catalogo_pagina_y_excluye_modelos_ocultos_y_duplicados() {
+        let mut translator = Translator::default();
+        translator.model_requests.insert(7);
+        let first = translator.translate(&json!({ "id": 7, "result": { "data": [{ "model": "uno", "hidden": false }, { "model": "oculto", "hidden": true }], "nextCursor": "pagina2" } }));
+        assert_eq!(first.models_cursor.as_deref(), Some("pagina2"));
+        translator.model_requests.insert(8);
+        let second = translator.translate(&json!({ "id": 8, "result": { "data": [{ "model": "uno" }, { "model": "dos" }], "nextCursor": null } }));
+        assert_eq!(second.events, vec![Event::ModelCatalog(vec!["uno".into(), "dos".into()])]);
+    }
+
+    /// Verifica planificación con preguntas, salida a normal y reanudación usando el Codex instalado.
+    #[test]
+    #[ignore = "necesita codex con sesión iniciada; ejecuta dos turnos reales"]
+    fn codex_plan_y_preguntas_de_verdad() {
+        let dir = std::env::temp_dir().join(format!("atc-plan-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config = cfg();
+        config.cwd = Some(dir.to_string_lossy().into_owned());
+        config.sandbox = "read-only".into();
+        config.permission_mode = "never".into();
+        config.collaboration_mode = "plan".into();
+        let (mut host, rx) = CodexHost::spawn(&config).unwrap();
+        host.send_user("Planifica una página de saludo. Antes de proponer el plan, usa obligatoriamente request_user_input para preguntarme si prefiero fondo claro u oscuro, con esas dos opciones. Después de mi respuesta entrega un plan breve, sin ejecutar herramientas adicionales ni crear archivos.", &[]).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let (mut asked, mut done, mut thread) = (false, false, String::new());
+        while std::time::Instant::now() < deadline && !done {
+            let Ok(HostMsg::Events(events)) = rx.recv_timeout(std::time::Duration::from_secs(5)) else { continue };
+            for event in events {
+                match event {
+                    Event::Init { session_id, .. } => thread = session_id,
+                    Event::Ask { request_id, input } => {
+                        let mut form = crate::ask::AskForm::from_input(&request_id, &input).unwrap();
+                        for q in 0..form.questions.len() { form.type_other(q, 'A'); }
+                        host.respond(&request_id, json!({ "behavior": "allow", "updatedInput": form.updated_input() })).unwrap();
+                        asked = true;
+                    }
+                    Event::Permission { .. } => panic!("never no debe solicitar aprobaciones"),
+                    Event::ControlError { message, .. } => panic!("{message}"),
+                    Event::TurnResult { is_error, stop_reason, .. } => { assert!(!is_error, "{stop_reason}"); done = true; }
+                    _ => {}
+                }
+            }
+        }
+        assert!(asked && done && !thread.is_empty(), "la planificación debe preguntar y terminar");
+        host.set_collaboration_mode("default").unwrap();
+        host.send_user("Responde únicamente hola. No uses herramientas.", &[]).unwrap();
+        done = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        while std::time::Instant::now() < deadline && !done {
+            let Ok(HostMsg::Events(events)) = rx.recv_timeout(std::time::Duration::from_secs(5)) else { continue };
+            for event in events {
+                if let Event::TurnResult { is_error, stop_reason, .. } = event {
+                    assert!(!is_error, "{stop_reason}"); done = true;
+                }
+            }
+        }
+        assert!(done, "el turno normal termina");
+        drop(host);
+        config.resume = Some(thread.clone());
+        let (_resumed, rx) = CodexHost::spawn(&config).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut resumed = false;
+        while std::time::Instant::now() < deadline && !resumed {
+            let Ok(HostMsg::Events(events)) = rx.recv_timeout(std::time::Duration::from_secs(2)) else { continue };
+            for event in events {
+                match event {
+                    Event::Init { session_id, .. } => resumed = session_id == thread,
+                    Event::ControlError { message, .. } => panic!("reanudar: {message}"),
+                    _ => {}
+                }
+            }
+        }
+        assert!(resumed, "se reanuda el mismo thread");
+    }
 
     /// Mensajes del servidor de un fixture (`dir == "in"`), traducidos en orden.
     fn replay(path: &str, thread_request: u64) -> Vec<Effects> {
@@ -514,7 +881,7 @@ mod tests {
         assert_eq!(decision(&PermissionReply::Allow(vec![json!({})]), &all), "acceptForSession");
         let mut t = Translator::default();
         replay_into(&mut t, "tests/fixtures/codex/session.jsonl", 2);
-        assert!(t.decisions.get("0").is_some_and(|d| d.contains(&"accept".to_string()) && !d.contains(&"decline".to_string())));
+        assert!(t.decisions.is_empty(), "las peticiones resueltas se retiran");
     }
 
     #[test]

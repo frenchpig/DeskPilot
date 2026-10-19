@@ -43,6 +43,8 @@ pub struct HostConfig {
     pub system_prompt: String,
     /// Sandbox de Codex (`read-only`, `workspace-write`…); Claude y Cursor lo ignoran.
     pub sandbox: String,
+    pub collaboration_mode: String,
+    pub reasoning_effort: String,
 }
 
 impl HostConfig {
@@ -62,6 +64,8 @@ impl HostConfig {
             plugin_dirs: Vec::new(),
             system_prompt: String::new(),
             sandbox: agent.sandbox,
+            collaboration_mode: agent.collaboration_mode,
+            reasoning_effort: agent.reasoning_effort,
         }
     }
 }
@@ -233,7 +237,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> HostConfig {
-        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new() }
+        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
     }
 
     #[test]

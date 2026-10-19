@@ -225,11 +225,14 @@ fn header_buttons(c: &Ctx, first_row: usize) -> (Vec<Line<'static>>, Vec<super::
     let ship = if s.ship_armed.is_some_and(|until| c.now <= until) { "⚠ ¿confirmar ship it?".to_string() } else { format!("{} ship it", g.ship) };
     let mode = if s.permission_mode.is_empty() { "…" } else { &s.permission_mode };
     let model = if s.model.is_empty() { "…" } else { s.model.strip_prefix("claude-").unwrap_or(&s.model) };
-    let (mut rows, mut hits) = button_rows(
-        first_row,
-        &[(format!("{} modo: {mode}", g.mode), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode), (format!("{} {model}", g.model), fg(t.magenta), Action::CycleModel), (format!("{} config", g.config), fg(t.info), Action::Settings)],
-        c.inner(),
-    );
+    let permission_label = if s.collaboration_mode.is_empty() { "modo" } else { "permisos" };
+    let mut buttons = vec![(format!("{} {permission_label}: {mode}", g.mode), fg(mode_color(mode, t)).add_modifier(Modifier::BOLD), Action::CycleMode)];
+    if !s.collaboration_mode.is_empty() {
+        let label = if s.collaboration_mode == "plan" { "plan" } else { "normal" };
+        buttons.push((format!("modo: {label}"), fg(t.info).add_modifier(Modifier::BOLD), Action::TogglePlan));
+    }
+    buttons.extend([(format!("{} {model}", g.model), fg(t.magenta), Action::CycleModel), (format!("{} config", g.config), fg(t.info), Action::Settings)]);
+    let (mut rows, mut hits) = button_rows(first_row, &buttons, c.inner());
     let (action_rows, action_hits) = button_rows(
         first_row + rows.len(),
         &[("⇣ compactar".to_string(), fg(t.info), Action::Compact), (ship, fg(t.warn), Action::Ship), ("■ interrumpir".to_string(), fg(t.error), Action::Interrupt)],

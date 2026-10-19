@@ -52,6 +52,12 @@ Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. El p
 
 Estado en `~/.local/state/agent-team-claude/` (`projects.toml`, `sessions.toml`). Configuración en `~/.config/agent-team-claude/config.toml` (ver `config.example.toml`). `NO_COLOR` apaga los colores.
 
+**Codex:** el botón **modo: normal/plan** y los comandos `/plan` y `/normal` cambian la colaboración desde el próximo turno. El modo plan investiga y propone; para implementar, vuelve a normal y envía la instrucción. La elección se conserva al reabrir la pestaña. Las preguntas de Codex usan el formulario de opciones y texto libre de la app; Esc las cancela. Los avances de `update_plan` se muestran en las fases del panel.
+
+`F7` usa el catálogo anunciado por Codex cuando `codex.model_cycle` está vacío; una lista explícita conserva tu rotación propia. El catálogo no garantiza acceso a cada modelo: Codex valida su uso al comenzar el turno.
+
+Los permisos son independientes: `Shift+Tab` rota `untrusted`, `on-request` y `never`. En `Alt+S → Codex` puedes fijar `permission_mode = never` para las nuevas sesiones; debe estar incluido en `mode_cycle`. `never` evita las aprobaciones de ejecución, pero conserva el sandbox configurado. `sandbox = danger-full-access` elimina ese aislamiento. Los controles de colaboración, sandbox y razonamiento de CONFIG afectan a nuevas sesiones; las políticas administradas de Codex siguen vigentes. El botón compactar y `/compact` solicitan compactación nativa cuando el turno está libre.
+
 ## Qué se ve (paridad con el mod v1.0)
 
 Cabecera con robot animado según la acción, prompt, barra de actividad, hex, comentario `💭`, contexto con color por nivel, costo real en USD y botones `compactar` (`/compact`), `ship it` (doble pulsación) e `interrumpir` · PLAN por fases con el trabajo atribuido a cada una (herramientas, Δ líneas, archivos, subagentes con modelo y comentario final) · formulario de preguntas del modelo (`AskUserQuestion`: opción única o múltiple, campo «otra», ENVIAR) · cajas `usuario` y `orquestador` (Markdown, plegable) · DIFF · CODE (simulador de tecleo) · ULTRACODE (workflows con sus fases reales, leídos de `~/.claude/projects/.../workflows`) · SWARM · ACTIVIDAD · RECAP · LOG · alertas de contexto ≥85 % y turno >2 min. Un `Bash` que escribe archivos (`cat >`, `sed -i`, `tee`…) cuenta como edición.

@@ -215,6 +215,8 @@ pub struct State {
     pub session_id: String,
     pub model: String,
     pub permission_mode: String,
+    pub collaboration_mode: String,
+    pub available_models: Vec<String>,
     /// Comandos `/` de la sesión (sin la barra), para autocompletar.
     pub slash_commands: Vec<crate::event::SlashCommand>,
     pub cwd: String,
@@ -281,6 +283,8 @@ impl Default for State {
             session_id: String::new(),
             model: String::new(),
             permission_mode: String::new(),
+            collaboration_mode: String::new(),
+            available_models: Vec::new(),
             slash_commands: Vec::new(),
             cwd: String::new(),
             chat: Vec::new(),
@@ -724,6 +728,9 @@ impl State {
                 self.permission_mode = permission_mode;
             }
             Event::PermissionMode(mode) => self.permission_mode = mode,
+            Event::CollaborationMode(mode) => self.collaboration_mode = mode,
+            Event::ModelCatalog(models) => self.available_models = models,
+            Event::PlanUpdated(plan) => self.sync_phases(plan),
             // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
             Event::SlashCommands(commands) => {
                 if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {
@@ -736,7 +743,7 @@ impl State {
                 *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
-            Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("Claude rechazó la orden: {message}"))),
+            Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
             Event::TextDelta { parent: None, text } => self.streaming.push_str(&text),
             Event::AssistantText { parent: None, text } => self.assistant_text(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),

@@ -199,6 +199,10 @@ pub struct AgentCfg {
     pub model_cycle: Vec<String>,
     /// Solo Codex: `read-only`, `workspace-write` o `danger-full-access`.
     pub sandbox: String,
+    /// Codex: colaboración independiente de las aprobaciones (`default` o `plan`).
+    pub collaboration_mode: String,
+    /// Codex: vacío conserva el esfuerzo elegido por el servidor.
+    pub reasoning_effort: String,
     pub extra_args: Vec<String>,
 }
 
@@ -214,6 +218,8 @@ impl AgentCfg {
             mode_cycle: v(&self.mode_cycle, base.mode_cycle),
             model_cycle: v(&self.model_cycle, base.model_cycle),
             sandbox: s(&self.sandbox, base.sandbox),
+            collaboration_mode: s(&self.collaboration_mode, base.collaboration_mode),
+            reasoning_effort: s(&self.reasoning_effort, base.reasoning_effort),
             extra_args: v(&self.extra_args, base.extra_args),
         }
     }
@@ -224,8 +230,10 @@ impl AgentCfg {
             model: String::new(),
             permission_mode: "on-request".into(),
             mode_cycle: ["untrusted", "on-request", "never"].map(String::from).to_vec(),
-            model_cycle: ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"].map(String::from).to_vec(),
+            model_cycle: Vec::new(),
             sandbox: "workspace-write".into(),
+            collaboration_mode: "default".into(),
+            reasoning_effort: String::new(),
             extra_args: Vec::new(),
         }
     }
@@ -238,6 +246,8 @@ impl AgentCfg {
             mode_cycle: ["ask", "plan", "default", "force"].map(String::from).to_vec(),
             model_cycle: ["auto", "composer-2.5"].map(String::from).to_vec(),
             sandbox: String::new(),
+            collaboration_mode: String::new(),
+            reasoning_effort: String::new(),
             extra_args: Vec::new(),
         }
     }
@@ -590,6 +600,8 @@ impl Config {
                     mode_cycle: c.mode_cycle.clone(),
                     model_cycle: c.model_cycle.clone(),
                     sandbox: String::new(),
+                    collaboration_mode: String::new(),
+                    reasoning_effort: String::new(),
                     extra_args: c.extra_args.clone(),
                 }
             }

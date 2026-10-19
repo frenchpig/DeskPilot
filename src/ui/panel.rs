@@ -19,6 +19,7 @@ pub enum Action {
     ToggleSaid,
     ToggleChatMode,
     CycleMode,
+    TogglePlan,
     CycleModel,
     /// Abre el historial de todas las rondas del swarm.
     SwarmHistory,
