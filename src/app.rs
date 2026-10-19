@@ -91,6 +91,8 @@ pub struct App {
     /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
     pub startup: Option<Startup>,
     startup_frame: u64,
+    /// Último fotograma de animación (robots, startup); no va ligado a cada evento de ratón.
+    last_motion_at: Instant,
     /// Lo último que se guardó de las sesiones, para guardar solo cuando cambia.
     last_saved: Option<SavedSessions>,
     projects: Projects,
@@ -178,6 +180,7 @@ impl App {
             sync_task: None,
             startup: None,
             startup_frame: 0,
+            last_motion_at: Instant::now(),
             last_saved: None,
             projects,
             usage,
@@ -466,18 +469,15 @@ impl App {
         settings::describe_reload(&before, &after, &warnings)
     }
 
-    /// Procesa lo que llegó de todos los hijos y avanza relojes; true si hay que redibujar.
-    pub fn tick(&mut self, animate: bool) -> bool {
-        let now = Instant::now();
+    /// Procesa lo que llegó de todos los hijos y avanza relojes de sesión; true si hay que redibujar.
+    ///
+    /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
+    pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config();
         let mut alerts = Vec::new();
         for (i, s) in self.sessions.iter_mut().enumerate() {
             changed |= s.drain();
             s.state.tick(now);
-            if animate && s.is_busy() {
-                s.state.frame += 1;
-                changed = true;
-            }
             if let Some(what) = s.attention(i == self.active) {
                 alerts.push((s.name.clone(), what));
                 changed = true;
@@ -489,8 +489,29 @@ impl App {
         self.notify(&alerts);
         self.collect_usage();
         self.autosave();
-        let _ = animate;
         changed
+    }
+
+    /// Si conviene animar robots/spinners a la cadencia de `ui.busy_tick_ms`.
+    pub fn wants_motion(&self) -> bool {
+        self.cfg.ui.motion && (self.any_busy() || self.startup_visible())
+    }
+
+    /// Avanza un fotograma de animación si pasó `period` desde el anterior; true si hay que redibujar.
+    pub fn advance_motion_if_due(&mut self, now: Instant, period: Duration) -> bool {
+        if !self.wants_motion() || now.duration_since(self.last_motion_at) < period {
+            return false;
+        }
+        self.last_motion_at = now;
+        for s in &mut self.sessions {
+            if s.is_busy() {
+                s.state.frame += 1;
+            }
+        }
+        if self.startup_visible() {
+            self.startup_frame += 1;
+        }
+        true
     }
 
     /// Deja para el bucle principal la secuencia de aviso (campana u OSC 9) según `ui.notify`.
@@ -1139,7 +1160,6 @@ impl App {
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }
         if let Some(s) = self.startup.as_ref().filter(|s| !s.hidden) {
-            self.startup_frame += 1;
             ui::startup::draw(f, s, self.startup_frame, &theme);
         }
     }
@@ -1456,20 +1476,20 @@ mod tests {
         app.open_project(0, None);
         app.open_project(0, None);
         app.sessions[0].state.busy = true;
-        app.tick(false);
+        app.tick(Instant::now());
         assert!(app.alert.is_none(), "trabajar no avisa");
         app.sessions[0].state.busy = false;
-        app.tick(false);
+        app.tick(Instant::now());
         assert_eq!(app.alert.take().as_deref(), Some("\x07"));
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Done);
-        app.tick(false);
+        app.tick(Instant::now());
         assert!(app.alert.is_none(), "una sola vez");
         press(&mut app, KeyCode::F(5));
-        app.tick(false);
+        app.tick(Instant::now());
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Idle, "al verla se borra");
         app.cfg.ui.notify = "off".into();
         app.sessions[1].state.pending = Some(request("Bash", serde_json::json!({})));
-        app.tick(false);
+        app.tick(Instant::now());
         assert!(app.alert.is_none(), "con notify = off no suena");
     }
 
@@ -1480,7 +1500,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         app.startup = Some(Startup::new(rx));
         tx.send(Progress::Checking(0)).expect("send");
-        app.tick(false);
+        app.tick(Instant::now());
         let s = screen(&mut app, 120, 30);
         assert!(s.contains("verificando la instalación") && s.contains("skills") && s.contains("verificando…"), "{s}");
         for i in 0..COMPONENTS.len() {
@@ -1490,7 +1510,7 @@ mod tests {
         if let Some(st) = app.startup.as_mut() {
             st.started -= crate::startup::MIN_SHOWN;
         }
-        app.tick(false);
+        app.tick(Instant::now());
         assert!(app.startup.is_none(), "al día: se cierra sola");
     }
 
@@ -1502,7 +1522,7 @@ mod tests {
         app.startup = Some(Startup::new(rx));
         tx.send(Progress::Done { index: 1, applied: 2, foreign: vec!["escribir ~/.codex/AGENTS.md".into()], errors: Vec::new(), notes: Vec::new() }).expect("send");
         tx.send(Progress::Finished).expect("send");
-        app.tick(false);
+        app.tick(Instant::now());
         assert!(screen(&mut app, 120, 30).contains("ajeno, sin tocar"));
         assert!(app.startup.is_some(), "espera a que se lea");
         press(&mut app, KeyCode::Char('x'));
@@ -1550,10 +1570,10 @@ mod tests {
         let mut app = app_with_cat(Some(state.clone()));
         app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
         app.open_project(0, None);
-        app.tick(false);
+        app.tick(Instant::now());
         assert_eq!(SavedSessions::load(&state).expect("guardado").sessions.len(), 1, "sin salir de la app");
         app.sessions[0].state.session_id = "abc".into();
-        app.tick(false);
+        app.tick(Instant::now());
         assert_eq!(SavedSessions::load(&state).expect("guardado").sessions[0].session_id.as_deref(), Some("abc"));
     }
 
@@ -1681,7 +1701,7 @@ mod tests {
         assert!(!app.cfg.ui.motion, "--no-motion sigue mandando");
         let status = settings_status(&app);
         assert!(matches!(&status, Some(settings::Status::Ok(t)) if t.contains("ui.compact = on") && t.contains("al momento")), "{status:?}");
-        assert!(!app.tick(false) || app.notice.is_none(), "lo que escribe el panel no se recarga dos veces");
+        assert!(!app.tick(Instant::now()) || app.notice.is_none(), "lo que escribe el panel no se recarga dos veces");
     }
 
     #[test]
@@ -1744,18 +1764,18 @@ mod tests {
         app.set_config_path(Some(path.clone()));
         std::fs::write(&path, "[theme]\naccent = \"#112233\"\n").expect("escribe");
         app.config_checked = Instant::now() - CONFIG_POLL;
-        assert!(app.tick(false));
+        assert!(app.tick(Instant::now()));
         assert_eq!(app.cfg.theme.accent, "#112233");
         assert_eq!(app.cfg.claude.bin, "claude", "lo que no está en el archivo vuelve al valor por defecto");
         assert!(app.notice.as_deref().is_some_and(|n| n.contains("theme.accent")), "{:?}", app.notice);
         std::fs::write(&path, "[theme\n").expect("rompe");
         app.config_checked = Instant::now() - CONFIG_POLL;
-        assert!(app.tick(false));
+        assert!(app.tick(Instant::now()));
         assert_eq!(app.cfg.theme.accent, "#112233", "un archivo roto no cambia nada");
         assert!(app.notice.as_deref().is_some_and(|n| n.contains("config inválida")), "{:?}", app.notice);
         std::fs::remove_file(&path).expect("borra");
         app.config_checked = Instant::now() - CONFIG_POLL;
-        app.tick(false);
+        app.tick(Instant::now());
         assert_eq!(app.cfg.theme.accent, "#112233", "mientras falta el archivo no se cargan los valores por defecto");
     }
 
@@ -1785,9 +1805,9 @@ mod tests {
         app.previous_for = Some(0);
         app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
         assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
-        assert!(!app.tick(false), "sin resultados todavía no cambia nada");
+        assert!(!app.tick(Instant::now()), "sin resultados todavía no cambia nada");
         tx.send(vec![PreviousSession { session_id: "abc12345".into(), title: "Arreglar login".into(), modified: 0, messages_hint: 3 }]).expect("send");
-        assert!(app.tick(false));
+        assert!(app.tick(Instant::now()));
         assert!(matches!(&app.modal, Some(Modal::Sessions { items, .. }) if items.len() == 1));
         let s = screen(&mut app, 120, 30);
         assert!(s.contains("Arreglar login") && !s.contains("cargando"));
@@ -1874,7 +1894,7 @@ mod tests {
         let wait_attached = |app: &mut App| {
             let start = Instant::now();
             while app.sessions[0].attachments.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
-                app.tick(false);
+                app.tick(Instant::now());
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         };
@@ -1917,7 +1937,7 @@ mod tests {
         app.open_project(0, None);
         let start = Instant::now();
         while app.sessions[0].files.is_empty() && start.elapsed() < std::time::Duration::from_secs(5) {
-            app.tick(false);
+            app.tick(Instant::now());
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         for c in "lee @rea".chars() {
@@ -2090,5 +2110,26 @@ mod tests {
         assert_eq!(ago(10_000, 10_000 - 300), "hace 5 min");
         assert_eq!(ago(100_000, 100_000 - 7200), "hace 2 h");
         assert_eq!(ago(1_000_000, 1_000_000 - 3 * 86_400), "hace 3 d");
+    }
+
+    #[test]
+    fn la_animacion_sigue_el_reloj_no_cada_tick() {
+        let mut app = app_with_cat(None);
+        app.cfg.ui.motion = true;
+        app.cfg.ui.busy_tick_ms = 100;
+        let period = Duration::from_millis(100);
+        let t0 = Instant::now();
+        app.last_motion_at = t0;
+        app.open_in(BackendKind::Claude, "p", "s", &std::env::temp_dir().to_string_lossy(), None).expect("open");
+        app.sessions[0].state.busy = true;
+        let frame0 = app.sessions[0].state.frame;
+        for _ in 0..40 {
+            app.tick(t0);
+        }
+        assert_eq!(app.sessions[0].state.frame, frame0, "tick repetido no sube frame");
+        assert!(!app.advance_motion_if_due(t0, period));
+        let t1 = t0 + period;
+        assert!(app.advance_motion_if_due(t1, period));
+        assert_eq!(app.sessions[0].state.frame, frame0 + 1);
     }
 }
