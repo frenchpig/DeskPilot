@@ -78,7 +78,7 @@ fn command_lines(command: &str, width: usize, t: &Theme) -> Vec<Line<'static>> {
 }
 
 /// Cuerpo del diálogo según la herramienta: diff, comando o los datos de entrada.
-fn tool_body(req: &PermissionRequest, width: usize, t: &Theme) -> Vec<Line<'static>> {
+pub(crate) fn tool_body(req: &PermissionRequest, width: usize, t: &Theme) -> Vec<Line<'static>> {
     let input = &req.input;
     match req.tool.as_str() {
         "Edit" | "MultiEdit" | "Write" if input["file_path"].is_string() => edit_lines(req, width, t),

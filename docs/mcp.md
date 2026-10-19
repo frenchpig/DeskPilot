@@ -9,7 +9,9 @@ updated: 2026-10-17
 
 Además de las herramientas de consulta y pestañas, el servidor expone equipos y [misiones persistentes](misiones.md): `team_list`, `team_put`, `mission_start`, `mission_list`, `mission_get`, `mission_watch`, `mission_artifact`, `mission_message`, `mission_pause`, `mission_resume`, `mission_cancel` y `mission_retry`. Sus esquemas completos están en `tools/list`.
 
-`mission_start` exige equipo, proveedor/modelo del coordinador, objetivo y un `request_id` único para evitar duplicados. Inicia planificación; **no concede permisos de implementación**. `mission_get` devuelve estados y referencias a artefactos; `mission_artifact` recupera su contenido. `mission_watch` espera cambios hasta 30 segundos desde la revisión indicada.
+`mission_start` exige equipo, proveedor/modelo del coordinador, objetivo y un `request_id` único para evitar duplicados. Inicia planificación; **no concede permisos de implementación**. `mission_get` devuelve estados y referencias a artefactos; `mission_artifact` recupera su contenido. `mission_watch` espera cambios hasta 30 segundos desde la revisión indicada. Por MCP, `mission_get` omite las conversaciones (`messages`), el contenido de los artefactos y el registro de eventos (`events`).
+
+Quedan fuera de MCP, solo para la persona en la TUI o la CLI: `mission_approve`, `mission_answer` (permisos y preguntas, con `reason` opcional al denegar) y `mission_board`, el tablero de la vista de misiones (resumen de todas, una misión completa con sus eventos, permisos pendientes, tareas en marcha y herramientas recientes; espera cambios igual que `mission_watch`, también de actividad en memoria).
 
 No hay herramientas MCP para aprobar planes o responder permisos. Los agentes administrados solo consultan su propia misión: no pueden abrir encargos independientes con `ask_agent` o `send_to_session`. Esta restricción organiza el flujo de clientes cooperativos; no es aislamiento frente a procesos con acceso completo a la cuenta local.
 

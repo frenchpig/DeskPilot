@@ -55,7 +55,7 @@ Ratón: clic en pestañas, botones y filas; rueda sobre el chat o el panel. El p
 
 Estado en `~/.local/state/agent-team-claude/` (`projects.toml`, `sessions.toml`). Configuración en `~/.config/agent-team-claude/config.toml` (ver `config.example.toml`). `NO_COLOR` apaga los colores.
 
-**Misiones multi-proyecto:** `Alt+M` o `/mision` abre equipos editables con Claude, Codex y Cursor. Elige un coordinador separado y su modelo; cada miembro propone su plan, el coordinador los alinea y solicita aprobación antes de ejecutar. El servicio local conserva el trabajo al cerrar la TUI y también se utiliza desde MCP. [Uso, permisos y recuperación](docs/misiones.md).
+**Misiones multi-proyecto:** equipos editables con Claude, Codex y Cursor. Elige un coordinador separado y su modelo; cada miembro propone su plan, el coordinador los alinea y solicita aprobación antes de ejecutar. Las misiones tienen su sección **◆ MISIONES** arriba del árbol de proyectos y una vista propia que no bloquea las pestañas (`Alt+M` o `/mision` la alternan): barra de etapas, un carril por agente con la línea de tiempo de sus tareas, eventos en vivo, detalle de cada tarea, plan y tarjetas de permisos y preguntas. El servicio local conserva el trabajo al cerrar la TUI y también se utiliza desde MCP. [Uso, permisos y recuperación](docs/misiones.md).
 
 **Codex:** el botón **modo: normal/plan** y los comandos `/plan` y `/normal` cambian la colaboración desde el próximo turno. El modo plan investiga y propone; para implementar, vuelve a normal y envía la instrucción. La elección se conserva al reabrir la pestaña. Las preguntas de Codex usan el formulario de opciones y texto libre de la app; Esc las cancela. Los avances de `update_plan` se muestran en las fases del panel.
 

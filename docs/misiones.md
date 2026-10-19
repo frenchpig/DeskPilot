@@ -11,14 +11,27 @@ Una misión reúne proyectos y agentes bajo un objetivo común. Claude, Codex y 
 
 ## Uso en Agent Team
 
-1. Abre **Alt+M** (configurable con `keys.missions`) o `/mision`.
-2. Pulsa **n** para ver equipos; **n** crea uno y **e** edita el seleccionado. **Enter** abre un selector con búsqueda para proyecto, agente y modelo: escribe para filtrar, usa **↑↓** y confirma con **Enter**; **Esc** cancela. Los proyectos salen del registro de la app y deben existir; si falta uno, regístralo desde **F2**. Al elegir proyecto se completa el nombre de un miembro nuevo. Añade miembros con **a**, quita uno con Supr y guarda con **s**.
-3. En la lista de equipos, Enter crea una misión. Selecciona proveedor y modelo del coordinador con los mismos selectores y escribe el objetivo; **s** inicia planificación. Cambiar proveedor limpia el modelo anterior. No se guardan equipos ni se inician misiones con selecciones fuera del catálogo.
-4. Abre la misión y entra en cada tarea para consultar su conversación, dependencias y consumo disponible. **v** muestra el plan y el resultado completos, con ajuste de líneas y desplazamiento.
-5. En etapa `approval`, **a** abre el plan; **y** aprueba exactamente esa versión. Si otro cliente la cambia, la aprobación falla.
-6. **q** abre permisos o preguntas pendientes. Puedes conceder o denegar permisos; en preguntas, edita cada respuesta con Enter y envía con **s**.
+Misiones es una vista propia, no un diálogo: ocupa el área del chat y el panel como una pestaña más y no bloquea nada. **F5/F6**, **Alt+1..9**, el árbol y las pestañas siguen funcionando; **Alt+M** (configurable con `keys.missions`) o `/mision` la abren y la cierran, y **F5/F6** vuelve primero a la pestaña donde estabas.
 
-En una misión: **p** pausa nuevos encargos; **c** continúa; **e** solicita una revisión del objetivo; **x** pide confirmar cancelación. Una revisión exige que terminen los turnos actuales, conserva el historial e invalida la aprobación. En una tarea, **t** permite reintentar tras confirmar que revisaste los efectos del intento anterior.
+**Árbol lateral.** Arriba de los proyectos está la sección **◆ MISIONES · N en marcha ⚠N**, con una fila por misión: símbolo de lo que espera (`⚠` permiso, `?` pregunta, `◇` aprobación, `✖` fallos, `▶` en marcha, `⏸` pausada), objetivo y tareas hechas/totales. Las terminadas y canceladas van plegadas en «▸ N terminadas». Un clic en la cabecera abre el resumen; en una misión, la abre. El árbol aparece aunque no haya sesiones si hay misiones.
+
+**Resumen.** Tabla de todas las misiones con lo que necesita tu atención arriba: estado, equipo, objetivo, etapa, barra de progreso, costo y hace cuánto se movió. **Enter** abre, **n** crea una misión (eliges equipo y luego coordinador, modelo y objetivo; **s** empieza a planificar) y **e** abre los equipos.
+
+**Equipos.** **n** crea uno y **e** edita el elegido. **Enter** en proyecto, agente o modelo abre un selector con búsqueda: escribe para filtrar, **↑↓** y **Enter**; **Esc** cancela. Los proyectos salen del registro de la app y deben existir (regístralos desde **F2**). Al elegir proyecto se completa el nombre de un miembro nuevo. **a** añade miembro, **Supr** lo quita y **s** guarda. Cambiar de agente limpia el modelo; no se guardan equipos ni se inician misiones con selecciones fuera del catálogo.
+
+**Una misión.** Arriba: objetivo, equipo, estado, costo y la barra de etapas (`reparto ✓ ─ planes ✓ ─ … ─ ▶ ejecución 3m ─ ○ revisión ─ ○ lista`). En aprobación aparece una franja con **v** ver plan · **y** aprobar · **c** pedir cambios (también clicables). Debajo:
+
+- **CARRILES**: uno para el coordinador y otro por miembro (proyecto · agente · modelo) con sus cuentas `✔ ▶ ⚠ ○ ✖` y su costo. Cada carril tiene una línea de tiempo con el tramo real de cada tarea coloreado por estado (`▶` marca la que está en marcha) y sus tareas como chips. **↑↓** cambia de carril, **←→** de tarea, **Enter** o un clic abre su detalle. La tarea elegida resalta sus dependencias (`←`) y las que la esperan (`→`).
+- **Panel derecho**: el registro de **EVENTOS** en vivo (etapas, tareas que empiezan o terminan, mensajes de los agentes, permisos, errores; **h** añade cada herramienta que usan), el detalle de una **TAREA** (estado, tiempos, turnos, tokens, costo, dependencias, encargo, últimos mensajes y artefactos) o el **PLAN** (**v**). **Esc** vuelve a los eventos y, desde ahí, al resumen.
+- **PERMISOS Y PREGUNTAS**: tarjetas con el mismo diff y comando completos que el diálogo de las pestañas. **y** permite, **n** deniega, **d** deniega con un motivo que escribes abajo, **Tab** pasa a la siguiente. En preguntas, **Enter** las responde una a una en la entrada.
+
+La entrada de abajo sirve para escribir: **c** (o **i**) empieza un mensaje de cambios para el coordinador, que replanifica la misión al enviarlo con **Enter** (exige que no haya turnos en marcha: pausa con **p** y espera). Mientras escribes, las letras no disparan atajos; **Esc** descarta.
+
+Otras teclas: **p** pausa nuevos encargos, **r** reanuda, **x** dos veces cancela (los cambios hechos se conservan), **t** dos veces reintenta la tarea elegida tras revisar los efectos del intento anterior, **o** abre la sesión del agente de esa tarea en una pestaña normal para seguir a mano (solo con la tarea detenida). Con menos de `teams.narrow_cols` columnas (100), carriles y panel se alternan con **Tab**.
+
+**Avisos.** Si una misión pasa a pedir permiso, una respuesta o tu aprobación, falla o termina mientras miras otra cosa, suena el aviso de `ui.notify` (campana u OSC 9), su fila del árbol se marca con `•` y el contador de la cabecera lo refleja. Abrirla quita la marca.
+
+**En vivo.** La vista espera cambios del servicio (`mission_board`, espera larga) en vez de consultar cada pocos segundos, así nunca bloquea el teclado. Si el servicio está detenido, el árbol se llena leyendo `missions.json` y el servicio arranca al abrir, crear o actuar sobre una misión.
 
 Las sesiones y modelos elegidos quedan fijados en la misión. Editar el equipo guardado afecta a misiones futuras. Varios miembros pueden compartir proyecto; el servicio serializa sus escrituras y el coordinador debe definir su responsable de integración. Los editores y procesos externos no participan en ese bloqueo.
 

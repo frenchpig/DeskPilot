@@ -81,6 +81,11 @@ pub fn create(team: Team, coordinator: Agent, objective: String) -> Result<Missi
         messages: vec![],
         report: None,
         created_at: crate::store::now_secs(),
+        events: vec![],
+        next_seq: 0,
+        stage_log: vec![],
+        revision: 0,
+        updated_at: 0,
     })
 }
 

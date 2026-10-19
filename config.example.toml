@@ -47,6 +47,7 @@ plan_prompt = true           # antepone al prompt un bloque ```plan``` (respaldo
 max_delegate_per_turn = 5   # tope de send_to_session por misión de equipo
 max_concurrent_tasks = 4    # procesos simultáneos del servicio de misiones
 max_plan_rounds = 5         # pausa para revisión si los planes no convergen
+narrow_cols = 100           # bajo este ancho, la vista de misiones apila carriles y panel (Tab alterna)
 
 # El tema cambia toda la app: colores, fondo, marcos, títulos, textos y estilo del chat.
 #   v1.0      neón verde sobre el fondo de tu terminal, marcos dobles, voz de consola (el clásico)
