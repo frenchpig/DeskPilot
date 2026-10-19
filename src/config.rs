@@ -176,6 +176,7 @@ pub struct KeysCfg {
     pub settings: String,
     /// Lista de equipos multi-proyecto.
     pub team_menu: String,
+    pub missions: String,
     /// Envía el mensaje a todas las pestañas del equipo activo.
     pub team_send: String,
     /// Modificador que, junto a un dígito 1-9, salta a esa pestaña.
@@ -217,6 +218,7 @@ impl Default for KeysCfg {
             panel_down: s("alt+pagedown"),
             settings: s("alt+s"),
             team_menu: s("shift+f2"),
+            missions: s("alt+m"),
             team_send: s("ctrl+shift+enter"),
             goto_tab_modifier: s("alt"),
             rename_session: s("ctrl+r"),
@@ -235,11 +237,13 @@ pub struct TeamsCfg {
     /// Máximo de `send_to_session` por `mission_id` en una misión de equipo.
     #[serde(default = "default_max_delegate")]
     pub max_delegate_per_turn: u32,
+    pub max_concurrent_tasks: usize,
+    pub max_plan_rounds: usize,
 }
 
 impl Default for TeamsCfg {
     fn default() -> Self {
-        TeamsCfg { max_delegate_per_turn: default_max_delegate() }
+        TeamsCfg { max_delegate_per_turn: default_max_delegate(), max_concurrent_tasks: 4, max_plan_rounds: 5 }
     }
 }
 

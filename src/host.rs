@@ -31,6 +31,7 @@ pub enum HostMsg {
 /// Cómo se lanza `claude`.
 #[derive(Debug, Clone)]
 pub struct HostConfig {
+    pub managed_mission: Option<String>,
     pub bin: String,
     pub model: String,
     pub permission_mode: String,
@@ -55,6 +56,7 @@ impl HostConfig {
     /// @param resume sesión a retomar.
     pub fn from_agent(agent: crate::config::AgentCfg, cwd: Option<String>, resume: Option<String>) -> HostConfig {
         HostConfig {
+            managed_mission: None,
             bin: agent.bin,
             model: agent.model,
             permission_mode: agent.permission_mode,
@@ -76,6 +78,27 @@ pub struct Host {
     stdin: ChildStdin,
     /// Contador para los ids de nuestras `control_request`.
     next_id: u64,
+}
+
+/// Identifica hijos administrados para que MCP les ofrezca solo lectura de su misión.
+pub fn configure_mission_env(command: &mut Command, cfg: &HostConfig) {
+    if let Some(id) = &cfg.managed_mission {
+        command.env("AGENT_TEAM_MANAGED_MISSION", id);
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        #[cfg(target_os = "linux")]
+        {
+            let parent = std::process::id();
+            // SAFETY: el hook solo usa syscalls async-signal-safe antes de exec.
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 { return Err(std::io::Error::last_os_error()); }
+                    if libc::getppid() as u32 != parent { return Err(std::io::Error::from_raw_os_error(libc::ECHILD)); }
+                    Ok(())
+                });
+            }
+        }
+    }
 }
 
 /// Argumentos fijos del modo bidireccional más los configurables.
@@ -111,6 +134,7 @@ impl Host {
     /// @throws `io::Error` si el ejecutable no existe o no arranca.
     pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
         let mut command = Command::new(&cfg.bin);
+        configure_mission_env(&mut command, cfg);
         command.args(build_args(cfg));
         if cfg.plugin_dirs.is_empty() {
             command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
@@ -237,7 +261,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> HostConfig {
-        HostConfig { bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
+        HostConfig { managed_mission: None, bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
     }
 
     #[test]

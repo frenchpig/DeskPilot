@@ -191,7 +191,7 @@ pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMs
 }
 
 /// Proceso hijo de una sesión; al soltarlo se mata y se recoge para no dejar huérfanos.
-pub struct ChildProc(Child);
+pub struct ChildProc(Child, bool);
 
 impl ChildProc {
     /// Da al proceso tiempo para cerrar y liberar su sesión después de recibir EOF.
@@ -209,6 +209,7 @@ impl ChildProc {
 
 impl Drop for ChildProc {
     fn drop(&mut self) {
+        if self.1 { kill_mission_group(self.0.id()); }
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
@@ -228,8 +229,17 @@ pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildStdin, Chil
 
 /// `spawn_piped` envuelto en `ChildProc` (para hijos que viven lo que la sesión).
 pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, ChildStdout, ChildStderr)> {
+    let managed = command.get_envs().any(|(k, v)| k == "AGENT_TEAM_MANAGED_MISSION" && v.is_some());
     let (child, stdin, stdout, stderr) = spawn_piped(command)?;
-    Ok((ChildProc(child), stdin, stdout, stderr))
+    Ok((ChildProc(child, managed), stdin, stdout, stderr))
+}
+
+/// Interrumpe el grupo privado creado para una sesión administrada, incluidos sus comandos hijos.
+pub fn kill_mission_group(pid: u32) {
+    if let Ok(pid) = i32::try_from(pid) {
+        // SAFETY: solo se invoca con el pid del hijo que creó su propio grupo.
+        unsafe { libc::kill(-pid, libc::SIGKILL); }
+    }
 }
 
 /// Manda eventos generados por la app (no por el CLI) al canal de la sesión.
@@ -404,7 +414,7 @@ mod tests {
     fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> TurnOutcome {
         let dir = std::env::temp_dir().join(format!("atc-live-{}-{}", kind.as_str(), std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { managed_mission: None, bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         run_turn(kind, &cfg, "Responde solo con la palabra: hola", Duration::from_secs(180)).expect("turno")
     }
 
@@ -427,7 +437,7 @@ mod tests {
     fn codex_aprobacion_de_verdad() {
         let dir = std::env::temp_dir().join(format!("atc-live-aprobacion-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { managed_mission: None, bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         let (mut backend, rx) = spawn(BackendKind::Codex, &cfg).expect("arranca");
         backend.send_user("Ejecuta `ls -la` con tu herramienta de shell y dime cuántas entradas hay. Sé breve.", &[]).expect("envía");
         let (mut asked, mut done) = (false, None);

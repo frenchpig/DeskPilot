@@ -1,0 +1,930 @@
+//! Servicio local privado: un escritor, IPC versionado y clientes CLI/MCP/TUI.
+use crate::mission_runtime::Runtime;
+use crate::missions::*;
+use serde_json::{Value, json};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
+
+const PROTOCOL: u64 = 1;
+const MAX_REQUEST: u64 = 2 * 1024 * 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(45);
+const TICK: Duration = Duration::from_millis(50);
+pub const MCP_OPERATIONS: &[&str] = &[
+    "team_list",
+    "team_put",
+    "mission_start",
+    "mission_list",
+    "mission_get",
+    "mission_watch",
+    "mission_artifact",
+    "mission_message",
+    "mission_pause",
+    "mission_resume",
+    "mission_cancel",
+    "mission_retry",
+];
+
+pub fn operation_description(name: &str) -> &'static str {
+    match name {
+        "team_list" => "Lista equipos persistentes y sus miembros, proyectos y modelos.",
+        "team_put" => {
+            "Crea o actualiza un equipo. Cada miembro necesita id estable, label, path y agent {backend, model}."
+        }
+        "mission_start" => {
+            "Inicia PLANIFICACIÓN en sesiones propias. Elige coordinador separado y modelo. request_id único hace idempotente el inicio. La ejecución requiere aprobación humana en TUI o CLI."
+        }
+        "mission_list" => "Lista misiones y su etapa sin cargar conversaciones.",
+        "mission_get" => {
+            "Consulta misión, plan versionado, tareas, resultados y permisos pendientes. No aprueba ni ejecuta."
+        }
+        "mission_watch" => {
+            "Espera hasta 30 segundos por cambios desde revision. Devuelve estados y referencias; evita consultar repetidamente agentes ocupados."
+        }
+        "mission_artifact" => "Lee un Artifact A2A por identificador dentro de la misión.",
+        "mission_message" => {
+            "Revisa el objetivo y replantea el trabajo; invalida aprobación. Requiere turnos detenidos."
+        }
+        "mission_pause" => "Pausa nuevos encargos; los turnos actuales terminan.",
+        "mission_resume" => {
+            "Reanuda el despacho; las tareas inciertas siguen pendientes de conciliación."
+        }
+        "mission_cancel" => {
+            "Cancela encargos e interrumpe agentes; conserva los cambios ya hechos."
+        }
+        "mission_retry" => {
+            "Reintenta una tarea fallida solo tras conciliar sus efectos (reconciled=true); permite agent explícito para sustituir proveedor/modelo."
+        }
+        _ => "Operación de misión",
+    }
+}
+
+pub fn operation_schema(name: &str) -> Value {
+    let agent = json!({"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","cursor"]},"model":{"type":"string","minLength":1}},"required":["backend","model"],"additionalProperties":false});
+    let mut properties = json!({});
+    let required: Vec<&str> = match name {
+        "team_list" | "mission_list" => vec![],
+        "team_put" => {
+            properties["team"] = json!({"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"members":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"path":{"type":"string"},"agent":agent},"required":["id","label","path","agent"]}}},"required":["id","name","members"]});
+            vec!["team"]
+        }
+        "mission_start" => {
+            properties = json!({"request_id":{"type":"string"},"team_id":{"type":"string"},"coordinator":agent,"objective":{"type":"string"}});
+            vec!["request_id", "team_id", "coordinator", "objective"]
+        }
+        _ => {
+            properties["mission_id"] = json!({"type":"string"});
+            match name {
+                "mission_watch" => {
+                    properties["revision"] = json!({"type":"integer","minimum":0});
+                    vec!["mission_id", "revision"]
+                }
+                "mission_artifact" => {
+                    properties["artifact_id"] = json!({"type":"string"});
+                    vec!["mission_id", "artifact_id"]
+                }
+                "mission_message" => {
+                    properties["text"] = json!({"type":"string"});
+                    vec!["mission_id", "text"]
+                }
+                "mission_retry" => {
+                    properties["task_id"] = json!({"type":"string"});
+                    properties["reconciled"] = json!({"type":"boolean"});
+                    properties["agent"] = agent;
+                    vec!["mission_id", "task_id", "reconciled"]
+                }
+                _ => vec!["mission_id"],
+            }
+        }
+    };
+    json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
+}
+
+pub fn directory() -> Result<PathBuf> {
+    std::env::var_os("AGENT_TEAM_SERVICE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| crate::store::state_dir().map(|p| p.join("service")))
+        .ok_or("falta directorio de estado".into())
+}
+
+/// RPC local acotado; propaga errores de protocolo y del servicio sin aparentar éxito.
+pub fn call(method: &str, params: Value) -> Result<Value> {
+    let mut stream = UnixStream::connect(directory()?.join("service.sock"))
+        .map_err(|e| format!("servicio no disponible: {e}"))?;
+    stream
+        .set_read_timeout(Some(IO_TIMEOUT))
+        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+        .map_err(|e| e.to_string())?;
+    writeln!(
+        stream,
+        "{}",
+        json!({"version":PROTOCOL,"method":method,"params":params})
+    )
+    .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(stream.take(32 * MAX_REQUEST))
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    let response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+    if let Some(error) = response["error"].as_str() {
+        return Err(error.into());
+    }
+    if response["version"] != PROTOCOL {
+        return Err("protocolo de servicio incompatible".into());
+    }
+    Ok(response["result"].clone())
+}
+
+/// Arranca una instancia desacoplada. El lock del servidor resuelve arranques simultáneos.
+pub fn ensure() -> Result<()> {
+    if call("status", json!({})).is_ok() {
+        return Ok(());
+    }
+    let dir = directory()?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(dir.join("service.log"))
+        .map_err(|e| e.to_string())?;
+    let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    command
+        .args(["service", "run"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log);
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid es una syscall; el hijo no conserva el terminal del cliente.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    for _ in 0..60 {
+        if call("status", json!({})).is_ok() {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
+        }
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            // Otro cliente pudo ganar el lock.
+            if call("status", json!({})).is_ok() {
+                return Ok(());
+            }
+            return Err(format!(
+                "el servicio no arrancó; consulta {}",
+                dir.join("service.log").display()
+            ));
+        }
+        std::thread::sleep(TICK);
+    }
+    Err("el servicio no respondió al arranque".into())
+}
+
+struct Request {
+    method: String,
+    params: Value,
+    reply: Sender<Value>,
+}
+
+/// Sirve una petición por conexión, con límites de tamaño y tiempo.
+fn receive(mut stream: UnixStream, tx: Sender<Request>) {
+    let result = (|| -> Result<Value> {
+        stream
+            .set_read_timeout(Some(IO_TIMEOUT))
+            .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+            .map_err(|e| e.to_string())?;
+        let mut line = String::new();
+        BufReader::new((&stream).take(MAX_REQUEST + 1))
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
+        let (method, params) = decode_request(&line)?;
+        let (reply, rx) = mpsc::channel();
+        tx.send(Request {
+            method,
+            params,
+            reply,
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv_timeout(IO_TIMEOUT).map_err(|e| e.to_string())
+    })();
+    let response = match result {
+        Ok(value) => value,
+        Err(error) => json!({"version":PROTOCOL,"error":error}),
+    };
+    let _ = writeln!(stream, "{response}");
+}
+
+/// Valida tamaño, JSON y versión antes de que una petición alcance el estado o los procesos.
+fn decode_request(line: &str) -> Result<(String, Value)> {
+    if line.len() as u64 > MAX_REQUEST {
+        return Err("petición demasiado grande".into());
+    }
+    let value: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+    if value["version"] != PROTOCOL {
+        return Err("versión de protocolo incompatible".into());
+    }
+    let method = value["method"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("falta método")?
+        .to_string();
+    Ok((method, value["params"].clone()))
+}
+
+/// Bucle del único propietario de procesos y estado. El lock vive hasta después de cerrar procesos.
+fn serve() -> Result<()> {
+    let dir = directory()?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(dir.join("service.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock()
+        .map_err(|_| "ya existe un servicio activo")?;
+    let socket = dir.join("service.sock");
+    if socket.exists() {
+        fs::remove_file(&socket).map_err(|e| e.to_string())?;
+    }
+    let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let mut store = Store::open(&dir)?;
+    import_teams(&mut store)?;
+    store.recover()?;
+    let cfg = crate::config::Config::load(None)?;
+    let mut runtime = Runtime::new(cfg);
+    let instance = id()?;
+    let (tx, rx) = mpsc::channel();
+    let mut workers = Vec::new();
+    let mut stop = false;
+    let mut watchers: Vec<(Request, Instant)> = Vec::new();
+    while !stop {
+        workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
+        if workers.len() < 64 {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let tx = tx.clone();
+                    workers.push(std::thread::spawn(move || receive(stream, tx)));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        for req in rx.try_iter().take(64) {
+            if req.method == "mission_watch"
+                && req.params["revision"]
+                    .as_u64()
+                    .is_some_and(|r| r >= store.data.revision)
+                && watchers.len() < 32
+            {
+                watchers.push((req, Instant::now()));
+                continue;
+            }
+            let result = if req.method == "status" {
+                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id()}))
+            } else if req.method == "stop" {
+                stop = true;
+                Ok(json!({"stopping":true}))
+            } else {
+                dispatch(&mut store, &mut runtime, &req.method, &req.params)
+            };
+            let response = match result {
+                Ok(result) => json!({"version":PROTOCOL,"result":result}),
+                Err(error) => json!({"version":PROTOCOL,"error":error}),
+            };
+            let _ = req.reply.send(response);
+        }
+        if !stop {
+            runtime.tick(&mut store)?;
+        }
+        let mut remaining = Vec::new();
+        for (req, since) in watchers.drain(..) {
+            if stop
+                || since.elapsed() >= Duration::from_secs(30)
+                || req.params["revision"].as_u64().unwrap_or(0) < store.data.revision
+            {
+                let response =
+                    match dispatch(&mut store, &mut runtime, "mission_watch", &req.params) {
+                        Ok(result) => json!({"version":PROTOCOL,"result":result}),
+                        Err(error) => json!({"version":PROTOCOL,"error":error}),
+                    };
+                let _ = req.reply.send(response);
+            } else {
+                remaining.push((req, since));
+            }
+        }
+        watchers = remaining;
+        std::thread::sleep(TICK);
+    }
+    store.recover()?;
+    drop(runtime);
+    drop(listener);
+    fs::remove_file(socket).map_err(|e| e.to_string())?;
+    drop(lock);
+    Ok(())
+}
+
+fn import_teams(store: &mut Store) -> Result<()> {
+    if !store.data.teams.is_empty() {
+        return Ok(());
+    }
+    let Some(dir) = crate::store::state_dir() else {
+        return Ok(());
+    };
+    let old = crate::team::Teams::load(&dir).map_err(|e| e.to_string())?;
+    let cfg = crate::config::Config::load(None)?;
+    store.transaction(|db| {
+        for team in old.teams {
+            let mut members = Vec::new();
+            for m in team.members {
+                let kind = m.kind();
+                let model = cfg.agent(kind).model;
+                members.push(Member {
+                    id: id()?,
+                    label: m.label,
+                    path: m.path,
+                    agent: Agent {
+                        backend: kind.as_str().into(),
+                        model,
+                    },
+                });
+            }
+            db.teams.insert(
+                team.id.clone(),
+                Team {
+                    id: team.id,
+                    name: team.name,
+                    members,
+                },
+            );
+        }
+        Ok(())
+    })
+}
+
+fn string<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
+    p[key]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("falta {key}"))
+}
+
+/// API de dominio común a CLI, TUI y MCP; las aprobaciones se reservan al cliente humano.
+fn dispatch(store: &mut Store, runtime: &mut Runtime, method: &str, p: &Value) -> Result<Value> {
+    match method {
+        "team_list" => Ok(json!(store.data.teams.values().collect::<Vec<_>>())),
+        "team_put" => {
+            let mut team: Team = serde_json::from_value(p["team"].clone()).map_err(|e| e.to_string())?;
+            team.validate()?;
+            store.transaction(|db| { db.teams.insert(team.id.clone(), team.clone()); Ok(json!(team)) })
+        }
+        "mission_start" => {
+            let request_id = string(p, "request_id")?;
+            if let Some(mid) = store.data.requests.get(request_id) {
+                let prior = &store.data.missions[mid];
+                if p["team_id"] != prior.team.id || p["objective"] != prior.objective || p["coordinator"] != json!(prior.coordinator) { return Err("request_id ya utilizado para otra petición".into()); }
+                return Ok(json!({"mission_id":mid}));
+            }
+            let mut team = store.data.teams.get(string(p, "team_id")?).ok_or("equipo desconocido")?.clone();
+            team.validate()?;
+            let coordinator = serde_json::from_value(p["coordinator"].clone()).map_err(|e| e.to_string())?;
+            let mission = crate::mission_flow::create(team, coordinator, string(p, "objective")?.into())?;
+            let mid = mission.id.clone();
+            store.transaction(|db| { db.requests.insert(request_id.into(), mid.clone()); db.missions.insert(mid.clone(), mission); Ok(json!({"mission_id":mid})) })
+        }
+        "mission_list" => Ok(json!(store.data.missions.values().map(|m| json!({"id":m.id,"team":m.team.name,"objective":m.objective,"stage":m.stage,"paused":m.paused,"canceled":m.canceled,"version":m.version})).collect::<Vec<_>>())),
+        "mission_get" => {
+            let mid = string(p, "mission_id")?;
+            let mission = store.data.missions.get(mid).ok_or("misión desconocida")?;
+            Ok(json!({"mission":mission,"pending":runtime.pending(mid),"revision":store.data.revision}))
+        }
+        "mission_watch" => {
+            let m = store.data.missions.get(string(p, "mission_id")?).ok_or("misión desconocida")?;
+            Ok(json!({"revision":store.data.revision,"mission_id":m.id,"stage":m.stage,"paused":m.paused,"tasks":m.tasks.iter().map(|t|json!({"id":t.id,"status":t.status,"artifacts":t.artifacts.iter().map(|a|&a.id).collect::<Vec<_>>()})).collect::<Vec<_>>()}))
+        }
+        "mission_artifact" => {
+            let mission = store.data.missions.get(string(p, "mission_id")?).ok_or("misión desconocida")?;
+            let artifact = mission.tasks.iter().flat_map(|t| &t.artifacts).find(|a| Some(a.id.as_str()) == p["artifact_id"].as_str()).ok_or("artefacto desconocido")?;
+            Ok(json!(artifact))
+        }
+        "mission_answer" => {
+            runtime.answer(store, string(p, "mission_id")?, string(p, "task_id")?, string(p, "request_id")?, p["allow"] == true, p["answer"].clone())?;
+            Ok(json!({"answered":true}))
+        }
+        _ => mutate_mission(store, runtime, method, p),
+    }
+}
+
+fn mutate_mission(
+    store: &mut Store,
+    runtime: &mut Runtime,
+    method: &str,
+    p: &Value,
+) -> Result<Value> {
+    let mid = string(p, "mission_id")?;
+    if !store.data.missions.contains_key(mid) {
+        return Err("misión desconocida".into());
+    }
+    if method == "mission_message" && runtime.active(mid) {
+        return Err(
+            "pausa la misión y espera que terminen sus turnos antes de revisar el plan".into(),
+        );
+    }
+    let result = store.transaction(|db| {
+        let mission = db.missions.get_mut(mid).ok_or("misión desconocida")?;
+        match method {
+            "mission_approve" => mission.approve(
+                p["version"].as_u64().ok_or("falta versión")?,
+                string(p, "fingerprint")?,
+            )?,
+            "mission_pause" => mission.paused = true,
+            "mission_resume" => {
+                if mission.canceled {
+                    return Err("misión cancelada".into());
+                }
+                mission.paused = false;
+            }
+            "mission_cancel" => {
+                mission.canceled = true;
+                mission.approval = None;
+                for t in &mut mission.tasks {
+                    if t.status.state != State::Completed {
+                        t.status.state = State::Canceled;
+                    }
+                }
+            }
+            "mission_message" => crate::mission_flow::revise(mission, string(p, "text")?)?,
+            "mission_retry" => {
+                if mission.canceled {
+                    return Err("misión cancelada".into());
+                }
+                let task = mission
+                    .tasks
+                    .iter_mut()
+                    .find(|t| Some(t.id.as_str()) == p["task_id"].as_str())
+                    .ok_or("tarea desconocida")?;
+                if !matches!(task.status.state, State::Failed | State::InputRequired)
+                    || runtime.task_active(&task.id)
+                {
+                    return Err(
+                        "reintento requiere tarea detenida y conciliación de sus efectos".into(),
+                    );
+                }
+                if p["reconciled"] != true {
+                    return Err("confirma reconciled=true tras revisar efectos y artefactos".into());
+                }
+                if let Some(value) = p.get("agent") {
+                    let agent: Agent =
+                        serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                    agent.validate()?;
+                    if task.member_id == "coordinator" {
+                        mission.coordinator = agent;
+                    } else {
+                        mission
+                            .team
+                            .members
+                            .iter_mut()
+                            .find(|m| m.id == task.member_id)
+                            .ok_or("miembro desconocido")?
+                            .agent = agent;
+                    }
+                    task.provider_session = None;
+                }
+                task.status.state = State::Submitted;
+                task.error = None;
+                let member = task.member_id.clone();
+                task.messages.push(Message {
+                    role: "user".into(),
+                    parts: vec![Part::Text {
+                        text: "Reintento explícito tras conciliar efectos del intento anterior"
+                            .into(),
+                    }],
+                });
+                if p.get("agent").is_some() {
+                    for prior in mission.tasks.iter_mut().filter(|t| t.member_id == member) {
+                        prior.provider_session = None;
+                    }
+                }
+                mission.paused = false;
+            }
+            _ => return Err(format!("operación desconocida: {method}")),
+        }
+        Ok(json!({"mission_id":mid,"stage":mission.stage,"paused":mission.paused}))
+    })?;
+    if method == "mission_cancel" {
+        runtime.interrupt(mid);
+    }
+    Ok(result)
+}
+
+/// Puerta MCP: ningún agente administrado puede iniciar misiones, aprobar ni modificar el trabajo.
+pub fn mcp_call(method: &str, params: Value) -> Result<Value> {
+    if !MCP_OPERATIONS.contains(&method) {
+        return Err("operación no disponible para agentes".into());
+    }
+    if let Ok(mid) = std::env::var("AGENT_TEAM_MANAGED_MISSION") {
+        if !["mission_get", "mission_watch", "mission_artifact"].contains(&method)
+            || params["mission_id"] != mid
+        {
+            return Err("sesión administrada: solo lectura de su misión".into());
+        }
+    }
+    ensure()?;
+    let mut value = call(method, params)?;
+    if method == "mission_get" {
+        if let Some(mission) = value["mission"].as_object_mut() {
+            mission.remove("messages");
+        }
+        if let Some(tasks) = value["mission"]["tasks"].as_array_mut() {
+            for task in tasks {
+                if let Some(obj) = task.as_object_mut() {
+                    obj.remove("messages");
+                }
+                for artifact in task["artifacts"].as_array_mut().into_iter().flatten() {
+                    if let Some(obj) = artifact.as_object_mut() {
+                        obj.remove("parts");
+                    }
+                }
+            }
+        }
+    }
+    Ok(value)
+}
+
+/// Interacción humana local: no lee confirmaciones de stdin redirigido ni de sesiones administradas.
+pub fn confirm(prompt: &str, expected: &str) -> Result<()> {
+    if std::env::var_os("AGENT_TEAM_MANAGED_MISSION").is_some() {
+        return Err("un agente de misión no puede aprobar".into());
+    }
+    let mut tty = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|_| "se necesita un terminal interactivo")?;
+    if !tty.is_terminal() {
+        return Err("se necesita un terminal interactivo".into());
+    }
+    writeln!(tty, "{prompt}\nEscribe {expected} para confirmar:").map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(&tty)
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    if line.trim() != expected {
+        return Err("confirmación cancelada".into());
+    }
+    Ok(())
+}
+
+pub fn run_cli(args: &[String]) -> ExitCode {
+    let result = cli(args);
+    match result {
+        Ok(value) => {
+            println!("{value}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cli(args: &[String]) -> Result<Value> {
+    let verb = args.get(1).map(String::as_str).unwrap_or("status");
+    if args.first().is_some_and(|s| s == "service") {
+        return match verb {
+            "run" => serve().map(|()| json!({"stopped":true})),
+            "start" => {
+                ensure()?;
+                call("status", json!({}))
+            }
+            "status" | "stop" => call(verb, json!({})),
+            _ => Err("uso: service start|status|stop|run".into()),
+        };
+    }
+    ensure()?;
+    let arg = |i: usize| {
+        args.get(i)
+            .map(String::as_str)
+            .ok_or_else(|| format!("falta argumento {i}"))
+    };
+    match verb {
+        "list" => call("mission_list", json!({})),
+        "teams" => call("team_list", json!({})),
+        "team-put" => {
+            let bytes = fs::read(arg(2)?).map_err(|e| e.to_string())?;
+            let team: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            call("team_put", json!({"team":team}))
+        }
+        "start" => call("mission_start", json!({"request_id":id()?,"team_id":arg(2)?,"coordinator":{"backend":arg(3)?,"model":arg(4)?},"objective":args.get(5..).ok_or("falta objetivo")?.join(" ")})),
+        "get" => call("mission_get", json!({"mission_id":arg(2)?})),
+        "approve" => {
+            let value = call("mission_get", json!({"mission_id":arg(2)?}))?;
+            let m = &value["mission"];
+            let code = m["fingerprint"].as_str().ok_or("no hay plan")?;
+            confirm(&format!("Plan v{}:\n{}\nTareas:\n{}",m["version"],m["plan"].as_str().unwrap_or(""),m["tasks"]), code)?;
+            call("mission_approve", json!({"mission_id":arg(2)?,"version":m["version"],"fingerprint":code}))
+        }
+        "pause" | "resume" | "cancel" => call(&format!("mission_{verb}"), json!({"mission_id":arg(2)?})),
+        "revise" => call("mission_message", json!({"mission_id":arg(2)?,"text":args.get(3..).ok_or("falta revisión")?.join(" ")})),
+        "retry" => {
+            confirm("¿Revisaste los efectos del intento anterior y es seguro reintentar?", "reintentar")?;
+            call("mission_retry", json!({"mission_id":arg(2)?,"task_id":arg(3)?,"reconciled":true}))
+        }
+        "answer" => {
+            let value = call("mission_get", json!({"mission_id":arg(2)?}))?;
+            let pending = value["pending"].as_array().and_then(|a| a.iter().find(|p| p["task_id"] == arg(3).unwrap_or(""))).ok_or("no hay solicitud vigente")?;
+            let answer: Value = serde_json::from_str(arg(4)?).map_err(|e| e.to_string())?;
+            confirm(&format!("Solicitud: {pending}\nRespuesta: {answer}"), "responder")?;
+            call("mission_answer", json!({"mission_id":arg(2)?,"task_id":arg(3)?,"request_id":pending["request_id"],"allow":answer["allow"],"answer":answer}))
+        }
+        _ => Err("uso: mission teams|team-put ARCHIVO|start EQUIPO PROVEEDOR MODELO OBJETIVO|list|get ID|approve ID|pause ID|resume ID|cancel ID|revise ID TEXTO|retry ID TAREA|answer ID TAREA JSON".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    struct Fixture {
+        dir: PathBuf,
+        store: Store,
+        runtime: Runtime,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("mission-core-{}", id().unwrap()));
+            fs::create_dir_all(&dir).unwrap();
+            let fake = dir.join("agent");
+            fs::write(&fake, include_str!("../tests/fixtures/mission-agent.py")).unwrap();
+            fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+            let cfg = Config::parse(&format!(
+                "[claude]\nbin={fake:?}\n[codex]\nbin={fake:?}\n[cursor]\nbin={fake:?}\n"
+            ))
+            .unwrap();
+            let mut fixture = Self {
+                store: Store::open(&dir.join("state")).unwrap(),
+                runtime: Runtime::new(cfg),
+                dir,
+            };
+            let mut members = vec![];
+            for (id, backend) in [("a", "claude"), ("b", "codex"), ("c", "cursor")] {
+                let path = fixture.dir.join(id);
+                fs::create_dir(&path).unwrap();
+                members.push(json!({"id":id,"label":id,"path":path,"agent":{"backend":backend,"model":"test"}}));
+            }
+            fixture
+                .call(
+                    "team_put",
+                    json!({"team":{"id":"test","name":"Test","members":members}}),
+                )
+                .unwrap();
+            fixture
+        }
+        fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+            dispatch(&mut self.store, &mut self.runtime, method, &params)
+        }
+        fn wait(&mut self, mid: &str, stage: Stage) {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < deadline {
+                self.runtime.tick(&mut self.store).unwrap();
+                let mission = &self.store.data.missions[mid];
+                if mission.stage == stage {
+                    return;
+                }
+                assert!(!mission.paused, "{:?}", mission.report);
+                assert!(
+                    !mission
+                        .tasks
+                        .iter()
+                        .any(|t| t.status.state == State::Failed),
+                    "{:?}",
+                    mission.tasks
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timeout {stage:?}: {:?}", self.store.data.missions[mid]);
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for mid in self.store.data.missions.keys() {
+                self.runtime.interrupt(mid);
+            }
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn three_coordinators_drive_mixed_providers_with_human_gate() {
+        let mut f = Fixture::new();
+        for backend in ["claude", "codex", "cursor"] {
+            for member in ["a", "b", "c"] {
+                let _ = fs::remove_file(f.dir.join(member).join("result.txt"));
+            }
+            let params = json!({"request_id":backend,"team_id":"test","coordinator":{"backend":backend,"model":"test"},"objective":"integrar"});
+            let started = f.call("mission_start", params.clone()).unwrap();
+            assert_eq!(f.call("mission_start", params.clone()).unwrap(), started);
+            let mut different = params.clone();
+            different["objective"] = json!("otra petición");
+            assert!(f.call("mission_start", different).is_err());
+            let mid = started["mission_id"].as_str().unwrap();
+            f.wait(mid, Stage::Approval);
+            for member in ["a", "b", "c"] {
+                assert!(!f.dir.join(member).join("result.txt").exists());
+            }
+            let m = &f.store.data.missions[mid];
+            let approval =
+                json!({"mission_id":mid,"version":m.version,"fingerprint":m.fingerprint});
+            let mut stale = approval.clone();
+            stale["version"] = json!(999);
+            assert!(f.call("mission_approve", stale).is_err());
+            f.call("mission_approve", approval).unwrap();
+            f.wait(mid, Stage::Done);
+            for member in ["a", "b", "c"] {
+                assert_eq!(
+                    fs::read_to_string(f.dir.join(member).join("result.txt")).unwrap(),
+                    "implementado y probado\n"
+                );
+            }
+            let m = &f.store.data.missions[mid];
+            assert!(m.report.as_ref().is_some_and(|r| r.contains("comprobados")));
+            for member in ["a", "b", "c"] {
+                let sessions: std::collections::BTreeSet<_> = m
+                    .tasks
+                    .iter()
+                    .filter(|t| t.member_id == member)
+                    .map(|t| &t.session_id)
+                    .collect();
+                assert_eq!(
+                    sessions.len(),
+                    1,
+                    "identidad de sesión estable para {member}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn canceled_mission_cannot_resume_and_bad_team_preserves_state() {
+        let mut f = Fixture::new();
+        let before = f.store.data.teams["test"].clone();
+        let mut bad = json!(before);
+        bad["members"][0]["agent"]["backend"] = json!("inventado");
+        assert!(f.call("team_put", json!({"team":bad})).is_err());
+        assert_eq!(
+            f.store.data.teams["test"].members[0].agent.backend,
+            "claude"
+        );
+        let value = f.call("mission_start", json!({"request_id":"cancel","team_id":"test","coordinator":{"backend":"codex","model":"test"},"objective":"x"})).unwrap();
+        let mid = &value["mission_id"];
+        f.call("mission_cancel", json!({"mission_id":mid})).unwrap();
+        assert!(f.call("mission_resume", json!({"mission_id":mid})).is_err());
+    }
+
+    #[test]
+    fn schemas_never_expose_human_approval_or_permission_answers() {
+        assert!(!MCP_OPERATIONS.contains(&"mission_approve"));
+        assert!(!MCP_OPERATIONS.contains(&"mission_answer"));
+        for name in MCP_OPERATIONS {
+            assert_eq!(operation_schema(name)["type"], "object");
+        }
+    }
+
+    #[test]
+    fn failed_work_blocks_dependents_but_not_independent_projects_and_can_retry() {
+        let mut f = Fixture::new();
+        fs::write(f.dir.join("a/fail"), "fallar").unwrap();
+        let started = f.call("mission_start", json!({"request_id":"fail","team_id":"test","coordinator":{"backend":"codex","model":"test"},"objective":"integrar"})).unwrap();
+        let mid = started["mission_id"].as_str().unwrap();
+        f.wait(mid, Stage::Approval);
+        let m = &f.store.data.missions[mid];
+        let approval = json!({"mission_id":mid,"version":m.version,"fingerprint":m.fingerprint});
+        f.call("mission_approve", approval).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline
+            && (!f.dir.join("c/result.txt").exists() || f.runtime.active(mid))
+        {
+            f.runtime.tick(&mut f.store).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            f.dir.join("c/result.txt").exists(),
+            "el proyecto independiente debe terminar"
+        );
+        assert!(
+            !f.dir.join("b/result.txt").exists(),
+            "el dependiente no debe empezar"
+        );
+        let task = f.store.data.missions[mid]
+            .tasks
+            .iter()
+            .find(|t| t.stage == Stage::Executing && t.member_id == "a")
+            .unwrap();
+        assert_eq!(task.status.state, State::InputRequired);
+        let retry = json!({"mission_id":mid,"task_id":task.id,"reconciled":true});
+        fs::remove_file(f.dir.join("a/fail")).unwrap();
+        f.call("mission_retry", retry).unwrap();
+        f.wait(mid, Stage::Done);
+        assert!(f.dir.join("b/result.txt").exists());
+    }
+
+    #[test]
+    fn provider_permission_waits_for_human_and_rejects_expired_answer() {
+        let mut f = Fixture::new();
+        fs::write(f.dir.join("a/require-permission"), "pedir").unwrap();
+        let started = f.call("mission_start", json!({"request_id":"permission","team_id":"test","coordinator":{"backend":"codex","model":"test"},"objective":"integrar"})).unwrap();
+        let mid = started["mission_id"].as_str().unwrap();
+        f.wait(mid, Stage::Approval);
+        let m = &f.store.data.missions[mid];
+        let approval = json!({"mission_id":mid,"version":m.version,"fingerprint":m.fingerprint});
+        f.call("mission_approve", approval).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && f.runtime.pending(mid).is_empty() {
+            f.runtime.tick(&mut f.store).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pending = f.runtime.pending(mid);
+        assert_eq!(pending.len(), 1);
+        assert!(!f.dir.join("a/result.txt").exists());
+        let answer = json!({"mission_id":mid,"task_id":pending[0]["task_id"],"request_id":pending[0]["request_id"],"allow":true});
+        let mut expired = answer.clone();
+        expired["request_id"] = json!("antigua");
+        assert!(f.call("mission_answer", expired).is_err());
+        f.call("mission_answer", answer).unwrap();
+        f.wait(mid, Stage::Done);
+    }
+
+    #[test]
+    fn protocol_rejects_incompatible_version_and_oversized_frames() {
+        assert!(
+            decode_request(&json!({"version":999,"method":"mission_approve"}).to_string())
+                .unwrap_err()
+                .contains("incompatible")
+        );
+        assert!(
+            decode_request(&"x".repeat(MAX_REQUEST as usize + 1))
+                .unwrap_err()
+                .contains("grande")
+        );
+        assert!(decode_request("{").is_err());
+        let (method, params) = decode_request(
+            &json!({"version":1,"method":"mission_get","params":{"mission_id":"m"}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(method, "mission_get");
+        assert_eq!(params["mission_id"], "m");
+    }
+
+    #[test]
+    fn cursor_question_survives_end_of_turn_and_resumes_same_task() {
+        let mut f = Fixture::new();
+        fs::write(f.dir.join("c/require-question"), "preguntar").unwrap();
+        let started = f.call("mission_start", json!({"request_id":"question","team_id":"test","coordinator":{"backend":"codex","model":"test"},"objective":"integrar"})).unwrap();
+        let mid = started["mission_id"].as_str().unwrap();
+        f.wait(mid, Stage::Approval);
+        let m = &f.store.data.missions[mid];
+        let approval = json!({"mission_id":mid,"version":m.version,"fingerprint":m.fingerprint});
+        f.call("mission_approve", approval).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline && f.runtime.pending(mid).is_empty() {
+            f.runtime.tick(&mut f.store).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for _ in 0..10 {
+            f.runtime.tick(&mut f.store).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pending = f.runtime.pending(mid);
+        assert_eq!(
+            pending.len(),
+            1,
+            "la pregunta sigue disponible tras terminar el proceso Cursor"
+        );
+        assert!(!f.dir.join("c/result.txt").exists());
+        let answer = json!({"mission_id":mid,"task_id":pending[0]["task_id"],"request_id":pending[0]["request_id"],"answer":{"answers":{"choice":"respuesta-e2e"}}});
+        f.call("mission_answer", answer).unwrap();
+        f.wait(mid, Stage::Done);
+        assert!(f.dir.join("c/result.txt").exists());
+    }
+}

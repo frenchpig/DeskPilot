@@ -76,6 +76,7 @@ impl App {
             Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
             Modal::Settings(m) => self.settings_key(key, m),
             Modal::Teams { sel } => self.teams_key(key, sel),
+            Modal::Missions(mut ui) => if ui.key(key) { Some(Modal::Missions(ui)) } else { None },
         };
     }
 
@@ -536,6 +537,7 @@ impl App {
                     ..ModalView::default()
                 }
             }
+            Modal::Missions(ui) => ui.view(),
             Modal::Teams { sel } => {
                 let rows: Vec<String> = self.teams_catalog.teams.iter().map(|t| format!("{}  ·  {} miembros  ·  id={}", t.name, t.members.len(), t.id)).collect();
                 ModalView {

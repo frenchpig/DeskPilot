@@ -484,6 +484,7 @@ impl CodexHost {
             return Err(io::Error::other("collaboration_mode debe ser default o plan"));
         }
         let mut command = Command::new(&cfg.bin);
+        crate::host::configure_mission_env(&mut command, cfg);
         command.arg("app-server").args(&cfg.extra_args);
         if let Some(dir) = &cfg.cwd {
             command.current_dir(dir);

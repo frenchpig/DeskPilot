@@ -189,6 +189,10 @@ fn guard(plan: &mut Plan, paths: &Paths) {
             Action::Run { .. } => None,
         };
         match path {
+            Some(p) if p == paths.claude.join("skills/team-coordinator/SKILL.md") && matches!(&action, Action::Write { contents, .. } if contents == crate::mission_flow::COORDINATOR_SKILL) => {
+                if !p.exists() || read(&p).is_some_and(|s| s.contains("<!-- agent-team bundled skill -->")) { ours.push(action); }
+                else { plan.foreign.push(action); }
+            }
             Some(p) if lands_in_source(&p, paths, &action) => plan.notes.push(format!("{} apunta dentro de ~/.claude: no se toca", paths.show(&p))),
             Some(p) if !is_ours(&p, paths, &action) => plan.foreign.push(action),
             _ => ours.push(action),

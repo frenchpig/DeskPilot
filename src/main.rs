@@ -21,6 +21,11 @@ mod keys;
 mod markdown;
 mod mcp;
 mod model;
+mod missions;
+mod mission_flow;
+mod mission_runtime;
+mod service;
+mod mission_ui;
 mod pathpick;
 mod plans;
 mod robots;
@@ -168,6 +173,7 @@ fn main() -> ExitCode {
     match argv.first().map(String::as_str) {
         Some("sync") => return sync::run_cli(&argv[1..]),
         Some("mcp") => return mcp::serve(),
+        Some("service" | "mission") => return service::run_cli(&argv),
         _ => {}
     }
     let args = match parse_args(&argv) {
@@ -179,6 +185,7 @@ fn main() -> ExitCode {
     };
     if args.help {
         println!("{USAGE}");
+        println!("\nMisiones: Alt+M o /mision\n  agent-claude service start|status|stop\n  agent-claude mission teams|list|get ID|approve ID\n  agent-claude mission start EQUIPO PROVEEDOR MODELO OBJETIVO\n  Documentación: docs/misiones.md");
         return ExitCode::SUCCESS;
     }
     let mut cfg = match Config::load(args.config.clone()) {
