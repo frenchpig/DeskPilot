@@ -239,6 +239,7 @@ const OPTIONS: &[OptionMeta] = &[
     opt("keys", "panel_down", "baja el panel lateral").check(Check::Key),
     opt("keys", "settings", "abre este panel CONFIG").check(Check::Key),
     opt("keys", "team_menu", "abre la lista de equipos multi-proyecto (teams.toml)").check(Check::Key),
+    opt("keys", "missions", "abre equipos y misiones del servicio local").check(Check::Key),
     opt("keys", "team_send", "envía el mensaje a todas las pestañas del equipo activo").check(Check::Key),
     opt("keys", "rename_session", "renombra la pestaña activa").check(Check::Key),
     opt("keys", "goto_tab_modifier", "modificador que con un dígito 1-9 salta a esa pestaña: alt, ctrl o ctrl+alt").check(Check::KeyModifier),

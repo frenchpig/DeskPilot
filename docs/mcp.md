@@ -7,6 +7,12 @@ updated: 2026-10-17
 
 # Servidor MCP `agent-team`
 
+Además de las herramientas de consulta y pestañas, el servidor expone equipos y [misiones persistentes](misiones.md): `team_list`, `team_put`, `mission_start`, `mission_list`, `mission_get`, `mission_watch`, `mission_artifact`, `mission_message`, `mission_pause`, `mission_resume`, `mission_cancel` y `mission_retry`. Sus esquemas completos están en `tools/list`.
+
+`mission_start` exige equipo, proveedor/modelo del coordinador, objetivo y un `request_id` único para evitar duplicados. Inicia planificación; **no concede permisos de implementación**. `mission_get` devuelve estados y referencias a artefactos; `mission_artifact` recupera su contenido. `mission_watch` espera cambios hasta 30 segundos desde la revisión indicada.
+
+No hay herramientas MCP para aprobar planes o responder permisos. Los agentes administrados solo consultan su propia misión: no pueden abrir encargos independientes con `ask_agent` o `send_to_session`. Esta restricción organiza el flujo de clientes cooperativos; no es aislamiento frente a procesos con acceso completo a la cuenta local.
+
 `agent-claude mcp` sirve MCP por stdio (JSON-RPC por líneas). `agent-claude sync` lo registra en Claude, Codex y Cursor para que cualquiera consulte a los otros.
 
 | Herramienta | Qué hace |

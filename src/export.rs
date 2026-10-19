@@ -5,7 +5,12 @@ use std::path::{Path, PathBuf};
 use crate::model::{ChatItem, State, ToolStatus};
 
 /// Comandos `/` que resuelve la app sin pasar por el agente: (nombre, descripción).
-pub const LOCAL_COMMANDS: [(&str, &str); 1] = [("export", "(local) guarda la conversación en Markdown en la carpeta del proyecto; acepta una ruta")];
+pub const LOCAL_COMMANDS: [(&str, &str); 4] = [
+    ("export", "(local) guarda la conversación en Markdown en la carpeta del proyecto; acepta una ruta"),
+    ("mision", "(local) equipos, planes y misiones coordinadas"),
+    ("equipo", "(local) activa un equipo de pestañas"),
+    ("team", "(local) activa un equipo de pestañas"),
+];
 
 /// Si el texto es un comando local, su nombre y su argumento.
 pub fn local_command(text: &str) -> Option<(&'static str, String)> {

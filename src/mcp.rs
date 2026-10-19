@@ -206,7 +206,7 @@ fn initialize(params: &Value) -> Value {
 
 /// Catálogo de herramientas con su esquema de entrada.
 fn tool_definitions() -> Value {
-    json!([
+    let mut definitions = json!([
         {
             "name": "list_agents",
             "description": "Lista los agentes que se pueden consultar (claude, codex, cursor) con su modelo por defecto.",
@@ -258,7 +258,17 @@ fn tool_definitions() -> Value {
                 "required": ["key"],
             },
         },
-    ])
+    ]);
+    if let Some(items) = definitions.as_array_mut() {
+        for operation in crate::service::MCP_OPERATIONS {
+            items.push(json!({
+                "name": operation,
+                "description": crate::service::operation_description(operation),
+                "inputSchema": crate::service::operation_schema(operation),
+            }));
+        }
+    }
+    definitions
 }
 
 /// Ejecuta `tools/call`.
@@ -268,6 +278,15 @@ fn tool_definitions() -> Value {
 fn call_tool(params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
     let name = params["name"].as_str().ok_or((INVALID_PARAMS, "falta `name`".to_string()))?;
     let args = &params["arguments"];
+    if crate::service::MCP_OPERATIONS.contains(&name) {
+        return Ok(match crate::service::mcp_call(name, args.clone()) {
+            Ok(value) => tool_result(&value.to_string(), false),
+            Err(error) => tool_result(&error, true),
+        });
+    }
+    if std::env::var_os("AGENT_TEAM_MANAGED_MISSION").is_some() && matches!(name, "ask_agent" | "send_to_session") {
+        return Ok(tool_result("sesión administrada: usa el resultado de la tarea para coordinar; no crees encargos fuera de la misión", true));
+    }
     let outcome = match name {
         "list_agents" => Ok(list_agents(&ctx.config)),
         "ask_agent" => ask_agent(args, ctx),
@@ -480,10 +499,14 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_trae_las_tres_herramientas() {
+    fn tools_list_preserva_herramientas_y_agrega_misiones_sin_aprobacion() {
         let reply = handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }), &ctx(0)).expect("respuesta");
         let names: Vec<&str> = reply["result"]["tools"].as_array().expect("lista").iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names, ["list_agents", "ask_agent", "memory_path", "list_sessions", "send_to_session", "session_snapshot"]);
+        let mut expected = vec!["list_agents", "ask_agent", "memory_path", "list_sessions", "send_to_session", "session_snapshot"];
+        expected.extend(crate::service::MCP_OPERATIONS);
+        assert_eq!(names, expected);
+        assert!(!names.contains(&"mission_approve"));
+        assert!(!names.contains(&"mission_answer"));
     }
 
     #[test]

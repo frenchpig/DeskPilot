@@ -1,3 +1,10 @@
+---
+title: Mejora del panel SWARM
+description: Nodos activos e historial de rondas archivadas
+order: 70
+updated: 2026-10-19
+---
+
 # Panel SWARM — mejora visual (2026-10-19)
 
 ## Problema

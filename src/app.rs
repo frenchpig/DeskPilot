@@ -67,6 +67,7 @@ pub enum Modal {
     Settings(SettingsModal),
     /// Equipos definidos en `teams.toml`.
     Teams { sel: usize },
+    Missions(crate::mission_ui::MissionUi),
 }
 
 impl Modal {
@@ -543,6 +544,7 @@ impl App {
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config();
+        if let Some(Modal::Missions(ui)) = &mut self.modal { changed |= ui.tick(); }
         self.poll_rpc();
         let mut alerts = Vec::new();
         let mut open_plan_viewer = false;
@@ -784,6 +786,10 @@ impl App {
             self.notice = None;
         }
         let cmd = self.keys.cmd(&key);
+        if cmd == Some(Cmd::Missions) {
+            self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new()));
+            return true;
+        }
         if cmd != Some(Cmd::Quit) && self.startup_key(&key) {
             return true;
         }
@@ -853,6 +859,7 @@ impl App {
             Some(Cmd::Swarm) => self.do_action(Action::SwarmHistory),
             Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::TeamMenu) => self.open_teams_modal(),
+            Some(Cmd::Missions) => self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new())),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -1125,6 +1132,10 @@ impl App {
         s.refresh_popup();
         let Some(text) = submitted else { return };
         if let Some((name, arg)) = crate::export::local_command(&text) {
+            if name == "mision" {
+                self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new()));
+                return;
+            }
             if name == "equipo" || name == "team" {
                 let arg = arg.trim();
                 if arg.is_empty() {
@@ -1225,6 +1236,7 @@ impl App {
     /// Texto pegado: va al editor de la sesión activa o al campo del modal abierto.
     pub fn on_paste(&mut self, text: &str) -> bool {
         match &mut self.modal {
+            Some(Modal::Missions(ui)) => ui.paste(text),
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
             Some(Modal::Rename { editor, .. } | Modal::RenameSession { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
@@ -1328,6 +1340,7 @@ impl App {
             Some(view) => picker::draw(f, &view, &theme),
             None => Vec::new(),
         };
+        if let Some(Modal::Missions(ui)) = &mut self.modal { ui.draw_document(f, &theme); }
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {

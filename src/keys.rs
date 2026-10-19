@@ -39,6 +39,7 @@ pub enum Cmd {
     PanelDown,
     Settings,
     TeamMenu,
+    Missions,
     TeamSend,
     /// Renombra la pestaña activa.
     RenameSession,
@@ -204,6 +205,7 @@ impl Keymap {
             (Cmd::PanelDown, "panel_down", &cfg.panel_down),
             (Cmd::Settings, "settings", &cfg.settings),
             (Cmd::TeamMenu, "team_menu", &cfg.team_menu),
+            (Cmd::Missions, "missions", &cfg.missions),
             (Cmd::TeamSend, "team_send", &cfg.team_send),
             (Cmd::RenameSession, "rename_session", &cfg.rename_session),
         ];

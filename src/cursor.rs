@@ -563,6 +563,7 @@ impl CursorHost {
         let resume = self.session.lock().ok().and_then(|s| s.clone()).filter(|s| !s.is_empty());
         let image_dir = paths.first().and_then(|p| p.parent()).map(|d| d.to_string_lossy().into_owned());
         let mut command = Command::new(&self.cfg.bin);
+        crate::host::configure_mission_env(&mut command, &self.cfg);
         command.args(launch_args(&self.cfg, resume.as_deref(), image_dir.as_deref()));
         if let Some(dir) = &self.cfg.cwd {
             command.current_dir(dir);
@@ -632,6 +633,7 @@ impl Drop for CursorHost {
         if let Ok(mut slot) = self.child.lock()
             && let Some(mut c) = slot.take()
         {
+            if self.cfg.managed_mission.is_some() { crate::backend::kill_mission_group(c.id()); }
             let _ = c.kill();
             let _ = c.wait();
         }

@@ -1,11 +1,13 @@
 ---
 title: Equipos multi-proyecto
 description: Varias pestañas coordinadas entre pares
-order: 45
+order: 46
 updated: 2026-10-19
 ---
 
 # Equipos multi-proyecto
+
+Para planificación conjunta, aprobación y ejecución persistente usa [Misiones](misiones.md), disponible con **Alt+M**. Lo descrito a continuación conserva el envío colectivo a pestañas; no sustituye el flujo de misiones.
 
 Cada miembro es dueño de su carpeta y se coordina con los demás vía MCP `agent-team` y, con la TUI abierta, `send_to_session`.
 

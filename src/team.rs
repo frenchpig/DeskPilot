@@ -63,7 +63,7 @@ impl TeamMember {
 pub struct Team {
     pub id: String,
     pub name: String,
-    #[serde(default, rename = "member")]
+    #[serde(default, rename = "member", alias = "members")]
     pub members: Vec<TeamMember>,
 }
 
@@ -131,6 +131,15 @@ pub fn wrap_team_message(mission_id: &str, from_key: &str, roster: &str, user_te
 mod tests {
     use super::*;
     use crate::config::MODULES;
+    #[test]
+    fn accepts_documented_members_and_legacy_member() {
+        for spelling in ["member", "members"] {
+            let input = format!("[[team]]\nid='x'\nname='X'\n[[team.{spelling}]]\nlabel='A'\npath='/tmp'\nbackend='codex'\n");
+            let teams: Teams = toml::from_str(&input).unwrap();
+            assert_eq!(teams.teams[0].members.len(), 1);
+            assert_eq!(teams.teams[0].members[0].kind(), BackendKind::Codex);
+        }
+    }
 
     #[test]
     fn parsea_session_key() {

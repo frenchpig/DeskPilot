@@ -16,6 +16,7 @@ Front-end en Rust para Claude Code, Codex y Cursor Agent: varias sesiones y proy
 - [Desarrollo](desarrollo.md) — build, pruebas y vista previa
 - [Backends alternativos](backends.md) — Codex y Cursor Agent como agente principal
 - [Servidor MCP](mcp.md) — `agent-team`: consultar a los otros agentes
+- [Misiones multi-proyecto](misiones.md) — equipos, coordinador, aprobación y servicio persistente
 - [Sistema compartido](sync.md) — `agent-claude sync` hacia Codex y Cursor
 
 El [README](../README.md) tiene la descripción completa de la interfaz y sus límites.
