@@ -2670,7 +2670,7 @@ mod tests {
         assert_eq!(app.sessions[background].attention(false), None, "no anunciar fin prematuro");
         let tabs: Vec<_> = app.sessions.iter().map(Session::tab_info).collect();
         assert_eq!(tabs[background].status, ui::TabStatus::Busy);
-        let rows = tree_rows(&tabs, &BTreeSet::new(), app.active);
+        let rows = tree_rows(&tabs, &BTreeSet::new(), app.active, &[]);
         assert!(rows.iter().any(|row| matches!(row, TreeRow::Project { group, status: ui::TabStatus::Busy, .. } if group == "/tmp")));
         for (id, status) in [("a", "completed"), ("b", "failed")] {
             app.sessions[background].state.apply(Event::TaskDone { task_id: id.into(), status: status.into(), summary: String::new() });
