@@ -276,7 +276,9 @@ El TUI no debe codificar la lista: ejecutar `--list-models` y parsear `id - nomb
 | `ToolResult {id,is_error,text}` | `tool_call` `completed` | `text`: shell → `stdout`+`stderr`; read → `content`; edit → `diffString`; glob → `files` unidos; `is_error` = `exitCode != 0` o `result` sin `success` |
 | `AssistantUsage` | no existe por mensaje | emitir una vez al final con el `usage` de `result` |
 | `TurnResult` | `result` | `duration_ms`; `is_error`; `stop_reason = subtype`; `usage` ← `{input: inputTokens, cache_read: cacheReadTokens, cache_create: cacheWriteTokens, output: outputTokens}`; `cost_usd = 0`; `context_window = 0` (desconocido; si se quiere barra de contexto hay que inferirla del nombre del modelo, p. ej. "1M") |
-| `Permission` / `Ask` | no existe | |
+| `Permission` | no existe en `-p` | usar modos al lanzar |
+| `Ask` / `PlanDraft` | `askQuestionToolCall` (si el CLI lo expone); `interaction_query` `createPlanRequestQuery` → fases + borrador | AskQuestion puede no estar en el catálogo de tools de `-p` |
+| `Reset` | no nativo; TUI intercepta `/clear` | olvida `--resume` |
 | `RateLimit` | no existe | |
 | `Status` | no existe | |
 | `SlashCommands` | no existe | |

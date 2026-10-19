@@ -69,6 +69,8 @@ pub struct Session {
     last_plan_sync: Option<(std::path::PathBuf, u64)>,
     /// Plan `.plan.md` enlazado a esta pestaña (CreatePlan del turno); evita mezclar `~/.cursor/plans` global.
     pub active_plan: Option<PathBuf>,
+    /// Markdown del plan si aún no hay archivo en disco (`interaction_query` / CreatePlan sin `planUri`).
+    pub active_plan_markdown: Option<String>,
     /// Abrir el visor del plan al terminar el turno.
     pub plan_review_pending: bool,
     /// Terminó un turno sin que la pestaña estuviera a la vista.
@@ -233,6 +235,7 @@ impl Session {
             models_task,
             last_plan_sync: None,
             active_plan: None,
+            active_plan_markdown: None,
             plan_review_pending: false,
         })
     }
@@ -274,6 +277,7 @@ impl Session {
         let mut changed = false;
         let mut refresh_cursor_plan = false;
         let mut new_plan_files = Vec::new();
+        let mut new_plan_drafts = Vec::new();
         if let Some(rx) = &self.rx {
             loop {
                 match rx.try_recv() {
@@ -286,6 +290,10 @@ impl Session {
                                     self.flows.clear();
                                     self.history_task = None;
                                     self.model_before = None;
+                                    self.active_plan = None;
+                                    self.active_plan_markdown = None;
+                                    self.plan_review_pending = false;
+                                    self.last_plan_sync = None;
                                     // Igual que `cancel_reason`, campo a campo: `self.rx` sigue prestado.
                                     if let Some(draft) = self.ui.deny_draft.take() {
                                         self.editor.set_text(&draft);
@@ -314,6 +322,10 @@ impl Session {
                                 }
                                 continue;
                             }
+                            if let Event::PlanDraft { markdown, name } = &event {
+                                new_plan_drafts.push((markdown.clone(), name.clone()));
+                                continue;
+                            }
                             if matches!(&event, Event::TurnResult { .. }) && self.backend == BackendKind::Cursor {
                                 refresh_cursor_plan = true;
                             }
@@ -338,6 +350,10 @@ impl Session {
         }
         for path in new_plan_files {
             self.bind_plan_file(path);
+            changed = true;
+        }
+        for (markdown, name) in new_plan_drafts {
+            self.bind_plan_draft(markdown, name);
             changed = true;
         }
         if refresh_cursor_plan {
@@ -403,7 +419,17 @@ impl Session {
     /// Enlaza un plan creado en el turno y actualiza la caja PLAN.
     pub fn bind_plan_file(&mut self, path: PathBuf) {
         self.active_plan = Some(path.clone());
+        self.active_plan_markdown = None;
         self.sync_plan_path(path);
+        self.plan_review_pending = true;
+    }
+
+    /// Enlaza un plan solo en memoria (sin `.plan.md` en disco) y pide revisión.
+    pub fn bind_plan_draft(&mut self, markdown: String, _name: String) {
+        if let Some(items) = crate::plans::plan_items_from_markdown(&markdown) {
+            self.state.apply(Event::PlanUpdated(items));
+        }
+        self.active_plan_markdown = Some(markdown);
         self.plan_review_pending = true;
     }
 
@@ -426,15 +452,34 @@ impl Session {
 
     /// Pide implementar el plan activo y sale del modo `plan` si hace falta.
     pub fn implement_active_plan(&mut self, cfg: &Config) {
-        let Some(path) = self.active_plan.clone() else {
-            self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
+        if let Some(path) = self.active_plan.clone() {
+            self.implement_plan_at(&path, cfg);
             return;
-        };
-        self.implement_plan_at(&path, cfg);
+        }
+        if let Some(md) = self.active_plan_markdown.clone() {
+            self.leave_plan_mode(cfg);
+            self.send(&format!("Implementa este plan aceptado:\n\n{md}"));
+            self.plan_review_pending = false;
+            return;
+        }
+        self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
     }
 
-    /// Pide implementar un plan concreto.
-    pub fn implement_plan_at(&mut self, path: &std::path::Path, cfg: &Config) {
+    /// Rechaza el plan en revisión: cierra sin implementar.
+    pub fn reject_active_plan(&mut self) {
+        self.plan_review_pending = false;
+        self.state.chat.push(ChatItem::Note("plan rechazado · no se implementará".into()));
+    }
+
+    /// Sale del modo `plan` hacia el primer modo del ciclo que no sea plan.
+    fn leave_plan_mode(&mut self, cfg: &Config) {
+        if self.state.permission_mode != "plan" && self.state.collaboration_mode != "plan" {
+            return;
+        }
+        if self.backend == BackendKind::Codex && self.state.collaboration_mode == "plan" {
+            self.set_collaboration_mode("default");
+            return;
+        }
         if self.state.permission_mode == "plan" {
             let (cycle, _) = cycles(cfg, self.backend);
             if let Some(mode) = cycle.iter().find(|m| *m != "plan") {
@@ -445,7 +490,35 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Pide implementar un plan concreto.
+    pub fn implement_plan_at(&mut self, path: &std::path::Path, cfg: &Config) {
+        self.leave_plan_mode(cfg);
         self.send(&format!("Implementa el plan guardado en {}", path.display()));
+        self.plan_review_pending = false;
+    }
+
+    /// Markdown del plan activo (archivo o borrador en memoria).
+    pub fn active_plan_text(&self) -> Option<String> {
+        if let Some(path) = &self.active_plan {
+            return crate::plans::read_plan_text(path).ok();
+        }
+        self.active_plan_markdown.clone()
+    }
+
+    /// `/clear` local: vacía el estado visible y olvida la sesión del backend si aplica.
+    pub fn clear_conversation(&mut self) {
+        if let Some(host) = self.host.as_mut() {
+            let _ = host.clear_session();
+        }
+        self.active_plan = None;
+        self.active_plan_markdown = None;
+        self.plan_review_pending = false;
+        self.last_plan_sync = None;
+        self.outbox.clear();
+        self.attachments.clear();
+        self.state.apply(Event::Reset);
     }
 
     /// Si debe abrirse el visor del plan tras el turno.
@@ -503,6 +576,17 @@ impl Session {
     ///
     /// @param text texto del editor; puede ir vacío si hay imágenes.
     pub fn submit(&mut self, text: &str) {
+        if text.trim() == "/clear" {
+            match self.backend {
+                // Claude emite `conversation_reset` al recibir `/clear`.
+                BackendKind::Claude => {}
+                // Cursor y Codex no tienen reset nativo en el stream: clear local.
+                BackendKind::Cursor | BackendKind::Codex => {
+                    self.clear_conversation();
+                    return;
+                }
+            }
+        }
         if self.backend == BackendKind::Codex {
             match text.trim() {
                 "/plan" => { self.set_collaboration_mode("plan"); return; }

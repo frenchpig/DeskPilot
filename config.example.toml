@@ -38,7 +38,7 @@ plan_prompt = true          # mismo bloque ```plan``` que Claude (caja PLAN de l
 [cursor]
 bin = "cursor-agent"        # un proceso por mensaje, la conversación sigue con --resume
 model = ""                  # vacío = auto; lista con `cursor-agent models`
-permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~/.cursor/cli-config.json) | force
+permission_mode = "plan"    # recomendado: CreatePlan + aceptar/rechazar en TUI; ask | plan | default | force
 mode_cycle = ["ask", "plan", "default", "force"] # modos disponibles (como en [claude])
 model_cycle = ["auto", "composer-2.5"]
 plan_prompt = true           # antepone al prompt un bloque ```plan``` (respaldo si no usa CreatePlan)
