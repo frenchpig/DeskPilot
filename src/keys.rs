@@ -38,6 +38,10 @@ pub enum Cmd {
     PanelUp,
     PanelDown,
     Settings,
+    TeamMenu,
+    TeamSend,
+    /// Renombra la pestaña activa.
+    RenameSession,
 }
 
 /// Una combinación de teclas.
@@ -199,6 +203,9 @@ impl Keymap {
             (Cmd::PanelUp, "panel_up", &cfg.panel_up),
             (Cmd::PanelDown, "panel_down", &cfg.panel_down),
             (Cmd::Settings, "settings", &cfg.settings),
+            (Cmd::TeamMenu, "team_menu", &cfg.team_menu),
+            (Cmd::TeamSend, "team_send", &cfg.team_send),
+            (Cmd::RenameSession, "rename_session", &cfg.rename_session),
         ];
         let mut binds: Vec<(Cmd, KeySpec)> = Vec::new();
         for (cmd, name, text) in table {
@@ -277,7 +284,7 @@ mod tests {
         assert_eq!(map.cmd(&press(KeyCode::F(5), KeyModifiers::SHIFT)), Some(Cmd::PrevProject));
         assert_eq!(map.cmd(&press(KeyCode::F(6), KeyModifiers::SHIFT)), Some(Cmd::NextProject));
         assert_eq!(map.cmd(&press(KeyCode::Char('p'), KeyModifiers::ALT)), Some(Cmd::ToggleTree));
-        assert_eq!(map.cmd(&press(KeyCode::F(2), KeyModifiers::SHIFT)), Some(Cmd::NewSession), "sin variante con Shift sigue valiendo");
+        assert_eq!(map.cmd(&press(KeyCode::F(2), KeyModifiers::SHIFT)), Some(Cmd::TeamMenu));
     }
 
     #[test]

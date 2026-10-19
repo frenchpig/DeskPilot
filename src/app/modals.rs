@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::{App, IMPLEMENT_PLAN_TEXT, Modal, PAGE_STEP, ago};
+use super::{App, Modal, PAGE_STEP, ago};
 use crate::backend::BackendKind;
 use crate::docs::{DocFile, DocsModal, list_docs};
 use crate::fuzzy;
@@ -13,7 +13,7 @@ use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
-use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd};
+use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd, open_plan_text};
 use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
@@ -28,7 +28,7 @@ impl App {
         let hit = self.modal_hits.iter().find(|(r, _)| col >= r.x && col < r.x + r.width && row == r.y).map(|(_, i)| *i);
         let Some(i) = hit else { return false };
         match &mut self.modal {
-            Some(Modal::Projects { sel, .. } | Modal::Sessions { sel, .. }) => {
+            Some(Modal::Projects { sel, .. } | Modal::Sessions { sel, .. } | Modal::Teams { sel, .. }) => {
                 *sel = i;
                 self.modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                 true
@@ -66,7 +66,8 @@ impl App {
         self.modal = match modal {
             Modal::Projects { query, sel } => self.projects_key(key, query, sel),
             Modal::AddPath(picker) => self.add_path_key(key, picker),
-            Modal::Rename { index, editor } => self.rename_key(key, index, editor),
+            Modal::Rename { index, editor } => self.rename_project_key(key, index, editor),
+            Modal::RenameSession { tab, editor } => self.rename_session_key(key, tab, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
             Modal::ConfirmClose => self.confirm_key(key),
             Modal::ConfirmQuit => self.confirm_quit_key(key),
@@ -74,7 +75,28 @@ impl App {
             Modal::Docs(docs) => self.docs_key(key, docs),
             Modal::Swarm { scroll } => Self::swarm_key(key, scroll),
             Modal::Settings(m) => self.settings_key(key, m),
+            Modal::Teams { sel } => self.teams_key(key, sel),
         };
+    }
+
+    fn teams_key(&mut self, key: KeyEvent, sel: usize) -> Option<Modal> {
+        let teams = &self.teams_catalog.teams;
+        if teams.is_empty() {
+            return None;
+        }
+        match key.code {
+            KeyCode::Esc => None,
+            KeyCode::Up => Some(Modal::Teams { sel: sel.saturating_sub(1) }),
+            KeyCode::Down | KeyCode::Tab => Some(Modal::Teams { sel: (sel + 1).min(teams.len() - 1) }),
+            KeyCode::Enter => {
+                let id = teams[sel.min(teams.len() - 1)].id.clone();
+                if let Err(e) = self.activate_team(&id) {
+                    self.notice = Some(e);
+                }
+                None
+            }
+            _ => Some(Modal::Teams { sel }),
+        }
     }
 
     /// Teclas del historial del swarm: desplazar o cerrar.
@@ -148,30 +170,71 @@ impl App {
 
     /// Abre el selector de planes guardados (Claude y Cursor).
     pub(super) fn open_plans(&mut self) {
-        let items = self
-            .sessions
-            .get(self.active)
-            .map(|s| list_plans_for_cwd(std::path::Path::new(&s.cwd)))
+        let cwd = self.sessions.get(self.active).map(|s| s.cwd.as_str());
+        let items = cwd
+            .map(std::path::Path::new)
+            .map(list_plans_for_cwd)
             .unwrap_or_else(list_all_plans);
-        self.modal = Some(Modal::Plans(PlansModal::new(items)));
+        let mut modal = PlansModal::new(items);
+        if let Some(s) = self.sessions.get(self.active) {
+            if let Some(path) = s.active_plan_path() {
+                if let Ok((_, text)) = open_plan_text(path) {
+                    modal.viewing = Some((text, 0));
+                }
+            }
+        }
+        self.modal = Some(Modal::Plans(modal));
+    }
+
+    /// Abre el visor del plan enlazado a la pestaña activa (tras CreatePlan).
+    pub(super) fn open_active_plan_viewer(&mut self) {
+        let Some(s) = self.sessions.get(self.active) else { return };
+        let Some(path) = s.active_plan_path() else { return };
+        let cwd = std::path::Path::new(&s.cwd);
+        let items = list_plans_for_cwd(cwd);
+        let mut modal = PlansModal::new(items);
+        if let Ok((_, text)) = open_plan_text(path) {
+            modal.viewing = Some((text, 0));
+            self.modal = Some(Modal::Plans(modal));
+        }
     }
 
     /// Teclas del selector y del visor de planes.
+    /// true si el visor debe cerrarse (mensaje enviado).
+    fn implement_plan_from_modal(&mut self, path: &PathBuf) -> bool {
+        if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
+            s.implement_plan_at(path, &self.cfg);
+            return true;
+        }
+        self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
+        false
+    }
+
     fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
         if m.viewing.is_some() {
+            let path = self
+                .sessions
+                .get(self.active)
+                .and_then(|s| s.active_plan_path().cloned())
+                .or_else(|| m.selected().map(|p| p.path.clone()));
             match key.code {
                 KeyCode::Esc => m.viewing = None,
                 KeyCode::Up => m.move_by(-1),
                 KeyCode::Down => m.move_by(1),
                 KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
                 KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
-                KeyCode::Char('i') => {
-                    let path = m.selected().map(|p| p.path.display().to_string()).unwrap_or_default();
-                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
-                        s.send(&format!("{IMPLEMENT_PLAN_TEXT} {path}"));
-                        return None;
+                KeyCode::Char('i') | KeyCode::Char('y') | KeyCode::Enter => {
+                    if let Some(path) = path {
+                        if self.implement_plan_from_modal(&path) {
+                            return None;
+                        }
                     }
-                    self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
+                }
+                KeyCode::Char('d') => {
+                    if let Some(s) = self.sessions.get_mut(self.active) {
+                        s.editor.set_text("Cambios al plan: ");
+                    }
+                    return None;
                 }
                 _ => {}
             }
@@ -327,7 +390,7 @@ impl App {
         }
     }
 
-    fn rename_key(&mut self, key: KeyEvent, index: usize, mut editor: Editor) -> Option<Modal> {
+    fn rename_project_key(&mut self, key: KeyEvent, index: usize, mut editor: Editor) -> Option<Modal> {
         if key.code == KeyCode::Esc {
             return Some(Modal::start());
         }
@@ -338,6 +401,23 @@ impl App {
                 Some(Modal::start())
             }
             _ => Some(Modal::Rename { index, editor }),
+        }
+    }
+
+    fn rename_session_key(&mut self, key: KeyEvent, tab: usize, mut editor: Editor) -> Option<Modal> {
+        if key.code == KeyCode::Esc {
+            return None;
+        }
+        match editor.handle_key(key) {
+            KeyOutcome::Submit(name) => {
+                let name = name.trim();
+                if !name.is_empty() && self.sessions.get(tab).is_some() {
+                    self.sessions[tab].name = name.to_string();
+                    self.save();
+                }
+                None
+            }
+            _ => Some(Modal::RenameSession { tab, editor }),
         }
     }
 
@@ -436,7 +516,8 @@ impl App {
                     ..ModalView::default()
                 }
             }
-            Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
+            Modal::Rename { editor, .. } => ModalView { title: "RENOMBRAR PROYECTO".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc vuelve".into(), ..ModalView::default() },
+            Modal::RenameSession { editor, .. } => ModalView { title: "RENOMBRAR SESIÓN".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc cancela".into(), ..ModalView::default() },
             Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
                 let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
@@ -452,6 +533,17 @@ impl App {
                     input: Some((query.clone(), query.chars().count())),
                     hint: "escribe para buscar · ↑↓ elegir · Enter abre (retoma si eliges una anterior) · Esc limpia/vuelve".into(),
                     message: (self.previous_task.is_some() && self.previous_for == Some(*project)).then(|| "cargando sesiones anteriores…".to_string()),
+                    ..ModalView::default()
+                }
+            }
+            Modal::Teams { sel } => {
+                let rows: Vec<String> = self.teams_catalog.teams.iter().map(|t| format!("{}  ·  {} miembros  ·  id={}", t.name, t.members.len(), t.id)).collect();
+                ModalView {
+                    title: "EQUIPOS".into(),
+                    rows,
+                    selected: Some(*sel),
+                    hint: "↑↓ elegir · Enter activa (abre pestañas) · Esc cierra".into(),
+                    message: self.active_team_id.as_ref().map(|id| format!("activo: {id}")),
                     ..ModalView::default()
                 }
             }

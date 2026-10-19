@@ -43,6 +43,7 @@ Se cambian en la sección `[keys]` de `config.toml` (ver `config.example.toml`).
 | Ctrl+F | Buscar en el chat |
 | Ctrl+J | Salto de línea en la entrada |
 | Ctrl+W | Cerrar pestaña |
+| Ctrl+R | Renombrar la pestaña activa (el nombre se infiere del primer mensaje si no lo cambias) |
 | Ctrl+C | Interrumpir el turno |
 | Alt+Y / Alt+D | Permitir / denegar un permiso |
 | Alt+V | Adjuntar imagen del portapapeles |

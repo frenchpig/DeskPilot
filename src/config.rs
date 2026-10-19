@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
 
 /// Cajas del panel lateral que existen, en su orden por defecto.
-pub const MODULES: [&str; 12] =["header", "plan", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
+pub const MODULES: [&str; 13] = ["header", "plan", "team", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -174,8 +174,14 @@ pub struct KeysCfg {
     pub panel_down: String,
     /// Abre el panel CONFIG con todas las opciones.
     pub settings: String,
+    /// Lista de equipos multi-proyecto.
+    pub team_menu: String,
+    /// Envía el mensaje a todas las pestañas del equipo activo.
+    pub team_send: String,
     /// Modificador que, junto a un dígito 1-9, salta a esa pestaña.
     pub goto_tab_modifier: String,
+    /// Renombra la pestaña activa.
+    pub rename_session: String,
 }
 
 impl Default for KeysCfg {
@@ -210,8 +216,30 @@ impl Default for KeysCfg {
             panel_up: s("alt+pageup"),
             panel_down: s("alt+pagedown"),
             settings: s("alt+s"),
+            team_menu: s("shift+f2"),
+            team_send: s("ctrl+shift+enter"),
             goto_tab_modifier: s("alt"),
+            rename_session: s("ctrl+r"),
         }
+    }
+}
+
+fn default_max_delegate() -> u32 {
+    5
+}
+
+/// Límites de coordinación entre pestañas (`[teams]`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct TeamsCfg {
+    /// Máximo de `send_to_session` por `mission_id` en una misión de equipo.
+    #[serde(default = "default_max_delegate")]
+    pub max_delegate_per_turn: u32,
+}
+
+impl Default for TeamsCfg {
+    fn default() -> Self {
+        TeamsCfg { max_delegate_per_turn: default_max_delegate() }
     }
 }
 
@@ -299,6 +327,7 @@ pub struct Config {
     pub layout: LayoutCfg,
     pub ui: UiCfg,
     pub keys: KeysCfg,
+    pub teams: TeamsCfg,
     pub sync: SyncCfg,
     /// Avisos de la carga (valores que se corrigieron o ignoraron); no se guardan.
     #[serde(skip)]

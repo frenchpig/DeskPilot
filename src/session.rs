@@ -13,9 +13,10 @@ use crate::backend::{self, Backend, BackendKind};
 use crate::host::{HostConfig, HostMsg};
 use crate::input::Editor;
 use crate::history::{self, History};
+use crate::insights::PlanStatus;
 use crate::model::{ChatItem, MAX_CHAT, PermissionReply, State, set_mode_update};
 use crate::cursor;
-use crate::plans::{newest_plan_for_cwd, plan_items_from_file};
+use crate::plans::{PlanSource, plan_file_at, plan_items_from_file};
 use crate::store;
 use crate::task::{Task, take_ready};
 use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
@@ -24,8 +25,6 @@ use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_d
 const WORKFLOW_POLL: Duration = Duration::from_secs(2);
 const COMPACT_TEXT: &str = "/compact";
 const STDERR_TAIL: usize = 12;
-const PLAN_PROMPT: &str = "Cuando el trabajo tenga varias fases, publica tu plan en un bloque de código con la etiqueta plan, una línea por fase: `- [ ] título` (pendiente), `- [~] título` (en curso), `- [x] título` (hecha). Vuelve a publicar el bloque completo cada vez que una fase cambie de estado y mantén una sola fase en curso a la vez.";
-
 /// Una sesión abierta en una pestaña.
 pub struct Session {
     pub name: String,
@@ -68,6 +67,10 @@ pub struct Session {
     models_task: Option<Task<Vec<String>>>,
     /// Último plan en disco sincronizado con la caja PLAN.
     last_plan_sync: Option<(std::path::PathBuf, u64)>,
+    /// Plan `.plan.md` enlazado a esta pestaña (CreatePlan del turno); evita mezclar `~/.cursor/plans` global.
+    pub active_plan: Option<PathBuf>,
+    /// Abrir el visor del plan al terminar el turno.
+    pub plan_review_pending: bool,
     /// Terminó un turno sin que la pestaña estuviera a la vista.
     pub unseen: bool,
     /// Lo que se vio en la última comprobación: trabajando y esperando respuesta.
@@ -94,6 +97,21 @@ pub enum Attention {
     NeedsAnswer,
 }
 
+/// `true` si el nombre es el que asigna la app al abrir (`sesión 2`, `cursor 1`, …).
+pub fn is_factory_name(name: &str, backend: BackendKind) -> bool {
+    let n = name.trim().to_lowercase();
+    let rest_num = |prefix: &str| {
+        n.strip_prefix(prefix)
+            .map(str::trim)
+            .and_then(|s| s.parse::<u32>().ok())
+            .is_some()
+    };
+    if rest_num("sesión") || rest_num("sesion") {
+        return true;
+    }
+    rest_num(backend.as_str())
+}
+
 /// Indexa los archivos del proyecto en otro hilo (o reutiliza el de otra pestaña del mismo proyecto).
 fn index_files_async(cwd: &str) -> Task<std::sync::Arc<Vec<String>>> {
     let root = PathBuf::from(cwd);
@@ -115,9 +133,11 @@ fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String
     let mut hc = HostConfig::from_agent(agent, Some(cwd.to_string()), resume);
     if kind == BackendKind::Claude {
         hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
-        hc.system_prompt = if cfg.claude.plan_prompt { PLAN_PROMPT.to_string() } else { String::new() };
+        hc.system_prompt = if cfg.claude.plan_prompt { crate::plans::PLAN_PROMPT.to_string() } else { String::new() };
+    } else if kind == BackendKind::Codex && cfg.codex().plan_prompt {
+        hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
     } else if kind == BackendKind::Cursor && cfg.cursor().plan_prompt {
-        hc.system_prompt = PLAN_PROMPT.to_string();
+        hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
     }
     hc
 }
@@ -212,6 +232,8 @@ impl Session {
             seen_waiting: false,
             models_task,
             last_plan_sync: None,
+            active_plan: None,
+            plan_review_pending: false,
         })
     }
 
@@ -221,9 +243,29 @@ impl Session {
             Some(Ok(history)) => {
                 self.editor.seed_history(history.prompts());
                 self.state.restore(history);
+                self.sync_name_from_content();
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Si el nombre sigue siendo genérico, lo deriva del primer mensaje o de la fase en curso.
+    pub fn sync_name_from_content(&mut self) {
+        if !is_factory_name(&self.name, self.backend) {
+            return;
+        }
+        let title = if !self.state.origin.is_empty() {
+            store::session_title_from_text(&self.state.origin)
+        } else {
+            self.state
+                .phases
+                .iter()
+                .find(|p| p.status == PlanStatus::InProgress)
+                .and_then(|p| store::session_title_from_text(&p.title))
+        };
+        if let Some(t) = title {
+            self.name = t;
         }
     }
 
@@ -231,6 +273,7 @@ impl Session {
     pub fn drain(&mut self) -> bool {
         let mut changed = false;
         let mut refresh_cursor_plan = false;
+        let mut new_plan_files = Vec::new();
         if let Some(rx) = &self.rx {
             loop {
                 match rx.try_recv() {
@@ -265,6 +308,12 @@ impl Session {
                                 }
                                 _ => {}
                             }
+                            if let Event::PlanFile { path } = &event {
+                                if self.backend == BackendKind::Cursor {
+                                    new_plan_files.push(path.clone());
+                                }
+                                continue;
+                            }
                             if matches!(&event, Event::TurnResult { .. }) && self.backend == BackendKind::Cursor {
                                 refresh_cursor_plan = true;
                             }
@@ -286,6 +335,10 @@ impl Session {
                     Err(TryRecvError::Empty) => break,
                 }
             }
+        }
+        for path in new_plan_files {
+            self.bind_plan_file(path);
+            changed = true;
         }
         if refresh_cursor_plan {
             self.refresh_cursor_plan_from_disk();
@@ -341,10 +394,21 @@ impl Session {
         Ok(())
     }
 
-    /// Tras un turno de Cursor, sincroniza la caja PLAN con el `.plan.md` más reciente del proyecto o de `~/.cursor/plans`.
+    /// Tras un turno de Cursor, vuelve a leer solo el plan enlazado a la pestaña (si cambió en disco).
     fn refresh_cursor_plan_from_disk(&mut self) {
-        let cwd = std::path::Path::new(&self.cwd);
-        let Some(plan) = newest_plan_for_cwd(cwd) else { return };
+        let Some(path) = self.active_plan.clone() else { return };
+        self.sync_plan_path(path);
+    }
+
+    /// Enlaza un plan creado en el turno y actualiza la caja PLAN.
+    pub fn bind_plan_file(&mut self, path: PathBuf) {
+        self.active_plan = Some(path.clone());
+        self.sync_plan_path(path);
+        self.plan_review_pending = true;
+    }
+
+    fn sync_plan_path(&mut self, path: PathBuf) {
+        let Some(plan) = plan_file_at(&path, PlanSource::Cursor) else { return };
         let key = (plan.path.clone(), plan.modified);
         if self.last_plan_sync.as_ref() == Some(&key) {
             return;
@@ -353,6 +417,44 @@ impl Session {
             self.state.apply(Event::PlanUpdated(items));
             self.last_plan_sync = Some(key);
         }
+    }
+
+    /// Ruta del plan activo de la pestaña, si hay.
+    pub fn active_plan_path(&self) -> Option<&PathBuf> {
+        self.active_plan.as_ref()
+    }
+
+    /// Pide implementar el plan activo y sale del modo `plan` si hace falta.
+    pub fn implement_active_plan(&mut self, cfg: &Config) {
+        let Some(path) = self.active_plan.clone() else {
+            self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
+            return;
+        };
+        self.implement_plan_at(&path, cfg);
+    }
+
+    /// Pide implementar un plan concreto.
+    pub fn implement_plan_at(&mut self, path: &std::path::Path, cfg: &Config) {
+        if self.state.permission_mode == "plan" {
+            let (cycle, _) = cycles(cfg, self.backend);
+            if let Some(mode) = cycle.iter().find(|m| *m != "plan") {
+                if let Some(host) = self.host.as_mut() {
+                    if host.set_permission_mode(mode).is_ok() {
+                        self.state.permission_mode = mode.clone();
+                    }
+                }
+            }
+        }
+        self.send(&format!("Implementa el plan guardado en {}", path.display()));
+    }
+
+    /// Si debe abrirse el visor del plan tras el turno.
+    pub fn take_plan_review_pending(&mut self) -> bool {
+        if self.plan_review_pending && !self.is_busy() {
+            self.plan_review_pending = false;
+            return true;
+        }
+        false
     }
 
     fn poll_models(&mut self) -> bool {
@@ -437,6 +539,7 @@ impl Session {
             (false, false) => format!("{text}\n📎 {names}"),
         };
         self.state.user_sent(&shown);
+        self.sync_name_from_content();
         Ok(())
     }
 
@@ -885,6 +988,23 @@ mod tests {
         assert_eq!(s.state.pending.as_ref().map(|r| r.request_id.as_str()), Some("b"));
         assert!(s.ui.deny_draft.is_none() && s.awaiting() == Awaiting::Permission, "la siguiente no hereda el motivo");
         assert_eq!(s.editor.text(), "lo que escribía");
+    }
+
+    #[test]
+    fn is_factory_name_y_sync_desde_origin() {
+        assert!(is_factory_name("sesión 3", BackendKind::Claude));
+        assert!(is_factory_name("cursor 2", BackendKind::Cursor));
+        assert!(!is_factory_name("Arreglar login", BackendKind::Claude));
+        let (mut s, cfg) = failing_session();
+        s.name = "cursor 1".into();
+        s.backend = BackendKind::Cursor;
+        s.state.origin = "mejorar nombres de sesión".into();
+        s.sync_name_from_content();
+        assert_eq!(s.name, "mejorar nombres de sesión");
+        s.name = "mi pestaña".into();
+        s.sync_name_from_content();
+        assert_eq!(s.name, "mi pestaña");
+        drop(cfg);
     }
 
     #[test]

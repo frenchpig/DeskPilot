@@ -170,7 +170,7 @@ const OPTIONS: &[OptionMeta] = &[
     opt("codex", "sandbox", "qué puede tocar Codex: solo leer, escribir en el proyecto o todo").new_sessions().choices(SANDBOXES),
     opt("codex", "collaboration_mode", "default ejecuta · plan investiga y propone; independiente de los permisos; /plan y /normal cambian la sesión").new_sessions().choices(&["default", "plan"]),
     opt("codex", "reasoning_effort", "esfuerzo de razonamiento admitido por tu modelo; vacío conserva el de Codex").new_sessions(),
-    opt("codex", "plan_prompt", "").hidden(),
+    opt("codex", "plan_prompt", "pide publicar el plan por fases en un bloque ```plan``` (developer_instructions)").new_sessions(),
     opt("cursor", "collaboration_mode", "").hidden(),
     opt("cursor", "reasoning_effort", "").hidden(),
     // Cursor.
@@ -189,7 +189,7 @@ const OPTIONS: &[OptionMeta] = &[
     opt("ui", "notify", "aviso cuando una pestaña de fondo termina o pide permiso: campana, notificación OSC 9 o nada").choices(&["bell", "osc9", "off"]),
     // Panel lateral.
     opt("layout", "side_width_pct", "ancho del panel lateral, 10-70 %; 0 = el del tema").check(Check::RangeOrTheme(10, 70)),
-    opt("layout", "modules", "cajas del panel de arriba abajo (vacío = las del tema): header, plan, diff, code, origin, asked, said, flows, swarm, activity, recap, log").check(Check::Modules),
+    opt("layout", "modules", "cajas del panel de arriba abajo (vacío = las del tema): header, plan, team, diff, code, origin, asked, said, flows, swarm, activity, recap, log").check(Check::Modules),
     opt("layout", "side", "lado del panel del agente (info y respuestas): right o left; el tema no lo cambia").choices(&["right", "left"]),
     opt("layout", "tabs", "barra de pestañas: auto (la del tema), top o bottom").choices(&["auto", "top", "bottom"]),
     opt("layout", "frames", "contorno de cajas y chat: auto (el del tema), box, rule o bare").choices(&["auto", "box", "rule", "bare"]),
@@ -238,6 +238,9 @@ const OPTIONS: &[OptionMeta] = &[
     opt("keys", "panel_up", "sube el panel lateral").check(Check::Key),
     opt("keys", "panel_down", "baja el panel lateral").check(Check::Key),
     opt("keys", "settings", "abre este panel CONFIG").check(Check::Key),
+    opt("keys", "team_menu", "abre la lista de equipos multi-proyecto (teams.toml)").check(Check::Key),
+    opt("keys", "team_send", "envía el mensaje a todas las pestañas del equipo activo").check(Check::Key),
+    opt("keys", "rename_session", "renombra la pestaña activa").check(Check::Key),
     opt("keys", "goto_tab_modifier", "modificador que con un dígito 1-9 salta a esa pestaña: alt, ctrl o ctrl+alt").check(Check::KeyModifier),
 ];
 
