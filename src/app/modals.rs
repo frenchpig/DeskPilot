@@ -13,7 +13,7 @@ use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
-use crate::plans::{PlansModal, list_plans_for_cwd};
+use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd};
 use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
@@ -148,7 +148,11 @@ impl App {
 
     /// Abre el selector de planes guardados (Claude y Cursor).
     pub(super) fn open_plans(&mut self) {
-        let items = self.sessions.get(self.active).map(|s| list_plans_for_cwd(std::path::Path::new(&s.cwd))).unwrap_or_default();
+        let items = self
+            .sessions
+            .get(self.active)
+            .map(|s| list_plans_for_cwd(std::path::Path::new(&s.cwd)))
+            .unwrap_or_else(list_all_plans);
         self.modal = Some(Modal::Plans(PlansModal::new(items)));
     }
 

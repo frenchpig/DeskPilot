@@ -218,14 +218,14 @@ pub fn newest_plan(dirs: &[(PathBuf, PlanSource)]) -> Option<PlanFile> {
 
 /// Plan Cursor más reciente del proyecto; si no hay, el de `~/.cursor/plans`.
 pub fn newest_plan_for_cwd(cwd: &Path) -> Option<PlanFile> {
-    let project = list_plans_in(&project_cursor_plans_dir(cwd), PlanSource::Cursor);
-    if let Some(p) = project.first() {
+    if let Some(p) = list_plans_in(&project_cursor_plans_dir(cwd), PlanSource::Cursor).first() {
         return Some(p.clone());
     }
+    let mut dirs = Vec::new();
     if let Some(h) = store::home_dir() {
-        return list_plans_in(&cursor_plans_dir(&h), PlanSource::Cursor).into_iter().next();
+        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
     }
-    None
+    newest_plan(&dirs)
 }
 
 /// Estado del selector/visor de planes.
