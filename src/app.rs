@@ -599,10 +599,10 @@ impl App {
             return false;
         }
         self.last_motion_at = now;
+        // El árbol y las pestañas comparten el reloj de la sesión visible, incluso
+        // cuando está inactiva y el trabajo ocurre en otra sesión.
         for s in &mut self.sessions {
-            if s.is_busy() {
-                s.state.frame += 1;
-            }
+            s.state.frame += 1;
         }
         if self.startup_visible() {
             self.startup_frame += 1;
@@ -2436,5 +2436,92 @@ mod tests {
         let t1 = t0 + period;
         assert!(app.advance_motion_if_due(t1, period));
         assert_eq!(app.sessions[0].state.frame, frame0 + 1);
+    }
+
+    #[test]
+    fn proyectos_se_animan_con_la_sesion_visible_inactiva() {
+        let mut app = app_with_cat(None);
+        app.cfg.ui.motion = true;
+        let idle = app.open_in(BackendKind::Claude, "quieto", "quieto", "/", None).expect("idle");
+        let busy = app.open_in(BackendKind::Claude, "trabajando", "fondo", "/tmp", None).expect("busy");
+        app.sessions[busy].state.busy = true;
+        app.switch(idle);
+        let period = Duration::from_millis(100);
+        let start = Instant::now();
+        app.last_motion_at = start;
+        let before = screen(&mut app, 140, 40);
+        assert!(before.contains("PROYECTOS"));
+        assert!(!app.sessions[idle].is_busy());
+        assert!(app.wants_motion());
+        let mut rendered_motion = false;
+        for step in 1..=16 {
+            assert!(app.advance_motion_if_due(start + period * step, period));
+            rendered_motion |= screen(&mut app, 140, 40) != before;
+        }
+        assert_eq!(app.sessions[idle].state.frame, 16);
+        assert_eq!(app.sessions[busy].state.frame, 16);
+        assert!(rendered_motion, "el árbol y las pestañas deben seguir animándose");
+        app.cfg.ui.motion = false;
+        assert!(!app.advance_motion_if_due(start + period * 17, period));
+        app.cfg.ui.motion = true;
+        app.sessions[busy].state.busy = false;
+        assert!(!app.advance_motion_if_due(start + period * 18, period));
+        assert_eq!(app.sessions[idle].state.frame, 16, "sin actividad no se anima");
+    }
+
+    #[test]
+    fn proyecto_sigue_ocupado_hasta_que_termina_el_ultimo_subagente() {
+        use crate::event::Event;
+        use crate::ui::tree::{TreeRow, tree_rows};
+        let mut app = app_with_cat(None);
+        app.cfg.ui.motion = true;
+        let background = app.open_in(BackendKind::Claude, "proyecto", "agente", "/tmp", None).expect("background");
+        app.open_in(BackendKind::Claude, "otro", "visible", "/", None).expect("visible");
+        app.sessions[background].state.busy = true;
+        for id in ["a", "b"] {
+            app.sessions[background].state.apply(Event::TaskStarted {
+                task_id: id.into(), tool_use_id: format!("tool-{id}"), description: id.into(), agent_type: "Explore".into(),
+            });
+        }
+        assert_eq!(app.sessions[background].attention(false), None);
+        app.sessions[background].state.apply(Event::TurnResult {
+            cost_usd: 0.0, is_error: false, stop_reason: "end_turn".into(), duration_ms: 0, context_window: 0, usage: Default::default(),
+        });
+        assert!(!app.sessions[background].state.busy, "el principal ya terminó");
+        assert!(app.any_busy());
+        assert!(app.wants_motion());
+        assert_eq!(app.sessions[background].attention(false), None, "no anunciar fin prematuro");
+        let tabs: Vec<_> = app.sessions.iter().map(Session::tab_info).collect();
+        assert_eq!(tabs[background].status, ui::TabStatus::Busy);
+        let rows = tree_rows(&tabs, &BTreeSet::new(), app.active);
+        assert!(rows.iter().any(|row| matches!(row, TreeRow::Project { group, status: ui::TabStatus::Busy, .. } if group == "/tmp")));
+        for (id, status) in [("a", "completed"), ("b", "failed")] {
+            app.sessions[background].state.apply(Event::TaskDone { task_id: id.into(), status: status.into(), summary: String::new() });
+            if id == "a" {
+                assert!(app.sessions[background].is_busy());
+                assert_eq!(app.sessions[background].attention(false), None);
+            }
+        }
+        assert!(!app.any_busy());
+        assert_eq!(app.sessions[background].attention(false), Some(Attention::TurnDone));
+        assert_eq!(app.sessions[background].tab_info().status, ui::TabStatus::Done);
+        assert_eq!(app.sessions[background].attention(false), None, "avisar una sola vez");
+    }
+
+    #[test]
+    fn subagentes_respetan_prioridad_de_permisos_y_sesion_cerrada() {
+        use crate::event::Event;
+        let mut app = app_with_cat(None);
+        let index = app.open_in(BackendKind::Claude, "proyecto", "agente", "/tmp", None).expect("session");
+        let session = &mut app.sessions[index];
+        session.state.apply(Event::TaskStarted {
+            task_id: "a".into(), tool_use_id: "tool-a".into(), description: "trabajo".into(), agent_type: "Explore".into(),
+        });
+        session.state.pending = Some(request("Bash", serde_json::json!({"command": "ls"})));
+        assert!(session.is_busy());
+        assert_eq!(session.tab_info().status, ui::TabStatus::Permission);
+        session.exited = true;
+        assert!(!session.is_busy());
+        assert_eq!(session.tab_info().status, ui::TabStatus::Ended);
     }
 }

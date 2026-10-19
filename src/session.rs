@@ -946,7 +946,7 @@ impl Session {
             TabStatus::Ended
         } else if self.state.pending.is_some() || self.state.pending_ask.is_some() {
             TabStatus::Permission
-        } else if self.state.busy {
+        } else if self.is_busy() {
             TabStatus::Busy
         } else if self.unseen {
             TabStatus::Done
@@ -978,8 +978,10 @@ impl Session {
         self.claude_id().or_else(|| self.resumed_from.clone())
     }
 
+    /// Indica si la sesión viva tiene trabajo principal o subagentes pendientes.
+    /// El fin del turno principal no implica que sus tareas de fondo hayan terminado.
     pub fn is_busy(&self) -> bool {
-        self.state.busy && !self.exited
+        !self.exited && (self.state.busy || self.state.working_agents() > 0)
     }
 }
 

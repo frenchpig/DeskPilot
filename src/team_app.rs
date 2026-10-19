@@ -112,7 +112,7 @@ impl App {
                     label: s.name.clone(),
                     cwd: s.cwd.clone(),
                     backend: s.backend.as_str().to_string(),
-                    busy: s.state.busy,
+                    busy: s.is_busy(),
                     mission_id: self.mission_for_tab.get(&i).cloned(),
                     plan_summary,
                     last_assistant,
@@ -210,7 +210,7 @@ impl App {
             let (tab_key, busy, phase) = match slot {
                 Some((i, s)) => {
                     let phase = s.state.plan.iter().find(|p| p.status == crate::insights::PlanStatus::InProgress).map(|p| p.text.clone());
-                    (session_key(i), s.state.busy, phase)
+                    (session_key(i), s.is_busy(), phase)
                 }
                 None => ("(sin pestaña)".into(), false, None),
             };
