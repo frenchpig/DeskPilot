@@ -1,0 +1,5 @@
+Available models
+
+auto - Auto (default)
+composer-2.5 - Composer 2.5
+gpt-5.3-codex - Codex 5.3

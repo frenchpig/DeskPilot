@@ -271,7 +271,8 @@ impl App {
 
     /// Abre una sesión de Claude en un proyecto de la lista (nueva o retomando una anterior).
     fn open_project(&mut self, project: usize, resume: Option<PreviousSession>) {
-        self.open_project_with(project, BackendKind::Claude, resume);
+        let kind = resume.as_ref().map(|r| BackendKind::parse(r.source)).unwrap_or(BackendKind::Claude);
+        self.open_project_with(project, kind, resume);
     }
 
     /// Abre una sesión con el agente elegido en un proyecto de la lista.
@@ -307,9 +308,11 @@ impl App {
 
     /// Empieza a leer en otro hilo las sesiones anteriores del proyecto (leer los transcripts puede tardar).
     fn load_previous(&mut self, project: usize) {
-        let (Some(p), Some(home)) = (self.projects.projects.get(project), store::claude_home()) else { return };
+        let Some(p) = self.projects.projects.get(project) else { return };
         let path = p.path.clone();
-        self.previous_task = Some(Task::spawn(move || store::list_previous(&home, &path, PREVIOUS_LIMIT)));
+        let claude_home = store::claude_home();
+        let cursor_home = store::home_dir().map(|h| h.join(".cursor"));
+        self.previous_task = Some(Task::spawn(move || store::list_previous_all(claude_home.as_deref(), cursor_home.as_deref(), &path, PREVIOUS_LIMIT)));
         self.previous_for = Some(project);
     }
 
@@ -1112,6 +1115,10 @@ impl App {
             hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), format!("pestañas ({})", k.goto_label())));
         }
         hints.extend([pair(Cmd::ChatMode, "chat"), pair(Cmd::Theme, "tema"), pair(Cmd::Plans, "planes"), pair(Cmd::Docs, "docs"),pair(Cmd::CopyLast, "copia"), pair(Cmd::CloseTab, "cierra")]);
+        if active.is_some_and(|s| s.backend == BackendKind::Cursor) {
+            let mode = active.map(|s| s.state.permission_mode.as_str()).unwrap_or("?");
+            hints.insert(1, (format!("modo {mode}"), "sin permisos/turno · F8 plan".into()));
+        }
         hints
     }
 
@@ -1124,11 +1131,11 @@ impl App {
         let no_flows: &[WorkflowRun] = &[];
         let hits = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend) };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()) };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default() };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
@@ -1372,7 +1379,7 @@ mod tests {
         let proj = temp("buscar-sesiones");
         let mut app = app_with_cat(None);
         app.projects.add(&proj.to_string_lossy(), Some("P")).expect("p");
-        let mk = |id: &str, title: &str| PreviousSession { session_id: id.into(), title: title.into(), modified: 0, messages_hint: 1 };
+        let mk = |id: &str, title: &str| PreviousSession { session_id: id.into(), title: title.into(), modified: 0, messages_hint: 1, source: "claude" };
         app.modal = Some(Modal::Sessions { project: 0, items: vec![mk("a1", "Arreglar login"), mk("b2", "Migración de base")], query: String::new(), sel: 0 });
         type_text(&mut app, "migra");
         let view = app.modal_view().expect("vista");
@@ -1806,7 +1813,7 @@ mod tests {
         app.modal = Some(Modal::Sessions { project: 0, items: Vec::new(), query: String::new(), sel: 0 });
         assert!(screen(&mut app, 120, 30).contains("cargando sesiones anteriores"));
         assert!(!app.tick(Instant::now()), "sin resultados todavía no cambia nada");
-        tx.send(vec![PreviousSession { session_id: "abc12345".into(), title: "Arreglar login".into(), modified: 0, messages_hint: 3 }]).expect("send");
+        tx.send(vec![PreviousSession { session_id: "abc12345".into(), title: "Arreglar login".into(), modified: 0, messages_hint: 3, source: "claude" }]).expect("send");
         assert!(app.tick(Instant::now()));
         assert!(matches!(&app.modal, Some(Modal::Sessions { items, .. }) if items.len() == 1));
         let s = screen(&mut app, 120, 30);

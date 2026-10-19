@@ -371,6 +371,8 @@ pub struct PreviousSession {
     pub modified: u64,
     /// Cantidad aproximada de mensajes (líneas `user` y `assistant`).
     pub messages_hint: usize,
+    /// `claude` o `cursor`.
+    pub source: &'static str,
 }
 
 /// Convierte un cwd al nombre de directorio que usa Claude Code: todo lo que no sea letra o
@@ -425,9 +427,64 @@ pub fn list_previous(claude_home: &Path, cwd: &str, limit: usize) -> Vec<Previou
                 title: summary.title,
                 modified,
                 messages_hint: summary.messages,
+                source: "claude",
             }
         })
         .collect()
+}
+
+/// Nombre de carpeta bajo `~/.cursor/projects/` (sin barra inicial, `/` → `-`).
+pub fn cursor_project_slug(cwd: &str) -> String {
+    cwd.trim_start_matches('/').replace('/', "-")
+}
+
+/// Sesiones Cursor en `~/.cursor/projects/<slug>/agent-transcripts/<id>/`.
+pub fn list_previous_cursor(cursor_home: &Path, cwd: &str, limit: usize) -> Vec<PreviousSession> {
+    let dir = cursor_home.join("projects").join(cursor_project_slug(cwd)).join("agent-transcripts");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut sessions: Vec<(String, u64, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|entry| {
+            let path = entry.path();
+            let id = path.file_name()?.to_string_lossy().into_owned();
+            let jsonl = path.join(format!("{id}.jsonl"));
+            if !jsonl.is_file() {
+                return None;
+            }
+            let modified = fs::metadata(&jsonl)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            Some((id, modified, jsonl))
+        })
+        .collect();
+    sessions.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sessions
+        .into_iter()
+        .take(limit)
+        .map(|(session_id, modified, path)| {
+            let summary = cached_summary(&path);
+            PreviousSession { session_id, title: summary.title, modified, messages_hint: summary.messages, source: "cursor" }
+        })
+        .collect()
+}
+
+/// Une sesiones Claude y Cursor del mismo `cwd`, más recientes primero.
+pub fn list_previous_all(claude_home: Option<&Path>, cursor_home: Option<&Path>, cwd: &str, limit: usize) -> Vec<PreviousSession> {
+    let mut all = Vec::new();
+    if let Some(h) = claude_home {
+        all.extend(list_previous(h, cwd, limit));
+    }
+    if let Some(h) = cursor_home {
+        all.extend(list_previous_cursor(h, cwd, limit));
+    }
+    all.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.session_id.cmp(&b.session_id)));
+    all.truncate(limit);
+    all
 }
 
 /// Resumen extraído de un transcript.
@@ -779,6 +836,11 @@ mod tests {
         saved.active = 0;
         saved.save(tmp.path()).unwrap();
         assert_eq!(SavedSessions::load(tmp.path()).unwrap().active, 0);
+    }
+
+    #[test]
+    fn cursor_project_slug_normaliza_ruta() {
+        assert_eq!(cursor_project_slug("/home/wiwo/vacio/agent-team-claude"), "home-wiwo-vacio-agent-team-claude");
     }
 
     #[test]

@@ -40,6 +40,7 @@ model = ""                  # vacío = auto; lista con `cursor-agent models`
 permission_mode = "ask"     # ask (solo lectura) | plan | default (lo que diga ~/.cursor/cli-config.json) | force
 mode_cycle = ["ask", "plan", "default", "force"] # modos disponibles (como en [claude])
 model_cycle = ["auto", "composer-2.5"]
+plan_prompt = true           # antepone al prompt un bloque ```plan``` (respaldo si no usa CreatePlan)
 
 # El tema cambia toda la app: colores, fondo, marcos, títulos, textos y estilo del chat.
 #   v1.0      neón verde sobre el fondo de tu terminal, marcos dobles, voz de consola (el clásico)

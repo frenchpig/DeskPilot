@@ -25,7 +25,7 @@ cargo build --release
 | Modo del chat (zen → marcos → original; con `ui.chat_mode = auto` arranca en el del tema) | `F3` |
 | Tema de toda la app (v1.0 → nordico → ambar → papel → synthwave → contraste; se guarda en `config.toml`) | `Alt+T` |
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
-| Planes guardados (`~/.claude/plans` y `~/.cursor/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
+| Planes guardados (Claude, `~/.cursor/plans` y `{proyecto}/.cursor/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
 | Historial del swarm: todas las rondas de subagentes de la sesión, la más reciente primero (la caja SWARM muestra solo la ronda actual; una ronda nueva empieza al lanzar un subagente cuando todos los anteriores terminaron) | `F12` |
 | Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Copiar la última respuesta al portapapeles | `Alt+C` |
@@ -92,7 +92,7 @@ La cabecera muestra el uso de la cuenta (`SEM` / `5H`) y el contexto (`CTX`) **d
 Al elegir proyecto, el selector ofrece `＋ nueva sesión · Claude / Codex / Cursor`. Cada pestaña recuerda su agente al reabrir. Configuración en `[codex]` y `[cursor]` (ver `config.example.toml`) y protocolos en `docs/backends.md`.
 
 - **Codex** (`codex app-server`): streaming, comandos y ediciones con aprobación en la caja de permisos (permitir, «siempre» = para la sesión, denegar), interrupción, imágenes, cambio de modelo y de política de aprobación, uso semanal. Sin costo en USD.
-- **Cursor** (`cursor-agent -p`): un proceso por mensaje, sigue la conversación con `--resume`. Sin aprobaciones por turno: el modo (`ask`, `plan`, `default`, `force`) decide qué puede hacer. Interrumpir mata el proceso. Imágenes por ruta. Sin costo, ventana de contexto ni uso de cuenta.
+- **Cursor** (`cursor-agent -p`): un proceso por mensaje, sigue la conversación con `--resume`. Sin aprobaciones por turno: el modo (`ask`, `plan`, `default`, `force`) decide qué puede hacer. **Planes:** CreatePlan en el stream y `.plan.md` en disco alimentan la caja PLAN; `[cursor] plan_prompt` antepone el bloque ` ```plan ` como respaldo. No hay `ExitPlanMode` (ver `docs/cursor-parity.md`). Interrumpir mata el proceso. Imágenes por ruta. Sin costo USD ni SEM en el stream; CTX es estimado.
 - En ambos no hay `/compact`, PLAN por fases, preguntas del modelo ni historial visible al retomar (la conversación sí se retoma).
 
 Los hijos `claude` arrancan sin el mod v1.0 (se fija `CLAUDE_CODE_PLUGIN_DIRS` con `--settings`); `claude.plugin_dirs` permite cargar otros, p. ej. `model-router`.

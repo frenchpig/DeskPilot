@@ -19,6 +19,8 @@ Fixtures:
 | `tests/fixtures/cursor/turn1.jsonl` | Turno con herramientas (`ls` por shell + lectura de archivo), con `--stream-partial-output`. |
 | `tests/fixtures/cursor/turn2.jsonl` | Segundo turno con `--resume <session_id>`, sin herramientas. |
 | `tests/fixtures/cursor/turn-edit.jsonl` | Lectura + edición de archivo (`editToolCall` con diff). |
+| `tests/fixtures/cursor/turn-create-plan.jsonl` | `createPlanToolCall` → caja PLAN. |
+| `tests/fixtures/cursor/models.txt` | Salida de referencia de `cursor-agent models`. |
 
 Los fixtures de Codex se filtraron: se quitaron las notificaciones `turn/moderationMetadata` (ruido grande, sin uso) y se ocultaron `balance` e `installationId`. Cursor está sin tocar.
 
@@ -294,7 +296,7 @@ El TUI no debe codificar la lista: ejecutar `--list-models` y parsear `id - nomb
 ### Limitaciones Cursor
 
 - Sin aprobaciones por turno, sin interrupción limpia, sin costo, ventana de contexto ni rate limits en el stream.
-- `result.usage` es el agregado del turno (puede incluir varias llamadas al modelo): no sirve como "tamaño de contexto actual". En el fixture `inputTokens` ≈ 10k con `cacheReadTokens` ≈ 18k.
+- `result.usage` es el agregado del turno (puede incluir varias llamadas al modelo): no sirve como "tamaño de contexto actual". En el fixture `inputTokens` ≈ 10k con `cacheReadTokens` ≈ 18k. Por eso el traductor cuenta las llamadas (1 + un lote por cada racha de `tool_call` iniciados) y emite la media de input/cache como estimación del contexto (tiende a quedar algo por debajo del real, porque el contexto crece dentro del turno).
 - Se paga el arranque de un proceso en cada turno (turnos triviales tardaron 2-4 s en total).
 - Salida de `shellToolCall.stdout` no es el stdout crudo en todos los casos (`ls -la` devolvió `644  a.txt  20B`, formato propio del CLI): no asumir contenido literal.
 - La cuenta usada (`login`) no se puede cambiar en el TUI; usa `cursor-agent login`/`--api-key`/`CURSOR_API_KEY`.

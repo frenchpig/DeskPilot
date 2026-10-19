@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","cwd":"/tmp/plan-spike","session_id":"plan-sess-1","model":"Auto","permissionMode":"default"}
+{"type":"tool_call","subtype":"started","call_id":"call-plan-1","tool_call":{"createPlanToolCall":{"args":{"name":"Spike","overview":"Probar CreatePlan","plan":"# Spike plan\n\n```plan\n- [ ] Primera fase\n- [ ] Segunda fase\n```"}}},"session_id":"plan-sess-1"}
+{"type":"tool_call","subtype":"completed","call_id":"call-plan-1","tool_call":{"createPlanToolCall":{"args":{"name":"Spike","overview":"Probar CreatePlan","plan":"# Spike plan\n\n```plan\n- [ ] Primera fase\n- [ ] Segunda fase\n```"},"result":{"success":{"path":"/tmp/plan-spike/.cursor/plans/spike.plan.md"}}}},"session_id":"plan-sess-1"}
+{"type":"result","subtype":"success","duration_ms":100,"is_error":false,"session_id":"plan-sess-1","usage":{"inputTokens":100,"outputTokens":10,"cacheReadTokens":0,"cacheWriteTokens":0}}

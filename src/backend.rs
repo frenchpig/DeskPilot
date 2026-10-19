@@ -300,6 +300,7 @@ pub struct TurnOutcome {
 #[derive(Default)]
 struct TurnCollector {
     parts: Vec<String>,
+    stream: String,
     session_id: Option<String>,
     finished: Option<bool>,
 }
@@ -317,8 +318,15 @@ impl TurnCollector {
                 self.session_id = Some(session_id);
                 Ok(())
             }
+            Event::TextDelta { parent: None, text } => {
+                self.stream.push_str(&text);
+                Ok(())
+            }
             Event::AssistantText { parent: None, text } if !text.trim().is_empty() => {
-                self.parts.push(text);
+                if self.stream.is_empty() || !(text == self.stream || text.starts_with(&self.stream)) {
+                    self.parts.push(text);
+                }
+                self.stream.clear();
                 Ok(())
             }
             Event::Permission { request_id, input, .. } => {

@@ -24,6 +24,7 @@ use ratatui::widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarStat
 use unicode_width::UnicodeWidthStr;
 
 use crate::attach::Attachment;
+use crate::backend::BackendKind;
 use crate::config::{Config, Layout as ScreenLayout, Theme};
 use crate::input::Editor;
 use crate::markdown::MdTheme;
@@ -126,6 +127,7 @@ pub struct Screen<'a> {
     pub home: Option<&'a str>,
     /// Límites de 5 h y semanal de la cuenta del agente de la pestaña; `None` si no los informa.
     pub usage: Option<&'a Limits>,
+    pub backend: BackendKind,
 }
 
 fn fg(color: ratatui::style::Color) -> Style {
@@ -325,6 +327,7 @@ fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &Md
         now: Instant::now(),
         home: s.home,
         usage: s.usage,
+        backend: s.backend,
         chrome,
         modules: &layout.modules,
     };
@@ -430,7 +433,7 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
         None => hints_line(s.hints, r.footer.width as usize, s.theme),
     };
     f.render_widget(Paragraph::new(footer), r.footer);
-    permission::draw(f, area, s.state, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
+    permission::draw(f, area, s.state, s.backend, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
     tab_hits
 }
 
@@ -476,7 +479,7 @@ mod tests {
         let later = crate::store::now_secs() + 3 * 86_400 + 1_800;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage) };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), backend: BackendKind::Claude };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -662,7 +665,7 @@ mod tests {
         let usage = Limits::default();
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
-        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage) };
+        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
@@ -735,7 +738,7 @@ mod tests {
         let usage = Limits::default();
         let state = State::default();
         let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0 }).collect();
-        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage) };
+        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));
