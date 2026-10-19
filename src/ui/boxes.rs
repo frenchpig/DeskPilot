@@ -359,7 +359,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let w = c.inner();
     let mut lines = Vec::new();
     if c.backend == BackendKind::Cursor {
-        lines.push(one("Cursor: F8 ver plan de sesión · i implementar · Esc lista todos", fg(t.dim)));
+        lines.push(one("Cursor: F8 ver plan · y aceptar · n rechazar", fg(t.dim)));
     }
     for (i, p) in s.phases.iter().enumerate() {
         let doing = p.status == PlanStatus::InProgress;

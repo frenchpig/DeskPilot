@@ -66,6 +66,8 @@ pub enum Event {
     PlanUpdated(Vec<crate::insights::PlanItem>),
     /// Cursor guardó un plan en disco (`createPlanToolCall`); la sesión lo enlaza sin buscar el más reciente global.
     PlanFile { path: PathBuf },
+    /// Plan ofrecido en el stream (p. ej. `interaction_query` CreatePlan) sin ruta en disco aún.
+    PlanDraft { markdown: String, name: String },
     /// Una petición de control nuestra que Claude aceptó.
     ControlOk { request_id: String },
     /// Una petición de control nuestra que Claude rechazó.

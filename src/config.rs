@@ -303,7 +303,7 @@ impl AgentCfg {
         AgentCfg {
             bin: "cursor-agent".into(),
             model: String::new(),
-            permission_mode: "ask".into(),
+            permission_mode: "plan".into(),
             mode_cycle: ["ask", "plan", "default", "force"].map(String::from).to_vec(),
             model_cycle: ["auto", "composer-2.5"].map(String::from).to_vec(),
             sandbox: String::new(),
@@ -766,7 +766,7 @@ mod tests {
     fn otros_agentes_completan_lo_que_falta_con_sus_propios_valores() {
         let cfg = Config::parse("[cursor]\nmodel = \"composer-2.5\"\n").expect("parse");
         let cursor = cfg.cursor();
-        assert_eq!((cursor.bin.as_str(), cursor.model.as_str(), cursor.permission_mode.as_str()), ("cursor-agent", "composer-2.5", "ask"));
+        assert_eq!((cursor.bin.as_str(), cursor.model.as_str(), cursor.permission_mode.as_str()), ("cursor-agent", "composer-2.5", "plan"));
         let codex = cfg.codex();
         assert_eq!((codex.bin.as_str(), codex.sandbox.as_str(), codex.permission_mode.as_str()), ("codex", "workspace-write", "on-request"));
     }

@@ -61,11 +61,19 @@ impl AskForm {
             .as_array()?
             .iter()
             .filter_map(|q| {
-                let question = text(q, "question");
+                let question = {
+                    let qtext = text(q, "question");
+                    if qtext.is_empty() { text(q, "prompt") } else { qtext }
+                };
                 if question.is_empty() {
                     return None;
                 }
-                let options = q.get("options").and_then(Value::as_array).map(|o| o.iter().map(|x| AskOption { label: text(x, "label"), description: text(x, "description") }).filter(|o| !o.label.is_empty()).collect()).unwrap_or_default();
+                let options = q.get("options").and_then(Value::as_array).map(|o| o.iter().map(|x| {
+                    if let Some(label) = x.as_str() {
+                        return AskOption { label: label.to_string(), description: String::new() };
+                    }
+                    AskOption { label: text(x, "label"), description: text(x, "description") }
+                }).filter(|o| !o.label.is_empty()).collect()).unwrap_or_default();
                 Some(AskQuestion { id: text(q, "id"), secret: q["isSecret"].as_bool().unwrap_or(false), question, header: text(q, "header"), multi: q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false), options })
             })
             .collect();
@@ -211,6 +219,17 @@ mod tests {
         assert!(AskForm::from_input("r", &json!({})).is_none());
         assert!(AskForm::from_input("r", &json!({"questions": []})).is_none());
         assert!(AskForm::from_input("r", &json!({"questions": [{"options": []}]})).is_none());
+    }
+
+    #[test]
+    fn acepta_prompt_como_question_y_opciones_texto() {
+        let f = AskForm::from_input(
+            "r",
+            &json!({"questions": [{"id": "c", "prompt": "¿Color?", "options": ["Claro", {"label": "Oscuro"}]}]}),
+        )
+        .expect("form");
+        assert_eq!(f.questions[0].question, "¿Color?");
+        assert_eq!(f.questions[0].options.len(), 2);
     }
 
     #[test]

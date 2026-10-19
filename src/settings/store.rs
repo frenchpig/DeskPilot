@@ -210,7 +210,7 @@ mod tests {
         assert!(std::fs::read_to_string(&path).expect("lee").contains("permission_mode = \"plan\" # arranque"), "el comentario sigue");
         assert_eq!(saved.cfg.claude.permission_mode, "plan");
         let saved = save(&path, "cursor", "permission_mode", None).expect("restaura");
-        assert_eq!(saved.cfg.cursor().permission_mode, "ask");
+        assert_eq!(saved.cfg.cursor().permission_mode, "plan");
         assert!(!std::fs::read_to_string(&path).expect("lee").contains("[cursor]"), "sección vacía fuera");
         assert!(path.with_extension("toml.bak").exists(), "copia antes de la primera reescritura");
     }

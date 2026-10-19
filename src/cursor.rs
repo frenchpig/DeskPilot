@@ -18,7 +18,7 @@ use crate::attach::Attachment;
 use crate::backend::{emit, forward_stderr, spawn_piped, write_images};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
-use crate::insights::PlanItem;
+use crate::insights::{PlanItem, PlanStatus};
 use crate::plans::plan_items_from_file;
 use crate::plans::plan_items_from_markdown;
 
@@ -172,17 +172,43 @@ fn ask_input_from_args(args: &Value) -> Option<Value> {
 }
 
 /// Ruta del plan en el resultado de CreatePlan (`path`, `planUri`, `uri`).
+///
+/// En streams recientes `planUri` puede ir al mismo nivel que `success`, no dentro.
 fn plan_path_from_result(result: &Value) -> Option<PathBuf> {
-    let ok = result.get("success").or_else(|| result.get("result"))?;
-    for key in ["path", "planPath", "planUri", "uri", "filePath"] {
-        if let Some(p) = ok.get(key).and_then(Value::as_str) {
-            let path = p.trim_start_matches("file://");
-            if !path.is_empty() {
-                return Some(PathBuf::from(path));
+    let nested = result.get("success").or_else(|| result.get("result"));
+    for root in [Some(result), nested].into_iter().flatten() {
+        for key in ["path", "planPath", "planUri", "uri", "filePath"] {
+            if let Some(p) = root.get(key).and_then(Value::as_str) {
+                let path = p.trim_start_matches("file://");
+                if !path.is_empty() {
+                    return Some(PathBuf::from(path));
+                }
             }
         }
     }
     None
+}
+
+/// Fases desde el array `todos` de CreatePlan (`TODO_STATUS_*`).
+fn plan_items_from_todos(args: &Value) -> Option<Vec<PlanItem>> {
+    let todos = args.get("todos")?.as_array()?;
+    let items: Vec<PlanItem> = todos
+        .iter()
+        .filter_map(|t| {
+            let text = t.get("content").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+            let status = match t.get("status").and_then(Value::as_str).unwrap_or("") {
+                s if s.contains("IN_PROGRESS") || s.contains("INPROGRESS") || s.contains("STARTED") => PlanStatus::InProgress,
+                s if s.contains("COMPLETED") || s.contains("DONE") || s.contains("COMPLETE") => PlanStatus::Completed,
+                _ => PlanStatus::Pending,
+            };
+            Some(PlanItem { text: text.to_string(), status })
+        })
+        .collect();
+    (!items.is_empty()).then_some(items)
+}
+
+fn plan_items_from_args(args: &Value) -> Option<Vec<PlanItem>> {
+    plan_items_from_todos(args).or_else(|| args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty()).and_then(plan_items_from_markdown))
 }
 
 fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanItem>> {
@@ -191,10 +217,13 @@ fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanI
             return Some(items);
         }
     }
-    if let Some(markdown) = args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        return plan_items_from_markdown(markdown);
-    }
-    None
+    plan_items_from_args(args)
+}
+
+fn plan_draft_from_args(args: &Value) -> Option<Event> {
+    let markdown = args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
+    let name = args.get("name").and_then(Value::as_str).unwrap_or("plan").to_string();
+    Some(Event::PlanDraft { markdown, name })
 }
 
 /// Entrada con los campos que el TUI sabe describir (`command`, `file_path`, `pattern`).
@@ -290,9 +319,41 @@ impl Translator {
                 }
                 self.tool_call(v)
             }
+            Some("interaction_query") if v["subtype"] == "request" => self.interaction_query(v),
             Some("result") => self.result(v),
             _ => Vec::new(),
         }
+    }
+
+    /// Peticiones interactivas del CLI (CreatePlan a aceptar/rechazar, preguntas, …).
+    fn interaction_query(&self, v: &Value) -> Vec<Event> {
+        let qtype = v["query_type"].as_str().unwrap_or("");
+        if qtype.eq_ignore_ascii_case("createPlanRequestQuery") {
+            let args = &v["query"]["createPlanRequestQuery"]["args"];
+            let mut out = Vec::new();
+            if let Some(plan) = plan_items_from_args(args) {
+                out.push(Event::PlanUpdated(plan));
+            }
+            if let Some(draft) = plan_draft_from_args(args) {
+                out.push(draft);
+            }
+            if out.is_empty() {
+                out.push(Event::Status("CreatePlan sin fases legibles".into()));
+            }
+            return out;
+        }
+        let lower = qtype.to_ascii_lowercase();
+        if lower.contains("ask") || lower.contains("question") {
+            let args = v["query"].as_object().and_then(|o| o.values().next()).unwrap_or(&v["query"]);
+            let body = args.get("args").unwrap_or(args);
+            let id = text(v, "call_id");
+            let id = if id.is_empty() { format!("iq-{}", v["query"]["id"].as_u64().unwrap_or(0)) } else { id };
+            if let Some(input) = ask_input_from_args(body) {
+                return vec![Event::Ask { request_id: id, input }];
+            }
+            return vec![Event::Status(format!("pregunta interactiva no parseada ({qtype})"))];
+        }
+        Vec::new()
     }
 
     fn tool_call(&self, v: &Value) -> Vec<Event> {
@@ -302,23 +363,31 @@ impl Translator {
             Some("started") => {
                 let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key), input: tool_input(key, &body["args"]) } }];
                 if is_ask_question_tool(key) {
-                    if let Some(input) = ask_input_from_args(&body["args"]) {
-                        out.push(Event::Ask { request_id: id, input });
+                    match ask_input_from_args(&body["args"]) {
+                        Some(input) => out.push(Event::Ask { request_id: id, input }),
+                        None => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
                     }
                 }
                 out
             }
             Some("completed") => {
                 let (text, is_error) = tool_output(key, &body["result"]);
-                let mut out = vec![Event::ToolResult { parent: None, id, is_error, text }];
+                let mut out = vec![Event::ToolResult { parent: None, id: id.clone(), is_error, text }];
                 if is_create_plan_tool(key) {
                     let args = &body["args"];
                     if let Some(plan) = plan_items_from_create_plan(args, &body["result"]) {
                         out.push(Event::PlanUpdated(plan));
-                        if let Some(path) = plan_path_from_result(&body["result"]) {
-                            out.push(Event::PlanFile { path: path.clone() });
-                            out.push(Event::Status(format!("plan guardado: {}", short_plan_path(&path))));
-                        }
+                    }
+                    if let Some(path) = plan_path_from_result(&body["result"]) {
+                        out.push(Event::PlanFile { path: path.clone() });
+                        out.push(Event::Status(format!("plan guardado: {}", short_plan_path(&path))));
+                    } else if let Some(draft) = plan_draft_from_args(args) {
+                        out.push(draft);
+                    }
+                } else if is_ask_question_tool(key) {
+                    // Por si el CLI solo trae las preguntas al completar.
+                    if let Some(input) = ask_input_from_args(&body["args"]) {
+                        out.push(Event::Ask { request_id: id, input });
                     }
                 } else if is_switch_mode_tool(key) {
                     let mode = body["args"]["target_mode_id"].as_str().or_else(|| body["args"]["mode"].as_str()).unwrap_or("?");
@@ -546,6 +615,15 @@ impl CursorHost {
         self.interrupt()?;
         self.send_user(&text, &[])
     }
+
+    /// Olvida el `--resume` (equivalente local a `/clear`; el CLI no emite `conversation_reset`).
+    pub fn clear_session(&mut self) -> io::Result<()> {
+        self.interrupt()?;
+        if let Ok(mut s) = self.session.lock() {
+            *s = None;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for CursorHost {
@@ -659,5 +737,30 @@ mod tests {
         let mut t = Translator::default();
         let ev = t.translate(&v);
         assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, input } if request_id == "ask-1" && input["questions"].as_array().is_some_and(|a| !a.is_empty()))));
+    }
+
+    #[test]
+    fn create_plan_live_emite_draft_y_fases_sin_ruta() {
+        let (ev, _) = replay("tests/fixtures/cursor/turn-create-plan-live.jsonl");
+        assert!(ev.iter().any(|e| matches!(e, Event::PlanUpdated(items) if !items.is_empty())), "todos/markdown → fases");
+        assert!(ev.iter().any(|e| matches!(e, Event::PlanDraft { markdown, .. } if markdown.contains("Primera"))), "sin planUri → borrador");
+    }
+
+    #[test]
+    fn ask_question_en_completed_tambien_emite() {
+        let v = json!({
+            "type": "tool_call",
+            "subtype": "completed",
+            "call_id": "ask-2",
+            "tool_call": {
+                "askQuestionToolCall": {
+                    "args": { "questions": [{ "id": "c", "prompt": "¿Ok?", "options": [{ "label": "Sí" }] }] },
+                    "result": { "success": {} }
+                }
+            }
+        });
+        let mut t = Translator::default();
+        let ev = t.translate(&v);
+        assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, .. } if request_id == "ask-2")));
     }
 }

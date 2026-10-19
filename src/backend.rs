@@ -146,6 +146,14 @@ impl Backend {
             Backend::Cursor(h) => h.respond(request_id, response),
         }
     }
+
+    /// Olvida la conversación del backend (Cursor: sin `--resume`; Claude/Codex: no-op aquí).
+    pub fn clear_session(&mut self) -> io::Result<()> {
+        match self {
+            Backend::Cursor(h) => h.clear_session(),
+            Backend::Claude(_) | Backend::Codex(_) => Ok(()),
+        }
+    }
 }
 
 /// Lanza el backend pedido.

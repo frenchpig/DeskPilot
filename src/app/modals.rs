@@ -13,7 +13,7 @@ use crate::input::{Editor, KeyOutcome, edit_query};
 use crate::insights::short_path;
 use crate::keys::Cmd;
 use crate::pathpick::PathPicker;
-use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd, open_plan_text};
+use crate::plans::{PlansModal, list_all_plans, list_plans_for_cwd};
 use crate::settings::{self, Field, SettingsAction, SettingsModal, Status};
 use crate::store::{self, PreviousSession};
 use crate::ui::picker::ModalView;
@@ -177,10 +177,8 @@ impl App {
             .unwrap_or_else(list_all_plans);
         let mut modal = PlansModal::new(items);
         if let Some(s) = self.sessions.get(self.active) {
-            if let Some(path) = s.active_plan_path() {
-                if let Ok((_, text)) = open_plan_text(path) {
-                    modal.viewing = Some((text, 0));
-                }
+            if let Some(text) = s.active_plan_text() {
+                modal.viewing = Some((text, 0));
             }
         }
         self.modal = Some(Modal::Plans(modal));
@@ -189,25 +187,33 @@ impl App {
     /// Abre el visor del plan enlazado a la pestaña activa (tras CreatePlan).
     pub(super) fn open_active_plan_viewer(&mut self) {
         let Some(s) = self.sessions.get(self.active) else { return };
-        let Some(path) = s.active_plan_path() else { return };
+        let Some(text) = s.active_plan_text() else { return };
         let cwd = std::path::Path::new(&s.cwd);
         let items = list_plans_for_cwd(cwd);
         let mut modal = PlansModal::new(items);
-        if let Ok((_, text)) = open_plan_text(path) {
-            modal.viewing = Some((text, 0));
-            self.modal = Some(Modal::Plans(modal));
-        }
+        modal.viewing = Some((text, 0));
+        self.modal = Some(Modal::Plans(modal));
     }
 
-    /// Teclas del selector y del visor de planes.
-    /// true si el visor debe cerrarse (mensaje enviado).
-    fn implement_plan_from_modal(&mut self, path: &PathBuf) -> bool {
-        if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
-            s.implement_plan_at(path, &self.cfg);
-            return true;
+    /// Acepta el plan del visor (implementar).
+    fn accept_plan_from_modal(&mut self, path: Option<PathBuf>) -> bool {
+        let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) else {
+            self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
+            return false;
+        };
+        if let Some(path) = path {
+            s.implement_plan_at(&path, &self.cfg);
+        } else {
+            s.implement_active_plan(&self.cfg);
         }
-        self.notice = Some("no hay una sesión abierta a la que pedírselo".into());
-        false
+        true
+    }
+
+    /// Rechaza el plan del visor.
+    fn reject_plan_from_modal(&mut self) {
+        if let Some(s) = self.sessions.get_mut(self.active) {
+            s.reject_active_plan();
+        }
     }
 
     fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
@@ -219,15 +225,17 @@ impl App {
                 .or_else(|| m.selected().map(|p| p.path.clone()));
             match key.code {
                 KeyCode::Esc => m.viewing = None,
+                KeyCode::Char('n') => {
+                    self.reject_plan_from_modal();
+                    return None;
+                }
                 KeyCode::Up => m.move_by(-1),
                 KeyCode::Down => m.move_by(1),
                 KeyCode::PageUp => m.move_by(-(PAGE_STEP as isize)),
                 KeyCode::PageDown => m.move_by(PAGE_STEP as isize),
                 KeyCode::Char('i') | KeyCode::Char('y') | KeyCode::Enter => {
-                    if let Some(path) = path {
-                        if self.implement_plan_from_modal(&path) {
-                            return None;
-                        }
+                    if self.accept_plan_from_modal(path) {
+                        return None;
                     }
                 }
                 KeyCode::Char('d') => {

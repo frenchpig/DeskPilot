@@ -553,14 +553,15 @@ impl App {
                 alerts.push((s.name.clone(), what));
                 changed = true;
             }
-            if i == self.active && s.take_plan_review_pending() {
+            if i == self.active && s.plan_review_pending && !s.is_busy() && self.modal.is_none() {
+                s.plan_review_pending = false;
                 open_plan_viewer = true;
             }
             if i != self.active {
                 s.ui.chat_cache.release();
             }
         }
-        if open_plan_viewer && self.modal.is_none() {
+        if open_plan_viewer {
             self.open_active_plan_viewer();
             changed = true;
         }
@@ -880,9 +881,9 @@ impl App {
                 }
             }
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => {
-                if key.code == KeyCode::Char('i') {
-                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| s.backend == BackendKind::Cursor && !s.exited) {
-                        if s.active_plan_path().is_some() {
+                if matches!(key.code, KeyCode::Char('i') | KeyCode::Char('y')) {
+                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
+                        if s.active_plan_path().is_some() || s.active_plan_markdown.is_some() {
                             s.implement_active_plan(&self.cfg);
                             return true;
                         }
@@ -1330,7 +1331,7 @@ impl App {
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
-                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("i", "pedir que lo implemente")), "volver a la lista", &theme);
+                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("y", "aceptar · n rechazar")), "Esc lista", &theme);
             }
         }
         if let Some(Modal::Docs(m)) = &mut self.modal {
