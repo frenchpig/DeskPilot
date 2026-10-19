@@ -21,6 +21,8 @@ cargo build --release
 | Cerrar pestaña | `Ctrl+W` |
 | Pestaña anterior / siguiente | `F5` / `F6` |
 | Ir a la pestaña N | `Alt+1..9` |
+| Proyecto anterior / siguiente | `Shift+F5` / `Shift+F6` |
+| Mostrar / ocultar el árbol de proyectos | `Alt+P` |
 | Modo de permisos (default → acceptEdits → plan → auto, en caliente; también el botón «⇄ modo») | `Shift+Tab` |
 | Modo del chat (zen → marcos → original; con `ui.chat_mode = auto` arranca en el del tema) | `F3` |
 | Tema de toda la app (v1.0 → nordico → ambar → papel → synthwave → contraste; se guarda en `config.toml`) | `Alt+T` |

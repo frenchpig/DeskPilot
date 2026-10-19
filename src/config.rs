@@ -76,7 +76,26 @@ pub struct LayoutCfg {
     pub tabs: String,
     /// Contorno de cajas y chat: auto, box, rule o bare.
     pub frames: String,
+    /// Árbol lateral de proyectos y sesiones: auto (si hay varias sesiones y cabe), show o hide.
+    pub tree: String,
+    /// Ancho del árbol lateral en columnas.
+    pub tree_width: u16,
 }
+
+/// Cuándo se muestra el árbol lateral de proyectos y sesiones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeMode {
+    /// Visible con dos o más sesiones si la pantalla es lo bastante ancha.
+    Auto,
+    Show,
+    Hide,
+}
+
+/// Ancho del árbol lateral por defecto, en columnas.
+pub const DEFAULT_TREE_WIDTH: u16 = 28;
+/// Límites del ancho del árbol lateral.
+pub const TREE_WIDTH_MIN: u16 = 18;
+pub const TREE_WIDTH_MAX: u16 = 50;
 
 /// Disposición efectiva: lo escrito en `[layout]` y, donde está en `auto`/vacío, lo del tema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +106,8 @@ pub struct Layout<'a> {
     pub modules: Vec<&'a str>,
     pub panel_frame: crate::theme::Outline,
     pub pane_frame: crate::theme::Outline,
+    pub tree: TreeMode,
+    pub tree_width: u16,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -115,6 +136,11 @@ pub struct KeysCfg {
     pub close_tab: String,
     pub next_tab: String,
     pub prev_tab: String,
+    /// Salta a la primera sesión del proyecto siguiente / anterior.
+    pub next_project: String,
+    pub prev_project: String,
+    /// Muestra u oculta el árbol lateral de proyectos y lo guarda.
+    pub toggle_tree: String,
     pub chat_mode: String,
     /// Pasa al siguiente tema y lo guarda.
     pub theme: String,
@@ -160,6 +186,9 @@ impl Default for KeysCfg {
             close_tab: s("ctrl+w"),
             next_tab: s("f6"),
             prev_tab: s("f5"),
+            next_project: s("shift+f6"),
+            prev_project: s("shift+f5"),
+            toggle_tree: s("alt+p"),
             chat_mode: s("f3"),
             theme: s("alt+t"),
             quit: s("f10"),
@@ -421,7 +450,7 @@ impl Default for ThemeCfg {
 impl Default for LayoutCfg {
     fn default() -> Self {
         let auto = || "auto".to_string();
-        LayoutCfg { side_width_pct: 0, modules: Vec::new(), side: "right".into(), tabs: auto(), frames: auto() }
+        LayoutCfg { side_width_pct: 0, modules: Vec::new(), side: "right".into(), tabs: auto(), frames: auto(), tree: auto(), tree_width: DEFAULT_TREE_WIDTH }
     }
 }
 
@@ -450,7 +479,12 @@ impl LayoutCfg {
         };
         let side_pct = if self.side_width_pct == 0 { s.side_pct } else { self.side_width_pct };
         let modules = if self.modules.is_empty() { s.modules.to_vec() } else { self.modules.iter().map(String::as_str).collect() };
-        Layout { side, tabs, side_pct, modules, panel_frame, pane_frame }
+        let tree = match self.tree.as_str() {
+            "show" => TreeMode::Show,
+            "hide" => TreeMode::Hide,
+            _ => TreeMode::Auto,
+        };
+        Layout { side, tabs, side_pct, modules, panel_frame, pane_frame, tree, tree_width: self.tree_width.clamp(TREE_WIDTH_MIN, TREE_WIDTH_MAX) }
     }
 
     /// Aviso si la disposición quedó fijada con los valores del ejemplo antiguo (no sigue al tema).

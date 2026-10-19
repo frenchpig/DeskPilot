@@ -13,6 +13,7 @@ pub mod plans;
 mod popup;
 pub mod startup;
 pub mod swarm;
+pub mod tree;
 
 use std::time::Instant;
 
@@ -86,8 +87,9 @@ impl SessionUi {
 }
 
 /// Estado visible de una pestaña.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TabStatus {
+    #[default]
     Idle,
     Busy,
     Permission,
@@ -96,10 +98,30 @@ pub enum TabStatus {
     Done,
 }
 
-/// Datos de una pestaña para la barra superior.
-#[derive(Debug, Clone)]
+impl TabStatus {
+    /// Cuánto reclama la atención: la marca de un proyecto es la de su sesión más urgente.
+    pub fn urgency(self) -> u8 {
+        match self {
+            TabStatus::Permission => 4,
+            TabStatus::Busy => 3,
+            TabStatus::Done => 2,
+            TabStatus::Idle => 1,
+            TabStatus::Ended => 0,
+        }
+    }
+}
+
+/// Datos de una pestaña para la barra superior y el árbol lateral.
+#[derive(Debug, Clone, Default)]
 pub struct TabInfo {
+    /// `proyecto · sesión`, para la barra con todas las pestañas.
     pub title: String,
+    /// Solo la sesión, para el árbol y la barra filtrada por proyecto.
+    pub label: String,
+    /// Nombre visible del proyecto.
+    pub project: String,
+    /// Carpeta del proyecto: agrupa las sesiones.
+    pub group: String,
     pub status: TabStatus,
     pub cost_usd: f64,
     pub ctx_percent: f64,
@@ -126,6 +148,19 @@ pub struct Screen<'a> {
     pub home: Option<&'a str>,
     /// Límites de 5 h y semanal de la cuenta del agente de la pestaña; `None` si no los informa.
     pub usage: Option<&'a Limits>,
+    /// Árbol lateral de proyectos; `None` lo desactiva (la barra muestra todas las pestañas).
+    pub tree: Option<tree::TreeView<'a>>,
+}
+
+/// Lo que deja un dibujo para el ratón: zonas clicables y el estado del árbol.
+#[derive(Debug, Default)]
+pub struct Drawn {
+    pub tab_hits: Vec<TabHit>,
+    pub tree_hits: Vec<tree::TreeHit>,
+    /// Zona del árbol si se dibujó.
+    pub tree_area: Option<Rect>,
+    /// Primera fila visible del árbol tras el dibujo.
+    pub tree_scroll: usize,
 }
 
 fn fg(color: ratatui::style::Color) -> Style {
@@ -155,10 +190,9 @@ fn tab_marker(status: TabStatus, frame: u64, t: &Theme) -> (&'static str, ratatu
     }
 }
 
-/// Spans de una pestaña: marca de estado, título, costo y mini medidor de contexto coloreado.
-fn tab_spans(tab: &TabInfo, active: bool, s: &Screen) -> Vec<Span<'static>> {
+/// Mini medidor de contexto de una pestaña, coloreado según los umbrales: `▃40% `.
+fn ctx_span(tab: &TabInfo, base: Modifier, s: &Screen) -> Span<'static> {
     let t = s.theme;
-    let (mark, color) = tab_marker(tab.status, s.state.frame, t);
     let ctx_color = if tab.ctx_percent >= s.cfg.ui.context_hot_pct {
         t.error
     } else if tab.ctx_percent >= s.cfg.ui.context_warn_pct {
@@ -167,13 +201,20 @@ fn tab_spans(tab: &TabInfo, active: bool, s: &Screen) -> Vec<Span<'static>> {
         t.accent
     };
     let level = t.look.glyphs.levels[((tab.ctx_percent.clamp(0.0, 100.0) / 100.0) * 7.0).round() as usize];
+    Span::styled(format!("{level}{:.0}% ", tab.ctx_percent), fg(ctx_color).add_modifier(base))
+}
+
+/// Spans de una pestaña: marca de estado, título, costo y mini medidor de contexto coloreado.
+fn tab_spans(tab: &TabInfo, title: &str, active: bool, s: &Screen) -> Vec<Span<'static>> {
+    let t = s.theme;
+    let (mark, color) = tab_marker(tab.status, s.state.frame, t);
     let base = if active { t.look.structure.tab_active } else { Modifier::empty() };
     let title_color = if active { color } else { t.muted };
     let cost = if tab.cost_usd > 0.0 { format!(" ${:.2}", tab.cost_usd) } else { String::new() };
     vec![
         Span::styled(format!(" {mark} "), fg(color).add_modifier(base)),
-        Span::styled(format!("{}{cost} ", tab.title), fg(title_color).add_modifier(base)),
-        Span::styled(format!("{level}{:.0}% ", tab.ctx_percent), fg(ctx_color).add_modifier(base)),
+        Span::styled(format!("{title}{cost} "), fg(title_color).add_modifier(base)),
+        ctx_span(tab, base, s),
     ]
 }
 
@@ -209,18 +250,35 @@ fn tab_window(widths: &[usize], active: usize, room: usize) -> (usize, usize) {
 /// Columnas que se reservan a cada lado para `‹N` / `N›`.
 const TAB_MORE_COLS: usize = 4;
 
-fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
+/// Pestañas que muestra la barra: todas, o solo las del proyecto activo cuando el árbol da la vista global.
+///
+/// @returns índices globales de las pestañas visibles.
+fn bar_tabs(s: &Screen, only_project: bool) -> Vec<usize> {
+    let group = s.tabs.get(s.active_tab).map(|t| t.group.as_str());
+    (0..s.tabs.len()).filter(|&i| !only_project || Some(s.tabs[i].group.as_str()) == group).collect()
+}
+
+/// Barra de pestañas; con `only_project` muestra solo las sesiones del proyecto activo, sin repetir su nombre.
+fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen, only_project: bool) -> Vec<TabHit> {
     let t = s.theme;
     if s.tabs.is_empty() {
         f.render_widget(Paragraph::new(Span::styled(format!("{} · sin sesiones · F2 abre una", t.look.brand), fg(t.muted))), area);
         return Vec::new();
     }
     let sep = t.look.structure.tab_sep;
-    let all: Vec<Vec<Span<'static>>> = s.tabs.iter().enumerate().map(|(i, tab)| tab_spans(tab, i == s.active_tab, s)).collect();
+    let shown = bar_tabs(s, only_project);
+    let all: Vec<Vec<Span<'static>>> = shown
+        .iter()
+        .map(|&i| {
+            let tab = &s.tabs[i];
+            tab_spans(tab, if only_project { &tab.label } else { &tab.title }, i == s.active_tab, s)
+        })
+        .collect();
     let widths: Vec<usize> = all.iter().map(|spans| spans.iter().map(|sp| sp.content.width()).sum::<usize>() + sep.width()).collect();
     let total: usize = widths.iter().sum();
     let room = if total <= area.width as usize { area.width as usize } else { (area.width as usize).saturating_sub(TAB_MORE_COLS * 2) };
-    let (lo, hi) = tab_window(&widths, s.active_tab, room);
+    let active = shown.iter().position(|&i| i == s.active_tab).unwrap_or(0);
+    let (lo, hi) = tab_window(&widths, active, room);
     let mut spans: Vec<Span> = Vec::new();
     let mut hits = Vec::new();
     let mut x = area.x;
@@ -229,15 +287,15 @@ fn draw_tabs(f: &mut Frame, area: Rect, s: &Screen) -> Vec<TabHit> {
         x += more.width() as u16;
         spans.push(Span::styled(more, fg(t.muted).add_modifier(Modifier::BOLD)));
     }
-    for (i, tab) in all.into_iter().enumerate().take(hi).skip(lo) {
-        let w = widths[i] as u16;
-        hits.push((Rect::new(x, area.y, w.saturating_sub(sep.width() as u16), 1), i));
+    for (k, tab) in all.into_iter().enumerate().take(hi).skip(lo) {
+        let w = widths[k] as u16;
+        hits.push((Rect::new(x, area.y, w.saturating_sub(sep.width() as u16), 1), shown[k]));
         spans.extend(tab);
         spans.push(Span::styled(sep, fg(t.border)));
         x += w;
     }
-    if hi < s.tabs.len() {
-        spans.push(Span::styled(format!("{}›", s.tabs.len() - hi), fg(t.muted).add_modifier(Modifier::BOLD)));
+    if hi < shown.len() {
+        spans.push(Span::styled(format!("{}›", shown.len() - hi), fg(t.muted).add_modifier(Modifier::BOLD)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
     hits
@@ -374,15 +432,40 @@ pub struct Rects {
     pub panel: Rect,
     pub input: Rect,
     pub footer: Rect,
+    /// Árbol lateral de proyectos, si se muestra.
+    pub tree: Option<Rect>,
 }
 
-/// Reparte la pantalla según la disposición: pestañas arriba o abajo, panel a un lado u otro y pie al final.
+/// Ancho del panel lateral para una pantalla de `width` columnas.
+fn side_cols(width: u16, layout: &ScreenLayout) -> u16 {
+    ((width as u32 * layout.side_pct as u32 / 100) as u16).max(MIN_SIDE_COLS).min(width.saturating_sub(20))
+}
+
+/// Divide el cuerpo en árbol (opcional), chat y panel. El árbol va en el lado contrario al panel, así el chat queda al centro.
+///
+/// @returns árbol, chat y panel.
+fn split_body(body: Rect, side: Side, side_cols: u16, tree_cols: u16) -> (Option<Rect>, Rect, Rect) {
+    let (tree_c, side_c) = (Constraint::Length(tree_cols), Constraint::Length(side_cols));
+    let order = match side {
+        Side::Right => [tree_c, Constraint::Min(10), side_c],
+        Side::Left => [side_c, Constraint::Min(10), tree_c],
+    };
+    let cols = Layout::default().direction(Direction::Horizontal).constraints(order).split(body);
+    let (tree, panel) = match side {
+        Side::Right => (cols[0], cols[2]),
+        Side::Left => (cols[2], cols[0]),
+    };
+    ((tree_cols > 0).then_some(tree), cols[1], panel)
+}
+
+/// Reparte la pantalla según la disposición: pestañas arriba o abajo, panel a un lado u otro, árbol opcional y pie al final.
 ///
 /// @param area pantalla completa.
 /// @param input_rows líneas de texto de la entrada (sin contorno).
 /// @param layout disposición resuelta (tema + `[layout]`).
-/// @returns las cinco zonas.
-pub fn screen_rects(area: Rect, input_rows: u16, layout: &ScreenLayout) -> Rects {
+/// @param tree_cols ancho del árbol lateral; 0 = sin árbol.
+/// @returns las zonas.
+pub fn screen_rects(area: Rect, input_rows: u16, layout: &ScreenLayout, tree_cols: u16) -> Rects {
     let input_h = input_rows + if layout.pane_frame == Outline::Box { 2 } else { 1 };
     let (tabs_i, body_i, input_i) = match layout.tabs {
         Edge::Top => (0, 1, 2),
@@ -392,29 +475,24 @@ pub fn screen_rects(area: Rect, input_rows: u16, layout: &ScreenLayout) -> Rects
     constraints[body_i] = Constraint::Min(4);
     constraints[input_i] = Constraint::Length(input_h);
     let rows = Layout::default().direction(Direction::Vertical).constraints(constraints).split(area);
-    let side_cols = ((area.width as u32 * layout.side_pct as u32 / 100) as u16).max(MIN_SIDE_COLS).min(area.width.saturating_sub(20));
-    let (chat, panel) = match layout.side {
-        Side::Right => {
-            let cols = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Min(10), Constraint::Length(side_cols)]).split(rows[body_i]);
-            (cols[0], cols[1])
-        }
-        Side::Left => {
-            let cols = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Length(side_cols), Constraint::Min(10)]).split(rows[body_i]);
-            (cols[1], cols[0])
-        }
-    };
-    Rects { tabs: rows[tabs_i], chat, panel, input: rows[input_i], footer: rows[3] }
+    let (tree, chat, panel) = split_body(rows[body_i], layout.side, side_cols(area.width, layout), tree_cols);
+    Rects { tabs: rows[tabs_i], chat, panel, input: rows[input_i], footer: rows[3], tree }
 }
 
-/// Dibuja toda la pantalla de la sesión activa y devuelve las zonas clicables de las pestañas.
-pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
+/// Dibuja toda la pantalla de la sesión activa y devuelve las zonas clicables y el estado del árbol.
+pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Drawn {
     let md = md_theme(s.theme);
     let area = f.area();
     f.buffer_mut().set_style(area, s.theme.base());
     let layout = s.cfg.layout.resolve(s.theme.look.structure);
     let input_rows = s.editor.layout((area.width as usize).saturating_sub(s.theme.look.prompt.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
-    let r = screen_rects(area, input_rows, &layout);
-    let tab_hits = draw_tabs(f, r.tabs, s);
+    let tree_cols = if s.tree.is_some() { tree::tree_cols(&layout, area.width, side_cols(area.width, &layout), s.tabs.len()) } else { 0 };
+    let r = screen_rects(area, input_rows, &layout, tree_cols);
+    let mut drawn = Drawn { tab_hits: draw_tabs(f, r.tabs, s, r.tree.is_some()), ..Drawn::default() };
+    if let (Some(rect), Some(view)) = (r.tree, &s.tree) {
+        (drawn.tree_hits, drawn.tree_scroll) = tree::draw(f, rect, s, view, layout.pane_frame);
+        drawn.tree_area = Some(rect);
+    }
     ui.chat_area = r.chat;
     ui.panel_area = r.panel;
     draw_chat(f, r.chat, s, ui, &md, layout.pane_frame);
@@ -431,7 +509,7 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Vec<TabHit> {
     };
     f.render_widget(Paragraph::new(footer), r.footer);
     permission::draw(f, area, s.state, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
-    tab_hits
+    drawn
 }
 
 #[cfg(test)]
@@ -475,8 +553,8 @@ mod tests {
         // Media hora de margen: el texto «↻ 3 d 0 h» no cambia aunque el test tarde unos segundos.
         let later = crate::store::now_secs() + 3 * 86_400 + 1_800;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
-        let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent() }];
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage) };
+        let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent(), ..TabInfo::default() }];
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), tree: None };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -567,7 +645,7 @@ mod tests {
         let ambar = crate::theme::find("ambar").expect("ambar").look.structure;
         let cfg = Config::parse("[layout]\nside = \"left\"\n").expect("parse");
         let l = cfg.layout.resolve(ambar);
-        let r = screen_rects(area, 1, &l);
+        let r = screen_rects(area, 1, &l, 0);
         assert_eq!(r.panel.x, 0, "panel a la izquierda por config");
         assert!(r.chat.x >= r.panel.width, "el chat va a la derecha del panel");
         assert_eq!(r.tabs.y, 38, "pestañas abajo, justo encima del pie");
@@ -575,9 +653,16 @@ mod tests {
         assert!(r.input.y + r.input.height <= r.tabs.y, "la entrada queda encima de las pestañas");
         let default = Config::default();
         let v1 = default.layout.resolve(crate::theme::default_preset().look.structure);
-        let r = screen_rects(area, 1, &v1);
+        let r = screen_rects(area, 1, &v1, 0);
         assert_eq!((r.tabs.y, r.chat.x), (0, 0), "v1.0: pestañas arriba y chat a la izquierda");
         assert_eq!(r.input.height, 3, "entrada enmarcada: texto + 2 bordes");
+        assert!(r.tree.is_none());
+        let r = screen_rects(area, 1, &v1, 28);
+        let tree = r.tree.expect("árbol");
+        assert_eq!((tree.x, tree.width, r.chat.x), (0, 28, 28), "panel a la derecha: árbol a la izquierda");
+        assert_eq!(tree.width + r.chat.width + r.panel.width, area.width);
+        let r = screen_rects(area, 1, &l, 28);
+        assert_eq!((r.panel.x, r.tree.expect("árbol").x + 28), (0, area.width), "panel a la izquierda: árbol a la derecha");
     }
 
     #[test]
@@ -662,7 +747,7 @@ mod tests {
         let usage = Limits::default();
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
-        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage) };
+        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), tree: None };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
@@ -734,8 +819,8 @@ mod tests {
         let editor = Editor::new();
         let usage = Limits::default();
         let state = State::default();
-        let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0 }).collect();
-        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage) };
+        let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0, ..TabInfo::default() }).collect();
+        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), tree: None };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));

@@ -11,6 +11,11 @@ pub enum Cmd {
     CloseTab,
     NextTab,
     PrevTab,
+    /// Primera sesión del proyecto siguiente / anterior.
+    NextProject,
+    PrevProject,
+    /// Muestra u oculta el árbol lateral de proyectos.
+    ToggleTree,
     ChatMode,
     /// Pasa al siguiente tema de toda la app.
     Theme,
@@ -170,6 +175,9 @@ impl Keymap {
             (Cmd::CloseTab, "close_tab", &cfg.close_tab),
             (Cmd::NextTab, "next_tab", &cfg.next_tab),
             (Cmd::PrevTab, "prev_tab", &cfg.prev_tab),
+            (Cmd::NextProject, "next_project", &cfg.next_project),
+            (Cmd::PrevProject, "prev_project", &cfg.prev_project),
+            (Cmd::ToggleTree, "toggle_tree", &cfg.toggle_tree),
             (Cmd::ChatMode, "chat_mode", &cfg.chat_mode),
             (Cmd::Theme, "theme", &cfg.theme),
             (Cmd::Quit, "quit", &cfg.quit),
@@ -204,9 +212,11 @@ impl Keymap {
         Ok(Keymap { binds, goto_mods: goto.mods })
     }
 
-    /// Comando asociado a la tecla, si lo hay.
+    /// Comando asociado a la tecla, si lo hay. Gana el atajo con los mismos modificadores exactos,
+    /// así `Shift+F5` no cae en el de `F5` cuando ambos están asignados.
     pub fn cmd(&self, key: &KeyEvent) -> Option<Cmd> {
-        self.binds.iter().find(|(_, s)| s.matches(key)).map(|(c, _)| *c)
+        let exact = self.binds.iter().find(|(_, s)| s.matches(key) && s.mods == key.modifiers);
+        exact.or_else(|| self.binds.iter().find(|(_, s)| s.matches(key))).map(|(c, _)| *c)
     }
 
     /// Pestaña (0-8) si la tecla es el modificador de ir-a-pestaña más un dígito.
@@ -258,6 +268,16 @@ mod tests {
         assert!(spec.matches(&press(KeyCode::Char('W'), KeyModifiers::CONTROL | KeyModifiers::SHIFT)));
         assert!(!spec.matches(&press(KeyCode::Char('w'), KeyModifiers::NONE)));
         assert!(!spec.matches(&press(KeyCode::Char('w'), KeyModifiers::CONTROL | KeyModifiers::ALT)));
+    }
+
+    #[test]
+    fn con_shift_asignado_gana_el_atajo_exacto() {
+        let map = Keymap::from_cfg(&KeysCfg::default()).expect("mapa");
+        assert_eq!(map.cmd(&press(KeyCode::F(5), KeyModifiers::NONE)), Some(Cmd::PrevTab));
+        assert_eq!(map.cmd(&press(KeyCode::F(5), KeyModifiers::SHIFT)), Some(Cmd::PrevProject));
+        assert_eq!(map.cmd(&press(KeyCode::F(6), KeyModifiers::SHIFT)), Some(Cmd::NextProject));
+        assert_eq!(map.cmd(&press(KeyCode::Char('p'), KeyModifiers::ALT)), Some(Cmd::ToggleTree));
+        assert_eq!(map.cmd(&press(KeyCode::F(2), KeyModifiers::SHIFT)), Some(Cmd::NewSession), "sin variante con Shift sigue valiendo");
     }
 
     #[test]

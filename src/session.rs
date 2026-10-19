@@ -713,7 +713,15 @@ impl Session {
             0 => String::new(),
             n => format!(" ⧗{n}"),
         };
-        TabInfo { title: format!("{} · {}{queued}", self.project, self.name), status, cost_usd: self.state.cost_usd, ctx_percent: self.state.context_percent() }
+        TabInfo {
+            title: format!("{} · {}{queued}", self.project, self.name),
+            label: format!("{}{queued}", self.name),
+            project: self.project.clone(),
+            group: self.cwd.clone(),
+            status,
+            cost_usd: self.state.cost_usd,
+            ctx_percent: self.state.context_percent(),
+        }
     }
 
     /// Id de sesión de Claude (vacío hasta el primer `init`).
