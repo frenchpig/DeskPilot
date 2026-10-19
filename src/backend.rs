@@ -138,12 +138,12 @@ impl Backend {
         }
     }
 
-    /// Responde una pregunta del modelo (solo Claude las hace).
+    /// Responde una pregunta del modelo.
     pub fn respond(&mut self, request_id: &str, response: serde_json::Value) -> io::Result<()> {
         match self {
             Backend::Claude(h) => h.respond(request_id, response),
             Backend::Codex(h) => h.respond(request_id, response),
-            _ => Err(io::Error::other("este agente no hace preguntas")),
+            Backend::Cursor(h) => h.respond(request_id, response),
         }
     }
 }

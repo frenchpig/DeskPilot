@@ -587,8 +587,7 @@ fn summarize_transcript(path: &Path) -> TranscriptSummary {
 
 /// Normaliza texto libre como título de sesión (primera línea, espacios colapsados, máx. 60 caracteres).
 pub fn session_title_from_text(text: &str) -> Option<String> {
-    let first = text.lines().next().unwrap_or(text);
-    let collapsed = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!collapsed.is_empty()).then(|| collapsed.chars().take(TITLE_MAX_CHARS).collect())
 }
 
@@ -880,7 +879,7 @@ mod tests {
 
     #[test]
     fn session_title_from_text_colapsa_y_recorta() {
-        assert_eq!(session_title_from_text("  hola\nmundo  ").as_deref(), Some("hola"));
+        assert_eq!(session_title_from_text("  hola\nmundo  ").as_deref(), Some("hola mundo"));
         assert_eq!(session_title_from_text("   ").as_deref(), None);
         let long = "a".repeat(80);
         assert_eq!(session_title_from_text(&long).map(|s| s.len()), Some(TITLE_MAX_CHARS));

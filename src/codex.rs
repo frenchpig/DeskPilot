@@ -306,6 +306,7 @@ struct Settings {
     approval: String,
     collaboration: String,
     effort: Option<String>,
+    developer_instructions: Option<String>,
 }
 
 /// Estado compartido entre la app y el hilo lector. Nunca se escribe al proceso con el candado tomado:
@@ -356,8 +357,9 @@ impl Inner {
         if !self.settings.model.is_empty() {
             params["model"] = json!(self.settings.model);
         }
+        let dev = self.settings.developer_instructions.as_deref().filter(|s| !s.is_empty());
         params["collaborationMode"] = json!({ "mode": self.settings.collaboration, "settings": {
-            "model": self.settings.model, "reasoning_effort": self.settings.effort, "developer_instructions": null
+            "model": self.settings.model, "reasoning_effort": self.settings.effort, "developer_instructions": dev
         } });
         match self.request("turn/start", params) {
             Ok(id) => {
@@ -489,7 +491,14 @@ impl CodexHost {
         let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
         forward_stderr(stderr, tx.clone());
-        let settings = Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: if cfg.collaboration_mode.is_empty() { "default".into() } else { cfg.collaboration_mode.clone() }, effort: (!cfg.reasoning_effort.is_empty()).then(|| cfg.reasoning_effort.clone()) };
+        let developer_instructions = (!cfg.system_prompt.is_empty()).then(|| cfg.system_prompt.clone());
+        let settings = Settings {
+            model: cfg.model.clone(),
+            approval: cfg.permission_mode.clone(),
+            collaboration: if cfg.collaboration_mode.is_empty() { "default".into() } else { cfg.collaboration_mode.clone() },
+            effort: (!cfg.reasoning_effort.is_empty()).then(|| cfg.reasoning_effort.clone()),
+            developer_instructions,
+        };
         let (out, out_rx) = mpsc::channel();
         thread::spawn(move || write_loop(stdin, out_rx));
         let inner = Arc::new(Mutex::new(Inner { startup: Some(cfg.clone()), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, settings, translator: Translator::default() }));
@@ -649,7 +658,7 @@ mod tests {
     fn inner(cfg: HostConfig) -> (Inner, Receiver<Option<String>>) {
         let (out, rx) = mpsc::channel();
         (Inner {
-            settings: Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: cfg.collaboration_mode.clone(), effort: None },
+            settings: Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: cfg.collaboration_mode.clone(), effort: None, developer_instructions: None },
             startup: Some(cfg), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, translator: Translator::default(),
         }, rx)
     }

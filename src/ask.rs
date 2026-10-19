@@ -170,6 +170,30 @@ pub fn cancelled_response() -> Value {
     json!({ "behavior": "deny", "message": "El usuario cerró la pregunta sin responder" })
 }
 
+/// Texto de usuario para reanudar Cursor tras responder `AskQuestion` en el stream.
+pub fn cursor_follow_up_text(response: &Value) -> std::io::Result<String> {
+    if response.get("behavior").and_then(Value::as_str) == Some("deny") {
+        return Ok("Cancelé las preguntas pendientes.".into());
+    }
+    let updated = response.get("updatedInput").unwrap_or(response);
+    let answers = updated.get("answers").and_then(Value::as_object);
+    let Some(answers) = answers else {
+        return Ok("Continúa con el plan.".into());
+    };
+    if answers.is_empty() {
+        return Ok("Continúa con el plan.".into());
+    }
+    let mut lines = vec!["Mis respuestas:".to_string()];
+    for (key, val) in answers {
+        let text = match val {
+            Value::String(s) => s.clone(),
+            _ => val.to_string(),
+        };
+        lines.push(format!("- {key}: {text}"));
+    }
+    Ok(lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -59,6 +59,7 @@ pub struct Ctx<'a> {
     pub chrome: Chrome,
     /// Cajas del panel, de arriba abajo.
     pub modules: &'a [&'a str],
+    pub team: Option<&'a crate::team::TeamPanelView>,
 }
 
 impl Ctx<'_> {
@@ -268,6 +269,9 @@ pub fn header(c: &Ctx, rows: usize) -> BoxSpec {
     ];
     lines.extend(context_rows(c));
     lines.extend(usage_rows(c, crate::store::now_secs()));
+    if let Some(team) = c.team {
+        lines.push(one(team.header_hint.clone(), fg(t.info)));
+    }
     if let Some((text, _)) = &s.notice {
         lines.push(one(text.clone(), fg(t.warn).add_modifier(Modifier::BOLD)));
     }
@@ -356,7 +360,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let w = c.inner();
     let mut lines = Vec::new();
     if c.backend == BackendKind::Cursor {
-        lines.push(one("Cursor: plan en disco · F8 · i implementar", fg(t.dim)));
+        lines.push(one("Cursor: F8 ver plan de sesión · i implementar · Esc lista todos", fg(t.dim)));
     }
     for (i, p) in s.phases.iter().enumerate() {
         let doing = p.status == PlanStatus::InProgress;
@@ -613,6 +617,32 @@ fn recap_trends(c: &Ctx) -> Vec<Line<'static>> {
 }
 
 /// Últimos turnos: tendencias de tiempo, tokens, herramientas y costo, y el resumen de cada turno.
+const TEAM_LOG_ROWS: usize = 5;
+
+/// Caja EQUIPO: miembros, misión y log A2A reciente.
+pub fn team(c: &Ctx) -> BoxSpec {
+    let t = c.theme;
+    let Some(panel) = c.team else {
+        return BoxSpec::new("EQUIPO", t.border, vec![one("sin equipo · Shift+F2 o /equipo", fg(t.muted))]);
+    };
+    let mut lines = vec![one(format!("{} ({})", panel.team_name, panel.team_id), fg(t.accent).add_modifier(Modifier::BOLD))];
+    if let Some(m) = &panel.mission_id {
+        lines.push(one(format!("misión {m}"), fg(t.muted)));
+    }
+    for m in &panel.members {
+        let busy = if m.busy { "●" } else { "○" };
+        let phase = m.phase.as_deref().map(|p| format!(" [~] {p}")).unwrap_or_default();
+        lines.push(one(format!("{busy} {} · {} {}", m.label, m.tab_key, phase), fg(t.muted)));
+    }
+    if !panel.log.is_empty() {
+        lines.push(one("A2A:", fg(t.dim)));
+        for line in panel.log.iter().take(TEAM_LOG_ROWS) {
+            lines.push(one(format!("  {line}"), fg(t.dim)));
+        }
+    }
+    BoxSpec::new("EQUIPO", t.border, lines)
+}
+
 pub fn recap(c: &Ctx) -> BoxSpec {
     let s = c.state;
     let t = c.theme;
@@ -685,6 +715,7 @@ pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
         match *name {
             "header" => out.push(header(c, rows)),
             "plan" => out.extend(plan(c)),
+            "team" => out.push(team(c)),
             "diff" => out.extend(diff(c)),
             "code" => out.extend(code(c)),
             "origin" => out.extend(origin(c)),

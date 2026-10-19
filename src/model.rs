@@ -769,6 +769,7 @@ impl State {
             Event::CollaborationMode(mode) => self.collaboration_mode = mode,
             Event::ModelCatalog(models) => self.available_models = models,
             Event::PlanUpdated(plan) => self.sync_phases(plan),
+            Event::PlanFile { .. } => {}
             // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
             Event::SlashCommands(commands) => {
                 if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {

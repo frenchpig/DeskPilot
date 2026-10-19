@@ -55,8 +55,23 @@ fn allowed_roots() -> Vec<PathBuf> {
     if let Some(dir) = crate::store::state_dir()
         && let Ok(projects) = crate::store::Projects::load(&dir)
     {
-        roots.extend(projects.projects.into_iter().map(|p| PathBuf::from(p.path)));
+        roots.extend(roots_from_projects(&projects));
     }
+    filter_roots(roots)
+}
+
+/// Raíces permitidas para delegación en la TUI (proyectos registrados).
+pub fn allowed_roots_for_app(projects: &crate::store::Projects) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = std::env::current_dir().into_iter().collect();
+    roots.extend(roots_from_projects(projects));
+    filter_roots(roots)
+}
+
+fn roots_from_projects(projects: &crate::store::Projects) -> Vec<PathBuf> {
+    projects.projects.iter().map(|p| PathBuf::from(&p.path)).collect()
+}
+
+fn filter_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
     let home = crate::store::home_dir().and_then(|h| h.canonicalize().ok());
     roots.into_iter().filter_map(|r| r.canonicalize().ok()).filter(|r| r.as_path() != Path::new("/") && Some(r) != home.as_ref()).collect()
 }
@@ -217,6 +232,32 @@ fn tool_definitions() -> Value {
             "description": "Ruta del almacén de memoria del proyecto (skill memoria-proyecto).",
             "inputSchema": { "type": "object", "properties": { "cwd": { "type": "string", "description": "Proyecto; por defecto la carpeta actual." } } },
         },
+        {
+            "name": "list_sessions",
+            "description": "Pestañas abiertas en la TUI de agent-team-claude (requiere instancia en marcha).",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "send_to_session",
+            "description": "Encola un mensaje en otra pestaña de la TUI (el agente de esa pestaña ejecuta con sus permisos).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": { "type": "string", "description": "Clave de pestaña, p. ej. tab:0 (ver list_sessions)." },
+                    "prompt": { "type": "string", "description": "Mensaje para el agente de esa pestaña." },
+                },
+                "required": ["key", "prompt"],
+            },
+        },
+        {
+            "name": "session_snapshot",
+            "description": "Estado breve de una pestaña de la TUI (ocupación, plan, última respuesta).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "key": { "type": "string", "description": "Clave tab:N." } },
+                "required": ["key"],
+            },
+        },
     ])
 }
 
@@ -231,6 +272,16 @@ fn call_tool(params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
         "list_agents" => Ok(list_agents(&ctx.config)),
         "ask_agent" => ask_agent(args, ctx),
         "memory_path" => memory_path(args),
+        "list_sessions" => Ok(tui_tool("list_sessions", json!({}))),
+        "send_to_session" => {
+            let key = args["key"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta key".into()))?;
+            let prompt = args["prompt"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta prompt".into()))?;
+            Ok(tui_tool("send_to_session", json!({ "key": key, "prompt": prompt })))
+        }
+        "session_snapshot" => {
+            let key = args["key"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta key".into()))?;
+            Ok(tui_tool("session_snapshot", json!({ "key": key })))
+        }
         _ => return Err((INVALID_PARAMS, format!("herramienta desconocida: {name}"))),
     };
     Ok(match outcome {
@@ -256,6 +307,11 @@ fn on_path(bin: &str) -> bool {
 fn agent_entry(cfg: &Config, kind: BackendKind) -> (String, String) {
     let a = cfg.agent(kind);
     (a.bin, a.model)
+}
+
+/// Delega en el socket de la TUI; devuelve JSON en texto.
+fn tui_tool(method: &str, params: Value) -> String {
+    crate::tui_rpc::call(method, params).map(|v| v.to_string()).unwrap_or_else(|e| json!({ "error": e }).to_string())
 }
 
 /// `list_agents`: los agentes cuyo binario está disponible, en JSON.
@@ -427,7 +483,7 @@ mod tests {
     fn tools_list_trae_las_tres_herramientas() {
         let reply = handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }), &ctx(0)).expect("respuesta");
         let names: Vec<&str> = reply["result"]["tools"].as_array().expect("lista").iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names, ["list_agents", "ask_agent", "memory_path"]);
+        assert_eq!(names, ["list_agents", "ask_agent", "memory_path", "list_sessions", "send_to_session", "session_snapshot"]);
     }
 
     #[test]

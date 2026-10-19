@@ -27,7 +27,7 @@ cargo build --release
 | Modo del chat (zen → marcos → original; con `ui.chat_mode = auto` arranca en el del tema) | `F3` |
 | Tema de toda la app (v1.0 → nordico → ambar → papel → synthwave → contraste; se guarda en `config.toml`) | `Alt+T` |
 | Modelo en caliente (opus → sonnet → haiku, desde el próximo turno; también el botón «◆») | `F7` |
-| Planes guardados (Claude, `~/.cursor/plans` y `{proyecto}/.cursor/plans`): buscar, leer con Markdown y pedir a la sesión que implemente uno (`i`) | `F8` |
+| Planes guardados (Claude + Cursor; en pestaña Cursor con plan enlazado abre ese plan primero, `Esc` lista todos): `i`/`y`/Enter implementar | `F8` |
 | Historial del swarm: todas las rondas de subagentes de la sesión, la más reciente primero (la caja SWARM muestra solo la ronda actual; una ronda nueva empieza al lanzar un subagente cuando todos los anteriores terminaron) | `F12` |
 | Adjuntar la imagen del portapapeles (captura con `Win+Shift+S` o archivo copiado en el Explorador; también `Ctrl+V` si la terminal lo deja pasar) | `Alt+V` |
 | Copiar la última respuesta al portapapeles | `Alt+C` |

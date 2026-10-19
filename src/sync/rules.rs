@@ -17,7 +17,8 @@ const LEGACY_CURSOR_RULES: [&str; 1] = ["instrucciones-globales.mdc"];
 const SHARED: &str = "## Sistema compartido con Claude
 - Estas reglas, las skills (`~/.agents/skills`, enlazadas a `~/.claude/skills`) y los subagentes vienen de `~/.claude` y prevalecen sobre `~/AGENTS.md` u otras copias.
 - Equivalencias de herramientas: donde las reglas o skills dicen Edit/Write/MultiEdit usa tu herramienta de edición (p. ej. `apply_patch`); Bash es tu shell; Read/Grep/Glob son lectura y búsqueda.
-- Otras IAs: servidor MCP `agent-team`. `list_agents` las lista; `ask_agent {target: claude|codex|cursor, prompt, cwd?}` consulta en solo lectura (segunda opinión, revisión de planes o diffs). Úsalo cuando aporte, no por rutina.
+- Otras IAs: servidor MCP `agent-team`. `list_agents` las lista; `ask_agent {target: claude|codex|cursor, prompt, cwd?}` consulta en solo lectura (segunda opinión, revisión de planes o diffs). Con la TUI abierta también `list_sessions`, `send_to_session` y `session_snapshot` (delegar trabajo a otra pestaña). Úsalo cuando aporte, no por rutina.
+- Plan por fases: cuando el trabajo tenga varias fases, publica tu plan en un bloque de código con la etiqueta plan, una línea por fase: `- [ ] título` (pendiente), `- [~] título` (en curso), `- [x] título` (hecha). Vuelve a publicar el bloque completo cada vez que una fase cambie de estado y mantén una sola fase en curso a la vez.
 - Memoria de proyecto compartida con Claude: `python3 ~/.claude/skills/memoria-proyecto/scripts/memory.py locate --project \"$PWD\"` (o la herramienta MCP `memory_path`). Nunca uses `~/.codex/project-memory` ni memorias propias de la CLI.";
 
 /// CLI destino de las reglas.

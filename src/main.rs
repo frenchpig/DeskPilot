@@ -30,7 +30,10 @@ mod startup;
 mod store;
 mod sync;
 mod task;
+mod team;
+mod team_app;
 mod theme;
+mod tui_rpc;
 mod ui;
 mod usage;
 mod workflows;
@@ -204,11 +207,15 @@ fn main() -> ExitCode {
     std::thread::spawn(backend::clean_attachments);
     if args.no_restore {
         app.modal = Some(app::Modal::start());
+        app.start_rpc();
     } else {
         app.restore();
     }
     let result = run(&mut app);
     app.save();
+    if let Some(rpc) = app.rpc.take() {
+        rpc.shutdown();
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

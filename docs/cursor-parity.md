@@ -13,10 +13,12 @@ La pestaña **Cursor** usa `cursor-agent -p` (un proceso por mensaje, NDJSON uni
 
 | Mecanismo | Comportamiento |
 |-----------|----------------|
-| **CreatePlan** (`createPlanToolCall` en el stream) | Se muestra como herramienta `CreatePlan`; al completar se lee el `.plan.md` (o el markdown del args) y se alimenta la caja **PLAN** (`Event::PlanUpdated`). |
+| **CreatePlan** (`createPlanToolCall` en el stream) | Herramienta `CreatePlan`; al completar enlaza ese `.plan.md` a la pestaña (`Event::PlanFile`), actualiza la caja **PLAN** y abre el visor al terminar el turno. |
 | **Bloque ` ```plan `** | Si `[cursor] plan_prompt = true`, se antepone al prompt el mismo texto que en Claude; el modelo puede publicar fases en chat. |
-| **F8** | Lista `~/.claude/plans`, `~/.cursor/plans` y `{proyecto}/.cursor/plans`. `i` en el visor pide implementar el plan elegido. |
-| **Fin de turno** | Tras cada `TurnResult` en Cursor se vuelve a leer el plan `.md` más reciente de esas carpetas. |
+| **F8** | Si la sesión tiene un plan enlazado, abre su markdown; `Esc` vuelve a la lista (`~/.claude/plans`, `~/.cursor/plans`, `{proyecto}/.cursor/plans`). |
+| **Fin de turno** | Solo se relee el plan **enlazado a la pestaña** (no el más reciente global de `~/.cursor/plans`, para evitar mezclar otros proyectos). |
+| **Implementar** | `i`, `y` o `Enter` en el visor; `i` también en la sesión si hay plan enlazado. Sale del modo `plan` al primer modo disponible del `mode_cycle`. |
+| **AskQuestion** | `askQuestionToolCall` en el stream abre el formulario del TUI; al enviar se interrumpe el turno y se reanuda con `--resume` y las respuestas en texto. |
 
 **No aplica:** diálogo `ExitPlanMode` (`y`/`e`/`m` de Claude). Cursor en `-p` no emite permisos de plan; usa modo `ask`/`plan`/`force` al lanzar cada turno.
 

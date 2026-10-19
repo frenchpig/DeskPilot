@@ -1,5 +1,8 @@
 //! Planes guardados (`~/.claude/plans` y `~/.cursor/plans`): listado, búsqueda y visor.
 
+/// Instrucción para que el agente publique fases en un bloque ```plan``` (caja PLAN de la TUI).
+pub const PLAN_PROMPT: &str = "Cuando el trabajo tenga varias fases, publica tu plan en un bloque de código con la etiqueta plan, una línea por fase: `- [ ] título` (pendiente), `- [~] título` (en curso), `- [x] título` (hecha). Vuelve a publicar el bloque completo cada vez que una fase cambie de estado y mantén una sola fase en curso a la vez.";
+
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -226,6 +229,28 @@ pub fn newest_plan_for_cwd(cwd: &Path) -> Option<PlanFile> {
         dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
     }
     newest_plan(&dirs)
+}
+
+/// Metadatos de un `.plan.md` concreto (para enlazarlo a la sesión sin listar carpetas globales).
+pub fn plan_file_at(path: &Path, source: PlanSource) -> Option<PlanFile> {
+    if !path.is_file() {
+        return None;
+    }
+    let modified = fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(PlanFile { title: title_of(path).unwrap_or(name), path: path.to_path_buf(), modified, source })
+}
+
+/// Lee el markdown de un plan para el visor F8.
+pub fn read_plan_text(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("no se pudo leer {}: {e}", path.display()))
+}
+
+/// Abre el visor: metadatos + texto.
+pub fn open_plan_text(path: &Path) -> Result<(PlanFile, String), String> {
+    let meta = plan_file_at(path, PlanSource::Cursor).ok_or_else(|| format!("no existe el plan {}", path.display()))?;
+    let text = read_plan_text(path)?;
+    Ok((meta, text))
 }
 
 /// Estado del selector/visor de planes.

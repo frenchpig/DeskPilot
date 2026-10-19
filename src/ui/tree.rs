@@ -123,8 +123,9 @@ fn session_line(index: usize, tab: &TabInfo, active: bool, s: &Screen) -> Line<'
     let base = if active { t.look.structure.tab_active } else { Modifier::empty() };
     let number = if index < 9 { format!("{} ", index + 1) } else { "  ".to_string() };
     let cost = if tab.cost_usd > 0.0 { format!(" ${:.2}", tab.cost_usd) } else { String::new() };
+    let eq = if s.team_cwds.contains(&tab.group) { "◆ " } else { "" };
     Line::from(vec![
-        Span::styled(format!("  {mark} "), fg(color).add_modifier(base)),
+        Span::styled(format!("  {eq}{mark} "), fg(color).add_modifier(base)),
         Span::styled(number, fg(t.dim)),
         Span::styled(format!("{}{cost} ", tab.label), fg(if active { color } else { t.muted }).add_modifier(base)),
         ctx_span(tab, base, s),

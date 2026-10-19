@@ -776,7 +776,7 @@ mod tests {
         let cfg = Config::parse("").expect("parse");
         assert_eq!(cfg.claude.bin, "claude");
         assert!(cfg.layout.modules.is_empty(), "vacío = las cajas del tema");
-        assert_eq!(cfg.layout.resolve(cfg.theme.resolved().look.structure).modules.len(), 12, "v1.0 muestra las 12");
+        assert_eq!(cfg.layout.resolve(cfg.theme.resolved().look.structure).modules.len(), 13, "v1.0 muestra las 13 cajas");
         assert_eq!(cfg.claude.max_sessions, 12);
         assert_eq!(cfg.claude.context_window, 1_000_000);
         assert!(cfg.claude.plugin_dirs.is_empty());

@@ -152,6 +152,10 @@ pub struct Screen<'a> {
     pub backend: BackendKind,
     /// Árbol lateral de proyectos; `None` lo desactiva (la barra muestra todas las pestañas).
     pub tree: Option<tree::TreeView<'a>>,
+    /// Equipo multi-proyecto activo.
+    pub team: Option<&'a crate::team::TeamPanelView>,
+    /// Carpetas (`cwd`) que pertenecen al equipo activo.
+    pub team_cwds: &'a std::collections::HashSet<String>,
 }
 
 /// Lo que deja un dibujo para el ratón: zonas clicables y el estado del árbol.
@@ -388,6 +392,7 @@ fn draw_panel(f: &mut Frame, area: Rect, s: &Screen, ui: &mut SessionUi, md: &Md
         backend: s.backend,
         chrome,
         modules: &layout.modules,
+        team: s.team,
     };
     let specs = boxes::side_boxes(&ctx, area.height as usize);
     let stack = panel::build(&specs, area.width.saturating_sub(1), t, chrome);
@@ -557,7 +562,8 @@ mod tests {
         let later = crate::store::now_secs() + 3 * 86_400 + 1_800;
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent(), ..TabInfo::default() }];
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), backend: BackendKind::Claude, tree: None };
+        let empty_team = std::collections::HashSet::new();
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -750,7 +756,8 @@ mod tests {
         let usage = Limits::default();
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
-        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None };
+        let empty_team = std::collections::HashSet::new();
+        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
@@ -823,7 +830,8 @@ mod tests {
         let usage = Limits::default();
         let state = State::default();
         let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0, ..TabInfo::default() }).collect();
-        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None };
+        let empty_team = std::collections::HashSet::new();
+        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));

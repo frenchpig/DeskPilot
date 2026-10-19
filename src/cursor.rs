@@ -126,6 +126,51 @@ fn is_create_plan_tool(key: &str) -> bool {
     key.eq_ignore_ascii_case("createPlanToolCall") || key.to_ascii_lowercase().contains("createplan")
 }
 
+fn is_ask_question_tool(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    k.contains("askquestion") || k.contains("askuserquestion")
+}
+
+/// Convierte los args de `askQuestionToolCall` al shape de `AskForm::from_input`.
+fn ask_input_from_args(args: &Value) -> Option<Value> {
+    if args.get("questions").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        return Some(args.clone());
+    }
+    let questions = args.get("questions").or_else(|| args.get("question"))?;
+    let arr = questions.as_array()?;
+    let mapped: Vec<Value> = arr
+        .iter()
+        .filter_map(|q| {
+            let question = q.get("question").or_else(|| q.get("prompt")).and_then(Value::as_str).filter(|s| !s.is_empty())?;
+            let options = q
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|opts| {
+                    opts.iter()
+                        .filter_map(|o| {
+                            if let Some(label) = o.as_str() {
+                                return Some(json!({ "label": label }));
+                            }
+                            o.get("label").and_then(Value::as_str).map(|label| json!({ "label": label, "description": o.get("description").and_then(Value::as_str).unwrap_or("") }))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            Some(json!({
+                "id": q.get("id").and_then(Value::as_str).unwrap_or(""),
+                "question": question,
+                "header": q.get("header").and_then(Value::as_str).unwrap_or(""),
+                "multiSelect": q.get("multiSelect").and_then(Value::as_bool).unwrap_or(false),
+                "options": options,
+            }))
+        })
+        .collect();
+    if mapped.is_empty() {
+        return None;
+    }
+    Some(json!({ "questions": mapped }))
+}
+
 /// Ruta del plan en el resultado de CreatePlan (`path`, `planUri`, `uri`).
 fn plan_path_from_result(result: &Value) -> Option<PathBuf> {
     let ok = result.get("success").or_else(|| result.get("result"))?;
@@ -254,7 +299,15 @@ impl Translator {
         let Some((key, body)) = tool_entry(v) else { return Vec::new() };
         let id = text(v, "call_id");
         match v["subtype"].as_str() {
-            Some("started") => vec![Event::ToolUse { parent: None, tool: ToolUse { id, name: tool_name(key), input: tool_input(key, &body["args"]) } }],
+            Some("started") => {
+                let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key), input: tool_input(key, &body["args"]) } }];
+                if is_ask_question_tool(key) {
+                    if let Some(input) = ask_input_from_args(&body["args"]) {
+                        out.push(Event::Ask { request_id: id, input });
+                    }
+                }
+                out
+            }
             Some("completed") => {
                 let (text, is_error) = tool_output(key, &body["result"]);
                 let mut out = vec![Event::ToolResult { parent: None, id, is_error, text }];
@@ -263,6 +316,7 @@ impl Translator {
                     if let Some(plan) = plan_items_from_create_plan(args, &body["result"]) {
                         out.push(Event::PlanUpdated(plan));
                         if let Some(path) = plan_path_from_result(&body["result"]) {
+                            out.push(Event::PlanFile { path: path.clone() });
                             out.push(Event::Status(format!("plan guardado: {}", short_plan_path(&path))));
                         }
                     }
@@ -485,6 +539,13 @@ impl CursorHost {
         emit(&self.tx, vec![Event::ControlOk { request_id: request_id.clone() }]);
         Ok(request_id)
     }
+
+    /// Cursor no responde por stdin: interrumpe el turno y reanuda con las respuestas en un mensaje.
+    pub fn respond(&mut self, _request_id: &str, response: Value) -> io::Result<()> {
+        let text = crate::ask::cursor_follow_up_text(&response)?;
+        self.interrupt()?;
+        self.send_user(&text, &[])
+    }
 }
 
 impl Drop for CursorHost {
@@ -574,5 +635,29 @@ mod tests {
         let (plan_ev, _) = replay("tests/fixtures/cursor/turn-create-plan.jsonl");
         assert!(plan_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "CreatePlan")));
         assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanUpdated(items) if items.len() == 2)));
+        assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanFile { path } if path.ends_with("spike.plan.md"))));
+    }
+
+    #[test]
+    fn ask_question_en_started_emite_formulario() {
+        let v = json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "ask-1",
+            "tool_call": {
+                "askQuestionToolCall": {
+                    "args": {
+                        "questions": [{
+                            "id": "c",
+                            "prompt": "¿Color?",
+                            "options": [{ "label": "Claro" }, { "label": "Oscuro" }]
+                        }]
+                    }
+                }
+            }
+        });
+        let mut t = Translator::default();
+        let ev = t.translate(&v);
+        assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, input } if request_id == "ask-1" && input["questions"].as_array().is_some_and(|a| !a.is_empty()))));
     }
 }

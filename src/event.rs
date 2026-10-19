@@ -3,6 +3,8 @@
 //! Se lee con `serde_json::Value` y no con structs rígidos: así un campo nuevo o
 //! desconocido del CLI no rompe la app, solo se ignora.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 
 use crate::usage::{RateLimit, Window};
@@ -62,6 +64,8 @@ pub enum Event {
     ModelCatalog(Vec<String>),
     /// Fases nativas del agente, normalizadas al seguimiento existente.
     PlanUpdated(Vec<crate::insights::PlanItem>),
+    /// Cursor guardó un plan en disco (`createPlanToolCall`); la sesión lo enlaza sin buscar el más reciente global.
+    PlanFile { path: PathBuf },
     /// Una petición de control nuestra que Claude aceptó.
     ControlOk { request_id: String },
     /// Una petición de control nuestra que Claude rechazó.
