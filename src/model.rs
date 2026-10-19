@@ -579,16 +579,22 @@ impl State {
         self.queued_asks.retain(|f| f.request_id != request_id);
     }
 
+    /// Mueve la ronda actual a `past_rounds` si todos los nodos terminaron.
+    fn archive_idle_round(&mut self) {
+        if self.agents.is_empty() || self.working_agents() > 0 {
+            return;
+        }
+        let round = std::mem::take(&mut self.agents);
+        self.past_rounds.push(round);
+        if self.past_rounds.len() > MAX_ROUNDS {
+            self.past_rounds.remove(0);
+            self.rounds_dropped += 1;
+        }
+    }
+
     /// Suma un subagente; si todos los de la ronda actual ya terminaron, la archiva y empieza otra.
     fn task_started(&mut self, agent: Agent) {
-        if !self.agents.is_empty() && self.working_agents() == 0 {
-            let round = std::mem::take(&mut self.agents);
-            self.past_rounds.push(round);
-            if self.past_rounds.len() > MAX_ROUNDS {
-                self.past_rounds.remove(0);
-                self.rounds_dropped += 1;
-            }
-        }
+        self.archive_idle_round();
         self.agents.push(agent);
     }
 
@@ -614,6 +620,7 @@ impl State {
                 a.said = summary.chars().take(400).collect();
             }
         }
+        self.archive_idle_round();
     }
 
     /// Cierra un segmento de texto: si ya se mostró por deltas, no duplica en el chat.
@@ -914,9 +921,11 @@ mod tests {
     #[test]
     fn el_fixture_deja_un_subagente_terminado_y_costo() {
         let s = run("tests/fixtures/out1.jsonl");
-        assert_eq!(s.agents.len(), 1);
-        assert_eq!(s.agents[0].done.as_deref(), Some("completed"));
-        assert!(s.agents[0].tools >= 1);
+        assert!(s.agents.is_empty(), "terminados no se acumulan en el panel");
+        assert_eq!(s.past_rounds.len(), 1);
+        let a = &s.past_rounds[0][0];
+        assert_eq!(a.done.as_deref(), Some("completed"));
+        assert!(a.tools >= 1);
         assert!(s.cost_usd > 0.0 && !s.busy && s.context_tokens > 0);
     }
 
@@ -937,6 +946,20 @@ mod tests {
         assert_eq!(s.past_rounds[0].len(), 3);
         assert_eq!(s.agents.iter().map(|a| a.task_id.as_str()).collect::<Vec<_>>(), ["d"]);
         assert_eq!(s.swarm_round(), 2);
+    }
+
+    #[test]
+    fn al_terminar_la_ronda_archiva_sin_esperar_otro_spawn() {
+        let start = |id: &str| Event::TaskStarted { task_id: id.into(), tool_use_id: format!("tu-{id}"), description: id.into(), agent_type: "Explore".into() };
+        let done = |id: &str| Event::TaskDone { task_id: id.into(), status: "completed".into(), summary: "ok".into() };
+        let mut s = State::default();
+        s.apply(start("a"));
+        s.apply(start("b"));
+        s.apply(done("a"));
+        s.apply(done("b"));
+        assert!(s.agents.is_empty(), "el panel no debe acumular terminados");
+        assert_eq!(s.past_rounds.len(), 1);
+        assert_eq!(s.past_rounds[0].len(), 2);
     }
 
     #[test]

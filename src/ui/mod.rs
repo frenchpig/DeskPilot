@@ -65,6 +65,9 @@ pub struct SessionUi {
     pub popup_dismissed: Option<(usize, usize, String)>,
     /// Búsqueda en el chat, si está abierta.
     pub search: Option<chat::ChatSearch>,
+    /// Caché del historial F12 del swarm.
+    pub swarm_history_stamp: u64,
+    pub swarm_history_text: String,
 }
 
 impl SessionUi {
@@ -83,6 +86,8 @@ impl SessionUi {
             popup: None,
             popup_dismissed: None,
             search: None,
+            swarm_history_stamp: 0,
+            swarm_history_text: String::new(),
         }
     }
 }
@@ -774,7 +779,7 @@ mod tests {
         let run = parse_run(&std::fs::read_to_string("tests/fixtures/wf_ejemplo_killed.json").expect("fixture")).expect("run");
         let s = panel_text(&busy_state(), std::slice::from_ref(&run));
         for expected in [
-            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "SEM", " 74%", "5H", " 29%", "↻ 3 d", "sobre ritmo", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "@@ a.rs  +2 −1", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "ver historial", "revisar", "ACTIVIDAD", "⏱ 60s", "archivos más tocados", "RECAP · 1 turnos", "tiempo ", "LOG", "EDIT", "EXEC", "SPAWN",
+            "AGENT://TEAM", "[STANDBY]", "~/proyecto", "CTX", "SEM", " 74%", "5H", " 29%", "↻ 3 d", "sobre ritmo", "modo:", "compactar", "ship it", "interrumpir", "PLAN 0/2", "FASE 1", "Δ +2 −1", "DIFF", "@@ a.rs  +2 −1", "- viejo", "+ nuevo", "CODE", "usuario ::", "orquestador", "ULTRACODE", "SWARM", "historial · rondas", "sin nodos activos", "revisar", "ACTIVIDAD", "⏱ 60s", "archivos más tocados", "RECAP · 1 turnos", "tiempo ", "LOG", "EDIT", "EXEC", "SPAWN",
         ] {
             assert!(s.contains(expected), "falta {expected}");
         }

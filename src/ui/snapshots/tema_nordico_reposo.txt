@@ -13,7 +13,7 @@
                                                                                    [ ⇣ compactar ]  [ ↑ ship it ]      █
                                                                                    [ ■ interrumpir ]                   █
                                                                                     {o,o}  › agente Explore: revisar   █
-                                                                                    (__(\  ────────────────── 0/1 nodo █
+                                                                                    (__(\  ────────────────── 0/0 nodo █
                                                                                     ." "                               █
                                                                                                                        █
                                                                                    PLAN 0/2 ──────────── ──────────────█

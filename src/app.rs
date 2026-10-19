@@ -1340,8 +1340,18 @@ impl App {
             }
         }
         if let Some(Modal::Swarm { scroll }) = &mut self.modal {
-            let state = self.sessions.get(self.active).map_or(&self.empty_state, |s| &s.state);
-            let text = ui::swarm::history_md(state, Instant::now());
+            let now = Instant::now();
+            let (state, text) = if let Some(s) = self.sessions.get_mut(self.active) {
+                let stamp = ui::swarm::history_stamp(&s.state, now);
+                if s.ui.swarm_history_stamp != stamp {
+                    s.ui.swarm_history_text = ui::swarm::history_md(&s.state, now);
+                    s.ui.swarm_history_stamp = stamp;
+                }
+                (&s.state, s.ui.swarm_history_text.clone())
+            } else {
+                let t = ui::swarm::history_md(&self.empty_state, now);
+                (&self.empty_state, t)
+            };
             let title = format!("HISTORIAL DEL SWARM · rondas: {}", state.swarm_rounds());
             ui::plans::draw(f, &title, &text, scroll, None, "cerrar", &theme);
         }

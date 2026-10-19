@@ -24,7 +24,6 @@ const SAID_FOLDED_MIN: usize = 10;
 const SAID_FOLDED_MAX: usize = 40;
 const FLOW_SAID_LINES: usize = 2;
 const THOUGHT_MAX_LINES: usize = 3;
-const SWARM_SHOWN: usize = 12;
 const ORIGIN_ROWS: usize = 4;
 /// Columnas de etiqueta y porcentaje alrededor de una barra de la cabecera, y sus límites de ancho.
 const GAUGE_LABEL_COLS: usize = 9;
@@ -509,47 +508,58 @@ pub fn flows(c: &Ctx) -> Vec<BoxSpec> {
         .collect()
 }
 
-/// Subagentes con su robot, estado, acción y tiempo.
+/// Subagentes: mini-Gantt de la ronda, detalle solo de los activos.
 pub fn swarm(c: &Ctx) -> BoxSpec {
     let s = c.state;
     let t = c.theme;
-    let (button, buttons) = button_line(0, &[(format!("≡ ver historial · rondas: {}", s.swarm_rounds()),fg(t.info), Action::SwarmHistory)]);
-    let mut lines = vec![button, Line::from("")];
+    let w = c.inner();
+    let working = s.working_agents();
+    let total = s.agents.len();
+    let done_here = total.saturating_sub(working);
+    let (button, buttons) = button_line(0, &[(format!("≡ historial · rondas: {}", s.swarm_rounds()), fg(t.info), Action::SwarmHistory)]);
+    let mut lines = vec![button];
+    let live = working > 0;
+    let border = if live { t.accent } else { t.dim };
     if s.agents.is_empty() {
-        lines.push(one("// sin nodos activos", fg(t.dim)));
-    }
-    for a in s.agents.iter().rev().take(SWARM_SHOWN) {
-        let running = a.done.is_none();
-        let status = a.status();
-        let color = match status {
-            RobotStatus::Running | RobotStatus::Waiting => t.accent,
-            RobotStatus::Completed => t.info,
-            RobotStatus::Killed => t.dim,
-            RobotStatus::Failed => t.error,
-        };
-        let step = t.look.motion.step(s.frame);
-        let art = t.look.motion.mascot.map(|m| match (running, a.last_kind) {
-            (true, Some(kind)) => action_art(m, kind.pose(), step),
-            _ => robot_art(m, status, step),
-        });
-        let secs = a.ended.unwrap_or(c.now).duration_since(a.started).as_secs();
-        let detail = if running { format!("{} {}", t.look.glyphs.branch, if a.last_tool.is_empty() { "arrancando…" } else { &a.last_tool }) } else { format!("“{}”", a.summary) };
-        let info = [format!("{} {}", a.kind, a.label), format!("{} · {} · {} tools · {}", status_label(status), elapsed(secs), a.tools, short_tokens(a.tokens)), detail];
-        let styles = [fg(color), fg(t.dim), fg(t.dim)];
-        for i in 0..3 {
-            let mut spans = Vec::new();
-            if let Some(art) = &art {
-                spans.extend([Span::styled(art[i].clone(), fg(color)), Span::raw(" ")]);
-            }
-            spans.push(Span::styled(info[i].clone(), styles[i]));
-            lines.push(super::panel::truncate_line(Line::from(spans), c.inner()));
+        if s.past_rounds.is_empty() {
+            lines.push(one("// sin nodos activos", fg(t.dim)));
+        } else {
+            lines.push(one(format!("// sin nodos activos · {} en historial (F12)", s.swarm_rounds()), fg(t.dim)));
         }
-        lines.push(Line::from(""));
+    } else {
+        lines.extend(super::swarm::gantt_lines(&s.agents, c.now, w, t));
+        if !lines.is_empty() {
+            lines.push(Line::from(""));
+        }
+        let step = if c.cfg.ui.motion { t.look.motion.step(s.frame) } else { 0 };
+        for a in s.agents.iter().filter(|a| a.done.is_none()).take(super::swarm::PANEL_ACTIVE_MAX) {
+            let icon = t.look.motion.mascot.map(|m| match a.last_kind {
+                Some(kind) => action_art(m, kind.pose(), step),
+                None => robot_art(m, RobotStatus::Running, step),
+            });
+            let head = format!("{} {} · {}", spin(t, s.frame), a.kind, a.label);
+            let tool = if a.last_tool.is_empty() { "arrancando…".to_string() } else { a.last_tool.clone() };
+            let mut body = vec![one(format!("  {} {}", t.look.glyphs.branch, tool), fg(t.dim))];
+            if let Some(art) = icon {
+                body[0].spans.insert(0, Span::styled(format!("{} ", art[0]), fg(t.accent)));
+            }
+            lines.extend(mini_box(&head, t.accent, body, w, t.look.pane));
+        }
+        if done_here > 0 {
+            lines.push(one(format!("✓ {done_here} terminado(s) en esta ronda · F12"), fg(t.info)));
+        }
+        if total > super::swarm::PANEL_ACTIVE_MAX + done_here {
+            lines.push(one(format!("+{} nodos más en F12", total.saturating_sub(super::swarm::PANEL_ACTIVE_MAX)), fg(t.dim)));
+        }
     }
-    lines.pop_if(|l| l.spans.iter().all(|sp| sp.content.is_empty()));
-    let running = s.working_agents();
-    let round = if s.past_rounds.is_empty() { String::new() } else { format!(" · ronda {}", s.swarm_round()) };
-    let mut spec = BoxSpec::new(&format!("SWARM {running}/{}{round}", s.agents.len()), t.dim, lines);
+    let round = if s.agents.is_empty() && s.past_rounds.is_empty() { String::new() } else { format!(" · ronda {}", s.swarm_round()) };
+    let pct = if total > 0 { (working as f64 / total as f64) * 100.0 } else { 0.0 };
+    let title = if total > 0 {
+        format!("SWARM {working}/{total}{round} {}", meter(pct, 8, t.look.glyphs.meter))
+    } else {
+        format!("SWARM 0{round}")
+    };
+    let mut spec = if live { BoxSpec::header(&title, border, lines) } else { BoxSpec::new(&title, border, lines) };
     spec.buttons = buttons;
     spec
 }

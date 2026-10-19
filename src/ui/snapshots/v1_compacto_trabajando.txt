@@ -12,7 +12,7 @@
 │                                                            │║ [ ⚙ config ]                      ║█
 │                                                            │║ [ ⇣ compactar ]  [ 🚀  ship it ]   ║█
 │                                                            │║ [ ■ interrumpir ]                 ║█
-│                                                            │║ [◉_◎]⌨ ejecutando cargo test      ║║
+│                                                            │║ [◉_◎]⌨ ejecutando cargo test      ║█
 │                                                            │║ 💭  voy a trabajar                 ║║
 │                                                            │╚═══════════════════════════════════╝║
 │                                                            │                                     ║
