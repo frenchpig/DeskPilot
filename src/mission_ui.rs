@@ -7,6 +7,77 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Default)]
+struct Catalog {
+    projects: Vec<(String, String)>,
+    agents: Vec<(String, Vec<String>, bool)>,
+}
+
+impl Catalog {
+    /// Reúne proyectos existentes y modelos anunciados por sesiones o configurados.
+    /// No consulta la red ni inicia turnos; las listas vacías se explican en el selector.
+    fn collect(cfg: &crate::config::Config, projects: &crate::store::Projects, sessions: &[crate::session::Session]) -> Self {
+        let projects = projects.projects.iter()
+            .filter(|p| std::path::Path::new(&p.path).is_dir())
+            .map(|p| (p.name.clone(), p.path.clone())).collect();
+        let agents = crate::backend::BackendKind::ALL.into_iter().filter_map(|kind| {
+            let config = cfg.agent(kind);
+            if !crate::clipboard::which(&config.bin) { return None; }
+            let mut models: Vec<String> = sessions.iter().filter(|s| s.backend == kind)
+                .flat_map(|s| s.state.available_models.iter().cloned()).collect();
+            let detected = !models.is_empty();
+            if !detected {
+                models.extend(config.model_cycle);
+                models.push(config.model);
+            }
+            models.retain(|m| !m.trim().is_empty());
+            models.sort();
+            models.dedup();
+            Some((kind.as_str().into(), models, detected))
+        }).collect();
+        Self { projects, agents }
+    }
+
+    /// Comprueba una selección guardada contra el catálogo actual; devuelve un error recuperable.
+    fn validate_agent(&self, agent: &Agent) -> Result<(), String> {
+        let Some((_, models, _)) = self.agents.iter().find(|(name, _, _)| name == &agent.backend) else {
+            return Err("Selecciona un agente instalado.".into());
+        };
+        if !models.contains(&agent.model) {
+            return Err(format!("Selecciona un modelo disponible para {}.", agent.backend));
+        }
+        Ok(())
+    }
+
+    /// Valida los miembros antes de guardar o iniciar; informa la primera selección inválida.
+    fn validate_team(&self, team: &Team) -> Result<(), String> {
+        if team.members.is_empty() { return Err("Añade al menos un miembro.".into()); }
+        for member in &team.members {
+            if !self.projects.iter().any(|(_, path)| path == &member.path) || !std::path::Path::new(&member.path).is_dir() {
+                return Err(format!("{}: selecciona un proyecto existente (F2 permite registrar proyectos).", member.label));
+            }
+            self.validate_agent(&member.agent).map_err(|e| format!("{}: {e}", member.label))?;
+        }
+        Ok(())
+    }
+}
+
+struct Choice {
+    field: usize,
+    title: String,
+    hint: String,
+    options: Vec<(String, String)>,
+    query: String,
+    selected: usize,
+}
+
+impl Choice {
+    fn matches(&self) -> Vec<&(String, String)> {
+        let query = self.query.to_lowercase();
+        self.options.iter().filter(|(label, _)| label.to_lowercase().contains(&query)).collect()
+    }
+}
+
 #[derive(Clone)]
 enum Page {
     List,
@@ -32,10 +103,12 @@ pub struct MissionUi {
     last_refresh: Instant,
     error: Option<String>,
     scroll: u16,
+    catalog: Catalog,
+    choice: Option<Choice>,
 }
 
 impl MissionUi {
-    pub fn new() -> Self {
+    pub fn new(cfg: &crate::config::Config, projects: &crate::store::Projects, sessions: &[crate::session::Session]) -> Self {
         let mut ui = Self {
             page: Page::List,
             data: Value::Null,
@@ -47,6 +120,8 @@ impl MissionUi {
             last_refresh: Instant::now(),
             error: None,
             scroll: 0,
+            catalog: Catalog::collect(cfg, projects, sessions),
+            choice: None,
         };
         ui.request("mission_list", json!({}));
         ui
@@ -134,6 +209,10 @@ impl MissionUi {
 
     /// Atiende navegación y confirmaciones explícitas. Retorna false para cerrar el panel.
     pub fn key(&mut self, key: KeyEvent) -> bool {
+        if self.choice.is_some() {
+            self.choose(key);
+            return true;
+        }
         if key.code == KeyCode::Esc {
             if self.field.take().is_some() {
                 self.input.clear();
@@ -223,14 +302,25 @@ impl MissionUi {
                 } else if let Some(m) = team.members.get_mut((field - 1) / 4) {
                     match (field - 1) % 4 {
                         0 => m.label = self.input.clone(),
-                        1 => m.path = self.input.clone(),
-                        2 => m.agent.backend = self.input.clone(),
+                        1 => {
+                            m.path = self.input.clone();
+                            if m.label == "Nuevo miembro" {
+                                if let Some((name, _)) = self.catalog.projects.iter().find(|(_, path)| path == &m.path) {
+                                    m.label = name.clone();
+                                }
+                            }
+                        }
+                        2 => {
+                            if m.agent.backend != self.input { m.agent.model.clear(); }
+                            m.agent.backend = self.input.clone();
+                        }
                         _ => m.agent.model = self.input.clone(),
                     }
                 }
                 self.page = Page::TeamEdit(team);
             }
             Page::Start(_) => {
+                if field == 0 && self.draft[0] != self.input { self.draft[1].clear(); }
                 if let Some(slot) = self.draft.get_mut(field) {
                     *slot = self.input.clone();
                 }
@@ -249,6 +339,54 @@ impl MissionUi {
         self.input.clear();
     }
 
+    /// Abre búsqueda cerrada para proyecto, proveedor o modelo; nombres y objetivos siguen libres.
+    /// Recibe el campo del formulario y su valor; no modifica el borrador hasta confirmar.
+    fn begin_field(&mut self, field: usize, current: String) {
+        let (kind, backend) = match &self.page {
+            Page::TeamEdit(team) if field > 0 => ((field - 1) % 4, team.members.get((field - 1) / 4).map(|m| m.agent.backend.clone()).unwrap_or_default()),
+            Page::Start(_) if field < 2 => (field + 2, self.draft[0].clone()),
+            _ => (0, String::new()),
+        };
+        let (title, hint, options): (&str, &str, Vec<(String, String)>) = match kind {
+            1 => ("ELEGIR PROYECTO", "Proyectos registrados. Si falta uno, regístralo desde F2.", self.catalog.projects.iter().map(|(name, path)| (format!("{name} · {path}"), path.clone())).collect()),
+            2 => ("ELEGIR AGENTE", "Proveedores instalados según la configuración de la app.", self.catalog.agents.iter().map(|(name, _, _)| (name.clone(), name.clone())).collect()),
+            3 => {
+                let entry = self.catalog.agents.iter().find(|(name, _, _)| name == &backend);
+                let hint = match entry {
+                    Some((_, models, true)) if !models.is_empty() => "Modelos anunciados por el proveedor en las sesiones abiertas.",
+                    Some((_, models, false)) if !models.is_empty() => "Modelos de la configuración local; disponibilidad en la cuenta sin verificar.",
+                    Some(_) => "Sin catálogo. Abre una sesión de este agente y vuelve a Misiones para cargar sus modelos.",
+                    None => "Selecciona primero un agente instalado.",
+                };
+                ("ELEGIR MODELO", hint, entry.map(|(_, models, _)| models.iter().map(|m| (m.clone(), m.clone())).collect()).unwrap_or_default())
+            }
+            _ => { self.input = current; self.field = Some(field); return; }
+        };
+        let selected = options.iter().position(|(_, value)| value == &current).unwrap_or(0);
+        self.error = None;
+        self.choice = Some(Choice { field, title: title.into(), hint: hint.into(), options, query: String::new(), selected });
+    }
+
+    /// Atiende el selector; Enter acepta solo una opción existente y Esc conserva el campo.
+    fn choose(&mut self, key: KeyEvent) {
+        let Some(choice) = self.choice.as_mut() else { return; };
+        match key.code {
+            KeyCode::Esc => { self.choice = None; }
+            KeyCode::Up => choice.selected = choice.selected.saturating_sub(1),
+            KeyCode::Down => choice.selected = (choice.selected + 1).min(choice.matches().len().saturating_sub(1)),
+            KeyCode::Enter => {
+                let value = choice.matches().get(choice.selected).map(|(_, value)| value.clone());
+                if let Some(value) = value {
+                    self.field = Some(choice.field);
+                    self.input = value;
+                    self.choice = None;
+                    self.edit(key);
+                }
+            }
+            _ => { edit_query(&mut choice.query, &key); choice.selected = 0; }
+        }
+    }
+
     fn action(&mut self, key: KeyEvent) {
         let page = self.page.clone();
         match page {
@@ -263,13 +401,23 @@ impl MissionUi {
                     match new_member() { Ok(member) => { team.members.push(member); self.page = Page::TeamEdit(team); }, Err(e) => self.error = Some(e) }
                 }
                 KeyCode::Delete if self.selected > 0 => { let i = (self.selected - 1) / 4; if i < team.members.len() { team.members.remove(i); self.page = Page::TeamEdit(team); self.selected = 0; } }
-                KeyCode::Char('s') => self.request("team_put", json!({"team":team})),
-                KeyCode::Enter => { self.input = team_field(&team, self.selected); self.field = Some(self.selected); }
+                KeyCode::Char('s') => match self.catalog.validate_team(&team) {
+                    Ok(()) => self.request("team_put", json!({"team":team})),
+                    Err(error) => self.error = Some(error),
+                },
+                KeyCode::Enter => self.begin_field(self.selected, team_field(&team, self.selected)),
                 _ => {}
             },
             Page::Start(team_id) => match key.code {
-                KeyCode::Enter => { self.input = self.draft.get(self.selected).cloned().unwrap_or_default(); self.field = Some(self.selected.min(2)); }
+                KeyCode::Enter => self.begin_field(self.selected.min(2), self.draft.get(self.selected).cloned().unwrap_or_default()),
                 KeyCode::Char('s') => {
+                    let agent = Agent { backend: self.draft[0].clone(), model: self.draft[1].clone() };
+                    if let Err(error) = self.catalog.validate_agent(&agent) { self.error = Some(error); return; }
+                    let team = self.data.as_array().and_then(|teams| teams.iter().find(|t| t["id"].as_str() == Some(&team_id)))
+                        .cloned().and_then(|t| serde_json::from_value::<Team>(t).ok());
+                    let validation = team.as_ref().ok_or_else(|| "Vuelve a equipos y selecciona una misión.".to_string())
+                        .and_then(|team| self.catalog.validate_team(team));
+                    if let Err(error) = validation { self.error = Some(error); return; }
                     match crate::missions::id() {
                         Ok(request_id) => self.request("mission_start", json!({"request_id":request_id,"team_id":team_id,"coordinator":{"backend":self.draft[0],"model":self.draft[1]},"objective":self.draft[2]})),
                         Err(e) => self.error = Some(e),
@@ -577,6 +725,20 @@ impl MissionUi {
     }
 
     pub fn view(&self) -> ModalView {
+        if let Some(choice) = &self.choice {
+            let rows: Vec<String> = choice.matches().iter().map(|(label, _)| label.clone()).collect();
+            return ModalView {
+                title: choice.title.clone(),
+                selected: if rows.is_empty() { None } else { Some(choice.selected) },
+                message: if rows.is_empty() { Some("No hay opciones que coincidan.".into()) } else { None },
+                rows,
+                input: Some((choice.query.clone(), choice.query.chars().count())),
+                input_label: "buscar: ".into(),
+                hint: "↑↓ elegir · Enter seleccionar · Esc cancelar".into(),
+                help: Some(choice.hint.clone()),
+                ..ModalView::default()
+            };
+        }
         let (title, hint) = match &self.page {
             Page::List => (
                 "MISIONES",
@@ -588,11 +750,11 @@ impl MissionUi {
             ),
             Page::TeamEdit(_) => (
                 "EDITAR EQUIPO",
-                "Enter editar campo · a añadir miembro · Supr quitar miembro · s guardar",
+                "Enter elegir / editar · a añadir miembro · Supr quitar miembro · s guardar",
             ),
             Page::Start(_) => (
                 "NUEVA MISIÓN",
-                "Enter editar campo · s iniciar planificación · Esc volver",
+                "Enter elegir / editar · s iniciar planificación · Esc volver",
             ),
             Page::Detail(_) => (
                 "MISIÓN",
@@ -632,6 +794,11 @@ impl MissionUi {
     }
 
     pub fn paste(&mut self, text: &str) {
+        if let Some(choice) = self.choice.as_mut() {
+            choice.query.push_str(text);
+            choice.selected = 0;
+            return;
+        }
         if self.field.is_some() {
             self.input.push_str(text);
         }
@@ -715,7 +882,130 @@ mod tests {
             last_refresh: Instant::now(),
             error: None,
             scroll: 0,
+            catalog: Catalog::default(),
+            choice: None,
         }
+    }
+
+    fn key(code: KeyCode) -> KeyEvent { KeyEvent::new(code, KeyModifiers::NONE) }
+
+    fn form() -> MissionUi {
+        let mut ui = offline(Page::TeamEdit(Team {
+            id: "team".into(), name: "Equipo".into(), members: vec![new_member().unwrap()],
+        }));
+        ui.catalog = Catalog {
+            projects: vec![("Centro ñ".into(), "/tmp".into()), ("Web".into(), "/".into())],
+            agents: vec![("claude".into(), vec!["sonnet".into()], false), ("codex".into(), vec!["modelo-del-servidor".into()], true)],
+        };
+        ui
+    }
+
+    #[test]
+    fn catalog_uses_existing_projects_installed_binaries_and_configured_models() {
+        let mut cfg: crate::config::Config = toml::from_str("[codex]\nbin = '/no-existe/agent-team-test'\n[cursor]\nbin = '/no-existe/agent-team-test'\n").unwrap();
+        cfg.claude.bin = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        cfg.claude.model = "modelo-configurado".into();
+        cfg.claude.model_cycle = vec!["modelo-configurado".into(), "".into()];
+        let projects = crate::store::Projects { projects: vec![
+            crate::store::Project { name: "Existe".into(), path: "/tmp".into(), last_used: 0 },
+            crate::store::Project { name: "Eliminado".into(), path: "/no-existe/agent-team-test".into(), last_used: 0 },
+        ] };
+        let catalog = Catalog::collect(&cfg, &projects, &[]);
+        assert_eq!(catalog.projects, vec![("Existe".into(), "/tmp".into())]);
+        assert_eq!(catalog.agents, vec![("claude".into(), vec!["modelo-configurado".into()], false)]);
+    }
+
+    #[test]
+    fn project_search_selects_real_path_and_names_member() {
+        let mut ui = form();
+        ui.selected = 2;
+        ui.key(key(KeyCode::Enter));
+        ui.paste("ñ");
+        assert_eq!(ui.view().rows, vec!["Centro ñ · /tmp"]);
+        ui.key(key(KeyCode::Enter));
+        let Page::TeamEdit(team) = &ui.page else { panic!() };
+        assert_eq!(team.members[0].path, "/tmp");
+        assert_eq!(team.members[0].label, "Centro ñ");
+        assert!(ui.field.is_none());
+    }
+
+    #[test]
+    fn unmatched_text_cannot_be_committed_and_escape_preserves_value() {
+        let mut ui = form();
+        ui.selected = 3;
+        ui.key(key(KeyCode::Enter));
+        ui.paste("inventado");
+        ui.key(key(KeyCode::Enter));
+        assert!(ui.choice.is_some());
+        assert!(ui.view().selected.is_none());
+        ui.key(key(KeyCode::Esc));
+        let Page::TeamEdit(team) = &ui.page else { panic!() };
+        assert_eq!(team.members[0].agent.backend, "claude");
+    }
+
+    #[test]
+    fn switching_provider_clears_model_and_scopes_choices() {
+        let mut ui = form();
+        if let Page::TeamEdit(team) = &mut ui.page { team.members[0].agent.model = "sonnet".into(); }
+        ui.selected = 3;
+        ui.key(key(KeyCode::Enter));
+        ui.key(key(KeyCode::Down));
+        ui.key(key(KeyCode::Enter));
+        let Page::TeamEdit(team) = &ui.page else { panic!() };
+        assert_eq!(team.members[0].agent.backend, "codex");
+        assert!(team.members[0].agent.model.is_empty());
+        ui.selected = 4;
+        ui.key(key(KeyCode::Enter));
+        assert_eq!(ui.view().rows, vec!["modelo-del-servidor"]);
+        ui.key(key(KeyCode::Enter));
+        let Page::TeamEdit(team) = &ui.page else { panic!() };
+        assert_eq!(team.members[0].agent.model, "modelo-del-servidor");
+    }
+
+    #[test]
+    fn coordinator_uses_same_selectors_and_invalid_start_sends_no_rpc() {
+        let mut ui = form();
+        ui.page = Page::Start("team".into());
+        ui.draft = vec!["claude".into(), "sonnet".into(), "Objetivo".into()];
+        ui.selected = 0;
+        ui.key(key(KeyCode::Enter));
+        ui.key(key(KeyCode::Down));
+        ui.key(key(KeyCode::Enter));
+        assert_eq!(ui.draft[0], "codex");
+        assert!(ui.draft[1].is_empty());
+        ui.key(key(KeyCode::Char('s')));
+        assert!(ui.pending.is_none());
+        assert!(ui.error.as_ref().unwrap().contains("modelo"));
+    }
+
+    #[test]
+    fn invalid_saved_team_is_blocked_before_rpc() {
+        let mut ui = form();
+        ui.key(key(KeyCode::Char('s')));
+        assert!(ui.pending.is_none());
+        assert!(ui.error.as_ref().unwrap().contains("proyecto"));
+        let Page::TeamEdit(team) = &mut ui.page else { panic!() };
+        team.members[0].path = "/tmp".into();
+        team.members[0].agent.model = "modelo-ajeno".into();
+        ui.key(key(KeyCode::Char('s')));
+        assert!(ui.pending.is_none());
+        assert!(ui.error.as_ref().unwrap().contains("modelo"));
+    }
+
+    #[test]
+    fn selector_renders_search_options_and_empty_guidance() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut ui = form();
+        ui.selected = 2;
+        ui.key(key(KeyCode::Enter));
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| { crate::ui::picker::draw(frame, &ui.view(), &crate::config::Theme::mono()); }).unwrap();
+        let text: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("ELEGIR PROYECTO"));
+        assert!(text.contains("Centro ñ"));
+        assert!(text.contains("buscar:"));
+        ui.paste("inexistente");
+        assert!(ui.view().message.unwrap().contains("No hay opciones"));
     }
     #[test]
     fn editing_preserves_member_identity_and_unicode_paste() {

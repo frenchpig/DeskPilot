@@ -12,8 +12,8 @@ Una misión reúne proyectos y agentes bajo un objetivo común. Claude, Codex y 
 ## Uso en Agent Team
 
 1. Abre **Alt+M** (configurable con `keys.missions`) o `/mision`.
-2. Pulsa **n** para ver equipos; **n** crea uno y **e** edita el seleccionado. Edita campos con Enter, añade miembros con **a**, quita uno con Supr y guarda con **s**. Cada miembro necesita nombre, ruta de proyecto, proveedor y modelo.
-3. En la lista de equipos, Enter crea una misión. Elige explícitamente proveedor y modelo del coordinador y escribe el objetivo; **s** inicia planificación.
+2. Pulsa **n** para ver equipos; **n** crea uno y **e** edita el seleccionado. **Enter** abre un selector con búsqueda para proyecto, agente y modelo: escribe para filtrar, usa **↑↓** y confirma con **Enter**; **Esc** cancela. Los proyectos salen del registro de la app y deben existir; si falta uno, regístralo desde **F2**. Al elegir proyecto se completa el nombre de un miembro nuevo. Añade miembros con **a**, quita uno con Supr y guarda con **s**.
+3. En la lista de equipos, Enter crea una misión. Selecciona proveedor y modelo del coordinador con los mismos selectores y escribe el objetivo; **s** inicia planificación. Cambiar proveedor limpia el modelo anterior. No se guardan equipos ni se inician misiones con selecciones fuera del catálogo.
 4. Abre la misión y entra en cada tarea para consultar su conversación, dependencias y consumo disponible. **v** muestra el plan y el resultado completos, con ajuste de líneas y desplazamiento.
 5. En etapa `approval`, **a** abre el plan; **y** aprueba exactamente esa versión. Si otro cliente la cambia, la aprobación falla.
 6. **q** abre permisos o preguntas pendientes. Puedes conceder o denegar permisos; en preguntas, edita cada respuesta con Enter y envía con **s**.
@@ -21,6 +21,8 @@ Una misión reúne proyectos y agentes bajo un objetivo común. Claude, Codex y 
 En una misión: **p** pausa nuevos encargos; **c** continúa; **e** solicita una revisión del objetivo; **x** pide confirmar cancelación. Una revisión exige que terminen los turnos actuales, conserva el historial e invalida la aprobación. En una tarea, **t** permite reintentar tras confirmar que revisaste los efectos del intento anterior.
 
 Las sesiones y modelos elegidos quedan fijados en la misión. Editar el equipo guardado afecta a misiones futuras. Varios miembros pueden compartir proyecto; el servicio serializa sus escrituras y el coordinador debe definir su responsable de integración. Los editores y procesos externos no participan en ese bloqueo.
+
+Los selectores se cargan al abrir Misiones. Ofrecen proveedores cuyo binario configurado está instalado y, por proveedor, los modelos anunciados por las sesiones abiertas. Si todavía no hay catálogo, muestran los modelos de la configuración local, indicando que su disponibilidad en la cuenta no está verificada. Si la lista está vacía, abre una sesión de ese agente y vuelve a Misiones para recoger su catálogo. Los nombres y el objetivo siguen siendo texto libre; proyectos, agentes y modelos se eligen de las listas.
 
 ## Servicio y CLI
 
