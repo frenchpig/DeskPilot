@@ -37,9 +37,9 @@ mod workflows;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossterm::event::{self as term, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event as TermEvent};
+use crossterm::event::{self as term, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event as TermEvent, MouseEventKind};
 use crossterm::execute;
 
 use app::App;
@@ -76,6 +76,46 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(out)
 }
 
+/// Procesa un evento de terminal; los movimientos de ratón no piden redibujado.
+fn handle_term_event(app: &mut App, event: TermEvent) -> bool {
+    match event {
+        TermEvent::Key(key) => app.on_key(key),
+        TermEvent::Mouse(m) if m.kind == MouseEventKind::Moved => false,
+        TermEvent::Mouse(m) => app.on_mouse(m),
+        TermEvent::Paste(text) => app.on_paste(&text),
+        TermEvent::Resize(_, _) => true,
+        _ => false,
+    }
+}
+
+/// Lee eventos tras `poll`: descarta ráfagas de `MouseMove` sin acelerar la animación.
+fn read_interactive(app: &mut App) -> Result<bool, String> {
+    let mut dirty = false;
+    loop {
+        let event = term::read().map_err(|e| e.to_string())?;
+        if matches!(&event, TermEvent::Mouse(m) if m.kind == MouseEventKind::Moved) {
+            if !term::poll(Duration::ZERO).map_err(|e| e.to_string())? {
+                return Ok(dirty);
+            }
+            continue;
+        }
+        dirty |= handle_term_event(app, event);
+        for _ in 0..128 {
+            if !term::poll(Duration::ZERO).map_err(|e| e.to_string())? {
+                break;
+            }
+            match term::read().map_err(|e| e.to_string())? {
+                TermEvent::Mouse(m) if m.kind == MouseEventKind::Moved => {}
+                other => {
+                    dirty |= handle_term_event(app, other);
+                    break;
+                }
+            }
+        }
+        return Ok(dirty);
+    }
+}
+
 /// Bucle principal: redibuja solo si algo cambió o hay animación en curso.
 fn run(app: &mut App) -> Result<(), String> {
     let mut terminal = ratatui::init();
@@ -83,8 +123,10 @@ fn run(app: &mut App) -> Result<(), String> {
     let mut dirty = true;
     let mut capturing = true;
     let result = loop {
-        let animate = app.cfg.ui.motion;
-        dirty |= app.tick(animate);
+        let now = Instant::now();
+        let period = if app.wants_motion() { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
+        dirty |= app.tick(now);
+        dirty |= app.advance_motion_if_due(now, period);
         if app.mouse_capture != capturing {
             capturing = app.mouse_capture;
             let _ = if capturing { execute!(std::io::stdout(), EnableMouseCapture) } else { execute!(std::io::stdout(), DisableMouseCapture) };
@@ -106,20 +148,8 @@ fn run(app: &mut App) -> Result<(), String> {
         if app.quit {
             break Ok(());
         }
-        // La pantalla de verificación anima su indicador y se cierra sola: necesita cuadros aunque nada trabaje.
-        if app.startup_visible() {
-            dirty = true;
-        }
-        let wait = if (app.any_busy() || app.startup_visible()) && animate { Duration::from_millis(app.cfg.ui.busy_tick_ms) } else { IDLE_POLL };
-        match term::poll(wait) {
-            Ok(true) => match term::read() {
-                Ok(TermEvent::Key(key)) => dirty |= app.on_key(key),
-                Ok(TermEvent::Mouse(m)) => dirty |= app.on_mouse(m),
-                Ok(TermEvent::Paste(text)) => dirty |= app.on_paste(&text),
-                Ok(TermEvent::Resize(_, _)) => dirty = true,
-                Ok(_) => {}
-                Err(e) => break Err(e.to_string()),
-            },
+        match term::poll(period) {
+            Ok(true) => dirty |= read_interactive(app)?,
             Ok(false) => {}
             Err(e) => break Err(e.to_string()),
         }

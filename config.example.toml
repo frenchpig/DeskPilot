@@ -107,7 +107,7 @@ settings = "alt+s"          # panel CONFIG (también el botón ⚙ config de la 
 goto_tab_modifier = "alt"   # con un dígito 1-9
 
 [ui]
-busy_tick_ms = 120          # 50-1000; solo anima mientras alguna sesión trabaja
+busy_tick_ms = 120          # 50-1000; cadencia de robots/spinners (no sigue al ratón)
 motion = true
 context_warn_pct = 70.0
 context_hot_pct = 85.0
