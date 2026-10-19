@@ -2,6 +2,7 @@
 
 pub mod ask;
 pub mod boxes;
+pub mod missions;
 pub mod chat;
 pub mod diffview;
 pub mod gauge;
@@ -163,6 +164,10 @@ pub struct Screen<'a> {
     pub team_cwds: &'a std::collections::HashSet<String>,
     /// Worktrees del proyecto activo para la caja WORKTREES.
     pub worktrees: Option<&'a crate::worktrees::Watch>,
+    /// Misiones para la sección MISIONES del árbol.
+    pub missions_tree: &'a [crate::missions_view::TreeMission],
+    /// Vista de misiones en el área principal (en lugar del chat, el panel y la entrada de la pestaña).
+    pub missions: Option<&'a crate::missions_view::MissionsView>,
 }
 
 /// Lo que deja un dibujo para el ratón: zonas clicables y el estado del árbol.
@@ -174,6 +179,9 @@ pub struct Drawn {
     pub tree_area: Option<Rect>,
     /// Primera fila visible del árbol tras el dibujo.
     pub tree_scroll: usize,
+    /// Zonas clicables y área de la vista de misiones, si se dibujó.
+    pub mission_hits: Vec<(Rect, crate::missions_view::Hit)>,
+    pub missions_area: Option<Rect>,
 }
 
 fn fg(color: ratatui::style::Color) -> Style {
@@ -502,12 +510,22 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Drawn {
     f.buffer_mut().set_style(area, s.theme.base());
     let layout = s.cfg.layout.resolve(s.theme.look.structure);
     let input_rows = s.editor.layout((area.width as usize).saturating_sub(s.theme.look.prompt.width() + 2), INPUT_MAX_ROWS).rows.len().max(1) as u16 + u16::from(!s.attachments.is_empty());
-    let tree_cols = if s.tree.is_some() { tree::tree_cols(&layout, area.width, side_cols(area.width, &layout), s.tabs.len()) } else { 0 };
+    let listed = s.tabs.len() + s.missions_tree.len();
+    let tree_cols = if s.tree.is_some() { tree::tree_cols(&layout, area.width, side_cols(area.width, &layout), listed) } else { 0 };
+    let input_rows = if s.missions.is_some() { 1 } else { input_rows };
     let r = screen_rects(area, input_rows, &layout, tree_cols);
     let mut drawn = Drawn { tab_hits: draw_tabs(f, r.tabs, s, r.tree.is_some()), ..Drawn::default() };
     if let (Some(rect), Some(view)) = (r.tree, &s.tree) {
         (drawn.tree_hits, drawn.tree_scroll) = tree::draw(f, rect, s, view, layout.pane_frame);
         drawn.tree_area = Some(rect);
+    }
+    if let Some(view) = s.missions {
+        let main = r.chat.union(r.panel);
+        drawn.mission_hits = missions::draw(f, main, r.input, view, s.theme, layout.pane_frame, s.cfg.teams.narrow_cols);
+        drawn.missions_area = Some(main);
+        let footer = if s.footer.is_empty() { hints_line(s.hints, r.footer.width as usize, s.theme) } else { Line::from(Span::styled(s.footer.to_string(), fg(s.theme.warn))) };
+        f.render_widget(Paragraph::new(footer), r.footer);
+        return drawn;
     }
     ui.chat_area = r.chat;
     ui.panel_area = r.panel;
@@ -571,7 +589,7 @@ mod tests {
         usage.update(crate::usage::RateLimit { five_hour: Some(crate::usage::Window { utilization: 0.29, resets_at: later }), seven_day: Some(crate::usage::Window { utilization: 0.74, resets_at: later }) }, 0);
         let tabs = [TabInfo { title: "proyecto · sesión 1".into(), status: TabStatus::Busy, cost_usd: state.cost_usd, ctx_percent: state.context_percent(), ..TabInfo::default() }];
         let empty_team = std::collections::HashSet::new();
-        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None };
+        let screen = Screen { state, flows, editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "pie", hints: &[], home: Some("/home/u"), usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None, missions_tree: &[], missions: None };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.panel_scroll = 0;
         let mut t = Terminal::new(TestBackend::new(w, h)).expect("terminal");
@@ -765,7 +783,7 @@ mod tests {
         let tabs: [TabInfo; 0] = [];
         s.frame = 0;
         let empty_team = std::collections::HashSet::new();
-        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None };
+        let screen = Screen { state: &s, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None, missions_tree: &[], missions: None };
         let mut ui = SessionUi::new(ChatMode::Marcos);
         ui.perm_scroll = 500;
         let mut t = Terminal::new(TestBackend::new(140, 30)).expect("terminal");
@@ -796,7 +814,7 @@ mod tests {
         ];
         watch.events.push_back(Change { at: 0, text: "＋ nuevo worktree feat/x en /r/app-wt-x".into() });
         let draw_with = |watch: &Watch| {
-            let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: Some(watch) };
+            let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: Some(watch), missions_tree: &[], missions: None };
             let mut ui = SessionUi::new(ChatMode::Marcos);
             let mut t = Terminal::new(TestBackend::new(160, 70)).expect("terminal");
             t.draw(|f| {
@@ -876,7 +894,7 @@ mod tests {
         let state = State::default();
         let tabs: Vec<TabInfo> = (0..12).map(|i| TabInfo { title: format!("proyecto-{i} · sesión"), status: TabStatus::Idle, cost_usd: 0.0, ctx_percent: 10.0, ..TabInfo::default() }).collect();
         let empty_team = std::collections::HashSet::new();
-        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None };
+        let screen = Screen { state: &state, flows: &[], editor: &editor, attachments: &[], cfg: &cfg, theme: &theme, tabs: &tabs, active_tab: 11, footer: "", hints: &[], home: None, usage: Some(&usage), backend: BackendKind::Claude, tree: None, team: None, team_cwds: &empty_team, worktrees: None, missions_tree: &[], missions: None };
         let mut t = Terminal::new(TestBackend::new(100, 20)).expect("terminal");
         t.draw(|f| {
             draw(f, &screen, &mut SessionUi::new(ChatMode::Marcos));

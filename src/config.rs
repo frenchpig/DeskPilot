@@ -246,11 +246,13 @@ pub struct TeamsCfg {
     pub max_delegate_per_turn: u32,
     pub max_concurrent_tasks: usize,
     pub max_plan_rounds: usize,
+    /// Columnas por debajo de las cuales la vista de misiones apila carriles y panel (Tab alterna).
+    pub narrow_cols: u16,
 }
 
 impl Default for TeamsCfg {
     fn default() -> Self {
-        TeamsCfg { max_delegate_per_turn: default_max_delegate(), max_concurrent_tasks: 4, max_plan_rounds: 5 }
+        TeamsCfg { max_delegate_per_turn: default_max_delegate(), max_concurrent_tasks: 4, max_plan_rounds: 5, narrow_cols: 100 }
     }
 }
 

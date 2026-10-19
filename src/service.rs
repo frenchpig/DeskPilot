@@ -141,6 +141,20 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
 }
 
 /// Arranca una instancia desacoplada. El lock del servidor resuelve arranques simultáneos.
+/// Resumen de misiones leído del archivo de estado, para cuando el servicio no está en marcha. No escribe nada.
+///
+/// @returns `{"overview": [...]}`; vacío si aún no hay estado.
+/// @throws si el archivo existe pero no se puede leer o interpretar.
+pub fn offline_board() -> Result<Value> {
+    let path = directory()?.join("missions.json");
+    let db: Database = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("estado inválido: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Database::default(),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(json!({"overview": db.missions.values().map(Mission::overview).collect::<Vec<_>>()}))
+}
+
 pub fn ensure() -> Result<()> {
     if call("status", json!({})).is_ok() {
         return Ok(());
@@ -290,12 +304,7 @@ fn serve() -> Result<()> {
             }
         }
         for req in rx.try_iter().take(64) {
-            if req.method == "mission_watch"
-                && req.params["revision"]
-                    .as_u64()
-                    .is_some_and(|r| r >= store.data.revision)
-                && watchers.len() < 32
-            {
+            if up_to_date(&req, &store, &runtime) && watchers.len() < 32 {
                 watchers.push((req, Instant::now()));
                 continue;
             }
@@ -320,10 +329,10 @@ fn serve() -> Result<()> {
         for (req, since) in watchers.drain(..) {
             if stop
                 || since.elapsed() >= Duration::from_secs(30)
-                || req.params["revision"].as_u64().unwrap_or(0) < store.data.revision
+                || !up_to_date(&req, &store, &runtime)
             {
                 let response =
-                    match dispatch(&mut store, &mut runtime, "mission_watch", &req.params) {
+                    match dispatch(&mut store, &mut runtime, &req.method, &req.params) {
                         Ok(result) => json!({"version":PROTOCOL,"result":result}),
                         Err(error) => json!({"version":PROTOCOL,"error":error}),
                     };
@@ -341,6 +350,30 @@ fn serve() -> Result<()> {
     fs::remove_file(socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())
+}
+
+/// Una espera (`mission_watch` o `mission_board`) que ya vio el estado actual y puede aparcarse.
+fn up_to_date(req: &Request, store: &Store, runtime: &Runtime) -> bool {
+    let seen = |key: &str, now: u64| req.params[key].as_u64().is_some_and(|r| r >= now);
+    match req.method.as_str() {
+        "mission_watch" => seen("revision", store.data.revision),
+        "mission_board" => seen("revision", store.data.revision) && seen("activity", runtime.activity_seq),
+        _ => false,
+    }
+}
+
+/// Tablero de la TUI: resumen de todas las misiones y, si se pide, una completa con su actividad en vivo.
+fn board(store: &Store, runtime: &Runtime, p: &Value) -> Value {
+    let overview: Vec<Value> = store.data.missions.values().map(Mission::overview).collect();
+    let open = p["mission_id"].as_str().and_then(|mid| store.data.missions.get(mid));
+    let mut out = json!({"revision": store.data.revision, "activity": runtime.activity_seq, "overview": overview});
+    if let Some(m) = open {
+        out["mission"] = json!(m);
+        out["pending"] = json!(runtime.pending(&m.id));
+        out["active"] = json!(runtime.active_tasks(&m.id));
+        out["live"] = runtime.live(&m.id);
+    }
+    out
 }
 
 fn import_teams(store: &mut Store) -> Result<()> {
@@ -412,6 +445,7 @@ fn dispatch(store: &mut Store, runtime: &mut Runtime, method: &str, p: &Value) -
             store.transaction(|db| { db.requests.insert(request_id.into(), mid.clone()); db.missions.insert(mid.clone(), mission); Ok(json!({"mission_id":mid})) })
         }
         "mission_list" => Ok(json!(store.data.missions.values().map(|m| json!({"id":m.id,"team":m.team.name,"objective":m.objective,"stage":m.stage,"paused":m.paused,"canceled":m.canceled,"version":m.version})).collect::<Vec<_>>())),
+        "mission_board" => Ok(board(store, runtime, p)),
         "mission_get" => {
             let mid = string(p, "mission_id")?;
             let mission = store.data.missions.get(mid).ok_or("misión desconocida")?;
@@ -427,7 +461,8 @@ fn dispatch(store: &mut Store, runtime: &mut Runtime, method: &str, p: &Value) -
             Ok(json!(artifact))
         }
         "mission_answer" => {
-            runtime.answer(store, string(p, "mission_id")?, string(p, "task_id")?, string(p, "request_id")?, p["allow"] == true, p["answer"].clone())?;
+            let reason = p["reason"].as_str().filter(|r| !r.trim().is_empty());
+            runtime.answer(store, string(p, "mission_id")?, string(p, "task_id")?, string(p, "request_id")?, (p["allow"] == true, reason), p["answer"].clone())?;
             Ok(json!({"answered":true}))
         }
         _ => mutate_mission(store, runtime, method, p),
@@ -552,6 +587,7 @@ pub fn mcp_call(method: &str, params: Value) -> Result<Value> {
     if method == "mission_get" {
         if let Some(mission) = value["mission"].as_object_mut() {
             mission.remove("messages");
+            mission.remove("events");
         }
         if let Some(tasks) = value["mission"]["tasks"].as_array_mut() {
             for task in tasks {
@@ -781,6 +817,17 @@ mod tests {
                     "identidad de sesión estable para {member}"
                 );
             }
+            let board = f.call("mission_board", json!({"mission_id": mid})).unwrap();
+            assert!(board["overview"].as_array().unwrap().iter().any(|r| r["id"] == mid && r["attention"] == "done" && r["done"] == r["total"]));
+            assert_eq!(board["mission"]["id"], mid);
+            assert!(board["pending"].as_array().is_some_and(Vec::is_empty) && board["active"].as_array().is_some_and(Vec::is_empty));
+            let m = &f.store.data.missions[mid];
+            let stages: Vec<Stage> = m.stage_log.iter().map(|s| s.stage.clone()).collect();
+            assert_eq!(stages, Stage::ALL.to_vec(), "{backend}: todas las etapas con su hora");
+            assert!(m.tasks.iter().all(|t| t.started_at.is_some() && t.finished_at.is_some() && t.turns >= 1), "{backend}: horas y turnos por tarea");
+            let rev = board["revision"].as_u64().unwrap();
+            let parked = Request { method: "mission_board".into(), params: json!({"revision": rev, "activity": board["activity"]}), reply: mpsc::channel().0 };
+            assert!(up_to_date(&parked, &f.store, &f.runtime), "sin cambios el tablero espera");
         }
     }
 
@@ -805,6 +852,7 @@ mod tests {
     fn schemas_never_expose_human_approval_or_permission_answers() {
         assert!(!MCP_OPERATIONS.contains(&"mission_approve"));
         assert!(!MCP_OPERATIONS.contains(&"mission_answer"));
+        assert!(!MCP_OPERATIONS.contains(&"mission_board"), "el tablero lleva conversaciones y eventos");
         for name in MCP_OPERATIONS {
             assert_eq!(operation_schema(name)["type"], "object");
         }
@@ -865,6 +913,10 @@ mod tests {
         }
         let pending = f.runtime.pending(mid);
         assert_eq!(pending.len(), 1);
+        assert!(pending[0]["tool"].as_str().is_some_and(|t| !t.is_empty()), "la tarjeta sabe qué herramienta pide permiso");
+        let board = f.call("mission_board", json!({"mission_id": mid})).unwrap();
+        assert!(board["overview"].as_array().unwrap().iter().any(|r| r["attention"] == "permission"));
+        assert!(f.store.data.missions[mid].events.iter().any(|e| matches!(e.kind, EventKind::Permission { question: false, .. })));
         assert!(!f.dir.join("a/result.txt").exists());
         let answer = json!({"mission_id":mid,"task_id":pending[0]["task_id"],"request_id":pending[0]["request_id"],"allow":true});
         let mut expired = answer.clone();

@@ -69,7 +69,13 @@ pub enum Modal {
     Settings(SettingsModal),
     /// Equipos definidos en `teams.toml`.
     Teams { sel: usize },
-    Missions(crate::mission_ui::MissionUi),
+}
+
+/// Qué ocupa el área principal (chat y panel): la pestaña activa o la vista de misiones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainView {
+    Session,
+    Missions,
 }
 
 impl Modal {
@@ -103,6 +109,14 @@ pub struct App {
     sync_task: Option<Task<Option<String>>>,
     /// Vigilancia de los worktrees del proyecto de la pestaña activa.
     pub worktrees: crate::worktrees::Watch,
+    /// Lo que ocupa el área principal.
+    pub main: MainView,
+    /// Vista de misiones (vive siempre: alimenta el árbol y los avisos).
+    pub missions: crate::missions_view::MissionsView,
+    /// Zonas clicables de la vista de misiones.
+    mission_hits: Vec<(Rect, crate::missions_view::Hit)>,
+    /// Área de la vista de misiones (para la rueda del ratón).
+    missions_area: Option<Rect>,
     /// Pantalla de verificación de la instalación al arrancar, y su cuadro de animación.
     pub startup: Option<Startup>,
     startup_frame: u64,
@@ -213,6 +227,10 @@ impl App {
             copy_label: "",
             sync_task: None,
             worktrees: crate::worktrees::Watch::new(),
+            main: MainView::Session,
+            missions: crate::missions_view::MissionsView::new(),
+            mission_hits: Vec::new(),
+            missions_area: None,
             startup: None,
             startup_frame: 0,
             last_motion_at: Instant::now(),
@@ -559,7 +577,7 @@ impl App {
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config() | self.poll_worktrees(now);
-        if let Some(Modal::Missions(ui)) = &mut self.modal { changed |= ui.tick(); }
+        changed |= self.poll_missions(now);
         self.poll_rpc();
         let mut alerts = Vec::new();
         let mut open_plan_viewer = false;
@@ -619,6 +637,91 @@ impl App {
             Attention::NeedsAnswer => format!("{name}: espera tu respuesta"),
             Attention::TurnDone => format!("{name}: terminó"),
         };
+        self.notify_text(&text);
+    }
+
+    /// Recoge el tablero de misiones y avisa de las que pasaron a necesitar a la persona.
+    ///
+    /// @returns true si hay que redibujar.
+    fn poll_missions(&mut self, now: Instant) -> bool {
+        let (changed, alerts) = self.missions.tick(now, self.main == MainView::Missions);
+        if let Some(text) = alerts.first() {
+            self.notify_text(text);
+            self.notice = Some(text.clone());
+        }
+        changed
+    }
+
+    /// Muestra la vista de misiones (o vuelve a la pestaña si ya se mostraba).
+    fn toggle_missions(&mut self) {
+        if self.main == MainView::Missions {
+            self.main = MainView::Session;
+        } else {
+            self.show_missions(None);
+        }
+    }
+
+    /// Muestra la vista de misiones con el resumen o con una misión, y refresca el catálogo de sus formularios.
+    fn show_missions(&mut self, mission: Option<&str>) {
+        self.missions.catalog = crate::missions_view::forms::Catalog::collect(&self.cfg, &self.projects, &self.sessions);
+        match mission {
+            Some(id) => self.missions.open_mission(id),
+            None if self.main != MainView::Missions || self.missions.open_id().is_some() => self.missions.open_summary(),
+            None => {}
+        }
+        self.main = MainView::Missions;
+    }
+
+    /// Teclas con la vista de misiones a la vista: navegación global primero, el resto a la vista.
+    fn missions_key(&mut self, cmd: Option<Cmd>, key: KeyEvent) -> bool {
+        if let Some(tab) = self.keys.goto_tab(&key) {
+            self.switch(tab);
+            return true;
+        }
+        match cmd {
+            Some(Cmd::NewSession) => self.modal = Some(Modal::start()),
+            Some(Cmd::PrevTab) => self.cycle(-1),
+            Some(Cmd::NextTab) => self.cycle(1),
+            Some(Cmd::PrevProject) => self.cycle_project(-1),
+            Some(Cmd::NextProject) => self.cycle_project(1),
+            Some(Cmd::ToggleTree) => self.toggle_tree(),
+            Some(Cmd::Theme) => self.cycle_theme(),
+            Some(Cmd::Settings) => self.open_settings(),
+            Some(Cmd::TeamMenu) => self.open_teams_modal(),
+            Some(Cmd::Plans) => self.open_plans(),
+            Some(Cmd::Docs) => self.open_docs(),
+            Some(Cmd::Worktrees) => self.do_action(Action::Worktrees),
+            Some(Cmd::SelectMode) => self.toggle_selection_mode(),
+            Some(Cmd::PermAllow | Cmd::PermDeny) => self.answer_background(cmd),
+            _ => {
+                let outcome = self.missions.key(key);
+                self.mission_outcome(outcome);
+            }
+        }
+        true
+    }
+
+    /// Responde el primer permiso pendiente de cualquier pestaña (Alt+y / Alt+d).
+    fn answer_background(&mut self, cmd: Option<Cmd>) {
+        let Some(i) = self.pending_index() else { return };
+        if cmd == Some(Cmd::PermAllow) {
+            self.sessions[i].allow_visible(self.cfg.claude.approve_mode().as_deref());
+        } else {
+            self.sessions[i].answer_permission(PermissionReply::Deny(String::new()));
+        }
+    }
+
+    /// Hace lo que pidió la vista de misiones (abrir la sesión de un agente en una pestaña).
+    fn mission_outcome(&mut self, outcome: crate::missions_view::Outcome) {
+        let crate::missions_view::Outcome::OpenSession { backend, project, name, cwd, resume } = outcome else { return };
+        match self.open_in(backend, &project, &name, &cwd, Some(resume)) {
+            Ok(_) => self.main = MainView::Session,
+            Err(e) => self.notice = Some(format!("no se pudo abrir la sesión: {e}")),
+        }
+    }
+
+    /// Escribe el aviso (campana u OSC 9) según `ui.notify`.
+    fn notify_text(&mut self, text: &str) {
         self.alert = match self.cfg.ui.notify.as_str() {
             "off" => None,
             "osc9" => Some(format!("\x1b]9;agent-team · {}\x07", text.chars().filter(|c| !c.is_control()).collect::<String>())),
@@ -725,18 +828,24 @@ impl App {
     fn cycle_project(&mut self, step: isize) {
         if let Some(to) = crate::grouping::project_step(&self.cwds(), self.active, step) {
             self.active = to;
+            self.main = MainView::Session;
         }
     }
 
-    /// Clic en el árbol: una sesión pasa a ser la activa; un proyecto se pliega o despliega.
+    /// Clic en el árbol: una sesión pasa a ser la activa; un proyecto o las misiones terminadas se pliegan o despliegan; una misión se abre.
     fn click_tree(&mut self, target: TreeTarget) {
         match target {
             TreeTarget::Session(i) => self.switch(i),
-            TreeTarget::Project(group) => {
-                if !self.folded.remove(&group) {
-                    self.folded.insert(group);
-                }
-            }
+            TreeTarget::Project(group) => self.toggle_fold(group),
+            TreeTarget::MissionsDone => self.toggle_fold(crate::ui::tree::MISSIONS_DONE_KEY.to_string()),
+            TreeTarget::MissionsHeader => self.show_missions(None),
+            TreeTarget::Mission(id) => self.show_missions(Some(&id)),
+        }
+    }
+
+    fn toggle_fold(&mut self, key: String) {
+        if !self.folded.remove(&key) {
+            self.folded.insert(key);
         }
     }
 
@@ -748,13 +857,18 @@ impl App {
     fn switch(&mut self, to: usize) {
         if to < self.sessions.len() {
             self.active = to;
+            self.main = MainView::Session;
         }
     }
 
     fn cycle(&mut self, step: isize) {
         let n = self.sessions.len() as isize;
         if n > 0 {
-            self.active = (self.active as isize + step).rem_euclid(n) as usize;
+            // Desde la vista de misiones, la primera pulsación vuelve a la pestaña donde se estaba.
+            if self.main == MainView::Session {
+                self.active = (self.active as isize + step).rem_euclid(n) as usize;
+            }
+            self.main = MainView::Session;
         }
     }
 
@@ -802,8 +916,8 @@ impl App {
             self.notice = None;
         }
         let cmd = self.keys.cmd(&key);
-        if cmd == Some(Cmd::Missions) {
-            self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions)));
+        if cmd == Some(Cmd::Missions) && self.modal.is_none() {
+            self.toggle_missions();
             return true;
         }
         if cmd != Some(Cmd::Quit) && self.startup_key(&key) {
@@ -825,6 +939,9 @@ impl App {
         if self.modal.is_some() {
             self.modal_key(key);
             return true;
+        }
+        if self.main == MainView::Missions {
+            return self.missions_key(cmd, key);
         }
         if self.dialog_open() && self.passes_dialog(cmd, &key) {
             return self.navigate(cmd, &key);
@@ -876,7 +993,7 @@ impl App {
             Some(Cmd::Worktrees) => self.do_action(Action::Worktrees),
             Some(Cmd::Settings) => self.open_settings(),
             Some(Cmd::TeamMenu) => self.open_teams_modal(),
-            Some(Cmd::Missions) => self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions))),
+            Some(Cmd::Missions) => self.toggle_missions(),
             Some(Cmd::CopyLast) => self.copy_last_answer(),
             Some(Cmd::Search) => self.toggle_search(),
             Some(Cmd::SelectMode) => self.toggle_selection_mode(),
@@ -1154,7 +1271,7 @@ impl App {
                 return;
             }
             if name == "mision" {
-                self.modal = Some(Modal::Missions(crate::mission_ui::MissionUi::new(&self.cfg, &self.projects, &self.sessions)));
+                self.show_missions(None);
                 return;
             }
             if name == "equipo" || name == "team" {
@@ -1226,6 +1343,12 @@ impl App {
                     self.switch(i);
                     return true;
                 }
+                if self.main == MainView::Missions {
+                    let Some((_, hit)) = self.mission_hits.iter().find(|(r, _)| at(r)).cloned() else { return false };
+                    let outcome = self.missions.click(hit);
+                    self.mission_outcome(outcome);
+                    return true;
+                }
                 let hit = self.sessions.get(self.active).and_then(|s| s.ui.hits.iter().find(|(r, _)| at(r)).map(|(_, a)| *a));
                 if let Some(action) = hit {
                     self.do_action(action);
@@ -1239,6 +1362,13 @@ impl App {
                     // El dibujo recorta el desplazamiento al total de filas.
                     self.tree_scroll = if up { self.tree_scroll.saturating_sub(WHEEL_STEP) } else { self.tree_scroll + WHEEL_STEP };
                     return true;
+                }
+                if self.main == MainView::Missions {
+                    if self.missions_area.as_ref().is_some_and(at) {
+                        self.missions.wheel(!up);
+                        return true;
+                    }
+                    return false;
                 }
                 let Some(s) = self.sessions.get_mut(self.active) else { return false };
                 if at(&s.ui.panel_area) {
@@ -1257,7 +1387,7 @@ impl App {
     /// Texto pegado: va al editor de la sesión activa o al campo del modal abierto.
     pub fn on_paste(&mut self, text: &str) -> bool {
         match &mut self.modal {
-            Some(Modal::Missions(ui)) => ui.paste(text),
+            None if self.main == MainView::Missions => self.missions.paste(text),
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
             Some(Modal::Rename { editor, .. } | Modal::RenameSession { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
@@ -1296,6 +1426,13 @@ impl App {
     fn hints(&self) -> Vec<(String, String)> {
         let k = &self.keys;
         let pair = |cmd: Cmd, label: &str| (k.label(cmd), label.to_string());
+        if self.main == MainView::Missions {
+            let mut hints = self.missions.hints();
+            hints.push(pair(Cmd::Missions, "vuelve a la pestaña"));
+            hints.push((format!("{}/{}", k.label(Cmd::PrevTab), k.label(Cmd::NextTab)), "pestañas".into()));
+            hints.extend([pair(Cmd::Quit, "sale"), pair(Cmd::NewSession, "nueva sesión"), pair(Cmd::ToggleTree, "árbol")]);
+            return hints;
+        }
         let active = self.sessions.get(self.active);
         if active.is_some_and(|s| s.exited) {
             return vec![pair(Cmd::Restart, "reinicia y retoma"), pair(Cmd::CloseTab, "cierra"), pair(Cmd::NewSession, "nueva"), pair(Cmd::Quit, "sale")];
@@ -1336,24 +1473,29 @@ impl App {
         let theme = self.theme;
         let no_flows: &[WorkflowRun] = &[];
         let tree = Some(TreeView { folded: &self.folded, scroll: self.tree_scroll, follow: self.tree_seen != Some(self.active) });
+        let mission_tree = self.missions.tree();
+        let missions = (self.main == MainView::Missions).then_some(&self.missions);
         let drawn = match self.sessions.get_mut(self.active) {
             Some(s) => {
-                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees) };
+                let screen = Screen { state: &s.state, flows: &s.flows, editor: &s.editor, attachments: &s.attachments, cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: self.active, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(s.backend), backend: s.backend, tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees), missions_tree: &mission_tree, missions };
                 ui::draw(f, &screen, &mut s.ui)
             }
             None => {
-                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees) };
+                let screen = Screen { state: &self.empty_state, flows: no_flows, editor: &self.empty_editor, attachments: &[], cfg: &self.cfg, theme: &theme, tabs: &tabs, active_tab: 0, footer: &footer, hints: &hints, home: self.home.as_deref(), usage: self.usage.of(BackendKind::default()), backend: BackendKind::default(), tree, team: team_panel, team_cwds, worktrees: Some(&self.worktrees), missions_tree: &mission_tree, missions };
                 ui::draw(f, &screen, &mut self.empty_ui)
             }
         };
         self.tab_hits = drawn.tab_hits;
         self.tree_hits = drawn.tree_hits;
         self.tree_area = drawn.tree_area;
+        self.mission_hits = drawn.mission_hits;
+        self.missions_area = drawn.missions_area;
         if drawn.tree_area.is_some() {
             self.tree_scroll = drawn.tree_scroll;
             self.tree_seen = Some(self.active);
         }
-        self.ask_hits = match self.sessions.get(self.active).and_then(|s| s.state.pending_ask.as_ref()) {
+        let ask = self.sessions.get(self.active).and_then(|s| s.state.pending_ask.as_ref()).filter(|_| self.main == MainView::Session);
+        self.ask_hits = match ask {
             Some(form) => ui::ask::draw(f, form, &theme),
             None => Vec::new(),
         };
@@ -1361,7 +1503,11 @@ impl App {
             Some(view) => picker::draw(f, &view, &theme),
             None => Vec::new(),
         };
-        if let Some(Modal::Missions(ui)) = &mut self.modal { ui.draw_document(f, &theme); }
+        if self.modal.is_none() && self.main == MainView::Missions
+            && let Some(view) = self.missions.choice_view()
+        {
+            self.modal_hits = picker::draw(f, &view, &theme);
+        }
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
@@ -2156,6 +2302,37 @@ mod tests {
         assert!(app.modal.is_none());
         app.do_action(Action::SwarmHistory);
         assert!(matches!(app.modal, Some(Modal::Swarm { .. })), "el botón de la caja SWARM también lo abre");
+    }
+
+    #[test]
+    fn misiones_es_una_vista_que_no_bloquea_pestanas_ni_arbol() {
+        let dir = temp("misiones");
+        let (a, b) = (temp("mis-a").to_string_lossy().into_owned(), temp("mis-b").to_string_lossy().into_owned());
+        let mut app = app_with_cat(Some(dir));
+        app.open_in(BackendKind::Claude, "a", "s1", &a, None).expect("a");
+        app.open_in(BackendKind::Claude, "b", "s1", &b, None).expect("b");
+        app.active = 0;
+        app.on_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT));
+        assert_eq!(app.main, MainView::Missions);
+        assert!(app.modal.is_none(), "ya no es un modal");
+        let s = screen(&mut app, 140, 40);
+        assert!(s.contains("MISIONES") && s.contains("nueva misión") && s.contains("PROYECTOS"), "vista y árbol a la vez: {s}");
+        press(&mut app, KeyCode::Char('z'));
+        assert!(app.sessions[0].editor.text().is_empty(), "las letras van a la vista, no al chat");
+        app.on_key(key(KeyCode::F(6)));
+        assert_eq!((app.main, app.active), (MainView::Session, 0), "F6 vuelve primero a la pestaña donde se estaba");
+        app.on_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT));
+        app.on_key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT));
+        assert_eq!((app.main, app.active), (MainView::Session, 1), "Alt+N salta a la pestaña");
+        app.on_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT));
+        app.on_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT));
+        assert_eq!(app.main, MainView::Session, "Alt+M alterna");
+        app.missions.board.overview = vec![serde_json::from_value(serde_json::json!({"id":"m1","team":"T","objective":"integrar pagos","stage":"approval","paused":false,"canceled":false,"done":2,"total":5,"cost_usd":0.4,"updated_at":0,"attention":"approval"})).expect("fila")];
+        let s = screen(&mut app, 140, 40);
+        assert!(s.contains("◆ MISIONES") && s.contains("integrar pagos"), "{s}");
+        let (rect, _) = app.tree_hits.iter().find(|(_, t)| *t == TreeTarget::Mission("m1".into())).cloned().expect("fila de la misión");
+        click_at(&mut app, rect);
+        assert_eq!((app.main, app.missions.open_id()), (MainView::Missions, Some("m1")), "clic en el árbol abre la misión");
     }
 
     #[test]

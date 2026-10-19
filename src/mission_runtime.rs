@@ -9,6 +9,18 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::Receiver;
 
+/// Herramientas recientes que se conservan en memoria por tarea en marcha.
+const ACTIVITY_KEPT: usize = 40;
+
+/// Permiso o pregunta de un agente que espera respuesta humana.
+#[derive(Clone)]
+struct Pending {
+    id: String,
+    input: Value,
+    ask: bool,
+    tool: String,
+}
+
 struct Running {
     kind: BackendKind,
     mission: String,
@@ -19,12 +31,16 @@ struct Running {
     rx: Receiver<HostMsg>,
     output: String,
     delta: String,
-    pending: Vec<(String, Value, bool)>,
+    pending: Vec<Pending>,
+    /// Herramientas usadas en el turno: (epoch, etiqueta). Se vuelcan a la misión al terminar.
+    activity: Vec<(u64, String)>,
 }
 
 pub struct Runtime {
     running: BTreeMap<String, Running>,
     cfg: Config,
+    /// Sube con cada actividad en memoria (herramientas) que no pasa por la base.
+    pub activity_seq: u64,
 }
 
 impl Runtime {
@@ -32,7 +48,27 @@ impl Runtime {
         Self {
             running: BTreeMap::new(),
             cfg,
+            activity_seq: 0,
         }
+    }
+
+    /// Herramientas recientes de cada tarea en marcha de una misión: `{task_id: [{at, label}]}`.
+    pub fn live(&self, mid: &str) -> Value {
+        let map: serde_json::Map<String, Value> = self
+            .running
+            .values()
+            .filter(|r| r.mission == mid)
+            .map(|r| {
+                let items = r.activity.iter().map(|(at, label)| json!({"at": at, "label": label}));
+                (r.task.clone(), Value::Array(items.collect()))
+            })
+            .collect();
+        Value::Object(map)
+    }
+
+    /// Tareas de una misión con proceso en marcha.
+    pub fn active_tasks(&self, mid: &str) -> Vec<String> {
+        self.running.values().filter(|r| r.mission == mid).map(|r| r.task.clone()).collect()
     }
 
     /// Consume eventos sin bloquear y despacha tareas listas; errores de persistencia detienen el servicio.
@@ -152,7 +188,8 @@ impl Runtime {
                     store.transaction(|db| {
                         let t = get_task(db, &mid, &tid)?;
                         t.status.state = State::Failed;
-                        t.error = Some(error);
+                        t.error = Some(error.clone());
+                        log(db, &mid, &tid, EventKind::Error { text: error });
                         Ok(())
                     })?;
                 }
@@ -253,6 +290,7 @@ impl Runtime {
             output: String::new(),
             delta: String::new(),
             pending: vec![],
+            activity: vec![],
         })
     }
 
@@ -273,6 +311,11 @@ impl Runtime {
                         if finished {
                             break;
                         }
+                        if let Event::ToolUse { parent: None, tool } = &event {
+                            note_tool(run, tool);
+                            self.activity_seq += 1;
+                            continue;
+                        }
                         finished = consume(run, event, store)?;
                     }
                 }
@@ -283,7 +326,14 @@ impl Runtime {
                     })?;
                 }
                 HostMsg::Exited => {
-                    store.transaction(|db| { let task = get_task(db, &run.mission, key)?; task.status.state = if run.writing { State::InputRequired } else { State::Failed }; task.error.get_or_insert("el proceso terminó sin resultado; conciliar efectos antes de reintentar".into()); Ok(()) })?;
+                    store.transaction(|db| {
+                        flush_activity(db, run);
+                        let task = get_task(db, &run.mission, key)?;
+                        task.status.state = if run.writing { State::InputRequired } else { State::Failed };
+                        let error = task.error.get_or_insert("el proceso terminó sin resultado; conciliar efectos antes de reintentar".into()).clone();
+                        log(db, &run.mission, key, EventKind::Error { text: error });
+                        Ok(())
+                    })?;
                     finished = true;
                 }
             }
@@ -295,17 +345,27 @@ impl Runtime {
     }
 
     pub fn pending(&self, mid: &str) -> Vec<Value> {
-        self.running.values().filter(|r| r.mission == mid).flat_map(|r| r.pending.iter().map(|(id, input, ask)| json!({"task_id":r.task,"request_id":id,"input":input,"question":ask}))).collect()
+        self.running
+            .values()
+            .filter(|r| r.mission == mid)
+            .flat_map(|r| {
+                r.pending.iter().map(|p| {
+                    json!({"task_id":r.task,"request_id":p.id,"input":p.input,"question":p.ask,"tool":p.tool})
+                })
+            })
+            .collect()
     }
 
     /// Respuesta humana a una pregunta o permiso vigente; no disponible por MCP.
+    ///
+    /// @param decision permitir o no, y el motivo de la denegación si la persona lo escribió.
     pub fn answer(
         &mut self,
         store: &mut Store,
         mid: &str,
         tid: &str,
         request_id: &str,
-        allow: bool,
+        (allow, reason): (bool, Option<&str>),
         answer: Value,
     ) -> Result<()> {
         let run = self
@@ -313,10 +373,10 @@ impl Runtime {
             .get_mut(tid)
             .filter(|r| r.mission == mid)
             .ok_or("tarea no activa")?;
-        let (id, input, ask) = run
+        let Pending { id, input, ask, .. } = run
             .pending
             .iter()
-            .find(|(id, _, _)| id == request_id)
+            .find(|p| p.id == request_id)
             .ok_or("permiso vencido")?
             .clone();
         if ask {
@@ -355,14 +415,16 @@ impl Runtime {
             let reply = if allow {
                 PermissionReply::Allow(vec![])
             } else {
-                PermissionReply::Deny("denegado por el usuario".into())
+                PermissionReply::Deny(reason.unwrap_or("denegado por el usuario").into())
             };
             run.host
                 .answer_permission(&id, &reply, &input)
                 .map_err(|e| e.to_string())?;
         }
-        run.pending.retain(|(id, _, _)| id != request_id);
+        run.pending.retain(|p| p.id != request_id);
+        let text = format!("{} por la persona", if allow || ask { "respondido" } else { "denegado" });
         store.transaction(|db| {
+            log(db, mid, tid, EventKind::Note { text });
             get_task(db, mid, tid)?.status.state = if run.pending.is_empty() {
                 State::Working
             } else {
@@ -480,8 +542,9 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
                     .map_err(|e| e.to_string())?;
                 return Ok(false);
             }
-            run.pending.push((request_id, input.clone(), false));
+            run.pending.push(Pending { id: request_id, input: input.clone(), ask: false, tool: tool.clone() });
             store.transaction(|db| {
+                log(db, &run.mission, &run.task, EventKind::Permission { tool: tool.clone(), question: false });
                 let t = get_task(db, &run.mission, &run.task)?;
                 t.status.state = State::AuthRequired;
                 t.error = Some(format!("permiso pendiente: {tool} · {input}"));
@@ -489,8 +552,9 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             })
         }
         Event::Ask { request_id, input } => {
-            run.pending.push((request_id, input.clone(), true));
+            run.pending.push(Pending { id: request_id, input: input.clone(), ask: true, tool: "AskUserQuestion".into() });
             store.transaction(|db| {
+                log(db, &run.mission, &run.task, EventKind::Permission { tool: "AskUserQuestion".into(), question: true });
                 let t = get_task(db, &run.mission, &run.task)?;
                 t.status.state = State::InputRequired;
                 t.error = Some(format!("pregunta pendiente: {input}"));
@@ -498,7 +562,7 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             })
         }
         Event::ControlCancel { request_id } => {
-            run.pending.retain(|(id, _, _)| id != &request_id);
+            run.pending.retain(|p| p.id != request_id);
             store.transaction(|db| {
                 get_task(db, &run.mission, &run.task)?.status.state = if run.pending.is_empty() {
                     State::Working
@@ -509,6 +573,7 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             })
         }
         Event::TurnError(error) => store.transaction(|db| {
+            log(db, &run.mission, &run.task, EventKind::Error { text: clip(&error, 200) });
             get_task(db, &run.mission, &run.task)?.error = Some(error);
             Ok(false)
         }),
@@ -516,9 +581,10 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             is_error,
             usage,
             cost_usd,
+            duration_ms,
             ..
         } => {
-            if run.kind == BackendKind::Cursor && run.pending.iter().any(|(_, _, ask)| *ask) {
+            if run.kind == BackendKind::Cursor && run.pending.iter().any(|p| p.ask) {
                 return Ok(false);
             }
             let output = if run.output.is_empty() {
@@ -527,6 +593,7 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
                 run.output.clone()
             };
             store.transaction(|db| {
+                flush_activity(db, run);
                 let task = get_task(db, &run.mission, &run.task)?;
                 task.status.state = if is_error || output.trim().is_empty() { if run.writing { State::InputRequired } else { State::Failed } } else { State::Completed };
                 if run.writing && task.status.state == State::Completed {
@@ -536,14 +603,34 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
                     }
                 }
                 task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
-                if usage.input + usage.output + usage.cache_read + usage.cache_create > 0 {
-                    task.input_tokens = Some(usage.input + usage.cache_read + usage.cache_create);
-                    task.output_tokens = Some(usage.output);
-                }
-                if cost_usd > 0.0 { task.cost_usd = Some(cost_usd); }
+                task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
                 Ok(true)
             })
         }
         _ => Ok(false),
+    }
+}
+
+/// Guarda en memoria la herramienta que acaba de usar el agente principal de la tarea.
+fn note_tool(run: &mut Running, tool: &crate::event::ToolUse) {
+    let label = crate::model::describe(tool).1;
+    run.activity.push((crate::store::now_secs(), label));
+    if run.activity.len() > ACTIVITY_KEPT {
+        run.activity.remove(0);
+    }
+}
+
+/// Vuelca a la misión las herramientas del turno como eventos, con su hora original.
+fn flush_activity(db: &mut Database, run: &mut Running) {
+    let Some(mission) = db.missions.get_mut(&run.mission) else { return };
+    for (at, label) in run.activity.drain(..) {
+        mission.log(Some(&run.task), EventKind::Tool { label }, at);
+    }
+}
+
+/// Anota un evento de una tarea en su misión, con la hora actual.
+fn log(db: &mut Database, mid: &str, tid: &str, kind: EventKind) {
+    if let Some(mission) = db.missions.get_mut(mid) {
+        mission.log(Some(tid), kind, crate::store::now_secs());
     }
 }
