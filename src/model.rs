@@ -233,6 +233,8 @@ pub struct State {
     pub removed: u64,
     pub log: Vec<LogEntry>,
     pub busy: bool,
+    /// Solicitud al modelo en curso: estado efímero, nunca una nota del historial.
+    pub requesting: bool,
     pub turn_started: Option<Instant>,
     pub turns: u64,
     pub turn_tools: u64,
@@ -303,6 +305,7 @@ impl Default for State {
             removed: 0,
             log: Vec::new(),
             busy: false,
+            requesting: false,
             turn_started: None,
             turns: 0,
             turn_tools: 0,
@@ -433,6 +436,7 @@ impl State {
         self.thought.clear();
         self.last_text.clear();
         self.busy = true;
+        self.requesting = false;
         self.turn_started = Some(Instant::now());
         self.turn_tools = 0;
         self.long_alerted = false;
@@ -766,6 +770,13 @@ impl State {
 
     /// Aplica un evento al estado.
     pub fn apply(&mut self, event: Event) {
+        if matches!(&event,
+            Event::TextDelta { parent: None, .. } | Event::ThinkingDelta { .. }
+            | Event::AssistantText { parent: None, .. } | Event::ToolUse { parent: None, .. }
+            | Event::TurnResult { .. } | Event::TurnError(_) | Event::Status(_)
+        ) {
+            self.requesting = false;
+        }
         match event {
             Event::Init { session_id, model, permission_mode } => {
                 self.session_id = session_id;
@@ -844,6 +855,7 @@ impl State {
                 None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
+            Event::Status(msg) if msg == "requesting" => self.requesting = true,
             Event::Status(msg) if !msg.is_empty() => self.chat.push(ChatItem::Note(msg)),
             Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
         }
