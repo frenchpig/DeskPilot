@@ -283,6 +283,8 @@ pub struct State {
     pub trimmed: usize,
     /// Rondas del swarm descartadas por el tope `MAX_ROUNDS` (para numerar bien las que quedan).
     pub rounds_dropped: usize,
+    /// Cursor: Ask ilegible es nota, no tarjeta de permiso (`y`/`n` no hablan con el CLI).
+    pub ask_illegible_as_note: bool,
 }
 
 impl Default for State {
@@ -339,6 +341,7 @@ impl Default for State {
             turn_error: None,
             trimmed: 0,
             rounds_dropped: 0,
+            ask_illegible_as_note: false,
         }
     }
 }
@@ -690,7 +693,16 @@ impl State {
         match (is_error, self.turn_error.take()) {
             (true, Some(why)) => self.chat.push(ChatItem::Error(format!("el turno terminó con error: {why}"))),
             (true, None) => self.chat.push(ChatItem::Note(format!("turno interrumpido ({stop_reason})"))),
-            (false, _) => {}
+            (false, _) if stop_reason == "reanudando" => {}
+            (false, _) => {
+                let already = self.chat.last().is_some_and(|c| match c {
+                    ChatItem::Note(n) | ChatItem::Error(n) => n.contains("sin texto") || n.contains("formulario Ask"),
+                    _ => false,
+                });
+                if !already && self.last_text.trim().is_empty() && self.pending_ask.is_none() {
+                    self.chat.push(ChatItem::Note(format!("el turno terminó sin texto (motivo: {stop_reason})")));
+                }
+            }
         }
         let said: String = self.last_text.chars().take(SAID_MAX_CHARS).collect();
         if !self.asked.is_empty() {
@@ -737,6 +749,15 @@ impl State {
             self.queued.push_back(req);
         } else {
             self.pending = Some(req);
+        }
+    }
+
+    /// Nota de estado; CreatePlan/Ask vacíos van al banner de error.
+    fn push_status(&mut self, msg: String) {
+        if msg.contains("CreatePlan sin") || msg.contains("sin preguntas") || msg.contains("pregunta interactiva no parseada") || msg.contains("pregunta ilegible") {
+            self.chat.push(ChatItem::Error(msg));
+        } else {
+            self.chat.push(ChatItem::Note(msg));
         }
     }
 
@@ -797,7 +818,8 @@ impl State {
             Event::Reset => {
                 let mode = std::mem::take(&mut self.permission_mode);
                 let commands = std::mem::take(&mut self.slash_commands);
-                *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ..State::new(&self.cwd) };
+                let ask_note = self.ask_illegible_as_note;
+                *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ask_illegible_as_note: ask_note, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
@@ -852,11 +874,12 @@ impl State {
             Event::Permission { request_id, tool, input, suggestions, description } => self.push_permission(PermissionRequest { request_id, tool, input, suggestions, description }),
             Event::Ask { request_id, input } => match AskForm::from_input(&request_id, &input) {
                 Some(form) => self.push_ask(form),
+                None if self.ask_illegible_as_note => self.chat.push(ChatItem::Note("pregunta ilegible: no se pudo abrir el formulario".into())),
                 None => self.push_permission(PermissionRequest { request_id, tool: "AskUserQuestion".into(), input, suggestions: Vec::new(), description: String::new() }),
             },
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
             Event::Status(msg) if msg == "requesting" => self.requesting = true,
-            Event::Status(msg) if !msg.is_empty() => self.chat.push(ChatItem::Note(msg)),
+            Event::Status(msg) if !msg.is_empty() => self.push_status(msg),
             Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
         }
         self.trim();
@@ -1026,6 +1049,30 @@ mod tests {
         let mut t = State::default();
         t.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({}) });
         assert!(t.pending_ask.is_none() && t.pending.is_some());
+        let mut c = State::default();
+        c.ask_illegible_as_note = true;
+        c.apply(Event::Ask { request_id: "r".into(), input: serde_json::json!({}) });
+        assert!(c.pending_ask.is_none() && c.pending.is_none());
+        assert!(matches!(c.chat.last(), Some(ChatItem::Note(n)) if n.contains("ilegible")));
+    }
+
+    #[test]
+    fn turno_ok_vacio_deja_nota_y_reanudando_no() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "success".into(), duration_ms: 1, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(matches!(s.chat.last(), Some(ChatItem::Note(n)) if n.contains("sin texto")), "{:?}", s.chat.last());
+        let mut r = State::default();
+        r.user_sent("hola");
+        r.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "reanudando".into(), duration_ms: 1, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(!r.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("sin texto") || n.contains("interrumpido"))));
+    }
+
+    #[test]
+    fn create_plan_vacio_es_banner_de_error() {
+        let mut s = State::default();
+        s.apply(Event::Status("CreatePlan sin fases ni markdown (revisa F8)".into()));
+        assert!(matches!(s.chat.last(), Some(ChatItem::Error(n)) if n.contains("CreatePlan") && n.contains("F8")));
     }
 
     fn permission(id: &str) -> Event {

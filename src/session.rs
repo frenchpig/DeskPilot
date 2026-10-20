@@ -201,6 +201,7 @@ impl Session {
         if kind == BackendKind::Cursor {
             state.context_inferred = true;
             state.context_window = crate::cursor::infer_context_window(&state.model, "");
+            state.ask_illegible_as_note = true;
         }
         let models_task = if kind == BackendKind::Cursor {
             let bin = hc.bin.clone();
@@ -461,19 +462,23 @@ impl Session {
             self.implement_plan_at(&path, cfg);
             return;
         }
-        if let Some(md) = self.active_plan_markdown.clone() {
+        if self.active_plan_markdown.is_some() {
             self.leave_plan_mode(cfg);
-            self.send(&format!("Implementa este plan aceptado:\n\n{md}"));
+            // El CLI ya aceptó el CreatePlan (`planUri` vacío): no reinyectar el markdown.
+            self.send("Implementa el plan que acabas de proponer.");
             self.plan_review_pending = false;
             return;
         }
         self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
     }
 
-    /// Rechaza el plan en revisión: cierra sin implementar.
+    /// Rechaza el plan en revisión: cierra sin implementar y, en Cursor, avisa al agente.
     pub fn reject_active_plan(&mut self) {
         self.plan_review_pending = false;
         self.state.chat.push(ChatItem::Note("plan rechazado · no se implementará".into()));
+        if self.backend == BackendKind::Cursor {
+            self.send("Rechacé el plan propuesto. No lo implementes.");
+        }
     }
 
     /// Sale del modo `plan` hacia el primer modo del ciclo que no sea plan.
@@ -897,13 +902,22 @@ impl Session {
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).
     pub fn answer_ask(&mut self, send: bool) {
-        let Some(form) = self.state.pending_ask.as_ref() else { return };
-        if send && !form.is_complete() {
-            return;
+        let (request_id, response) = {
+            let Some(form) = self.state.pending_ask.as_ref() else { return };
+            if send && !form.is_complete() {
+                return;
+            }
+            let request_id = form.request_id.clone();
+            let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
+            (request_id, response)
+        };
+        if self.backend == BackendKind::Cursor
+            && let Ok(text) = crate::ask::cursor_follow_up_text(&response)
+        {
+            self.state.user_sent(&text);
         }
-        let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
         let Some(host) = self.host.as_mut() else { return };
-        if let Err(e) = host.respond(&form.request_id, response) {
+        if let Err(e) = host.respond(&request_id, response) {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
             return;
         }

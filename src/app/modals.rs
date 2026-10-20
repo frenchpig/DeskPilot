@@ -585,7 +585,7 @@ impl App {
                 selected: Some(m.sel),
                 input_label: "buscar: ".into(),
                 input: Some((m.query.clone(), m.query.chars().count())),
-                message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
+                message: m.items.is_empty().then(|| "Aún no hay planes: se crean en modo plan (CreatePlan o F8).".to_string()),
                 hint: HINT_SEARCH_OPEN.into(),
                 ..ModalView::default()
             },

@@ -274,7 +274,10 @@ pub fn clean_attachments() -> usize {
     entries
         .flatten()
         .filter(|e| e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > ATTACH_MAX_AGE))
-        .filter(|e| fs::remove_file(e.path()).is_ok())
+        .filter(|e| {
+            let path = e.path();
+            if path.is_dir() { fs::remove_dir_all(&path).is_ok() } else { fs::remove_file(&path).is_ok() }
+        })
         .count()
 }
 
@@ -287,16 +290,21 @@ pub fn clean_attachments() -> usize {
 /// @throws `io::Error` si no se puede crear la carpeta o escribir un archivo.
 pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = attachments_dir()?;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    if images.is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = attachments_dir()?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    let dir = root.join(format!("{}-{nanos:x}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
     images
         .iter()
         .enumerate()
         .map(|(i, img)| {
             let raw = base64::engine::general_purpose::STANDARD.decode(&img.data).map_err(io::Error::other)?;
             let ext = if img.is_pdf() { "pdf" } else { img.media_type.rsplit('/').next().unwrap_or("png") };
-            let path = dir.join(format!("{}-{nanos:x}-{i}.{ext}", std::process::id()));
+            let path = dir.join(format!("{i}.{ext}"));
             fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&raw)?;
             Ok(path)
         })
