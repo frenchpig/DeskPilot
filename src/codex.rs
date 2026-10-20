@@ -656,6 +656,36 @@ fn start_thread(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn instrucciones_de_sesion_llegan_al_turno_codex_en_ambos_modos() {
+        use std::os::unix::fs::PermissionsExt;
+        let script = std::env::temp_dir().join(format!("codex-orchestrator-{}.sh", std::process::id()));
+        std::fs::write(&script, "#!/bin/sh\nexec cat >/dev/null\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut config = cfg();
+        config.bin = script.to_string_lossy().into();
+        config.extra_args.clear();
+        config.system_prompt = crate::orchestration::prompt(None).unwrap();
+        let (host, _) = CodexHost::spawn(&config).unwrap();
+        let mut inner = host.inner.lock().unwrap();
+        assert_eq!(inner.settings.developer_instructions.as_deref(), Some(config.system_prompt.as_str()));
+        let (tx, rx) = mpsc::channel();
+        inner.out = tx;
+        inner.thread_id = Some("thread-test".into());
+        inner.startup = None;
+        for mode in ["default", "plan"] {
+            inner.settings.collaboration = mode.into();
+            inner.turn_active = false;
+            inner.start_turn(vec![json!({"type":"text","text":"tarea"})]).unwrap();
+            let turn = message(&rx);
+            assert_eq!(turn["method"], "turn/start");
+            assert_eq!(turn["params"]["collaborationMode"]["settings"]["developer_instructions"], config.system_prompt);
+        }
+        drop(inner);
+        drop(host);
+        std::fs::remove_file(script).unwrap();
+    }
+
     fn inner(cfg: HostConfig) -> (Inner, Receiver<Option<String>>) {
         let (out, rx) = mpsc::channel();
         (Inner {

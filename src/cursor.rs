@@ -553,7 +553,7 @@ impl CursorHost {
         }
         let paths = write_images(images)?;
         let mut prompt = text.to_string();
-        if self.cfg.permission_mode == "plan" && !self.cfg.system_prompt.is_empty() {
+        if !self.cfg.system_prompt.is_empty() {
             prompt = format!("{}\n\n{}", self.cfg.system_prompt, prompt);
         }
         if !paths.is_empty() {
@@ -643,6 +643,33 @@ impl Drop for CursorHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instrucciones_de_sesion_llegan_a_cursor_en_todos_los_modos() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cursor-orchestrator-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("capture.sh");
+        std::fs::write(&script, "#!/bin/sh\ncat > prompt.txt\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for mode in ["ask", "plan", "default", "force"] {
+            let mut cfg = HostConfig::from_agent(crate::config::Config::default().cursor(), Some(dir.to_string_lossy().into()), Some("retomada".into()));
+            cfg.bin = script.to_string_lossy().into();
+            cfg.permission_mode = mode.into();
+            cfg.system_prompt = crate::orchestration::prompt(None).unwrap();
+            let (mut host, rx) = CursorHost::spawn(&cfg);
+            host.send_user("tarea concreta", &[]).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while host.busy() {
+                assert!(std::time::Instant::now() < deadline, "el proceso falso no terminó");
+                let _ = rx.recv_timeout(std::time::Duration::from_millis(20));
+            }
+            let prompt = std::fs::read_to_string(dir.join("prompt.txt")).unwrap();
+            assert!(prompt.contains("ORQUESTADOR DE SESIÓN"), "{mode}");
+            assert!(prompt.ends_with("tarea concreta"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn replay(path: &str) -> (Vec<Event>, Translator) {
         let mut t = Translator { mode: "ask".into(), model_id: "auto".into(), ..Translator::default() };

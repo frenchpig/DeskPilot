@@ -3,6 +3,9 @@
 # a mano con la app abierta, se recarga solo: colores, atajos, interfaz y panel se aplican al momento;
 # lo que se usa al lanzar un agente (bin, model, permission_mode…) vale para las sesiones nuevas.
 
+[sessions]
+orchestrator = true         # skill orquestador por defecto para Claude, Codex y Cursor; no afecta Misiones
+
 [claude]
 bin = "claude"
 model = ""                  # vacío = el predeterminado de claude; p. ej. "opus", "sonnet", "haiku"
