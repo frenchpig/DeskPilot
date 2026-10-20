@@ -23,6 +23,7 @@ mod mcp;
 mod model;
 mod missions;
 mod missions_view;
+mod mission_actions;
 mod mission_flow;
 mod mission_runtime;
 mod service;

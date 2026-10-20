@@ -94,6 +94,9 @@ fn typing_label(v: &MissionsView, typing: Typing) -> String {
         Typing::Changes => "cambios para el coordinador (replanifica)".into(),
         Typing::Field(_) => "valor".into(),
         Typing::Deny(_) => "motivo para denegar".into(),
+        Typing::RetryText => "indicaciones para el reintento".into(),
+        Typing::Resolve(crate::missions::Outcome::Completed) => "qué comprobaste para darla por hecha".into(),
+        Typing::Resolve(crate::missions::Outcome::Skipped) => "por qué se salta".into(),
         Typing::Answer { card, question } => {
             let q = v.board.pending.get(card).and_then(|p| p.input["questions"].get(question).cloned()).unwrap_or_default();
             format!("respuesta a «{}»", q["question"].as_str().unwrap_or("pregunta"))
@@ -113,7 +116,9 @@ fn draw_input(f: &mut Frame, area: Rect, v: &MissionsView, t: &Theme, outline: O
             Span::styled("█", fg(t.accent)),
         ]),
         None => {
+            let stuck = v.mission().is_some_and(|m| !crate::missions_view::derive::stuck_tasks(m).is_empty());
             let hint = match v.page {
+                Page::Mission(_) if stuck => "a acciones de la tarea detenida (reintentar, marcar hecha, saltar…) · t reintenta · o abre su sesión · c replanifica",
                 Page::Mission(_) => "c escribe cambios para el coordinador · Enter detalle de la tarea · Esc vuelve al resumen",
                 Page::Summary => "Enter abre la misión elegida · n nueva misión · e equipos",
                 _ => "Enter elige o edita el campo · Esc vuelve",
@@ -209,11 +214,32 @@ mod tests {
         v.side = crate::missions_view::Side::Task;
         let (text, _) = render(&v, 150, 36);
         assert!(text.contains("TAREA") && text.contains("en marcha") && text.contains("implementar API"), "{text}");
-        assert!(text.contains("en marcha: o se habilita"), "o deshabilitado: {text}");
+        assert!(text.contains("en marcha: las acciones se habilitan"), "acciones deshabilitadas: {text}");
         v.board.pending = vec![Pending { task_id: "t".into(), request_id: "r".into(), input: serde_json::json!({"command": "cargo test --all"}), question: false, tool: "Bash".into() }];
         let (text, hits) = render(&v, 150, 36);
         assert!(text.contains("PERMISO") && text.contains("cargo test --all") && text.contains("y permite"), "{text}");
         assert!(hits.iter().any(|(_, h)| *h == Hit::Card(0)));
+    }
+
+    #[test]
+    fn una_tarea_detenida_muestra_su_causa_y_sus_salidas() {
+        let mut v = mission_view();
+        let m = v.board.mission.as_mut().expect("misión");
+        m.approve(m.version, &m.fingerprint.clone()).expect("aprobada");
+        let api = m.tasks.iter_mut().find(|t| t.instruction == "implementar API").expect("api");
+        api.block(crate::missions::BlockReason::EmptyOutput { stop_reason: Some("end_turn".into()), last_tool: None }, State::InputRequired);
+        let tid = api.id.clone();
+        v.board.active.clear();
+        v.board.features = vec!["block".into(), "resolve".into()];
+        v.lane = 2;
+        let (text, hits) = render(&v, 170, 40);
+        assert!(text.contains("«implementar API» detenida") && text.contains("sin texto final") && text.contains("1 esperan"), "franja: {text}");
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Button(crate::missions_view::Button::Actions)));
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Button(crate::missions_view::Button::Retry)));
+        assert!(text.contains("?1") && text.contains("◌1"), "contadores del carril: {text}");
+        v.focus_task(&tid);
+        let (text, _) = render(&v, 170, 48);
+        assert!(text.contains("POR QUÉ ESTÁ PARADA") && text.contains("ACCIONES") && text.contains("RESULTADO") && text.contains("(vacío)"), "detalle: {text}");
     }
 
     #[test]

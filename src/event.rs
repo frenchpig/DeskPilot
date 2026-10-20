@@ -231,7 +231,8 @@ fn result(v: &Value) -> Vec<Event> {
         cost_usd: v["total_cost_usd"].as_f64().unwrap_or(0.0),
         usage: usage_of(&v["usage"]),
         is_error,
-        stop_reason: text(v, "stop_reason"),
+        // Una interrupción no trae stop_reason; su terminal_reason explica por qué terminó.
+        stop_reason: [text(v, "stop_reason"), text(v, "terminal_reason")].into_iter().find(|r| !r.is_empty()).unwrap_or_default(),
         duration_ms: num(v, "duration_ms"),
         context_window: window,
     });

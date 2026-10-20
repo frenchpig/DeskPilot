@@ -97,20 +97,29 @@ fn routing_prompt(team: &Team, objective: &str) -> String {
     )
 }
 
+/// La etapa actual terminó y la misión puede avanzar: no está en pausa, cancelada ni esperando
+/// a la persona, y todas sus tareas de la etapa están satisfechas.
+pub fn stage_complete(mission: &Mission) -> bool {
+    if mission.paused || mission.canceled || matches!(mission.stage, Stage::Approval | Stage::Done) {
+        return false;
+    }
+    let mut tasks = mission.tasks.iter().filter(|t| t.stage == mission.stage).peekable();
+    tasks.peek().is_some() && tasks.all(Task::satisfied)
+}
+
 /// Avanza solo tras resultados completos de la etapa. Una salida inválida exige intervención.
-pub fn advance(mission: &mut Mission) -> Result<()> {
-    if mission.paused || mission.canceled || matches!(mission.stage, Stage::Approval | Stage::Done)
-    {
-        return Ok(());
+///
+/// @returns `true` si la misión cambió.
+/// @throws si la respuesta del coordinador no se puede interpretar o el plan es inválido.
+pub fn advance(mission: &mut Mission) -> Result<bool> {
+    if !stage_complete(mission) {
+        return Ok(false);
     }
     let tasks: Vec<_> = mission
         .tasks
         .iter()
         .filter(|t| t.stage == mission.stage)
         .collect();
-    if tasks.is_empty() || tasks.iter().any(|t| t.status.state != State::Completed) {
-        return Ok(());
-    }
     let output = tasks.last().ok_or("etapa sin resultado")?.output();
     match mission.stage {
         Stage::Routing => {
@@ -148,10 +157,13 @@ pub fn advance(mission: &mut Mission) -> Result<()> {
                 .tasks
                 .iter()
                 .filter(|t| t.stage == Stage::Executing)
-                .map(|t| json!({"member_id":t.member_id,"artifact":t.artifacts.last()}))
+                .map(|t| match &t.resolution {
+                    Some(r) => json!({"member_id":t.member_id,"artifact":t.artifacts.last(),"resolved_manually":r}),
+                    None => json!({"member_id":t.member_id,"artifact":t.artifacts.last()}),
+                })
                 .collect::<Vec<_>>();
             let instruction = format!(
-                "{COORDINATOR_SKILL}\nPlan aprobado: {}\nResultados: {}\nVerifica evidencias de pruebas y contratos entre sistemas. No declares completo si faltan comprobaciones. Devuelve SOLO JSON {{\"complete\":true/false,\"report\":\"informe conjunto: cambios, pruebas, evidencias y bloqueos\"}}. No edites: si hace falta trabajo adicional marca complete=false.",
+                "{COORDINATOR_SKILL}\nPlan aprobado: {}\nResultados: {}\nVerifica evidencias de pruebas y contratos entre sistemas. Las tareas con resolved_manually las cerró una persona sin que el agente terminara (completed con su resumen, skipped sin resultado): señálalas en el informe y no las des por verificadas sin evidencia. No declares completo si faltan comprobaciones. Devuelve SOLO JSON {{\"complete\":true/false,\"report\":\"informe conjunto: cambios, pruebas, evidencias y bloqueos\"}}. No edites: si hace falta trabajo adicional marca complete=false.",
                 mission.plan,
                 json!(results)
             );
@@ -175,9 +187,9 @@ pub fn advance(mission: &mut Mission) -> Result<()> {
                 mission.paused = true;
             }
         }
-        _ => {}
+        Stage::Approval | Stage::Done => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Añade planes locales; devuelve error ante miembros desconocidos o encargos ambiguos.
@@ -301,6 +313,105 @@ pub fn revise(mission: &mut Mission, text: &str) -> Result<()> {
     mission.paused = false;
     mission.report = None;
     Ok(())
+}
+
+/// Opciones de un reintento pedido por una persona o por MCP.
+#[derive(Default)]
+pub struct RetryOpts {
+    /// Indicaciones adicionales para el agente.
+    pub text: Option<String>,
+    /// Empezar sin la sesión anterior del agente.
+    pub fresh: bool,
+    /// Sustituir proveedor o modelo del miembro (o del coordinador).
+    pub agent: Option<Agent>,
+}
+
+/// Vuelve a encolar una tarea detenida. No reanuda una misión en pausa: eso es una acción aparte.
+///
+/// La disponibilidad (estado, etapa, proceso activo) se valida antes con `mission_actions`.
+/// @param tid tarea a reintentar.
+/// @param opts indicaciones, sesión nueva o agente sustituto.
+/// @throws si la tarea no existe o el agente es inválido.
+pub fn retry_task(mission: &mut Mission, tid: &str, opts: RetryOpts) -> Result<()> {
+    let member = mission.tasks.iter().find(|t| t.id == tid).ok_or("tarea desconocida")?.member_id.clone();
+    let fresh = opts.fresh || opts.agent.is_some();
+    if let Some(agent) = opts.agent {
+        agent.validate()?;
+        if member == "coordinator" {
+            mission.coordinator = agent;
+        } else {
+            mission.team.members.iter_mut().find(|m| m.id == member).ok_or("miembro desconocido")?.agent = agent;
+        }
+    }
+    if fresh {
+        // `start` retoma la sesión de tareas anteriores del miembro: hay que olvidarlas todas.
+        for prior in mission.tasks.iter_mut().filter(|t| t.member_id == member) {
+            prior.provider_session = None;
+        }
+    }
+    let mut text = "Reintento explícito tras conciliar efectos del intento anterior. Revisa el estado actual de la carpeta antes de actuar.".to_string();
+    if let Some(extra) = opts.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        text.push_str(&format!("\nIndicaciones de la persona: {extra}"));
+    }
+    let note = match (fresh, opts.text.is_some()) {
+        (true, _) => "reintento en sesión nueva",
+        (false, true) => "reintento con indicaciones",
+        (false, false) => "reintento",
+    };
+    let task = mission.tasks.iter_mut().find(|t| t.id == tid).ok_or("tarea desconocida")?;
+    task.messages.push(Message { role: "user".into(), parts: vec![Part::Text { text }] });
+    task.unblock(State::Submitted);
+    mission.log(Some(tid), EventKind::Note { text: note.into() }, crate::store::now_secs());
+    Ok(())
+}
+
+/// Cierra a mano una tarea detenida: hecha con un resumen o saltada. Queda registrado para la revisión.
+///
+/// @param outcome completada o saltada.
+/// @param summary qué comprobó la persona; obligatorio.
+/// @throws si falta el resumen o la tarea no existe.
+pub fn resolve_task(mission: &mut Mission, tid: &str, outcome: Outcome, summary: &str) -> Result<()> {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return Err("escribe un resumen de lo que comprobaste".into());
+    }
+    let at = crate::store::now_secs();
+    let task = mission.tasks.iter_mut().find(|t| t.id == tid).ok_or("tarea desconocida")?;
+    match outcome {
+        Outcome::Completed => {
+            task.artifacts.push(Artifact { id: id()?, name: "resumen-manual".into(), parts: vec![Part::Text { text: summary.into() }] });
+            task.unblock(State::Completed);
+        }
+        Outcome::Skipped => task.unblock(State::Canceled),
+    }
+    task.resolution = Some(Resolution { outcome, summary: summary.into(), at });
+    mission.log(Some(tid), EventKind::Resolved { outcome, summary: clip(summary, 160) }, at);
+    Ok(())
+}
+
+/// Cancela la misión y sus encargos pendientes; los cambios hechos en las carpetas se conservan.
+pub fn cancel(mission: &mut Mission) {
+    mission.canceled = true;
+    mission.approval = None;
+    for t in mission.tasks.iter_mut().filter(|t| t.status.state != State::Completed) {
+        t.status.state = State::Canceled;
+    }
+}
+
+/// Coordinador cuya respuesta de la etapa actual no se pudo interpretar: se detiene para reintentarla.
+///
+/// Evita el bucle de pausar y reanudar sobre la misma salida inválida.
+/// @returns `false` si la etapa no la decide el coordinador (la misión debe pausarse).
+pub fn block_invalid_reply(mission: &mut Mission, error: &str) -> bool {
+    if !matches!(mission.stage, Stage::Routing | Stage::Consolidating | Stage::Reviewing) {
+        return false;
+    }
+    let stage = mission.stage.clone();
+    let Some(task) = mission.tasks.iter_mut().rev().find(|t| t.stage == stage && t.member_id == "coordinator") else {
+        return false;
+    };
+    task.block(BlockReason::ReviewInvalid { error: error.into() }, State::InputRequired);
+    true
 }
 
 #[cfg(test)]

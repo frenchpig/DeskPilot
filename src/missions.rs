@@ -160,6 +160,23 @@ impl Stage {
     }
 }
 
+/// Agrupación de estados para contar, ordenar y decidir qué se puede hacer con una tarea.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// En cola, esperando etapa, aprobación o dependencias.
+    Queued,
+    /// Con un turno del agente en marcha.
+    Active,
+    /// Detenida hasta que una persona responda, permita o concilie.
+    NeedsHuman,
+    /// Falló o fue rechazada.
+    Failed,
+    /// Terminó bien.
+    Done,
+    /// Cancelada; no volverá a ejecutarse.
+    Off,
+}
+
 impl State {
     /// La tarea ya no volverá a ejecutarse sin intervención (terminó bien, falló o se canceló).
     pub fn terminal(&self) -> bool {
@@ -168,6 +185,114 @@ impl State {
             State::Completed | State::Failed | State::Canceled | State::Rejected
         )
     }
+
+    /// Clase del estado; la interfaz y las acciones razonan sobre ella y no sobre cada estado A2A.
+    pub fn class(&self) -> Class {
+        match self {
+            State::Submitted => Class::Queued,
+            State::Working => Class::Active,
+            State::InputRequired | State::AuthRequired => Class::NeedsHuman,
+            State::Failed | State::Rejected => Class::Failed,
+            State::Completed => Class::Done,
+            State::Canceled => Class::Off,
+        }
+    }
+}
+
+/// Por qué una tarea está detenida. Se guarda tipado para explicar la causa y ofrecer la salida adecuada.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BlockReason {
+    /// El turno terminó sin texto final.
+    EmptyOutput {
+        #[serde(default)]
+        stop_reason: Option<String>,
+        #[serde(default)]
+        last_tool: Option<String>,
+    },
+    /// El proveedor informó un error en el turno.
+    TurnError { text: String },
+    /// El agente no declaró `complete:true` con un resumen.
+    Incomplete,
+    /// El proceso del agente terminó sin entregar resultado.
+    Exited {
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// El servicio se reinició con la tarea en curso o detenida por otra causa.
+    Restarted {
+        #[serde(default)]
+        prior: Option<Box<BlockReason>>,
+    },
+    /// El agente pide permiso para una herramienta.
+    Permission { tool: String },
+    /// El agente hizo una pregunta.
+    Question,
+    /// La respuesta del coordinador no se pudo interpretar.
+    ReviewInvalid { error: String },
+    /// No se pudo arrancar el proceso del agente.
+    StartFailed { text: String },
+}
+
+impl BlockReason {
+    /// Causa legible en una línea, sin contenido de herramientas.
+    pub fn describe(&self) -> String {
+        match self {
+            BlockReason::EmptyOutput { stop_reason, last_tool } => {
+                let mut text = "el turno terminó sin texto final".to_string();
+                if let Some(r) = stop_reason.as_deref().filter(|r| !r.is_empty()) {
+                    text.push_str(&format!(" (motivo: {r})"));
+                }
+                if let Some(t) = last_tool {
+                    text.push_str(&format!("; última herramienta: {}", clip(t, 80)));
+                }
+                text
+            }
+            BlockReason::TurnError { text } => format!("error del proveedor: {}", clip(text, 200)),
+            BlockReason::Incomplete => "el agente no confirmó que terminó (falta complete:true con resumen)".into(),
+            BlockReason::Exited { text: Some(t) } => format!("el proceso terminó sin resultado: {}", clip(t, 200)),
+            BlockReason::Exited { text: None } => "el proceso terminó sin resultado".into(),
+            BlockReason::Restarted { prior: Some(p) } => format!("servicio reiniciado; antes: {}", p.describe()),
+            BlockReason::Restarted { prior: None } => "servicio reiniciado con la tarea en curso".into(),
+            BlockReason::Permission { tool } => format!("espera permiso para {tool}"),
+            BlockReason::Question => "el agente hizo una pregunta".into(),
+            BlockReason::ReviewInvalid { error } => format!("respuesta del coordinador inválida: {}", clip(error, 200)),
+            BlockReason::StartFailed { text } => format!("no arrancó: {}", clip(text, 200)),
+        }
+    }
+
+    /// Siguiente paso recomendado para la persona.
+    pub fn hint(&self) -> &'static str {
+        match self {
+            BlockReason::Permission { .. } | BlockReason::Question => "responde la tarjeta pendiente",
+            BlockReason::StartFailed { .. } => "corrige la configuración del agente y reintenta",
+            BlockReason::ReviewInvalid { .. } => "reintenta para que el coordinador responda de nuevo",
+            _ => "revisa los cambios en la carpeta y reintenta, o márcala como hecha",
+        }
+    }
+
+    /// Espera una respuesta a una tarjeta (permiso o pregunta), no una conciliación.
+    pub fn awaits_card(&self) -> bool {
+        matches!(self, BlockReason::Permission { .. } | BlockReason::Question)
+    }
+}
+
+/// Cómo cerró una persona una tarea sin que la terminara el agente.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Se da por hecha con un resumen de la persona.
+    Completed,
+    /// Se salta; sus dependientes continúan sin su resultado.
+    Skipped,
+}
+
+/// Cierre manual de una tarea, para que la revisión y el informe lo muestren.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Resolution {
+    pub outcome: Outcome,
+    pub summary: String,
+    pub at: u64,
 }
 
 /// Eventos que se conservan por misión (los más antiguos se descartan).
@@ -187,6 +312,8 @@ pub enum EventKind {
     Permission { tool: String, question: bool },
     Error { text: String },
     Note { text: String },
+    /// Una persona cerró la tarea a mano.
+    Resolved { outcome: Outcome, summary: String },
 }
 
 /// Un hito de la misión con su hora (epoch en segundos) y la tarea a la que pertenece.
@@ -233,6 +360,14 @@ pub struct Task {
     pub duration_ms: u64,
     #[serde(default)]
     pub turns: u32,
+    /// Causa tipada de la detención y desde cuándo (epoch en segundos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<BlockReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_at: Option<u64>,
+    /// Cierre manual por una persona, si lo hubo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
 }
 
 impl Task {
@@ -263,7 +398,46 @@ impl Task {
             finished_at: None,
             duration_ms: 0,
             turns: 0,
+            block: None,
+            blocked_at: None,
+            resolution: None,
         })
+    }
+
+    /// Detiene la tarea con una causa tipada; `error` queda como su texto legible.
+    ///
+    /// @param why causa de la detención.
+    /// @param state estado en el que queda (InputRequired, AuthRequired o Failed).
+    pub fn block(&mut self, why: BlockReason, state: State) {
+        self.status.state = state;
+        self.error = Some(why.describe());
+        self.block = Some(why);
+        self.blocked_at = Some(crate::store::now_secs());
+    }
+
+    /// Estado de una tarea detenida: las de escritura quedan para conciliar, las de lectura fallan.
+    pub fn stopped_state(writing: bool) -> State {
+        if writing { State::InputRequired } else { State::Failed }
+    }
+
+    /// Pasa a `state` y olvida la causa anterior de detención.
+    pub fn unblock(&mut self, state: State) {
+        self.status.state = state;
+        self.error = None;
+        self.block = None;
+        self.blocked_at = None;
+    }
+
+    /// Satisface a sus dependientes: terminó bien o una persona la saltó.
+    pub fn satisfied(&self) -> bool {
+        self.status.state == State::Completed
+            || self.resolution.as_ref().is_some_and(|r| r.outcome == Outcome::Skipped)
+    }
+
+    /// Detenida esperando conciliación (no una tarjeta de permiso o pregunta).
+    pub fn needs_reconcile(&self) -> bool {
+        self.status.state == State::InputRequired
+            && !self.block.as_ref().is_some_and(BlockReason::awaits_card)
     }
 
     /// Suma el uso de un turno terminado a lo acumulado de la tarea.
@@ -337,6 +511,8 @@ pub struct Mission {
 pub enum Attention {
     Permission,
     Question,
+    /// Una tarea se detuvo sin pregunta: hay que revisar sus efectos y decidir cómo seguir.
+    Reconcile,
     Approval,
     Failed,
     Paused,
@@ -375,7 +551,7 @@ impl Mission {
     pub fn progress(&self) -> (usize, usize) {
         let done = self
             .current_tasks()
-            .filter(|t| t.status.state == State::Completed)
+            .filter(|t| t.satisfied())
             .count();
         (done, self.current_tasks().count())
     }
@@ -390,14 +566,19 @@ impl Mission {
         if self.canceled {
             return Attention::Canceled;
         }
-        let states: Vec<&State> = self.current_tasks().map(|t| &t.status.state).collect();
-        if states.contains(&&State::AuthRequired) {
+        let waiting: Vec<&Task> = self
+            .current_tasks()
+            .filter(|t| t.status.state.class() == Class::NeedsHuman)
+            .collect();
+        if waiting.iter().any(|t| t.status.state == State::AuthRequired) {
             Attention::Permission
-        } else if states.contains(&&State::InputRequired) {
+        } else if waiting.iter().any(|t| !t.needs_reconcile()) {
             Attention::Question
+        } else if !waiting.is_empty() {
+            Attention::Reconcile
         } else if self.stage == Stage::Approval && !self.paused {
             Attention::Approval
-        } else if states.contains(&&State::Failed) {
+        } else if self.current_tasks().any(|t| t.status.state.class() == Class::Failed) {
             Attention::Failed
         } else if self.stage == Stage::Done {
             Attention::Done
@@ -610,20 +791,23 @@ impl Store {
                 .filter(|m| m.stage != Stage::Done && !m.canceled)
             {
                 mission.paused = true;
-                for task in &mut mission.tasks {
-                    if matches!(
-                        task.status.state,
-                        State::Working | State::AuthRequired | State::InputRequired
-                    ) {
-                        task.status.state = State::InputRequired;
-                        task.error = Some(
-                            "servicio reiniciado: conciliar efectos antes de reintentar".into(),
-                        );
-                    }
-                }
+                mission.tasks.iter_mut().for_each(recover_task);
             }
             Ok(())
         })
+    }
+}
+
+/// Deja para conciliar una tarea que pudo actuar antes del reinicio, sin perder la causa que ya tenía.
+///
+/// Las detenidas por conciliación conservan su causa; las que estaban en marcha o esperaban
+/// una tarjeta (que se pierde con el proceso) pasan a `Restarted` con la causa previa.
+fn recover_task(task: &mut Task) {
+    let lost_card = task.status.state == State::InputRequired
+        && task.block.as_ref().is_some_and(BlockReason::awaits_card);
+    if matches!(task.status.state, State::Working | State::AuthRequired) || lost_card {
+        let prior = task.block.take().map(Box::new);
+        task.block(BlockReason::Restarted { prior }, State::InputRequired);
     }
 }
 
@@ -797,6 +981,45 @@ mod tests {
             mission,
             mission.tasks.last().unwrap()
         ));
+        assert!(matches!(mission.tasks.last().unwrap().block, Some(BlockReason::Restarted { prior: None })));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reiniciar_conserva_la_causa_previa_y_una_pregunta_perdida_queda_como_reinicio() {
+        let mut empty = Task::new("a", Stage::Executing, "x".into(), vec![]).unwrap();
+        empty.block(BlockReason::EmptyOutput { stop_reason: Some("end_turn".into()), last_tool: None }, State::InputRequired);
+        let cause = empty.block.clone();
+        recover_task(&mut empty);
+        assert_eq!(empty.block, cause, "una detención por conciliar no se pisa");
+        let mut legacy = Task::new("a", Stage::Executing, "x".into(), vec![]).unwrap();
+        legacy.status.state = State::InputRequired;
+        recover_task(&mut legacy);
+        assert!(legacy.block.is_none() && legacy.error.is_none(), "sin causa no se inventa una");
+        let mut asking = Task::new("a", Stage::Executing, "x".into(), vec![]).unwrap();
+        asking.block(BlockReason::Question, State::InputRequired);
+        recover_task(&mut asking);
+        assert!(matches!(&asking.block, Some(BlockReason::Restarted { prior: Some(p) }) if **p == BlockReason::Question));
+        assert!(asking.error.as_deref().is_some_and(|e| e.contains("reiniciado") && e.contains("pregunta")));
+    }
+
+    #[test]
+    fn la_atencion_distingue_pregunta_de_tarea_detenida_y_el_estado_antiguo_carga() {
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let i = m.tasks.iter().position(|t| t.stage == Stage::Executing).unwrap();
+        m.tasks[i].block(BlockReason::Question, State::InputRequired);
+        assert_eq!(m.attention(), Attention::Question);
+        m.tasks[i].block(BlockReason::Incomplete, State::InputRequired);
+        assert_eq!(m.attention(), Attention::Reconcile);
+        assert!(m.tasks[i].blocked_at.is_some() && m.tasks[i].error.as_deref().is_some_and(|e| e.contains("complete:true")));
+        m.tasks[i].unblock(State::Completed);
+        assert!(m.tasks[i].block.is_none() && m.tasks[i].error.is_none() && m.tasks[i].blocked_at.is_none());
+        let mut value = serde_json::to_value(&m.tasks[i]).unwrap();
+        for key in ["block", "blocked_at", "resolution"] {
+            value.as_object_mut().unwrap().remove(key);
+        }
+        let old: Task = serde_json::from_value(value).unwrap();
+        assert!(old.block.is_none() && old.resolution.is_none());
     }
 }

@@ -93,10 +93,23 @@ impl Catalog {
     }
 }
 
-/// Selector con búsqueda para un campo de formulario.
+/// Para qué se abrió un selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    /// Un campo del formulario abierto.
+    Field(usize),
+    /// Una acción sobre la tarea detenida.
+    TaskAction,
+    /// El proveedor con el que reintentar la tarea.
+    Agent,
+    /// El modelo con el que reintentar la tarea.
+    Model,
+}
+
+/// Selector con búsqueda para un campo de formulario o una acción.
 #[derive(Debug, Clone)]
 pub struct Choice {
-    pub field: usize,
+    pub pick: Pick,
     pub title: String,
     pub hint: String,
     pub options: Vec<(String, String)>,
@@ -236,7 +249,7 @@ mod tests {
         assert!(c.validate_team(&team).is_ok());
         let Some((_, hint, models)) = c.options(3, "codex") else { panic!() };
         assert_eq!((models.len(), hint.contains("anunciados")), (1, true));
-        let choice = Choice { field: 2, title: String::new(), hint: String::new(), options: c.options(1, "").unwrap().2, query: "ñ".into(), selected: 0 };
+        let choice = Choice { pick: Pick::Field(2), title: String::new(), hint: String::new(), options: c.options(1, "").unwrap().2, query: "ñ".into(), selected: 0 };
         assert_eq!(choice.matches().len(), 1);
     }
 }

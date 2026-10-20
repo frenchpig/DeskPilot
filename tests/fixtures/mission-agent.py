@@ -19,6 +19,8 @@ def answer(prompt):
                 "tasks": [{"id": m, "member_id": m, "instruction": f"implementar {m}",
                            "dependencies": ["a"] if m == "b" else []} for m in ("a", "b", "c")]}
     if "Verifica evidencias de pruebas" in prompt:
+        if Path("bad-review").exists() and "Reintento explícito" not in prompt:
+            return "esto no es JSON"
         return {"complete": True, "report": "Tres proyectos implementados y comprobados."}
     if "Implementa y ejecuta pruebas pertinentes." in prompt:
         if Path("fail").exists():
@@ -58,6 +60,10 @@ elif "--input-format" in sys.argv:
         elif value.get("type") == "user":
             emit({"type": "system", "subtype": "init", "session_id": "test-claude", "model": "test"})
             prompt = value["message"]["content"]
+            if Path("empty").exists() and "Implementa y ejecuta pruebas pertinentes." in prompt and "Indicaciones de la persona" not in prompt:
+                print("aviso del proveedor por stderr", file=sys.stderr, flush=True)
+                emit({"type": "result", "subtype": "success", "is_error": False, "stop_reason": "end_turn"})
+                continue
             if Path("require-permission").exists() and "Implementa y ejecuta pruebas pertinentes." in prompt:
                 pending = prompt
                 emit({"type": "control_request", "request_id": "permission-test", "request": {"subtype": "can_use_tool", "tool_name": "Edit", "input": {"file_path": "result.txt"}}})

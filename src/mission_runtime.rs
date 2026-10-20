@@ -11,6 +11,10 @@ use std::sync::mpsc::Receiver;
 
 /// Herramientas recientes que se conservan en memoria por tarea en marcha.
 const ACTIVITY_KEPT: usize = 40;
+/// Últimas líneas de stderr del proceso que se guardan para explicar un fallo.
+const STDERR_KEPT: usize = 5;
+/// Caracteres de stderr o de un error que se copian a la causa o a un evento.
+const ERROR_CHARS: usize = 200;
 
 /// Permiso o pregunta de un agente que espera respuesta humana.
 #[derive(Clone)]
@@ -34,6 +38,12 @@ struct Running {
     pending: Vec<Pending>,
     /// Herramientas usadas en el turno: (epoch, etiqueta). Se vuelcan a la misión al terminar.
     activity: Vec<(u64, String)>,
+    /// Últimas líneas de stderr, solo en memoria; explican un cierre sin resultado.
+    stderr: Vec<String>,
+    /// Motivo de error que el proveedor envió antes del resultado del turno.
+    turn_error: Option<String>,
+    /// Última herramienta usada, que sobrevive al volcado de `activity`.
+    last_tool: Option<String>,
 }
 
 pub struct Runtime {
@@ -77,27 +87,32 @@ impl Runtime {
         for key in keys {
             self.poll(&key, store)?;
         }
-        let mids: Vec<_> = store.data.missions.keys().cloned().collect();
+        // Solo se copian las misiones que pueden cambiar de etapa: en reposo el tick no serializa nada.
+        let mids: Vec<_> = store
+            .data
+            .missions
+            .values()
+            .filter(|m| crate::mission_flow::stage_complete(m) || self.rounds_exceeded(m))
+            .map(|m| m.id.clone())
+            .collect();
         for mid in mids {
             let mut next = store.data.missions[&mid].clone();
-            let before = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
-            let advance = if next.stage == Stage::Planning
-                && next
-                    .tasks
-                    .iter()
-                    .filter(|t| t.stage == Stage::Consolidating)
-                    .count()
-                    >= self.cfg.teams.max_plan_rounds.max(1)
-            {
+            let advance = if self.rounds_exceeded(&next) {
                 Err("se alcanzó el límite de rondas de planificación; revisa el objetivo".into())
             } else {
                 crate::mission_flow::advance(&mut next)
             };
-            if let Err(e) = advance {
-                next.paused = true;
-                next.report = Some(format!("requiere corrección del coordinador: {e}"));
-            }
-            if serde_json::to_vec(&next).map_err(|e| e.to_string())? != before {
+            let changed = match advance {
+                Ok(changed) => changed,
+                Err(e) => {
+                    if !crate::mission_flow::block_invalid_reply(&mut next, &e) {
+                        next.paused = true;
+                        next.report = Some(format!("requiere corrección del coordinador: {e}"));
+                    }
+                    true
+                }
+            };
+            if changed {
                 store.transaction(|db| {
                     db.missions.insert(mid.clone(), next);
                     Ok(())
@@ -105,6 +120,15 @@ impl Runtime {
             }
         }
         self.schedule(store)
+    }
+
+    /// Planificación que ya consumió sus rondas de consolidación y debe detenerse.
+    fn rounds_exceeded(&self, m: &Mission) -> bool {
+        m.stage == Stage::Planning
+            && !m.paused
+            && !m.canceled
+            && m.tasks.iter().filter(|t| t.stage == Stage::Consolidating).count()
+                >= self.cfg.teams.max_plan_rounds.max(1)
     }
 
     /// Despacha tareas listas sin superar concurrencia ni compartir una carpeta en escritura.
@@ -134,18 +158,7 @@ impl Runtime {
                 .ok_or("tarea desaparecida")?;
             let path = task_path(mission, task)?;
             let writing = task.stage == Stage::Executing;
-            let uncertain = store
-                .data
-                .missions
-                .values()
-                .flat_map(|m| m.tasks.iter().map(move |t| (m, t)))
-                .any(|(m, t)| {
-                    t.id != tid
-                        && t.stage == Stage::Executing
-                        && t.status.state == State::InputRequired
-                        && task_path(m, t).is_ok_and(|p| paths_overlap(&path, &p))
-                });
-            if writing && uncertain {
+            if writing && uncertain_overlap(store.data.missions.values(), &tid, &path, |t| self.task_active(t)).is_some() {
                 continue;
             }
             if self.running.values().any(|r| {
@@ -186,10 +199,8 @@ impl Runtime {
                 }
                 Err(error) => {
                     store.transaction(|db| {
-                        let t = get_task(db, &mid, &tid)?;
-                        t.status.state = State::Failed;
-                        t.error = Some(error.clone());
-                        log(db, &mid, &tid, EventKind::Error { text: error });
+                        get_task(db, &mid, &tid)?.block(BlockReason::StartFailed { text: error.clone() }, State::Failed);
+                        log(db, &mid, &tid, EventKind::Error { text: clip(&error, ERROR_CHARS) });
                         Ok(())
                     })?;
                 }
@@ -291,6 +302,9 @@ impl Runtime {
             delta: String::new(),
             pending: vec![],
             activity: vec![],
+            stderr: vec![],
+            turn_error: None,
+            last_tool: None,
         })
     }
 
@@ -319,19 +333,16 @@ impl Runtime {
                         finished = consume(run, event, store)?;
                     }
                 }
-                HostMsg::Stderr(text) => {
-                    store.transaction(|db| {
-                        get_task(db, &run.mission, key)?.error = Some(text);
-                        Ok(())
-                    })?;
-                }
+                HostMsg::Stderr(text) => note_stderr(run, &text),
                 HostMsg::Exited => {
+                    let why = match run.turn_error.take() {
+                        Some(text) => BlockReason::TurnError { text },
+                        None => BlockReason::Exited { text: stderr_tail(run) },
+                    };
                     store.transaction(|db| {
                         flush_activity(db, run);
-                        let task = get_task(db, &run.mission, key)?;
-                        task.status.state = if run.writing { State::InputRequired } else { State::Failed };
-                        let error = task.error.get_or_insert("el proceso terminó sin resultado; conciliar efectos antes de reintentar".into()).clone();
-                        log(db, &run.mission, key, EventKind::Error { text: error });
+                        log(db, &run.mission, key, EventKind::Error { text: why.describe() });
+                        get_task(db, &run.mission, key)?.block(why, Task::stopped_state(run.writing));
                         Ok(())
                     })?;
                     finished = true;
@@ -399,8 +410,7 @@ impl Runtime {
                         role: "user".into(),
                         parts: vec![Part::Data { data: answer }],
                     });
-                    task.status.state = State::Submitted;
-                    task.error = None;
+                    task.unblock(State::Submitted);
                     Ok(())
                 })?;
                 self.running.remove(tid);
@@ -425,11 +435,7 @@ impl Runtime {
         let text = format!("{} por la persona", if allow || ask { "respondido" } else { "denegado" });
         store.transaction(|db| {
             log(db, mid, tid, EventKind::Note { text });
-            get_task(db, mid, tid)?.status.state = if run.pending.is_empty() {
-                State::Working
-            } else {
-                State::AuthRequired
-            };
+            settle_pending(get_task(db, mid, tid)?, &run.pending);
             Ok(())
         })
     }
@@ -484,6 +490,45 @@ fn paths_overlap(a: &str, b: &str) -> bool {
     std::path::Path::new(a).starts_with(b) || std::path::Path::new(b).starts_with(a)
 }
 
+/// Tras responder o retirar una tarjeta: vuelve a trabajar si no quedan otras pendientes.
+fn settle_pending(task: &mut Task, pending: &[Pending]) {
+    match pending.last() {
+        None => task.unblock(State::Working),
+        Some(p) if p.ask => task.block(BlockReason::Question, State::InputRequired),
+        Some(p) => task.block(BlockReason::Permission { tool: p.tool.clone() }, State::AuthRequired),
+    }
+}
+
+/// Primera tarea de escritura sin conciliar cuya carpeta se solapa con `path`, si existe.
+///
+/// Bloquea nuevas escrituras ahí hasta conciliarla. Las tareas con proceso vivo o con una tarjeta
+/// pendiente no cuentan: su trabajo sigue bajo control y no es incierto.
+/// @param missions misiones a revisar (el servicio, todas; la TUI, la abierta).
+/// @param skip tarea que se quiere despachar.
+/// @param active si una tarea tiene proceso en marcha.
+/// @returns (misión, tarea) que bloquea.
+pub fn uncertain_overlap<'a>(
+    missions: impl Iterator<Item = &'a Mission>,
+    skip: &str,
+    path: &str,
+    active: impl Fn(&str) -> bool,
+) -> Option<(&'a Mission, &'a Task)> {
+    missions
+        .flat_map(|m| m.tasks.iter().map(move |t| (m, t)))
+        .find(|(m, t)| {
+            t.id != skip
+                && t.stage == Stage::Executing
+                && t.needs_reconcile()
+                && !active(&t.id)
+                && task_path(m, t).is_ok_and(|p| paths_overlap(path, &p))
+        })
+}
+
+/// Carpeta de trabajo de una tarea, para mostrar bloqueos por escritura incierta.
+pub fn folder(mission: &Mission, task: &Task) -> Option<String> {
+    task_path(mission, task).ok()
+}
+
 /// Determina si una tarea está en su etapa, aprobada cuando corresponde y libre de dependencias pendientes.
 pub fn ready(mission: &Mission, task: &Task) -> bool {
     if task.status.state != State::Submitted || task.stage != mission.stage {
@@ -495,7 +540,7 @@ pub fn ready(mission: &Mission, task: &Task) -> bool {
     let done: BTreeSet<_> = mission
         .tasks
         .iter()
-        .filter(|t| t.status.state == State::Completed)
+        .filter(|t| t.satisfied())
         .map(|t| &t.id)
         .collect();
     task.dependencies.iter().all(|id| done.contains(id))
@@ -509,6 +554,10 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             Ok(false)
         }),
         Event::AssistantText { parent: None, text } => {
+            // Un bloque vacío no debe borrar el texto anterior del turno.
+            if text.trim().is_empty() {
+                return Ok(false);
+            }
             run.output = text.clone();
             store.transaction(|db| {
                 get_task(db, &run.mission, &run.task)?
@@ -542,43 +591,39 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
                     .map_err(|e| e.to_string())?;
                 return Ok(false);
             }
-            run.pending.push(Pending { id: request_id, input: input.clone(), ask: false, tool: tool.clone() });
+            run.pending.push(Pending { id: request_id, input, ask: false, tool: tool.clone() });
             store.transaction(|db| {
                 log(db, &run.mission, &run.task, EventKind::Permission { tool: tool.clone(), question: false });
-                let t = get_task(db, &run.mission, &run.task)?;
-                t.status.state = State::AuthRequired;
-                t.error = Some(format!("permiso pendiente: {tool} · {input}"));
+                get_task(db, &run.mission, &run.task)?.block(BlockReason::Permission { tool }, State::AuthRequired);
                 Ok(false)
             })
         }
         Event::Ask { request_id, input } => {
-            run.pending.push(Pending { id: request_id, input: input.clone(), ask: true, tool: "AskUserQuestion".into() });
+            run.pending.push(Pending { id: request_id, input, ask: true, tool: "AskUserQuestion".into() });
             store.transaction(|db| {
                 log(db, &run.mission, &run.task, EventKind::Permission { tool: "AskUserQuestion".into(), question: true });
-                let t = get_task(db, &run.mission, &run.task)?;
-                t.status.state = State::InputRequired;
-                t.error = Some(format!("pregunta pendiente: {input}"));
+                get_task(db, &run.mission, &run.task)?.block(BlockReason::Question, State::InputRequired);
                 Ok(false)
             })
         }
         Event::ControlCancel { request_id } => {
             run.pending.retain(|p| p.id != request_id);
             store.transaction(|db| {
-                get_task(db, &run.mission, &run.task)?.status.state = if run.pending.is_empty() {
-                    State::Working
-                } else {
-                    State::AuthRequired
-                };
+                settle_pending(get_task(db, &run.mission, &run.task)?, &run.pending);
                 Ok(false)
             })
         }
-        Event::TurnError(error) => store.transaction(|db| {
-            log(db, &run.mission, &run.task, EventKind::Error { text: clip(&error, 200) });
-            get_task(db, &run.mission, &run.task)?.error = Some(error);
-            Ok(false)
-        }),
+        Event::TurnError(error) => {
+            let text = clip(&error, ERROR_CHARS);
+            run.turn_error = Some(error);
+            store.transaction(|db| {
+                log(db, &run.mission, &run.task, EventKind::Error { text });
+                Ok(false)
+            })
+        }
         Event::TurnResult {
             is_error,
+            stop_reason,
             usage,
             cost_usd,
             duration_ms,
@@ -587,22 +632,27 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             if run.kind == BackendKind::Cursor && run.pending.iter().any(|p| p.ask) {
                 return Ok(false);
             }
-            let output = if run.output.is_empty() {
+            let output = if run.output.trim().is_empty() {
                 run.delta.clone()
             } else {
                 run.output.clone()
             };
+            let stopped = (is_error || output.trim().is_empty()).then(|| turn_block(run, is_error, &stop_reason, &output));
+            let why = stopped.or_else(|| (run.writing && !reports_complete(&output)).then_some(BlockReason::Incomplete));
             store.transaction(|db| {
                 flush_activity(db, run);
-                let task = get_task(db, &run.mission, &run.task)?;
-                task.status.state = if is_error || output.trim().is_empty() { if run.writing { State::InputRequired } else { State::Failed } } else { State::Completed };
-                if run.writing && task.status.state == State::Completed {
-                    match crate::mission_flow::parse_json::<Value>(&output) {
-                        Ok(result) if result["complete"] == true && result["summary"].as_str().is_some_and(|s| !s.trim().is_empty()) => {}
-                        _ => { task.status.state = State::InputRequired; task.error = Some("implementación incompleta: revisar resultado y conciliar antes de continuar".into()); }
-                    }
+                if let Some(why) = &why {
+                    log(db, &run.mission, &run.task, EventKind::Error { text: why.describe() });
                 }
-                task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
+                let task = get_task(db, &run.mission, &run.task)?;
+                match why {
+                    Some(why @ BlockReason::Incomplete) => task.block(why, State::InputRequired),
+                    Some(why) => task.block(why, Task::stopped_state(run.writing)),
+                    None => task.unblock(State::Completed),
+                }
+                if !output.trim().is_empty() {
+                    task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
+                }
                 task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
                 Ok(true)
             })
@@ -611,9 +661,53 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
     }
 }
 
+/// La implementación declaró `complete:true` con un resumen no vacío.
+fn reports_complete(output: &str) -> bool {
+    crate::mission_flow::parse_json::<Value>(output).is_ok_and(|r| {
+        r["complete"] == true && r["summary"].as_str().is_some_and(|s| !s.trim().is_empty())
+    })
+}
+
+/// Causa de un turno que terminó con error o sin texto, con lo mejor que se sabe de él.
+///
+/// Prefiere el motivo del proveedor; si no lo hay, una interrupción con su `stop_reason`,
+/// el stderr reciente o, en último término, la última herramienta usada.
+fn turn_block(run: &mut Running, is_error: bool, stop_reason: &str, output: &str) -> BlockReason {
+    if let Some(text) = run.turn_error.take() {
+        return BlockReason::TurnError { text };
+    }
+    let reason = Some(stop_reason.trim().to_string()).filter(|r| !r.is_empty());
+    if is_error && !output.trim().is_empty() {
+        let suffix = reason.map(|r| format!(" ({r})")).unwrap_or_default();
+        return BlockReason::TurnError { text: format!("turno interrumpido{suffix}") };
+    }
+    if let (true, Some(text)) = (is_error, stderr_tail(run)) {
+        return BlockReason::TurnError { text };
+    }
+    BlockReason::EmptyOutput { stop_reason: reason, last_tool: run.last_tool.clone() }
+}
+
+/// Guarda una línea de stderr en memoria sin persistirla ni pisar la causa de la tarea.
+fn note_stderr(run: &mut Running, text: &str) {
+    let line = clip(text, ERROR_CHARS);
+    if line.is_empty() {
+        return;
+    }
+    run.stderr.push(line);
+    if run.stderr.len() > STDERR_KEPT {
+        run.stderr.remove(0);
+    }
+}
+
+/// Últimas líneas de stderr unidas, si hubo alguna.
+fn stderr_tail(run: &Running) -> Option<String> {
+    (!run.stderr.is_empty()).then(|| clip(&run.stderr.join(" · "), ERROR_CHARS))
+}
+
 /// Guarda en memoria la herramienta que acaba de usar el agente principal de la tarea.
 fn note_tool(run: &mut Running, tool: &crate::event::ToolUse) {
     let label = crate::model::describe(tool).1;
+    run.last_tool = Some(label.clone());
     run.activity.push((crate::store::now_secs(), label));
     if run.activity.len() > ACTIVITY_KEPT {
         run.activity.remove(0);
