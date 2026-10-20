@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::missions::{Attention, Mission, Stage};
+use crate::missions::{Attention, Mission, Stage, State};
 use crate::task::{Task, take_ready};
 
 /// Espera antes de reintentar si el servicio no responde (o no está en marcha).
@@ -69,8 +69,22 @@ pub struct Board {
     pub live: BTreeMap<String, Vec<LiveTool>>,
 }
 
-/// Resultado de una consulta: misión pedida, tablero y si vino del servicio (no del archivo).
-type Fetch = (Option<String>, Result<Board, String>, bool);
+/// De dónde salió el último tablero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Servicio actual: `mission_board` con espera larga y eventos en vivo.
+    Board,
+    /// Servicio de una versión anterior (sin `mission_board`): resumen del archivo y `mission_get`, consultados cada poco.
+    Legacy,
+    /// Sin servicio: solo el resumen leído del archivo de estado.
+    File,
+}
+
+/// Resultado de una consulta: misión pedida, tablero y de dónde salió.
+type Fetch = (Option<String>, Result<Board, String>, Source);
+
+/// Cada cuánto se consulta un servicio de una versión anterior, que no sabe esperar cambios.
+const LEGACY_POLL: Duration = Duration::from_secs(2);
 
 /// Llama al servicio (arrancándolo si hace falta). En las pruebas nunca toca el servicio real.
 #[cfg(not(test))]
@@ -103,13 +117,33 @@ fn fetch(mission: Option<String>, seen: Option<(u64, u64)>, start: bool) -> Fetc
         (params["revision"], params["activity"]) = (json!(revision), json!(activity));
     }
     match rpc("mission_board", params, start) {
-        Ok(value) => (mission, serde_json::from_value(value).map_err(|e| e.to_string()), true),
+        Ok(value) => (mission, serde_json::from_value(value).map_err(|e| e.to_string()), Source::Board),
+        Err(e) if e.contains("mission_board") => {
+            let board = legacy(mission.as_deref());
+            (mission, board, Source::Legacy)
+        }
         Err(e) if !start => {
             let board = offline().and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
-            (mission, board.map_err(|_| e), false)
+            (mission, board.map_err(|_| e), Source::File)
         }
-        Err(e) => (mission, Err(e), false),
+        Err(e) => (mission, Err(e), Source::File),
     }
+}
+
+/// Tablero armado con un servicio de una versión anterior: resumen del archivo de estado y la misión con `mission_get`.
+///
+/// @param mission misión que se quiere completa.
+/// @throws si no se puede leer el archivo o el servicio rechaza la consulta.
+fn legacy(mission: Option<&str>) -> Result<Board, String> {
+    let mut board: Board = offline().and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))?;
+    let Some(mid) = mission else { return Ok(board) };
+    let got = rpc("mission_get", json!({ "mission_id": mid }), false)?;
+    board.mission = Some(serde_json::from_value(got["mission"].clone()).map_err(|e| e.to_string())?);
+    board.pending = serde_json::from_value(got["pending"].clone()).unwrap_or_default();
+    // Sin el dato del servicio, se toma como en marcha lo que no terminó ni está en cola.
+    let busy = |s: &State| matches!(s, State::Working | State::AuthRequired | State::InputRequired);
+    board.active = board.mission.iter().flat_map(|m| m.current_tasks()).filter(|t| busy(&t.status.state)).map(|t| t.id.clone()).collect();
+    Ok(board)
 }
 
 /// Mantiene el tablero al día con una consulta en espera larga cada vez.
@@ -121,14 +155,14 @@ pub struct Watcher {
     sent_at: Instant,
     /// Arrancar el servicio si hace falta (tras abrir la vista).
     pub start: bool,
-    /// La última respuesta vino del servicio.
-    pub online: bool,
+    /// De dónde salió la última respuesta.
+    pub source: Source,
 }
 
 impl Watcher {
     pub fn new() -> Watcher {
         let now = Instant::now();
-        Watcher { task: None, next_at: now, seen: None, mission: None, sent_at: now, start: false, online: false }
+        Watcher { task: None, next_at: now, seen: None, mission: None, sent_at: now, start: false, source: Source::File }
     }
 
     /// Cambia la misión que se pide completa; la próxima consulta sale sin esperar.
@@ -151,8 +185,8 @@ impl Watcher {
     /// @param now instante actual.
     /// @returns el tablero nuevo o el error de la consulta, si llegó algo.
     pub fn tick(&mut self, now: Instant) -> Option<Result<Board, String>> {
-        let got = take_ready(&mut self.task).map(|r| r.unwrap_or_else(|()| (self.mission.clone(), Err("la consulta al servicio se interrumpió".into()), false)));
-        let out = got.and_then(|(mission, result, online)| self.absorb(mission, result, online, now));
+        let got = take_ready(&mut self.task).map(|r| r.unwrap_or_else(|()| (self.mission.clone(), Err("la consulta al servicio se interrumpió".into()), Source::File)));
+        let out = got.and_then(|(mission, result, source)| self.absorb(mission, result, source, now));
         if self.task.is_none() && now >= self.next_at {
             let (mission, seen, start) = (self.mission.clone(), self.seen, self.start);
             self.sent_at = now;
@@ -162,17 +196,21 @@ impl Watcher {
     }
 
     /// Guarda lo visto y programa la próxima consulta; descarta respuestas de otra misión.
-    fn absorb(&mut self, mission: Option<String>, result: Result<Board, String>, online: bool, now: Instant) -> Option<Result<Board, String>> {
+    fn absorb(&mut self, mission: Option<String>, result: Result<Board, String>, source: Source, now: Instant) -> Option<Result<Board, String>> {
         if mission != self.mission {
             self.next_at = now;
             return None;
         }
-        self.online = online;
-        match &result {
-            Ok(board) if online => {
+        self.source = source;
+        match (&result, source) {
+            (Ok(board), Source::Board) => {
                 self.seen = board.revision.zip(board.activity);
                 let quick = now.duration_since(self.sent_at) < MIN_GAP;
                 self.next_at = if quick { now + MIN_GAP } else { now };
+            }
+            (Ok(_), Source::Legacy) => {
+                self.seen = None;
+                self.next_at = now + LEGACY_POLL;
             }
             _ => {
                 self.seen = None;
@@ -244,12 +282,21 @@ mod tests {
         let mut w = Watcher::new();
         w.follow(Some("a"));
         let now = Instant::now();
-        assert!(w.absorb(Some("b".into()), Ok(Board::default()), true, now).is_none(), "respuesta vieja");
+        assert!(w.absorb(Some("b".into()), Ok(Board::default()), Source::Board, now).is_none(), "respuesta vieja");
         let board = Board { revision: Some(3), activity: Some(0), ..Board::default() };
         w.sent_at = now - Duration::from_secs(10);
-        assert!(w.absorb(Some("a".into()), Ok(board), true, now).is_some());
+        assert!(w.absorb(Some("a".into()), Ok(board), Source::Board, now).is_some());
         assert_eq!((w.seen, w.next_at), (Some((3, 0)), now), "espera larga: la siguiente sale ya");
-        assert!(w.absorb(Some("a".into()), Err("caído".into()), false, now).is_some_and(|r| r.is_err()));
+        assert!(w.absorb(Some("a".into()), Err("caído".into()), Source::File, now).is_some_and(|r| r.is_err()));
         assert!(w.seen.is_none() && w.next_at > now, "reintenta más tarde");
+    }
+
+    #[test]
+    fn con_un_servicio_antiguo_consulta_cada_poco_sin_espera_larga() {
+        let mut w = Watcher::new();
+        w.follow(Some("a"));
+        let now = Instant::now();
+        assert!(w.absorb(Some("a".into()), Ok(Board::default()), Source::Legacy, now).is_some_and(|r| r.is_ok()));
+        assert_eq!((w.seen, w.next_at, w.source), (None, now + LEGACY_POLL, Source::Legacy), "no entra en bucle ni espera revisiones");
     }
 }

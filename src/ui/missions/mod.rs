@@ -80,6 +80,8 @@ fn status_line(v: &MissionsView, t: &Theme) -> Option<Line<'static>> {
         ("enviando al servicio…".to_string(), t.info)
     } else if !v.online() {
         ("servicio de misiones detenido: se arranca al abrir, crear o actuar sobre una misión".to_string(), t.muted)
+    } else if v.legacy() {
+        ("servicio de una versión anterior: sin eventos ni herramientas en vivo · para tenerlos, `agent-claude service stop` cuando no haya turnos en marcha (pausa las misiones)".to_string(), t.muted)
     } else {
         return None;
     };

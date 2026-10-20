@@ -310,7 +310,12 @@ impl MissionsView {
 
     /// La última respuesta vino del servicio en marcha (no del archivo de estado).
     pub fn online(&self) -> bool {
-        self.watcher.online
+        self.watcher.source != client::Source::File
+    }
+
+    /// El servicio en marcha es de una versión anterior: funciona sin eventos en vivo hasta reiniciarlo.
+    pub fn legacy(&self) -> bool {
+        self.watcher.source == client::Source::Legacy
     }
 
     /// Selector abierto de un formulario, como lista con buscador.
