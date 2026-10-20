@@ -331,6 +331,7 @@ fn describe(index: &TaskIndex, e: &MissionEvent) -> (String, Tone) {
         EventKind::Note { text } => (text.clone(), Tone::Info),
         EventKind::Resolved { outcome: Outcome::Completed, summary } => (format!("✋ {label}: hecha a mano · {summary}"), Tone::Warn),
         EventKind::Resolved { outcome: Outcome::Skipped, summary } => (format!("✋ {label}: saltada · {summary}"), Tone::Warn),
+        EventKind::AcceptedManually { report } => (format!("✋ informe aceptado · {report}"), Tone::Good),
     }
 }
 

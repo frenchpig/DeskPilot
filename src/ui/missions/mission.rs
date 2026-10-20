@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use super::{Hits, ago, fg, side, since, tone_color};
 use crate::config::Theme;
 use crate::missions::{Mission, Stage, Task, clip};
-use crate::mission_actions::Action;
+use crate::mission_actions::{review_paused, Action};
 use crate::missions_view::derive::{self, Lane};
 use crate::missions_view::{Button, Hit, MissionsView};
 use crate::theme::Outline;
@@ -101,6 +101,21 @@ fn band(m: &Mission, v: &MissionsView, at: Rect, t: &Theme, hits: &mut Hits) -> 
     }
     if let Some(task) = derive::stuck_tasks(m).first().filter(|_| !m.canceled) {
         return vec![stuck_band(m, v, task, at, t, hits)];
+    }
+    if review_paused(m) && v.board.supports("followup") {
+        let r = m.report.as_deref().unwrap_or("");
+        let lead = Span::styled(format!(" ⏸ el coordinador pide más trabajo: {}  ", clip(r, 120)), fg(t.warn).add_modifier(Modifier::BOLD));
+        return vec![with_buttons(
+            lead,
+            &[
+                ("y aceptar y cerrar", Button::AcceptReview),
+                ("c indicar al coordinador", Button::Followup),
+                ("R replanificar", Button::Replan),
+            ],
+            at,
+            t,
+            hits,
+        )];
     }
     let text = match (&m.report, m.paused, m.stage == Stage::Done) {
         (Some(r), _, true) => format!(" ✔ informe: {}", clip(r, 200)),
