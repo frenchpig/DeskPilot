@@ -9,6 +9,7 @@ use ratatui::widgets::Paragraph;
 use super::{Hits, ago, fg, side, since, tone_color};
 use crate::config::Theme;
 use crate::missions::{Mission, Stage, Task, clip};
+use crate::mission_actions::Action;
 use crate::missions_view::derive::{self, Lane};
 use crate::missions_view::{Button, Hit, MissionsView};
 use crate::theme::Outline;
@@ -35,7 +36,7 @@ pub fn draw(f: &mut Frame, area: Rect, v: &MissionsView, t: &Theme, outline: Out
     head.spans.insert(1, Span::raw(" "));
     let mut top = vec![head, stage_bar(m, t, now)];
     let band_y = area.y + top.len() as u16;
-    top.extend(band(m, Rect::new(area.x, band_y, area.width, 1), t, &mut hits));
+    top.extend(band(m, v, Rect::new(area.x, band_y, area.width, 1), t, &mut hits));
     let top_h = (top.len() as u16).min(area.height);
     f.render_widget(Paragraph::new(top.into_iter().map(|l| truncate_line(l, area.width as usize)).collect::<Vec<_>>()), Rect { height: top_h, ..area });
     let body = Rect { y: area.y + top_h, height: area.height.saturating_sub(top_h), ..area };
@@ -91,29 +92,67 @@ fn stage_bar(m: &Mission, t: &Theme, now: u64) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Franja bajo las etapas: aprobación con botones, o el motivo de la pausa o el informe final.
-fn band(m: &Mission, at: Rect, t: &Theme, hits: &mut Hits) -> Vec<Line<'static>> {
+/// Franja bajo las etapas: aprobación con botones, una tarea detenida con sus salidas, o el motivo
+/// de la pausa o el informe final.
+fn band(m: &Mission, v: &MissionsView, at: Rect, t: &Theme, hits: &mut Hits) -> Vec<Line<'static>> {
     if m.stage == Stage::Approval && !m.paused && !m.canceled {
-        let mut spans = vec![Span::styled(format!(" ◇ El plan v{} espera tu aprobación  ", m.version), fg(t.warn).add_modifier(Modifier::BOLD))];
-        let mut x = at.x + spans[0].content.chars().count() as u16;
-        for (label, button) in [("v ver plan", Button::Plan), ("y aprobar", Button::Approve), ("c pedir cambios", Button::Changes)] {
-            let text = format!(" {label} ");
-            let w = text.chars().count() as u16;
-            hits.push((Rect::new(x, at.y, w, 1), Hit::Button(button)));
-            spans.push(Span::styled(text, fg(t.warn).add_modifier(Modifier::REVERSED | Modifier::BOLD)));
-            spans.push(Span::raw("  "));
-            x += w + 2;
-        }
-        return vec![Line::from(spans)];
+        let lead = Span::styled(format!(" ◇ El plan v{} espera tu aprobación  ", m.version), fg(t.warn).add_modifier(Modifier::BOLD));
+        return vec![with_buttons(lead, &[("v ver plan", Button::Plan), ("y aprobar", Button::Approve), ("c pedir cambios", Button::Changes)], at, t, hits)];
+    }
+    if let Some(task) = derive::stuck_tasks(m).first().filter(|_| !m.canceled) {
+        return vec![stuck_band(m, v, task, at, t, hits)];
     }
     let text = match (&m.report, m.paused, m.stage == Stage::Done) {
         (Some(r), _, true) => format!(" ✔ informe: {}", clip(r, 200)),
-        (Some(r), true, _) => format!(" ⏸ pausada: {}", clip(r, 200)),
+        (Some(r), true, _) if m.stage == Stage::Reviewing => format!(" ⏸ el coordinador pide más trabajo: {} · c replanifica (r volvería a pausar)", clip(r, 160)),
+        (Some(r), true, _) => format!(" ⏸ pausada: {} · r reanuda", clip(r, 180)),
         (None, true, _) => " ⏸ pausada · r reanuda".to_string(),
         _ => return Vec::new(),
     };
     let color = if m.stage == Stage::Done { t.accent } else { t.warn };
     vec![Line::from(Span::styled(text, fg(color)))]
+}
+
+/// `⚠ «tarea» detenida: causa · N esperan  [a acciones] [t reintentar] [o sesión] [r reanudar]`.
+fn stuck_band(m: &Mission, v: &MissionsView, task: &Task, at: Rect, t: &Theme, hits: &mut Hits) -> Line<'static> {
+    let mut text = format!(" ⚠ «{}» {}: {}", derive::task_label(task, 30), derive::task_state_label(m, task), clip(&derive::task_cause(task), 90));
+    let waiting = derive::waiting_on(m, &task.id);
+    if waiting > 0 {
+        text.push_str(&format!(" · {waiting} esperan"));
+    }
+    let others = derive::stuck_tasks(m).len() - 1;
+    if others > 0 {
+        text.push_str(&format!(" · +{others} detenidas"));
+    }
+    text.push_str("  ");
+    let mut items = vec![("a acciones", Button::Actions)];
+    if v.can(&task.id, Action::Retry).allowed {
+        items.push(("t reintentar", Button::Retry));
+    }
+    if v.can(&task.id, Action::Open).allowed {
+        items.push(("o abrir sesión", Button::Open));
+    }
+    if m.paused {
+        items.push(("r reanudar misión", Button::Resume));
+    }
+    with_buttons(Span::styled(text, fg(t.warn).add_modifier(Modifier::BOLD)), &items, at, t, hits)
+}
+
+/// Línea con un texto inicial y botones clicables a continuación.
+fn with_buttons(lead: Span<'static>, items: &[(&str, Button)], at: Rect, t: &Theme, hits: &mut Hits) -> Line<'static> {
+    let mut x = at.x + lead.content.chars().count() as u16;
+    let mut spans = vec![lead];
+    for (label, button) in items {
+        let text = format!(" {label} ");
+        let w = text.chars().count() as u16;
+        if x + w <= at.x + at.width {
+            hits.push((Rect::new(x, at.y, w, 1), Hit::Button(*button)));
+        }
+        spans.push(Span::styled(text, fg(t.warn).add_modifier(Modifier::REVERSED | Modifier::BOLD)));
+        spans.push(Span::raw("  "));
+        x += w + 2;
+    }
+    Line::from(spans)
 }
 
 /// Relación de una tarea con la elegida, para resaltar dependencias.
@@ -160,13 +199,14 @@ impl LaneCtx<'_> {
     }
 }
 
-/// Cabecera de un carril: `▸ nombre · agente   ✔2 ▶1 ⚠0 ○1  $0.42`.
-fn lane_head(lane: &Lane, chosen: bool, t: &Theme) -> Line<'static> {
-    let (done, busy, waiting, queued, failed) = lane.counts();
+/// Cabecera de un carril: `▸ nombre · agente   ✔2 ▶1 ?1 ◌2 ○1  $0.42`.
+fn lane_head(lane: &Lane, m: &Mission, chosen: bool, t: &Theme) -> Line<'static> {
+    let c = lane.counts(m);
     let mark = if chosen { "▸ " } else { "  " };
     let title = if chosen { fg(t.accent).add_modifier(Modifier::BOLD) } else { fg(t.accent) };
     let mut spans = vec![Span::styled(format!("{mark}{}", lane.title), title), Span::styled(format!(" · {}  ", lane.agent), fg(t.dim))];
-    for (n, glyph, color) in [(done, "✔", t.accent), (busy, "▶", t.info), (waiting, "⚠", t.warn), (queued, "○", t.muted), (failed, "✖", t.error)] {
+    let groups = [(c.done, "✔", t.accent), (c.busy, "▶", t.info), (c.asking, "⚠", t.warn), (c.stuck, "?", t.warn), (c.blocked, "◌", t.warn), (c.queued, "○", t.muted), (c.failed, "✖", t.error), (c.off, "⊘", t.muted)];
+    for (n, glyph, color) in groups {
         if n > 0 {
             spans.push(Span::styled(format!("{glyph}{n} "), fg(color)));
         }
@@ -210,7 +250,7 @@ fn lane_chips(lane: &Lane, index: usize, c: &LaneCtx, at: Rect, t: &Theme, hits:
             Relation::Dependent => "→",
             _ => "",
         };
-        let text = format!(" {arrow}{} {} ", derive::state_glyph(&task.status.state), derive::task_label(task, CHIP_CHARS));
+        let text = format!(" {arrow}{} {} ", derive::task_glyph(c.m, task), derive::task_label(task, CHIP_CHARS));
         let w = text.chars().count() as u16;
         if x + w > end {
             spans.push(Span::styled(format!("…+{}", lane.tasks.len() - chip), fg(t.dim)));
@@ -254,7 +294,7 @@ fn lanes(f: &mut Frame, area: Rect, v: &MissionsView, m: &Mission, t: &Theme, ou
     let mut hits = Vec::new();
     let bar_w = (inner.width as usize).saturating_sub(5);
     for (i, lane) in all.iter().enumerate().skip(first).take(visible) {
-        lines.push(lane_head(lane, i == v.lane, t));
+        lines.push(lane_head(lane, m, i == v.lane, t));
         if !narrow {
             lines.push(lane_bar(lane, &ctx, bar_w, t));
         }

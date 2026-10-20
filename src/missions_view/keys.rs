@@ -4,11 +4,12 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Map, Value, json};
 
 use super::derive::{self, COORDINATOR};
-use super::forms::{self, Choice};
+use super::forms::{self, Choice, Pick};
 use super::{Button, Hit, MissionsView, Outcome, Page, Side, Typing};
 use crate::backend::BackendKind;
 use crate::input::edit_query;
-use crate::missions::{Agent, Stage, Team};
+use crate::mission_actions::{Action, TASK_ACTIONS};
+use crate::missions::{Agent, Outcome as Resolution, Stage, Team};
 
 /// Filas que salta RePág/AvPág en el panel.
 const PAGE: u16 = 10;
@@ -20,8 +21,7 @@ impl MissionsView {
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
         self.notice = None;
         if self.choice.is_some() {
-            self.choose(key);
-            return Outcome::None;
+            return self.choose(key);
         }
         if let Some(typing) = self.typing {
             self.type_key(key, typing);
@@ -50,6 +50,7 @@ impl MissionsView {
                 (self.lane, self.chip, self.side, self.scroll) = (lane, Some(chip), Side::Task, 0);
             }
             Hit::Card(i) => self.card = i,
+            Hit::Button(Button::Open) => return self.open_session(),
             Hit::Button(b) => self.button(b),
         }
         Outcome::None
@@ -71,6 +72,17 @@ impl MissionsView {
             Button::Approve => self.approve(),
             Button::Changes => self.start_typing(Typing::Changes),
             Button::Plan => (self.side, self.scroll) = (Side::Plan, 0),
+            Button::Actions => self.open_actions(),
+            Button::Retry => {
+                let confirm = self.confirm.take();
+                self.retry(confirm);
+            }
+            Button::Resume => {
+                if let Some(mid) = self.open_id().map(str::to_string) {
+                    self.send_action(Action::Resume, json!({ "mission_id": mid }));
+                }
+            }
+            Button::Open => {}
         }
     }
 
@@ -215,22 +227,22 @@ impl MissionsView {
         };
         let selected = options.iter().position(|(_, value)| *value == current).unwrap_or(0);
         self.error = None;
-        self.choice = Some(Choice { field, title: title.into(), hint: hint.into(), options, query: String::new(), selected });
+        self.choice = Some(Choice { pick: Pick::Field(field), title: title.into(), hint: hint.into(), options, query: String::new(), selected });
     }
 
     /// Selector: Enter acepta solo una opción existente y Esc conserva el valor anterior.
-    fn choose(&mut self, key: KeyEvent) {
-        let Some(choice) = self.choice.as_mut() else { return };
+    fn choose(&mut self, key: KeyEvent) -> Outcome {
+        let Some(choice) = self.choice.as_mut() else { return Outcome::None };
         match key.code {
             KeyCode::Esc => self.choice = None,
             KeyCode::Up => choice.selected = choice.selected.saturating_sub(1),
             KeyCode::Down => choice.selected = (choice.selected + 1).min(choice.matches().len().saturating_sub(1)),
             KeyCode::Enter => {
                 let value = choice.matches().get(choice.selected).map(|(_, value)| value.clone());
+                let pick = choice.pick;
                 if let Some(value) = value {
-                    let field = choice.field;
                     self.choice = None;
-                    self.set_field(field, value);
+                    return self.picked(pick, value);
                 }
             }
             _ => {
@@ -238,6 +250,91 @@ impl MissionsView {
                 choice.selected = 0;
             }
         }
+        Outcome::None
+    }
+
+    /// Valor elegido en un selector, según para qué se abrió.
+    fn picked(&mut self, pick: Pick, value: String) -> Outcome {
+        match pick {
+            Pick::Field(field) => self.set_field(field, value),
+            Pick::TaskAction => return self.run_action(&value),
+            Pick::Agent => self.pick_model(value),
+            Pick::Model => {
+                let backend = self.draft.first().cloned().unwrap_or_default();
+                self.send_retry(json!({ "agent": { "backend": backend, "model": value } }));
+            }
+        }
+        Outcome::None
+    }
+
+    /// `a`: menú de acciones de la tarea elegida (o de la primera detenida), con el efecto de cada una.
+    fn open_actions(&mut self) {
+        let Some(tid) = self.acting_task() else {
+            self.notice = Some("elige una tarea con ←→ para ver sus acciones".into());
+            return;
+        };
+        let options: Vec<(String, String)> = TASK_ACTIONS.iter().filter(|a| self.can(&tid, **a).allowed).map(|a| (format!("{} — {}", a.label(), a.effect()), format!("{a:?}"))).collect();
+        if options.is_empty() {
+            self.notice = Some(format!("sin acciones para esta tarea: {}", self.can(&tid, Action::Retry).why));
+            return;
+        }
+        let (title, cause) = self.mission().and_then(|m| m.tasks.iter().find(|t| t.id == tid)).map(|t| (derive::task_label(t, 40), derive::task_cause(t))).unwrap_or_default();
+        self.focus_task(&tid);
+        self.target = Some(tid);
+        self.choice = Some(Choice { pick: Pick::TaskAction, title: format!("ACCIONES · {title}"), hint: format!("Por qué está parada: {cause}"), options, query: String::new(), selected: 0 });
+    }
+
+    /// Ejecuta la acción elegida en el menú sobre `target`.
+    fn run_action(&mut self, code: &str) -> Outcome {
+        let Some(action) = TASK_ACTIONS.iter().copied().find(|a| format!("{a:?}") == code) else { return Outcome::None };
+        match action {
+            Action::Retry => self.send_retry(json!({})),
+            Action::RetryFresh => self.send_retry(json!({ "fresh": true })),
+            Action::RetryWith => self.start_typing(Typing::RetryText),
+            Action::SwitchAgent => self.pick_agent(),
+            Action::Resolve => self.start_typing(Typing::Resolve(Resolution::Completed)),
+            Action::Skip => self.start_typing(Typing::Resolve(Resolution::Skipped)),
+            Action::Open => return self.open_session(),
+            _ => {}
+        }
+        Outcome::None
+    }
+
+    /// Reintenta `target` tras conciliar, con parámetros extra (indicaciones, sesión nueva o agente).
+    fn send_retry(&mut self, extra: Value) {
+        let (Some(mid), Some(tid)) = (self.open_id().map(str::to_string), self.target.clone()) else { return };
+        let mut params = json!({ "mission_id": mid, "task_id": tid, "reconciled": true });
+        if let (Some(p), Some(e)) = (params.as_object_mut(), extra.as_object()) {
+            p.extend(e.clone());
+        }
+        self.send_action(Action::Retry, params);
+    }
+
+    /// Envía la orden del servicio que ejecuta una acción.
+    fn send_action(&mut self, action: Action, params: Value) {
+        if let Some(method) = action.method() {
+            self.send(method, params);
+        }
+    }
+
+    /// Selector de proveedor para reintentar con otro agente.
+    fn pick_agent(&mut self) {
+        let Some((title, hint, options)) = self.catalog.options(2, "").filter(|o| !o.2.is_empty()) else {
+            self.error = Some("no hay agentes instalados en la configuración".into());
+            return;
+        };
+        self.choice = Some(Choice { pick: Pick::Agent, title: title.into(), hint: hint.into(), options, query: String::new(), selected: 0 });
+    }
+
+    /// Selector de modelo del proveedor elegido.
+    fn pick_model(&mut self, backend: String) {
+        let Some((title, hint, options)) = self.catalog.options(3, &backend) else { return };
+        if options.is_empty() {
+            self.error = Some(hint.into());
+            return;
+        }
+        self.draft = vec![backend];
+        self.choice = Some(Choice { pick: Pick::Model, title: title.into(), hint: hint.into(), options, query: String::new(), selected: 0 });
     }
 
     /// Guarda el valor de un campo del formulario abierto.
@@ -282,12 +379,41 @@ impl MissionsView {
             (Typing::Changes, Some(mid)) if !text.trim().is_empty() => self.send("mission_message", json!({"mission_id": mid, "text": text})),
             (Typing::Deny(card), Some(_)) => self.answer(card, false, (!text.trim().is_empty()).then_some(text)),
             (Typing::Answer { card, question }, Some(_)) => self.answer_question(card, question, text),
+            (Typing::RetryText, Some(_)) if !text.trim().is_empty() => self.send_retry(json!({ "text": text })),
+            (Typing::Resolve(outcome), Some(_)) => self.ask_resolve(outcome, text),
             _ => {}
         }
     }
 
+    /// Guarda el cierre manual escrito y pide la confirmación final con `y`.
+    fn ask_resolve(&mut self, outcome: Resolution, summary: String) {
+        let Some(tid) = self.target.clone() else { return };
+        if summary.trim().is_empty() {
+            self.error = Some("escribe qué comprobaste antes de cerrar la tarea a mano".into());
+            return;
+        }
+        let what = if outcome == Resolution::Completed { "darla por hecha" } else { "saltarla (sus dependientes arrancan sin su resultado)" };
+        self.notice = Some(format!("pulsa y para {what}; cualquier otra tecla lo anula"));
+        self.resolving = Some((tid, outcome, summary));
+    }
+
+    /// Segunda pulsación del cierre manual: `y` lo envía, otra tecla lo anula.
+    fn confirm_resolve(&mut self, key: KeyEvent, mid: &str) {
+        let Some((tid, outcome, summary)) = self.resolving.take() else { return };
+        if key.code != KeyCode::Char('y') {
+            self.notice = Some("cierre manual anulado".into());
+            return;
+        }
+        let (outcome, action) = if outcome == Resolution::Completed { ("completed", Action::Resolve) } else { ("skipped", Action::Skip) };
+        self.send_action(action, json!({ "mission_id": mid, "task_id": tid, "outcome": outcome, "summary": summary, "confirm": tid }));
+    }
+
     fn mission_key(&mut self, key: KeyEvent, mid: &str) -> Outcome {
         let confirm = self.confirm.take();
+        if self.resolving.is_some() {
+            self.confirm_resolve(key, mid);
+            return Outcome::None;
+        }
         match key.code {
             KeyCode::Esc if self.side != Side::Feed => (self.side, self.scroll) = (Side::Feed, 0),
             KeyCode::Esc => self.open_summary(),
@@ -302,10 +428,11 @@ impl MissionsView {
             KeyCode::Char('y') => self.yes(),
             KeyCode::Char('n') => self.answer(self.card, false, None),
             KeyCode::Char('d') if self.card_pending(false) => self.start_typing(Typing::Deny(self.card)),
-            KeyCode::Char('p') => self.send("mission_pause", json!({ "mission_id": mid })),
-            KeyCode::Char('r') => self.send("mission_resume", json!({ "mission_id": mid })),
-            KeyCode::Char('x') => self.confirmed('x', confirm, "pulsa x otra vez para cancelar la misión (los cambios hechos se conservan)", |v| v.send("mission_cancel", json!({ "mission_id": mid }))),
-            KeyCode::Char('t') => self.retry(confirm, mid),
+            KeyCode::Char('p') => self.send_action(Action::Pause, json!({ "mission_id": mid })),
+            KeyCode::Char('r') => self.send_action(Action::Resume, json!({ "mission_id": mid })),
+            KeyCode::Char('x') => self.confirmed('x', confirm, "pulsa x otra vez para cancelar la misión (los cambios hechos se conservan)", |v| v.send_action(Action::Cancel, json!({ "mission_id": mid }))),
+            KeyCode::Char('t') => self.retry(confirm),
+            KeyCode::Char('a') => self.open_actions(),
             KeyCode::Char('o') => return self.open_session(),
             _ => {}
         }
@@ -322,12 +449,21 @@ impl MissionsView {
         }
     }
 
-    fn retry(&mut self, confirm: Option<char>, mid: &str) {
-        let Some(tid) = self.selected_task() else {
+    /// `t`: reintenta la tarea elegida (o la primera detenida) en dos pulsaciones, explicando si no se puede.
+    fn retry(&mut self, confirm: Option<char>) {
+        let Some(tid) = self.acting_task() else {
             self.notice = Some("elige una tarea con ←→ para reintentarla".into());
             return;
         };
-        self.confirmed('t', confirm, "revisa los cambios del intento anterior y pulsa t otra vez para reintentar", |v| v.send("mission_retry", json!({"mission_id": mid, "task_id": tid, "reconciled": true})));
+        let can = self.can(&tid, Action::Retry);
+        if !can.allowed {
+            self.notice = Some(format!("no se puede reintentar: {}", can.why));
+            return;
+        }
+        let label = self.mission().and_then(|m| m.tasks.iter().find(|t| t.id == tid)).map(|t| derive::task_label(t, 30)).unwrap_or_default();
+        self.target = Some(tid);
+        let ask = format!("revisa los cambios del intento anterior de «{label}» y pulsa t otra vez para reintentarla");
+        self.confirmed('t', confirm, &ask, |v| v.send_retry(json!({})));
     }
 
     /// Mueve la selección entre carriles (↑↓) y tareas del carril (←→).
@@ -428,9 +564,9 @@ impl MissionsView {
         self.send("mission_answer", json!({"mission_id": mid, "task_id": p.task_id, "request_id": p.request_id, "answer": {"answers": answers}}));
     }
 
-    /// `o`: abre la sesión del agente de la tarea elegida, si ya no está en marcha.
+    /// `o`: abre la sesión del agente de la tarea elegida (o de la detenida), si ya no está en marcha.
     fn open_session(&mut self) -> Outcome {
-        let (Some(m), Some(tid)) = (self.mission(), self.selected_task()) else {
+        let (Some(m), Some(tid)) = (self.mission(), self.acting_task()) else {
             self.notice = Some("elige una tarea con ←→ para abrir su sesión".into());
             return Outcome::None;
         };
@@ -549,6 +685,58 @@ mod tests {
         v.key(key(KeyCode::Enter));
         assert_eq!(v.draft, vec!["sí", "no"]);
         assert!(v.busy(), "envía las respuestas");
+    }
+
+    /// Vista con la tarea de `a` detenida por un turno vacío y un servicio que anuncia `features`.
+    fn with_stuck(features: &[&str]) -> MissionsView {
+        let (mut v, _) = with_mission();
+        let m = v.board.mission.as_mut().unwrap();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let task = m.tasks.iter_mut().find(|t| t.instruction == "implementar API").unwrap();
+        task.block(crate::missions::BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, crate::missions::State::InputRequired);
+        v.board.features = features.iter().map(|f| f.to_string()).collect();
+        v
+    }
+
+    #[test]
+    fn el_menu_de_acciones_explica_y_el_cierre_manual_pide_doble_confirmacion() {
+        let mut v = with_stuck(&["block", "resolve"]);
+        let hints: Vec<String> = v.hints().into_iter().map(|(k, _)| k).collect();
+        assert!(hints.contains(&"a".to_string()) && hints.contains(&"t".to_string()), "{hints:?}");
+        v.key(key(KeyCode::Char('a')));
+        let choice = v.choice.clone().expect("menú");
+        assert!(choice.hint.contains("sin texto final"), "el menú dice por qué está parada");
+        let labels: Vec<&str> = choice.options.iter().map(|(l, _)| l.as_str()).collect();
+        assert!(labels.iter().any(|l| l.starts_with("marcar como hecha")) && labels.iter().any(|l| l.starts_with("saltar")), "{labels:?}");
+        assert_eq!(v.side, Side::Task, "abre el detalle de la tarea detenida");
+        v.paste("marcar");
+        v.key(key(KeyCode::Enter));
+        assert_eq!(v.typing, Some(Typing::Resolve(crate::missions::Outcome::Completed)));
+        v.key(key(KeyCode::Enter));
+        assert!(v.error.is_some() && v.resolving.is_none(), "sin resumen no se cierra");
+        v.error = None;
+        v.key(key(KeyCode::Char('a')));
+        v.paste("marcar");
+        v.key(key(KeyCode::Enter));
+        v.paste("revisé styles.css y build en verde");
+        v.key(key(KeyCode::Enter));
+        assert!(v.resolving.is_some() && !v.busy(), "espera la confirmación final");
+        v.key(key(KeyCode::Char('n')));
+        assert!(v.resolving.is_none() && !v.busy(), "otra tecla lo anula");
+    }
+
+    #[test]
+    fn con_un_servicio_antiguo_solo_se_ofrece_reintentar() {
+        let mut v = with_stuck(&[]);
+        v.key(key(KeyCode::Char('a')));
+        let labels: Vec<String> = v.choice.as_ref().expect("menú").options.iter().map(|(l, _)| l.clone()).collect();
+        assert!(labels.iter().any(|l| l.starts_with("reintentar —")), "{labels:?}");
+        assert!(!labels.iter().any(|l| l.starts_with("marcar") || l.starts_with("saltar") || l.contains("sesión nueva")), "{labels:?}");
+        v.key(key(KeyCode::Esc));
+        v.key(key(KeyCode::Char('t')));
+        assert_eq!(v.confirm, Some('t'), "t sin tarea elegida actúa sobre la detenida");
+        v.key(key(KeyCode::Char('t')));
+        assert!(v.busy(), "envía el reintento");
     }
 
     #[test]

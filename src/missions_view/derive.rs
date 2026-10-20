@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::client::{LiveTool, Row};
-use crate::missions::{Attention, EventKind, Mission, MissionEvent, Stage, State, Task, clip};
+use crate::missions::{Attention, Class, EventKind, Mission, MissionEvent, Outcome, Stage, State, Task, clip};
 
 /// Identificador del coordinador como miembro de las tareas.
 pub const COORDINATOR: &str = "coordinator";
@@ -29,17 +29,45 @@ pub struct Lane<'a> {
     pub tasks: Vec<&'a Task>,
 }
 
+/// Tareas de un carril por situación, cada una con su propio símbolo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// ✔ terminadas (o saltadas a mano).
+    pub done: usize,
+    /// ▶ en marcha.
+    pub busy: usize,
+    /// ⚠ con permiso o pregunta pendiente.
+    pub asking: usize,
+    /// ? detenidas para conciliar.
+    pub stuck: usize,
+    /// ○ en cola.
+    pub queued: usize,
+    /// ◌ en cola detrás de una tarea detenida o fallida.
+    pub blocked: usize,
+    /// ✖ fallidas.
+    pub failed: usize,
+    /// ⊘ canceladas.
+    pub off: usize,
+}
+
 impl Lane<'_> {
-    /// Tareas por estado: (hechas, en marcha, esperando a la persona, pendientes, fallidas).
-    pub fn counts(&self) -> (usize, usize, usize, usize, usize) {
-        let n = |f: fn(&State) -> bool| self.tasks.iter().filter(|t| f(&t.status.state)).count();
-        (
-            n(|s| *s == State::Completed),
-            n(|s| *s == State::Working),
-            n(|s| matches!(s, State::AuthRequired | State::InputRequired)),
-            n(|s| *s == State::Submitted),
-            n(|s| matches!(s, State::Failed | State::Rejected | State::Canceled)),
-        )
+    /// Tareas del carril por situación; `blocked` necesita la misión para mirar dependencias.
+    pub fn counts(&self, m: &Mission) -> Counts {
+        let mut c = Counts::default();
+        for t in &self.tasks {
+            let slot = match t.status.state.class() {
+                _ if t.satisfied() => &mut c.done,
+                Class::Active => &mut c.busy,
+                Class::NeedsHuman if t.needs_reconcile() => &mut c.stuck,
+                Class::NeedsHuman => &mut c.asking,
+                Class::Queued if blocked_by(m, t).is_some() => &mut c.blocked,
+                Class::Queued => &mut c.queued,
+                Class::Failed => &mut c.failed,
+                Class::Done | Class::Off => &mut c.off,
+            };
+            *slot += 1;
+        }
+        c
     }
 
     /// Costo de las tareas del carril.
@@ -107,7 +135,7 @@ pub fn state_label(s: &State) -> &'static str {
     match s {
         State::Submitted => "en cola",
         State::Working => "en marcha",
-        State::InputRequired => "necesita respuesta",
+        State::InputRequired => "espera a la persona",
         State::AuthRequired => "pide permiso",
         State::Completed => "terminada",
         State::Failed => "falló",
@@ -116,11 +144,101 @@ pub fn state_label(s: &State) -> &'static str {
     }
 }
 
+/// Nombre de la situación de una tarea, más preciso que su estado: distingue pregunta,
+/// detención por conciliar, bloqueo por dependencias y cierres manuales.
+pub fn task_state_label(m: &Mission, t: &Task) -> &'static str {
+    match (&t.status.state, t.resolution.as_ref().map(|r| r.outcome)) {
+        (_, Some(Outcome::Skipped)) => "saltada a mano",
+        (State::Completed, Some(Outcome::Completed)) => "hecha a mano",
+        (State::InputRequired, _) if t.needs_reconcile() => "detenida · revisa y decide",
+        (State::InputRequired, _) => "pregunta pendiente",
+        (State::Submitted, _) if blocked_by(m, t).is_some() => "bloqueada",
+        (s, _) => state_label(s),
+    }
+}
+
+/// Símbolo de una tarea: el de su estado, o ◌ si está bloqueada detrás de otra detenida.
+pub fn task_glyph(m: &Mission, t: &Task) -> &'static str {
+    if t.status.state == State::Submitted && blocked_by(m, t).is_some() { "◌" } else { state_glyph(&t.status.state) }
+}
+
+/// Qué impide arrancar a una tarea en cola, si es algo que necesita a la persona.
+#[derive(Debug, Clone, Copy)]
+pub enum Blocker<'a> {
+    /// Una dependencia detenida, fallida o cancelada.
+    Dependency(&'a Task),
+    /// Una tarea de escritura sin conciliar en la misma carpeta.
+    Folder(&'a Task),
+}
+
+impl<'a> Blocker<'a> {
+    /// La tarea que bloquea.
+    pub fn task(&self) -> &'a Task {
+        match self {
+            Blocker::Dependency(t) | Blocker::Folder(t) => t,
+        }
+    }
+}
+
+/// Tarea que bloquea a `t` sin que vaya a resolverse sola. No cuenta las dependencias que
+/// siguen en marcha o en cola: esperar a esas es lo normal.
+pub fn blocked_by<'a>(m: &'a Mission, t: &Task) -> Option<Blocker<'a>> {
+    if t.status.state != State::Submitted || t.stage != m.stage {
+        return None;
+    }
+    let stuck = |d: &&Task| !d.satisfied() && matches!(d.status.state.class(), Class::NeedsHuman | Class::Failed | Class::Off);
+    let dependency = t.dependencies.iter().filter_map(|id| m.tasks.iter().find(|x| &x.id == id)).find(stuck);
+    if let Some(d) = dependency {
+        return Some(Blocker::Dependency(d));
+    }
+    if t.stage != Stage::Executing {
+        return None;
+    }
+    let path = crate::mission_runtime::folder(m, t)?;
+    crate::mission_runtime::uncertain_overlap(std::iter::once(m), &t.id, &path, |_| false).map(|(_, x)| Blocker::Folder(x))
+}
+
+/// Por qué está detenida una tarea, en una línea; honesto si no quedó registrado.
+pub fn task_cause(t: &Task) -> String {
+    match (&t.block, &t.error) {
+        (Some(b), _) => b.describe(),
+        (None, Some(e)) => clip(e, 200),
+        (None, None) => "sin causa registrada (se detuvo con una versión anterior del servicio)".into(),
+    }
+}
+
+/// Siguiente paso recomendado para una tarea detenida.
+pub fn task_hint(t: &Task) -> &'static str {
+    t.block.as_ref().map(|b| b.hint()).unwrap_or("revisa los cambios en la carpeta y reintenta, o márcala como hecha")
+}
+
+/// Tareas de la ronda vigente detenidas para conciliar o fallidas, en orden.
+pub fn stuck_tasks(m: &Mission) -> Vec<&Task> {
+    m.current_tasks().filter(|t| t.stage == m.stage && (t.needs_reconcile() || (t.status.state.class() == Class::Failed && t.resolution.is_none()))).collect()
+}
+
+/// Tareas que esperan, directa o indirectamente, a `tid`.
+pub fn waiting_on(m: &Mission, tid: &str) -> usize {
+    let mut seen: Vec<&str> = vec![tid];
+    let mut i = 0;
+    while i < seen.len() {
+        let id = seen[i];
+        for t in m.current_tasks().filter(|t| t.dependencies.iter().any(|d| d == id)) {
+            if !seen.contains(&t.id.as_str()) {
+                seen.push(&t.id);
+            }
+        }
+        i += 1;
+    }
+    seen.len() - 1
+}
+
 /// Símbolo, texto y tono de lo que una misión espera de la persona.
 pub fn attention_mark(a: Attention) -> (&'static str, &'static str, Tone) {
     match a {
         Attention::Permission => ("⚠", "pide permiso", Tone::Warn),
-        Attention::Question => ("?", "necesita respuesta", Tone::Warn),
+        Attention::Question => ("?", "tiene una pregunta", Tone::Warn),
+        Attention::Reconcile => ("?", "tarea detenida", Tone::Warn),
         Attention::Approval => ("◇", "espera aprobación", Tone::Warn),
         Attention::Failed => ("✖", "con fallos", Tone::Bad),
         Attention::Paused => ("⏸", "pausada", Tone::Muted),
@@ -132,7 +250,7 @@ pub fn attention_mark(a: Attention) -> (&'static str, &'static str, Tone) {
 
 /// La misión necesita que la persona haga algo.
 pub fn urgent(a: Attention) -> bool {
-    matches!(a, Attention::Permission | Attention::Question | Attention::Approval | Attention::Failed)
+    matches!(a, Attention::Permission | Attention::Question | Attention::Reconcile | Attention::Approval | Attention::Failed)
 }
 
 /// Orden del resumen: lo que necesita a la persona primero y, dentro de cada grupo, lo más reciente.
@@ -186,9 +304,12 @@ pub struct FeedItem {
     pub tone: Tone,
 }
 
+/// Tareas de la misión por id, para no buscarlas una a una en cada evento.
+type TaskIndex<'a> = BTreeMap<&'a str, &'a Task>;
+
 /// Nombre del carril de una tarea.
-fn who(m: &Mission, task_id: Option<&str>) -> String {
-    let Some(task) = task_id.and_then(|id| m.tasks.iter().find(|t| t.id == id)) else { return String::new() };
+fn who(m: &Mission, index: &TaskIndex, task_id: Option<&str>) -> String {
+    let Some(task) = task_id.and_then(|id| index.get(id)) else { return String::new() };
     if task.member_id == COORDINATOR {
         return "coordinador".into();
     }
@@ -196,8 +317,8 @@ fn who(m: &Mission, task_id: Option<&str>) -> String {
 }
 
 /// Texto y tono de un evento.
-fn describe(m: &Mission, e: &MissionEvent) -> (String, Tone) {
-    let label = e.task_id.as_deref().and_then(|id| m.tasks.iter().find(|t| t.id == id)).map(|t| task_label(t, 28)).unwrap_or_default();
+fn describe(index: &TaskIndex, e: &MissionEvent) -> (String, Tone) {
+    let label = e.task_id.as_deref().and_then(|id| index.get(id)).map(|t| task_label(t, 28)).unwrap_or_default();
     match &e.kind {
         EventKind::Created => ("misión creada".into(), Tone::Info),
         EventKind::Stage { stage } => (format!("etapa → {}", stage.label()), Tone::Info),
@@ -208,6 +329,8 @@ fn describe(m: &Mission, e: &MissionEvent) -> (String, Tone) {
         EventKind::Permission { tool, question: false } => (format!("⚠ pide permiso: {tool}"), Tone::Warn),
         EventKind::Error { text } => (format!("✖ {text}"), Tone::Bad),
         EventKind::Note { text } => (text.clone(), Tone::Info),
+        EventKind::Resolved { outcome: Outcome::Completed, summary } => (format!("✋ {label}: hecha a mano · {summary}"), Tone::Warn),
+        EventKind::Resolved { outcome: Outcome::Skipped, summary } => (format!("✋ {label}: saltada · {summary}"), Tone::Warn),
     }
 }
 
@@ -219,18 +342,19 @@ fn describe(m: &Mission, e: &MissionEvent) -> (String, Tone) {
 /// @param only_task limitar a una tarea.
 pub fn feed(m: &Mission, tools: bool, live: &BTreeMap<String, Vec<LiveTool>>, only_task: Option<&str>) -> Vec<FeedItem> {
     let wanted = |task: Option<&str>| only_task.is_none_or(|id| task == Some(id));
+    let index: TaskIndex = m.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut items: Vec<FeedItem> = m
         .events
         .iter()
         .filter(|e| (tools || !matches!(e.kind, EventKind::Tool { .. })) && wanted(e.task_id.as_deref()))
         .map(|e| {
-            let (text, tone) = describe(m, e);
-            FeedItem { at: e.at, who: who(m, e.task_id.as_deref()), text, tone }
+            let (text, tone) = describe(&index, e);
+            FeedItem { at: e.at, who: who(m, &index, e.task_id.as_deref()), text, tone }
         })
         .collect();
     if tools {
         for (tid, list) in live.iter().filter(|(tid, _)| wanted(Some(tid))) {
-            let name = who(m, Some(tid));
+            let name = who(m, &index, Some(tid));
             items.extend(list.iter().map(|l| FeedItem { at: l.at, who: name.clone(), text: format!("· {}", l.label), tone: Tone::Muted }));
         }
     }
@@ -251,8 +375,7 @@ mod tests {
         assert_eq!(lanes[0].agent, "codex · test");
         assert_eq!(lanes[0].tasks.iter().map(|t| task_label(t, 20)).collect::<Vec<_>>(), ["reparto", "consolidar"]);
         assert_eq!(lanes[1].tasks.iter().map(|t| task_label(t, 20)).collect::<Vec<_>>(), ["plan", "implementar API"]);
-        let (done, ..) = lanes[1].counts();
-        assert_eq!(done, 1);
+        assert_eq!(lanes[1].counts(&m).done, 1);
     }
 
     #[test]
@@ -298,11 +421,38 @@ mod tests {
     }
 
     #[test]
+    fn tarea_detenida_se_nombra_por_su_causa_y_bloquea_a_sus_dependientes() {
+        use crate::missions::BlockReason;
+        let mut m = planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        assert!(blocked_by(&m, &m.tasks[client]).is_none(), "esperar a una tarea en cola es normal");
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        assert_eq!(task_state_label(&m, &m.tasks[api]), "detenida · revisa y decide");
+        assert!(task_cause(&m.tasks[api]).contains("sin texto final"));
+        let blocker = blocked_by(&m, &m.tasks[client]).expect("bloqueada");
+        assert_eq!(blocker.task().id, m.tasks[api].id);
+        assert_eq!((task_state_label(&m, &m.tasks[client]), task_glyph(&m, &m.tasks[client])), ("bloqueada", "◌"));
+        assert_eq!(waiting_on(&m, &m.tasks[api].id), 1);
+        assert_eq!(stuck_tasks(&m).len(), 1);
+        let lanes = lanes(&m);
+        let (a, b) = (lanes[1].counts(&m), lanes[2].counts(&m));
+        assert_eq!((a.stuck, a.asking, b.blocked, b.queued), (1, 0, 1, 0), "? y ◌ separados de ⚠ y ○");
+        m.tasks[api].block(BlockReason::Question, State::InputRequired);
+        assert_eq!(task_state_label(&m, &m.tasks[api]), "pregunta pendiente");
+        let mut legacy = m.tasks[api].clone();
+        (legacy.block, legacy.error) = (None, None);
+        assert!(task_cause(&legacy).contains("versión anterior"), "honesto sin causa registrada");
+    }
+
+    #[test]
     fn el_resumen_pone_primero_lo_que_necesita_a_la_persona() {
         let row = |id: &str, attention: Attention, updated_at: u64| Row { id: id.into(), team: String::new(), objective: String::new(), stage: Stage::Executing, paused: false, canceled: false, version: 0, done: 0, total: 0, cost_usd: 0.0, updated_at, attention };
         let rows = [row("listo", Attention::Done, 9), row("viejo", Attention::Running, 1), row("permiso", Attention::Permission, 0), row("nuevo", Attention::Running, 5)];
         let order: Vec<&str> = summary_order(&rows).into_iter().map(|i| rows[i].id.as_str()).collect();
         assert_eq!(order, ["permiso", "nuevo", "viejo", "listo"]);
-        assert!(urgent(Attention::Approval) && !urgent(Attention::Running));
+        assert!(urgent(Attention::Approval) && urgent(Attention::Reconcile) && !urgent(Attention::Running));
+        assert_ne!(attention_mark(Attention::Reconcile).1, attention_mark(Attention::Question).1, "detenida no es pregunta");
     }
 }

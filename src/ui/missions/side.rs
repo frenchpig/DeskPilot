@@ -10,7 +10,8 @@ use super::{Hits, ago, fg, tone_color};
 use crate::config::Theme;
 use crate::insights::{long_elapsed, short_tokens};
 use crate::markdown::wrap_spans;
-use crate::missions::{Mission, Part, Task, clip};
+use crate::mission_actions::Action;
+use crate::missions::{Class, Mission, Part, Task, clip};
 use crate::missions_view::client::Pending;
 use crate::missions_view::derive::{self, COORDINATOR};
 use crate::missions_view::{Hit, MissionsView, Side};
@@ -21,6 +22,8 @@ use crate::ui::panel::truncate_line;
 const CARDS_MAX_PCT: u16 = 60;
 /// Mensajes del agente que muestra el detalle de una tarea.
 const TASK_MESSAGES: usize = 4;
+/// Caracteres del último resultado que muestra el detalle de una tarea.
+const RESULT_CHARS: usize = 600;
 /// Columnas del nombre del carril en el registro.
 const WHO_COLS: usize = 12;
 
@@ -161,52 +164,113 @@ fn task_numbers(task: &Task, now: u64) -> String {
     format!("{started}{running}{duration}{tokens} · ${:.2}", task.cost_usd.unwrap_or(0.0))
 }
 
-/// Detalle de la tarea elegida: estado, números, dependencias, error, encargo, mensajes y artefactos.
+/// Título de sección del detalle.
+fn section(title: &str, t: &Theme) -> Line<'static> {
+    Line::from(Span::styled(title.to_string(), fg(t.dim).add_modifier(Modifier::UNDERLINED)))
+}
+
+/// Por qué no avanza la tarea: causa, desde cuándo y el paso recomendado; o qué la bloquea.
+fn why_lines(m: &Mission, task: &Task, width: usize, now: u64, t: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let stopped = task.needs_reconcile() || (task.status.state.class() == Class::Failed && task.resolution.is_none());
+    if stopped {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled("POR QUÉ ESTÁ PARADA".to_string(), fg(t.warn).add_modifier(Modifier::BOLD | Modifier::UNDERLINED))));
+        let since = task.blocked_at.or(task.finished_at).map(|at| format!(" · desde {}", super::since(now, at))).unwrap_or_default();
+        lines.extend(wrapped(&format!("{}{since}", derive::task_cause(task)), fg(t.warn), width));
+        let waiting = derive::waiting_on(m, &task.id);
+        if waiting > 0 {
+            lines.extend(wrapped(&format!("{waiting} tareas esperan a que se resuelva"), fg(t.warn), width));
+        }
+        lines.extend(wrapped(&format!("→ {}", derive::task_hint(task)), fg(t.accent), width));
+    }
+    if let Some(b) = derive::blocked_by(m, task) {
+        let why = match b {
+            derive::Blocker::Dependency(_) => "bloqueada: depende de",
+            derive::Blocker::Folder(_) => "bloqueada: su carpeta tiene sin conciliar",
+        };
+        let x = b.task();
+        lines.extend(wrapped(&format!("◌ {why} «{}» ({}) · resuélvela primero", derive::task_label(x, 30), derive::task_state_label(m, x)), fg(t.warn), width));
+    }
+    if let Some(r) = &task.resolution {
+        lines.extend(wrapped(&format!("✋ cerrada a mano · {}", clip(&r.summary, 200)), fg(t.warn), width));
+    }
+    lines
+}
+
+/// Acciones disponibles con su tecla y efecto, o por qué no hay.
+fn action_lines(v: &MissionsView, task: &Task, width: usize, t: &Theme) -> Vec<Line<'static>> {
+    let keys = [(Action::Retry, "t"), (Action::Open, "o")];
+    let mut lines = vec![Line::from(""), section("ACCIONES", t)];
+    let menu = v.can(&task.id, Action::Retry);
+    if menu.allowed {
+        lines.extend(wrapped("a menú: reintentar con indicaciones o en sesión nueva, cambiar agente, marcar hecha, saltar", fg(t.warn), width));
+    }
+    for (action, key) in keys {
+        let can = v.can(&task.id, action);
+        let (text, color) = if can.allowed { (format!("{key} {} — {}", action.label(), action.effect()), t.warn) } else { (format!("{key} {}: {}", action.label(), can.why), t.muted) };
+        lines.extend(wrapped(&text, fg(color), width));
+    }
+    lines
+}
+
+/// Último resultado del agente recortado, o un aviso explícito si no entregó nada.
+fn result_lines(task: &Task, width: usize, t: &Theme) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(""), section("RESULTADO", t)];
+    let text = task.output();
+    if text.trim().is_empty() {
+        let error = if task.error.is_none() && task.block.is_none() { " · sin error registrado" } else { "" };
+        lines.push(Line::from(Span::styled(format!("(vacío){error}"), fg(t.muted))));
+    } else {
+        lines.extend(wrapped(&clip(&text, RESULT_CHARS), fg(t.accent), width));
+    }
+    let artifacts: Vec<&str> = task.artifacts.iter().map(|a| a.name.as_str()).collect();
+    if !artifacts.is_empty() {
+        lines.push(Line::from(Span::styled(format!("artefactos: {}", artifacts.join(", ")), fg(t.dim))));
+    }
+    lines
+}
+
+/// Detalle de la tarea elegida, de lo más urgente a lo de contexto: estado, por qué está parada,
+/// acciones, dependencias, números, encargo, mensajes y resultado.
 fn task_lines(v: &MissionsView, m: &Mission, width: usize, now: u64, t: &Theme) -> Vec<Line<'static>> {
     let Some(task) = v.selected_task().and_then(|id| m.tasks.iter().find(|x| x.id == id)) else {
         return vec![Line::from(Span::styled("Elige una tarea con ↑↓←→ o con un clic.".to_string(), fg(t.muted)))];
     };
-    let state = &task.status.state;
-    let tone = tone_color(derive::state_tone(state), t);
+    let tone = tone_color(derive::state_tone(&task.status.state), t);
     let mut lines = vec![
-        Line::from(vec![Span::styled(format!("{} {} ", derive::state_glyph(state), derive::task_label(task, 60)), fg(tone).add_modifier(Modifier::BOLD)), Span::styled(derive::state_label(state).to_string(), fg(tone))]),
+        Line::from(vec![Span::styled(format!("{} {} ", derive::task_glyph(m, task), derive::task_label(task, 60)), fg(tone).add_modifier(Modifier::BOLD)), Span::styled(derive::task_state_label(m, task).to_string(), fg(tone))]),
         Line::from(Span::styled(format!("{} · {}", lane_name(m, &task.id), task.stage.label()), fg(t.dim))),
     ];
-    lines.extend(wrapped(&task_numbers(task, now), fg(t.muted), width));
-    lines.extend(wrapped(&format!("depende de: {}", task_names(m, &derive::dependencies(m, &task.id))), fg(t.magenta), width));
-    lines.extend(wrapped(&format!("la esperan: {}", task_names(m, &derive::dependents(m, &task.id))), fg(t.info), width));
-    let open = if v.board.active.contains(&task.id) {
-        "en marcha: o se habilita cuando termine"
-    } else if task.provider_session.is_some() {
-        "o abre la sesión del agente en una pestaña · t reintenta"
+    lines.extend(why_lines(m, task, width, now, t));
+    if v.board.active.contains(&task.id) {
+        lines.push(Line::from(Span::styled("en marcha: las acciones se habilitan cuando termine".to_string(), fg(t.info))));
+        for tool in v.board.live.get(&task.id).into_iter().flatten().rev().take(3) {
+            lines.push(Line::from(Span::styled(format!("ahora · {}", tool.label), fg(t.info))));
+        }
     } else {
-        "aún sin sesión del agente"
-    };
-    lines.push(Line::from(Span::styled(open.to_string(), fg(t.warn))));
-    if let Some(e) = &task.error {
-        lines.extend(wrapped(&format!("✖ {e}"), fg(t.error), width));
-    }
-    for tool in v.board.live.get(&task.id).into_iter().flatten().rev().take(3) {
-        lines.push(Line::from(Span::styled(format!("ahora · {}", tool.label), fg(t.info))));
+        lines.extend(action_lines(v, task, width, t));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled("ENCARGO".to_string(), fg(t.dim).add_modifier(Modifier::UNDERLINED))));
-    lines.extend(wrapped(&task.instruction, fg(t.muted), width));
+    lines.extend(wrapped(&format!("depende de: {}", task_names(m, &derive::dependencies(m, &task.id))), fg(t.magenta), width));
+    lines.extend(wrapped(&format!("la esperan: {}", task_names(m, &derive::dependents(m, &task.id))), fg(t.info), width));
+    lines.extend(wrapped(&task_numbers(task, now), fg(t.muted), width));
+    lines.push(Line::from(""));
+    lines.push(section("ENCARGO", t));
+    // El encargo puede ocupar varios KB: se convierte una vez y se reutiliza en cada cuadro.
+    lines.extend(crate::ui::memo::render_md(&task.instruction, width, &crate::ui::md_theme(t)).iter().cloned());
     let messages: Vec<&str> = task.messages.iter().filter(|x| x.role == "agent").flat_map(|x| &x.parts).filter_map(|p| match p {
         Part::Text { text } => Some(text.as_str()),
         Part::Data { .. } => None,
     }).collect();
     if !messages.is_empty() {
         lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled("ÚLTIMOS MENSAJES".to_string(), fg(t.dim).add_modifier(Modifier::UNDERLINED))));
+        lines.push(section("ÚLTIMOS MENSAJES", t));
         for text in messages.iter().rev().take(TASK_MESSAGES).rev() {
             lines.extend(wrapped(&format!("» {text}"), fg(t.accent), width));
         }
     }
-    let artifacts: Vec<&str> = task.artifacts.iter().map(|a| a.name.as_str()).collect();
-    if !artifacts.is_empty() {
-        lines.push(Line::from(Span::styled(format!("artefactos: {}", artifacts.join(", ")), fg(t.dim))));
-    }
+    lines.extend(result_lines(task, width, t));
     lines
 }
 

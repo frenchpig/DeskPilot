@@ -67,6 +67,19 @@ pub struct Board {
     pub active: Vec<String>,
     #[serde(default)]
     pub live: BTreeMap<String, Vec<LiveTool>>,
+    /// La misión pedida no cambió desde `mission_revision`: se conserva la anterior.
+    #[serde(default)]
+    pub mission_unchanged: bool,
+    /// Capacidades del servicio (`service::FEATURES`); vacío en uno de una versión anterior.
+    #[serde(default)]
+    pub features: Vec<String>,
+}
+
+impl Board {
+    /// El servicio anuncia una capacidad del protocolo.
+    pub fn supports(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
+    }
 }
 
 /// De dónde salió el último tablero.
@@ -105,13 +118,16 @@ fn offline() -> Result<Value, String> {
 
 /// Pide el tablero; sin servicio y sin permiso para arrancarlo, lee el archivo de estado.
 ///
-/// @param mission misión que se quiere completa.
+/// @param mission misión que se quiere completa y la revisión suya que ya se tiene.
 /// @param seen revisión y actividad ya vistas (la consulta espera hasta que cambien).
 /// @param start arrancar el servicio si no está en marcha.
-fn fetch(mission: Option<String>, seen: Option<(u64, u64)>, start: bool) -> Fetch {
+fn fetch(mission: Option<String>, mission_rev: Option<u64>, seen: Option<(u64, u64)>, start: bool) -> Fetch {
     let mut params = json!({});
     if let Some(m) = &mission {
         params["mission_id"] = json!(m);
+    }
+    if let Some(rev) = mission_rev {
+        params["mission_revision"] = json!(rev);
     }
     if let Some((revision, activity)) = seen {
         (params["revision"], params["activity"]) = (json!(revision), json!(activity));
@@ -152,6 +168,8 @@ pub struct Watcher {
     next_at: Instant,
     seen: Option<(u64, u64)>,
     mission: Option<String>,
+    /// Revisión de la misión seguida que ya se recibió completa.
+    mission_rev: Option<u64>,
     sent_at: Instant,
     /// Arrancar el servicio si hace falta (tras abrir la vista).
     pub start: bool,
@@ -162,13 +180,21 @@ pub struct Watcher {
 impl Watcher {
     pub fn new() -> Watcher {
         let now = Instant::now();
-        Watcher { task: None, next_at: now, seen: None, mission: None, sent_at: now, start: false, source: Source::File }
+        Watcher { task: None, next_at: now, seen: None, mission: None, mission_rev: None, sent_at: now, start: false, source: Source::File }
     }
 
     /// Cambia la misión que se pide completa; la próxima consulta sale sin esperar.
     pub fn follow(&mut self, mission: Option<&str>) {
         if self.mission.as_deref() != mission {
             self.mission = mission.map(str::to_string);
+            self.mission_rev = None;
+            self.refresh();
+        }
+    }
+
+    /// Pide la misión completa en la próxima consulta (la vista la perdió).
+    pub fn forget_mission(&mut self) {
+        if self.mission_rev.take().is_some() {
             self.refresh();
         }
     }
@@ -188,9 +214,9 @@ impl Watcher {
         let got = take_ready(&mut self.task).map(|r| r.unwrap_or_else(|()| (self.mission.clone(), Err("la consulta al servicio se interrumpió".into()), Source::File)));
         let out = got.and_then(|(mission, result, source)| self.absorb(mission, result, source, now));
         if self.task.is_none() && now >= self.next_at {
-            let (mission, seen, start) = (self.mission.clone(), self.seen, self.start);
+            let (mission, rev, seen, start) = (self.mission.clone(), self.mission_rev, self.seen, self.start);
             self.sent_at = now;
-            self.task = Some(Task::spawn(move || fetch(mission, seen, start)));
+            self.task = Some(Task::spawn(move || fetch(mission, rev, seen, start)));
         }
         out
     }
@@ -205,6 +231,9 @@ impl Watcher {
         match (&result, source) {
             (Ok(board), Source::Board) => {
                 self.seen = board.revision.zip(board.activity);
+                if let Some(m) = &board.mission {
+                    self.mission_rev = Some(m.revision);
+                }
                 let quick = now.duration_since(self.sent_at) < MIN_GAP;
                 self.next_at = if quick { now + MIN_GAP } else { now };
             }

@@ -11,7 +11,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use crate::backend::BackendKind;
-use crate::missions::{Attention, Mission, Team, clip};
+use crate::mission_actions::{Action, task_action};
+use crate::missions::{Attention, Mission, Outcome as Closing, Stage, Team, clip};
 use client::{Actions, Board, Watcher};
 use forms::{Catalog, Choice};
 
@@ -50,6 +51,10 @@ pub enum Typing {
     Answer { card: usize, question: usize },
     /// Motivo para denegar el permiso de una tarjeta.
     Deny(usize),
+    /// Indicaciones para reintentar la tarea de `MissionsView::target`.
+    RetryText,
+    /// Resumen para cerrar a mano la tarea de `MissionsView::target`.
+    Resolve(Closing),
 }
 
 /// Botones clicables de la vista.
@@ -61,6 +66,11 @@ pub enum Button {
     Approve,
     Changes,
     Plan,
+    /// Menú de acciones de la tarea detenida.
+    Actions,
+    Retry,
+    Open,
+    Resume,
 }
 
 /// Zona clicable de la vista.
@@ -121,8 +131,12 @@ pub struct MissionsView {
     pub error: Option<String>,
     /// En pantallas estrechas, el panel derecho ocupa el sitio de los carriles.
     pub narrow_side: bool,
-    /// Tecla de una acción destructiva que espera confirmación (`x` cancelar, `t` reintentar).
+    /// Tecla de una acción destructiva que espera confirmación (`x` cancelar, `t` reintentar, `y` cierre manual).
     pub confirm: Option<char>,
+    /// Tarea sobre la que actúan el menú de acciones y lo que se escribe para ella.
+    pub target: Option<String>,
+    /// Cierre manual escrito que espera la confirmación final: (tarea, resultado, resumen).
+    pub resolving: Option<(String, Closing, String)>,
     seen: BTreeMap<String, Attention>,
     marked: BTreeSet<String>,
 }
@@ -151,6 +165,8 @@ impl MissionsView {
             error: None,
             narrow_side: false,
             confirm: None,
+            target: None,
+            resolving: None,
             seen: BTreeMap::new(),
             marked: BTreeSet::new(),
         }
@@ -176,6 +192,7 @@ impl MissionsView {
     fn go(&mut self, page: Page) {
         self.page = page;
         (self.sel, self.scroll, self.typing, self.choice, self.confirm, self.error) = (0, 0, None, None, None, None);
+        (self.target, self.resolving) = (None, None);
         self.input.clear();
     }
 
@@ -198,6 +215,34 @@ impl MissionsView {
         let m = self.mission()?;
         let lanes = derive::lanes(m);
         lanes.get(self.lane)?.tasks.get(self.chip?).map(|t| t.id.clone())
+    }
+
+    /// Elige en los carriles la tarea `tid` y abre su detalle.
+    pub fn focus_task(&mut self, tid: &str) {
+        let Some(m) = self.mission() else { return };
+        let found = derive::lanes(m).iter().enumerate().find_map(|(lane, l)| l.tasks.iter().position(|t| t.id == tid).map(|chip| (lane, chip)));
+        if let Some((lane, chip)) = found {
+            (self.lane, self.chip, self.side, self.scroll) = (lane, Some(chip), Side::Task, 0);
+        }
+    }
+
+    /// La tarea elegida o, si no hay, la primera detenida de la misión: sobre ella actúan `t`, `a` y `o`.
+    pub fn acting_task(&self) -> Option<String> {
+        self.selected_task().or_else(|| self.mission().and_then(|m| derive::stuck_tasks(m).first().map(|t| t.id.clone())))
+    }
+
+    /// Disponibilidad de una acción sobre una tarea de la misión abierta, con lo que sabe la vista.
+    ///
+    /// Con un servicio que no anuncia cierres manuales ni reintentos ampliados, esas acciones se ocultan.
+    pub fn can(&self, tid: &str, action: Action) -> crate::mission_actions::Availability {
+        let unsupported = crate::mission_actions::Availability { allowed: false, why: "actualiza el servicio para usar esta acción (`agent-claude service stop`)" };
+        let Some(m) = self.mission() else { return unsupported };
+        let Some(t) = m.tasks.iter().find(|t| t.id == tid) else { return unsupported };
+        let extended = matches!(action, Action::Resolve | Action::Skip | Action::RetryWith | Action::RetryFresh);
+        if extended && !self.board.supports("resolve") {
+            return unsupported;
+        }
+        task_action(m, t, action, self.board.active.iter().any(|a| a == tid))
     }
 
     /// Recoge respuestas del servicio.
@@ -242,6 +287,10 @@ impl MissionsView {
             self.error = None;
         }
         let keep_mission = board.mission.is_none() && self.board.mission.as_ref().is_some_and(|m| Some(m.id.as_str()) == self.open_id());
+        if board.mission_unchanged && !keep_mission {
+            // El servicio cree que ya la tenemos: pedirla de nuevo completa.
+            self.watcher.forget_mission();
+        }
         let previous = std::mem::replace(&mut self.board, board);
         if keep_mission {
             self.board.mission = previous.mission;
@@ -270,6 +319,13 @@ impl MissionsView {
                 if let Some(mid) = value["mission_id"].as_str() {
                     self.open_mission(mid);
                 }
+            }
+            // Reintentar es decisión de la persona: si la misión estaba en pausa, se reanuda también.
+            "mission_retry" if value["paused"] == true => {
+                if let Some(mid) = value["mission_id"].as_str().map(str::to_string) {
+                    self.send("mission_resume", serde_json::json!({ "mission_id": mid }));
+                }
+                self.notice = Some("reintento encolado; reanudando la misión".into());
             }
             other => self.notice = Some(format!("{} hecho", action_label(other))),
         }
@@ -343,11 +399,32 @@ impl MissionsView {
             (Page::Teams, _) => &[("Enter", "misión con este equipo"), ("n", "crea"), ("e", "edita"), ("Esc", "resumen")],
             (Page::TeamEdit(_), _) => &[("Enter", "elige / edita"), ("a", "añade miembro"), ("Supr", "quita"), ("s", "guarda"), ("Esc", "equipos")],
             (Page::NewMission(_), _) => &[("Enter", "elige / edita"), ("s", "empieza a planificar"), ("Esc", "equipos")],
+            (Page::Mission(_), _) if self.resolving.is_some() => &[("y", "confirma el cierre manual"), ("otra tecla", "lo anula")],
             (Page::Mission(_), _) if !self.board.pending.is_empty() => &[("y", "permite"), ("n", "deniega"), ("d", "deniega con motivo"), ("Enter", "responde"), ("Tab", "otra tarjeta")],
-            (Page::Mission(_), _) if self.mission().is_some_and(|m| m.stage == crate::missions::Stage::Approval) => &[("y", "aprueba"), ("v", "plan"), ("c", "pide cambios"), ("Esc", "resumen")],
-            (Page::Mission(_), _) => &[("↑↓←→", "tareas"), ("Enter", "detalle"), ("v", "plan"), ("h", "herramientas"), ("c", "cambios"), ("p/r", "pausa/reanuda"), ("t", "reintenta"), ("o", "abre sesión"), ("x", "cancela"), ("Esc", "resumen")],
+            (Page::Mission(_), _) if self.mission().is_some_and(|m| m.stage == Stage::Approval) => &[("y", "aprueba"), ("v", "plan"), ("c", "pide cambios"), ("Esc", "resumen")],
+            (Page::Mission(_), _) => return self.mission_hints(),
         };
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// Atajos de una misión según la tarea sobre la que se actuaría y el estado de la misión.
+    fn mission_hints(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(&str, String)> = vec![("↑↓←→", "tareas".into()), ("Enter", "detalle".into())];
+        if let Some(tid) = self.acting_task() {
+            for (key, action) in [("a", Action::Retry), ("t", Action::Retry), ("o", Action::Open)] {
+                if self.can(&tid, action).allowed {
+                    out.push((key, if key == "a" { "acciones".into() } else { action.label().into() }));
+                }
+            }
+        }
+        let m = self.mission();
+        match m.map(|m| (m.paused, m.canceled)) {
+            Some((true, false)) => out.push(("r", "reanuda".into())),
+            Some((false, false)) => out.push(("p", "pausa".into())),
+            _ => {}
+        }
+        out.extend([("v", "plan".into()), ("h", "herramientas".into()), ("c", "replanifica".into()), ("x", "cancela".into()), ("Esc", "resumen".into())]);
+        out.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
     }
 }
 
@@ -359,6 +436,7 @@ fn action_label(method: &str) -> &'static str {
         "mission_resume" => "reanudación:",
         "mission_cancel" => "cancelación:",
         "mission_retry" => "reintento:",
+        "mission_resolve" => "cierre manual:",
         "mission_message" => "cambios enviados:",
         "mission_answer" => "respuesta enviada:",
         _ => "orden:",

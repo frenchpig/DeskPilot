@@ -81,6 +81,30 @@ def run(binary):
                 assert all((Path(m["path"]) / "result.txt").read_text() == "implementado y probado\n" for m in members)
                 assert completed["report"]
                 print(f"PASS coordinación {backend}: planificación → aprobación → tres proveedores → revisión")
+            # Un turno sin texto queda detenido con su causa; solo una persona lo reintenta o lo cierra.
+            for m in members:
+                (Path(m["path"]) / "result.txt").unlink(missing_ok=True)
+            (root / "a" / "empty").write_text("vacío")
+            mid = rpc("mission_start", dict(params, request_id="empty"))["mission_id"]
+            planned = wait(mid, "approval")
+            rpc("mission_approve", {"mission_id": mid, "version": planned["version"], "fingerprint": planned["fingerprint"]})
+            deadline = time.monotonic() + 20
+            stuck = None
+            while time.monotonic() < deadline and stuck is None:
+                tasks = rpc("mission_get", {"mission_id": mid})["mission"]["tasks"]
+                stuck = next((t for t in tasks if t["member_id"] == "a" and t["stage"] == "executing"
+                              and t["status"]["state"] == "input-required"), None)
+                time.sleep(0.05)
+            assert stuck and stuck["block"]["kind"] == "empty_output", stuck
+            assert "sin texto final" in stuck["error"], stuck
+            retry = {"mission_id": mid, "task_id": stuck["id"], "reconciled": True, "text": "continúa"}
+            rpc("mission_retry", dict(retry, origin="mcp"), error=True)
+            rpc("mission_resolve", {"mission_id": mid, "task_id": stuck["id"], "outcome": "completed",
+                                    "summary": "hecho", "confirm": "otra"}, error=True)
+            rpc("mission_retry", retry)
+            wait(mid, "done")
+            (root / "a" / "empty").unlink()
+            print("PASS turno vacío: causa registrada, reintento humano con indicaciones y cierre manual confirmado")
             # Reinicio conserva planes y los deja pausados sin ejecutar.
             mid = rpc("mission_start", dict(params, request_id="restart"))["mission_id"]
             planned = wait(mid, "approval")
