@@ -581,16 +581,19 @@ impl CursorHost {
         Ok(())
     }
 
-    /// Corta el turno matando su proceso (el hilo lector lo recoge al cerrarse su salida);
-    /// la conversación queda guardada hasta el último paso.
+    /// Corta el turno: mata el proceso, espera a que termine y libera el slot
+    /// para que el siguiente `send_user` no vea un ocupado residual.
+    /// La conversación queda guardada hasta el último paso.
     pub fn interrupt(&mut self) -> io::Result<()> {
-        if let Some(c) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.as_mut() {
-            // Si ya terminó por su cuenta, `kill` falla con InvalidInput: no es un error para el usuario.
-            match c.kill() {
-                Err(e) if e.kind() != io::ErrorKind::InvalidInput => return Err(e),
-                _ => {}
-            }
+        let Some(mut c) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.take() else {
+            return Ok(());
+        };
+        // Si ya terminó por su cuenta, `kill` falla con InvalidInput: no es un error para el usuario.
+        match c.kill() {
+            Err(e) if e.kind() != io::ErrorKind::InvalidInput => return Err(e),
+            _ => {}
         }
+        let _ = c.wait();
         Ok(())
     }
 
@@ -743,6 +746,38 @@ mod tests {
         assert!(plan_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "CreatePlan")));
         assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanUpdated(items) if items.len() == 2)));
         assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanFile { path } if path.ends_with("spike.plan.md"))));
+    }
+
+    #[test]
+    fn responder_libera_el_hijo_antes_de_reenviar() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cursor-respond-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("hold.sh");
+        std::fs::write(&script, "#!/bin/sh\ncat >> prompts.txt\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut cfg = HostConfig::from_agent(crate::config::Config::default().cursor(), Some(dir.to_string_lossy().into()), None);
+        cfg.bin = script.to_string_lossy().into();
+        let (mut host, _rx) = CursorHost::spawn(&cfg);
+        host.send_user("primera", &[]).unwrap();
+        assert!(host.busy(), "el proceso de espera sigue vivo");
+        let ocupado = host.send_user("segunda", &[]).unwrap_err();
+        assert!(ocupado.to_string().contains("sigue con el mensaje anterior"), "{ocupado}");
+        host.respond("ask-1", json!({ "behavior": "allow", "updatedInput": { "answers": { "c": "Claro" } } })).unwrap();
+        assert!(host.busy(), "el reenvío lanzó otro proceso");
+        let prompts = dir.join("prompts.txt");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let text = std::fs::read_to_string(&prompts).unwrap_or_default();
+            if text.contains("Mis respuestas") && text.contains("Claro") {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no llegó el follow-up: {text}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        host.interrupt().unwrap();
+        assert!(!host.busy(), "interrupt deja el slot libre");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
