@@ -33,6 +33,14 @@ fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
+fn first_text(v: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| v.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+}
+
+fn num(v: &Value, key: &str) -> u64 {
+    v.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
 /// Ventana de contexto inferida del id (`[context=1m]`) o de la etiqueta («… 1M …»).
 ///
 /// El stream headless no manda `contextWindow`; el catálogo sí etiqueta muchos modelos con `1M`
@@ -102,8 +110,14 @@ fn tool_entry(v: &Value) -> Option<(&str, &Value)> {
     v["tool_call"].as_object()?.iter().find(|(k, _)| k.ends_with("ToolCall")).map(|(k, body)| (k.as_str(), body))
 }
 
+/// Tope del resumen de un subagente (el modelo vuelve a recortar al aplicar `TaskDone`).
+const TASK_SUMMARY_MAX: usize = 4_000;
+
 /// Nombre de herramienta de Claude equivalente, para reutilizar iconos y etiquetas.
-fn tool_name(key: &str) -> String {
+fn tool_name(key: &str, args: &Value) -> String {
+    if is_task_tool(key, args) {
+        return "Task".into();
+    }
     match key {
         "shellToolCall" => "Bash".into(),
         "readToolCall" => "Read".into(),
@@ -118,6 +132,111 @@ fn tool_name(key: &str) -> String {
         "listDirToolCall" => "ListDir".into(),
         other => other.trim_end_matches("ToolCall").to_string(),
     }
+}
+
+/// `task` / `collabAgent` o un MCP / CallDynamic cuyo nombre es Task.
+fn is_task_tool(key: &str, args: &Value) -> bool {
+    let stem = key.trim_end_matches("ToolCall");
+    if stem.eq_ignore_ascii_case("task") || stem.eq_ignore_ascii_case("collabagent") {
+        return true;
+    }
+    if stem.eq_ignore_ascii_case("mcp") || stem.eq_ignore_ascii_case("dynamic") || stem.eq_ignore_ascii_case("calldynamic") {
+        return mcp_named_task(args);
+    }
+    false
+}
+
+fn mcp_named_task(args: &Value) -> bool {
+    ["name", "tool", "toolName", "tool_name"].iter().any(|k| args.get(*k).and_then(Value::as_str).is_some_and(tool_stem_is_task))
+}
+
+fn tool_stem_is_task(name: &str) -> bool {
+    name.rsplit("__").next().unwrap_or(name).rsplit([':', '/', '.']).next().unwrap_or(name).eq_ignore_ascii_case("task")
+}
+
+/// Args anidados de MCP (`args` / `arguments`) si vienen como objeto.
+fn task_args(args: &Value) -> &Value {
+    args.get("args").or_else(|| args.get("arguments")).filter(|v| v.is_object()).unwrap_or(args)
+}
+
+fn task_text(args: &Value, keys: &[&str]) -> Option<String> {
+    first_text(task_args(args), keys).or_else(|| first_text(args, keys))
+}
+
+/// `TaskStarted` solo con id y description del CLI; no inventa nodos.
+fn task_started(call_id: &str, args: &Value) -> Option<Event> {
+    let task_id = task_text(args, &["task_id", "id"]).unwrap_or_else(|| call_id.to_string());
+    let description = task_text(args, &["description"])?;
+    if task_id.is_empty() {
+        return None;
+    }
+    let agent_type = task_text(args, &["subagent_type", "subagentType", "agent_type", "agentType"]).unwrap_or_default();
+    let tool_use_id = if call_id.is_empty() { task_id.clone() } else { call_id.to_string() };
+    Some(Event::TaskStarted { task_id, tool_use_id, description, agent_type })
+}
+
+fn clip_summary(s: &str) -> String {
+    s.chars().take(TASK_SUMMARY_MAX).collect()
+}
+
+fn task_status(result: &Value, is_error: bool) -> String {
+    if let Some(ok) = result.get("success") {
+        if let Some(status) = first_text(ok, &["status"]) {
+            return status;
+        }
+    }
+    first_text(result, &["status"]).unwrap_or_else(|| if is_error { "failed" } else { "completed" }.into())
+}
+
+fn task_summary(result: &Value, output: &str) -> String {
+    if let Some(ok) = result.get("success") {
+        if let Some(s) = ok.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            return clip_summary(s);
+        }
+        if let Some(s) = first_text(ok, &["summary", "result", "content", "output", "text"]) {
+            return clip_summary(&s);
+        }
+    }
+    if let Some(s) = first_text(result, &["summary", "message"]) {
+        return clip_summary(&s);
+    }
+    clip_summary(output)
+}
+
+/// Cierra el nodo con el id que mandó el CLI; sin id no emite `TaskDone`.
+fn task_done(call_id: &str, args: &Value, result: &Value, is_error: bool, output: &str) -> Option<Event> {
+    let task_id = task_text(args, &["task_id", "id"]).unwrap_or_else(|| call_id.to_string());
+    if task_id.is_empty() {
+        return None;
+    }
+    Some(Event::TaskDone { task_id, status: task_status(result, is_error), summary: task_summary(result, output) })
+}
+
+/// Progreso de un subagente si el evento trae `task_id` o `call_id`.
+fn task_progress_event(call_id: &str, sources: &[&Value]) -> Option<Event> {
+    let task_id = sources.iter().find_map(|s| first_text(s, &["task_id", "id"])).or_else(|| {
+        let id = call_id.trim();
+        if id.is_empty() { None } else { Some(id.to_string()) }
+    })?;
+    let mut tokens = 0;
+    let mut tool_uses = 0;
+    let mut last_tool = String::new();
+    for s in sources {
+        let usage = s.get("usage").unwrap_or(s);
+        tokens = tokens.max(num(usage, "tokens")).max(num(usage, "total_tokens"));
+        tool_uses = tool_uses.max(num(usage, "tool_uses")).max(num(usage, "toolUses"));
+        if last_tool.is_empty() {
+            last_tool = first_text(s, &["last_tool", "last_tool_name", "lastTool"]).unwrap_or_default();
+        }
+    }
+    Some(Event::TaskProgress { task_id, tokens, tool_uses, last_tool })
+}
+
+fn sub_agent_activity(v: &Value) -> Vec<Event> {
+    let id = text(v, "call_id");
+    let body = v.get("subAgentActivity").unwrap_or(v);
+    let progress = body.get("progress").unwrap_or(body);
+    task_progress_event(&id, &[v, body, progress]).into_iter().collect()
 }
 
 fn is_switch_mode_tool(key: &str) -> bool {
@@ -230,6 +349,9 @@ fn plan_draft_from_args(args: &Value) -> Option<Event> {
 
 /// Entrada con los campos que el TUI sabe describir (`command`, `file_path`, `pattern`).
 fn tool_input(key: &str, args: &Value) -> Value {
+    if is_task_tool(key, args) {
+        return task_args(args).clone();
+    }
     match key {
         "readToolCall" | "editToolCall" | "writeToolCall" | "deleteToolCall" => json!({ "file_path": args["path"] }),
         "globToolCall" => json!({ "pattern": args["globPattern"] }),
@@ -347,6 +469,7 @@ impl Translator {
                 }
                 self.tool_call(v)
             }
+            Some("subAgentActivity") | Some("sub_agent_activity") => sub_agent_activity(v),
             Some("interaction_query") if v["subtype"] == "request" => self.interaction_query(v),
             Some("result") => self.result(v),
             _ => Vec::new(),
@@ -401,20 +524,30 @@ impl Translator {
     fn tool_call(&mut self, v: &Value) -> Vec<Event> {
         let Some((key, body)) = tool_entry(v) else { return Vec::new() };
         let id = text(v, "call_id");
+        let args = &body["args"];
         match v["subtype"].as_str() {
             Some("started") => {
-                let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key), input: tool_input(key, &body["args"]) } }];
-                if is_ask_question_tool(key) {
-                    match ask_input_from_args(&body["args"]) {
+                let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key, args), input: tool_input(key, args) } }];
+                if is_task_tool(key, args) {
+                    out.extend(task_started(&id, args));
+                } else if is_ask_question_tool(key) {
+                    match ask_input_from_args(args) {
                         Some(input) => out.extend(self.emit_ask(id, input)),
                         None => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
                     }
                 }
                 out
             }
+            Some("progress") => {
+                if !is_task_tool(key, args) {
+                    return Vec::new();
+                }
+                let progress = body.get("progress").unwrap_or(body);
+                task_progress_event(&id, &[v, args, task_args(args), progress]).into_iter().collect()
+            }
             Some("completed") => {
-                let (text, is_error) = tool_output(key, &body["result"]);
-                let mut out = vec![Event::ToolResult { parent: None, id: id.clone(), is_error, text }];
+                let (output, is_error) = tool_output(key, &body["result"]);
+                let mut out = vec![Event::ToolResult { parent: None, id: id.clone(), is_error, text: output.clone() }];
                 if is_create_plan_tool(key) {
                     let args = &body["args"];
                     if let Some(plan) = plan_items_from_create_plan(args, &body["result"]) {
@@ -432,13 +565,15 @@ impl Translator {
                         out.push(Event::Status("CreatePlan sin fases ni markdown (revisa F8)".into()));
                     }
                 } else if is_ask_question_tool(key) {
-                    match ask_input_from_args(&body["args"]) {
+                    match ask_input_from_args(args) {
                         Some(input) => out.extend(self.emit_ask(id, input)),
                         None if !self.asked_ids.contains(&id) => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
                         None => {}
                     }
+                } else if is_task_tool(key, args) {
+                    out.extend(task_done(&id, args, &body["result"], is_error, &output));
                 } else if is_switch_mode_tool(key) {
-                    let mode = body["args"]["target_mode_id"].as_str().or_else(|| body["args"]["mode"].as_str()).unwrap_or("?");
+                    let mode = args["target_mode_id"].as_str().or_else(|| args["mode"].as_str()).unwrap_or("?");
                     out.push(Event::Status(format!("Cursor pidió modo {mode} (cámbialo con Shift+Tab antes del siguiente mensaje)")));
                 }
                 out
@@ -1065,5 +1200,139 @@ mod tests {
         let mut t = Translator::default();
         let ev = t.translate(&v);
         assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, .. } if request_id == "ask-2")));
+    }
+
+    fn apply_all(events: Vec<Event>) -> crate::model::State {
+        let mut s = crate::model::State::default();
+        for e in events {
+            s.apply(e);
+        }
+        s
+    }
+
+    #[test]
+    fn task_started_y_completed_aparecen_en_el_swarm() {
+        let started = json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-1",
+            "tool_call": {
+                "taskToolCall": {
+                    "args": { "description": "explorar el repo", "subagent_type": "explore" }
+                }
+            }
+        });
+        let completed = json!({
+            "type": "tool_call",
+            "subtype": "completed",
+            "call_id": "task-1",
+            "tool_call": {
+                "taskToolCall": {
+                    "args": { "description": "explorar el repo", "subagent_type": "explore" },
+                    "result": { "success": { "status": "completed", "summary": "hallé el módulo" } }
+                }
+            }
+        });
+        let mut t = Translator::default();
+        let start_ev = t.translate(&started);
+        assert!(start_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(start_ev.iter().any(|e| matches!(e, Event::TaskStarted { task_id, description, agent_type, .. } if task_id == "task-1" && description == "explorar el repo" && agent_type == "explore")));
+        let after_start = apply_all(start_ev);
+        assert_eq!(after_start.agents.len(), 1);
+        assert_eq!(after_start.agents[0].label, "explorar el repo");
+        assert_eq!(after_start.swarm_rounds(), 1);
+
+        let done_ev = t.translate(&completed);
+        assert!(done_ev.iter().any(|e| matches!(e, Event::TaskDone { task_id, status, summary } if task_id == "task-1" && status == "completed" && summary == "hallé el módulo")));
+
+        let mut replay = Translator::default();
+        let mut state = crate::model::State::default();
+        for e in replay.translate(&started).into_iter().chain(replay.translate(&completed)) {
+            state.apply(e);
+        }
+        assert!(state.agents.is_empty(), "terminados se archivan");
+        assert_eq!(state.swarm_rounds(), 1);
+        assert_eq!(state.past_rounds[0][0].label, "explorar el repo");
+        assert_eq!(state.past_rounds[0][0].done.as_deref(), Some("completed"));
+        assert_eq!(state.past_rounds[0][0].summary, "hallé el módulo");
+    }
+
+    #[test]
+    fn collab_agent_y_mcp_task_se_llaman_task() {
+        let mut t = Translator::default();
+        let collab = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "c-1",
+            "tool_call": { "collabAgentToolCall": { "args": { "description": "delegar", "subagent_type": "generalPurpose" } } }
+        }));
+        assert!(collab.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(collab.iter().any(|e| matches!(e, Event::TaskStarted { task_id, .. } if task_id == "c-1")));
+
+        let mcp = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "m-1",
+            "tool_call": { "mcpToolCall": { "args": { "name": "Task", "args": { "description": "vía MCP", "subagent_type": "explore" } } } }
+        }));
+        assert!(mcp.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task" && tool.input["description"] == "vía MCP")));
+        assert!(mcp.iter().any(|e| matches!(e, Event::TaskStarted { description, .. } if description == "vía MCP")));
+
+        let dynamic = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "d-1",
+            "tool_call": { "dynamicToolCall": { "args": { "name": "Task", "args": { "description": "dinámico" } } } }
+        }));
+        assert!(dynamic.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(dynamic.iter().any(|e| matches!(e, Event::TaskStarted { description, .. } if description == "dinámico")));
+    }
+
+    #[test]
+    fn sin_id_ni_descripcion_no_inventa_nodo() {
+        let mut t = Translator::default();
+        let no_desc = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-x",
+            "tool_call": { "taskToolCall": { "args": { "subagent_type": "explore" } } }
+        }));
+        assert!(no_desc.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(!no_desc.iter().any(|e| matches!(e, Event::TaskStarted { .. })));
+        assert!(apply_all(no_desc).agents.is_empty());
+
+        let no_id = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "tool_call": { "taskToolCall": { "args": { "description": "sin id" } } }
+        }));
+        assert!(!no_id.iter().any(|e| matches!(e, Event::TaskStarted { .. })));
+        assert!(apply_all(no_id).agents.is_empty());
+    }
+
+    #[test]
+    fn subagent_activity_actualiza_progreso() {
+        let mut t = Translator::default();
+        let mut state = crate::model::State::default();
+        for e in t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-1",
+            "tool_call": { "taskToolCall": { "args": { "description": "explorar", "subagent_type": "explore" } } }
+        })) {
+            state.apply(e);
+        }
+        for e in t.translate(&json!({
+            "type": "subAgentActivity",
+            "call_id": "task-1",
+            "tokens": 12,
+            "tool_uses": 3,
+            "last_tool": "Read"
+        })) {
+            state.apply(e);
+        }
+        assert_eq!(state.agents[0].tokens, 12);
+        assert_eq!(state.agents[0].tools, 3);
+        assert_eq!(state.agents[0].last_tool, "Read");
     }
 }

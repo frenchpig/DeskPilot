@@ -984,6 +984,18 @@ mod tests {
     }
 
     #[test]
+    fn swarm_archiva_el_nodo_al_completar() {
+        let mut s = State::default();
+        s.apply(Event::TaskStarted { task_id: "t1".into(), tool_use_id: "tu-t1".into(), description: "explorar".into(), agent_type: "explore".into() });
+        assert_eq!(s.agents.len(), 1);
+        assert_eq!(s.swarm_rounds(), 1);
+        s.apply(Event::TaskDone { task_id: "t1".into(), status: "completed".into(), summary: "ok".into() });
+        assert!(s.agents.is_empty());
+        assert_eq!(s.swarm_rounds(), 1);
+        assert_eq!(s.past_rounds[0][0].done.as_deref(), Some("completed"));
+    }
+
+    #[test]
     fn al_terminar_la_ronda_archiva_sin_esperar_otro_spawn() {
         let start = |id: &str| Event::TaskStarted { task_id: id.into(), tool_use_id: format!("tu-{id}"), description: id.into(), agent_type: "Explore".into() };
         let done = |id: &str| Event::TaskDone { task_id: id.into(), status: "completed".into(), summary: "ok".into() };
