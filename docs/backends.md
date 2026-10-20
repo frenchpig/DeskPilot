@@ -7,6 +7,16 @@ updated: 2026-10-17
 
 # Backends alternativos: Codex y Cursor Agent
 
+## Coordinación por defecto
+
+Las sesiones normales de Claude, Codex y Cursor arrancan con la skill `orquestador` activa. Se configura desde **Alt+S → Sesiones → orchestrator** o con `[sessions] orchestrator = false` en `config.toml` para desactivarla en sesiones nuevas. Reabrir o reiniciar una pestaña carga la configuración actual; los procesos que ya están abiertos conservan sus instrucciones.
+
+Se usa primero `~/.claude/skills/orquestador/SKILL.md`, después `~/.agents/skills/orquestador/SKILL.md` y, si no está instalada, la copia incluida en la app. Una skill local vacía o ilegible produce un error visible al abrir la sesión. No se sobrescribe la skill compartida. El usuario puede pedir salir del modo dentro de una conversación, también si se retoma después.
+
+Claude recibe la política como instrucciones adicionales, Codex como `developer_instructions` en sus turnos y Cursor como contexto de cada mensaje en todos sus modos. Delegan con las capacidades disponibles en cada proveedor; si faltan herramientas de delegación, deben indicarlo. La configuración no instala capacidades, cambia modelos ni concede permisos adicionales.
+
+**Misiones sigue usando `team-coordinator`** y el servicio para repartir encargos. Sus miembros no reciben la activación automática de `orquestador` propia de las pestañas normales.
+
 Spike de protocolos (2026-10-17). Versiones probadas: `codex-cli 0.158.0` (`codex app-server`, experimental) y `cursor-agent 2026.10.16-e3cb207`. Todo lo marcado "verificado" salió de una sesión real guardada en `tests/fixtures/`; lo marcado "sin verificar" se dedujo del esquema o de la ayuda del CLI.
 
 Fixtures:

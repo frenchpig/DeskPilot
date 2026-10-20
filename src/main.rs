@@ -31,6 +31,7 @@ mod pathpick;
 mod plans;
 mod robots;
 mod session;
+mod orchestration;
 mod settings;
 mod startup;
 mod store;
