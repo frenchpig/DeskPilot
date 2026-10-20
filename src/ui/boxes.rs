@@ -446,6 +446,13 @@ pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
     let s = c.state;
     let t = c.theme;
     if s.said.is_empty() {
+        if s.busy && !s.streaming.is_empty() {
+            let folded_rows = (rows.saturating_sub(20)).clamp(SAID_FOLDED_MIN, SAID_FOLDED_MAX);
+            let preview = fold_lines(&s.streaming, folded_rows, c.inner()).visible.join("\n");
+            let mut lines = vec![one(t.look.assistant, fg(t.accent).add_modifier(Modifier::BOLD))];
+            lines.extend(super::memo::render_md(&preview, c.inner(), c.md).iter().cloned());
+            return Some(BoxSpec::new("orquestador", t.dim, lines));
+        }
         let m = t.look.motion;
         let dots = if m.blink { ".".repeat((m.step(s.frame) % 3) as usize + 1) } else { "…".to_string() };
         return (s.busy && !s.asked.is_empty()).then(|| BoxSpec::new("orquestador", t.dim, vec![one(format!("{} respondiendo{dots}", t.look.assistant), fg(t.dim))]));
@@ -796,4 +803,65 @@ pub fn side_boxes(c: &Ctx, rows: usize) -> Vec<BoxSpec> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Theme;
+    use crate::event::Event;
+    use crate::markdown::MdTheme;
+    use crate::theme::Outline;
+    use crate::ui::panel::Chrome;
+
+    fn spec_text(spec: &BoxSpec) -> String {
+        spec.lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
+    fn said_box(state: &State, rows: usize) -> Option<BoxSpec> {
+        let cfg = Config::default();
+        let theme = Theme::mono();
+        let md = MdTheme::from_colors(theme.accent, theme.dim, theme.info, theme.warn);
+        let chrome = Chrome::new(Outline::Box, &theme.look.structure);
+        let ctx = Ctx {
+            state,
+            flows: &[],
+            cfg: &cfg,
+            theme: &theme,
+            md: &md,
+            width: 48,
+            said_open: false,
+            now: Instant::now(),
+            home: None,
+            usage: None,
+            backend: BackendKind::Cursor,
+            chrome,
+            modules: &["said"],
+            team: None,
+            worktrees: None,
+        };
+        said(&ctx, rows)
+    }
+
+    #[test]
+    fn said_con_streaming_muestra_preview_y_no_es_none() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(Event::TextDelta { parent: None, text: "primer párrafo del stream".into() });
+        let spec = said_box(&s, 30).expect("SAID con stream");
+        let text = spec_text(&spec);
+        assert!(text.contains("primer párrafo del stream"), "{text}");
+        assert!(!text.contains("respondiendo"), "{text}");
+    }
+
+    #[test]
+    fn said_tras_text_delta_y_turn_result_no_es_none() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(Event::TextDelta { parent: None, text: "respuesta final".into() });
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "success".into(), duration_ms: 1, context_window: 0, usage: Default::default() });
+        assert_eq!(s.said, "respuesta final");
+        let spec = said_box(&s, 30).expect("SAID tras el turno");
+        assert!(spec_text(&spec).contains("respuesta final"));
+    }
 }

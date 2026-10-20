@@ -684,6 +684,12 @@ impl State {
             self.window_report = Some(context_window);
         }
         self.thinking.clear();
+        if self.last_text.trim().is_empty() && !self.streaming.trim().is_empty() {
+            let stripped = strip_plan_block(&self.streaming);
+            if !stripped.is_empty() {
+                self.last_text = stripped;
+            }
+        }
         // El `usage` del resultado suma todas las llamadas del turno: solo sirve de respaldo si no llegó uso por llamada.
         let per_call = std::mem::take(&mut self.usage_this_turn);
         let used = usage.context();
@@ -1160,6 +1166,21 @@ mod tests {
         assert_eq!(req.rules_for(true), vec![serde_json::json!({"type": "addDirectories", "destination": "session"})]);
         assert_eq!(req.rules_for(false), vec![serde_json::json!({"type": "addRules", "destination": "localSettings"})]);
         assert!(!req.is_plan());
+    }
+
+    #[test]
+    fn text_delta_y_turn_result_llenan_said_sin_duplicar_el_chat() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        s.apply(Event::TextDelta { parent: None, text: "```plan\n- [ ] A\n```\nrespuesta por stream".into() });
+        assert!(s.said.is_empty());
+        assert!(s.streaming.contains("respuesta por stream"));
+        assert!(!s.chat.iter().any(|c| matches!(c, ChatItem::Assistant(_))));
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "success".into(), duration_ms: 10, context_window: 0, usage: Default::default() });
+        assert_eq!(s.said, "respuesta por stream");
+        assert!(s.streaming.is_empty());
+        assert!(!s.chat.iter().any(|c| matches!(c, ChatItem::Assistant(_))), "el stream no se copia otra vez al chat");
+        assert!(!s.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("sin texto"))));
     }
 
     #[test]
