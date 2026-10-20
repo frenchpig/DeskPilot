@@ -38,7 +38,7 @@ const DANGEROUS_VALUES: &[(&str, &str, &str)] = &[
 ];
 
 /// Argumentos que por sí solos saltan permisos o sandbox si se pasan en `extra_args`.
-const DANGEROUS_FLAGS: &[&str] = &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--force", "-f"];
+const DANGEROUS_FLAGS: &[&str] = &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--force", "-f", "--approve-mcps"];
 
 /// Opciones con valor (`--opción valor` o `--opción=valor`) que fijan un modo o sandbox.
 const MODE_FLAGS: &[&str] = &["--permission-mode", "--sandbox", "-s", "--ask-for-approval", "-a"];
@@ -446,5 +446,6 @@ mod tests {
         assert!(found(&["-c", "approval_policy=never"]));
         assert!(found(&["-f"]));
         assert!(!found(&["--add-dir", "/ruta", "--permission-mode", "plan"]));
+        assert!(found(&["--approve-mcps"]));
     }
 }

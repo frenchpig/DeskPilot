@@ -17,7 +17,7 @@ Claude, Cursor y Codex deben exponer la **misma superficie** (Ask, Plan con acep
 
 | Capacidad | Claude | Cursor | Codex | Notas |
 |-----------|--------|--------|-------|-------|
-| Ask (formulario TUI) | `AskUserQuestion` por control | `askQuestionToolCall` / `interaction_query` si el CLI lo emite | app-server ask | En Cursor `-p` (2026.10.18) AskQuestion a menudo **no está en el catálogo de tools**; si no llega el evento, el TUI no puede inventarlo. |
+| Ask (formulario TUI) | `AskUserQuestion` por control | `askQuestionToolCall` / `interaction_query` si el CLI lo emite | app-server ask | En Cursor `-p` (2026.10.18) AskQuestion a menudo **no está en el catálogo de tools**. Un Ask por `call_id`. Si el turno habla de una pregunta y no llega `Event::Ask`, hay una nota (sin inventar opciones). |
 | Plan en caja PLAN | bloque \`\`\`plan / ExitPlanMode | CreatePlan + `interaction_query` createPlanRequestQuery + todos/markdown | collaboration plan | |
 | Aceptar / Rechazar plan | `y`/`n` en permiso ExitPlanMode | Visor: `y` aceptar · `n`/Esc rechazar | mismo visor | Cursor `-p` auto-responde el `interaction_query`; el TUI muestra el plan al terminar el turno. |
 | `/clear` | nativo (`conversation_reset`) | **local** (olvida `--resume` + `Event::Reset`) | **local** (`Event::Reset`) | |

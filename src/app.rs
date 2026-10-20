@@ -1413,6 +1413,9 @@ impl App {
 
     /// Texto del pie que reemplaza a los atajos en situaciones especiales (motivo de denegación); vacío si no hay.
     fn footer(&self) -> String {
+        if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some() && self.main == MainView::Session) {
+            return "esperando tu respuesta · Enter envía · Esc cancela".into();
+        }
         match self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
             Some(s) => {
                 let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
@@ -1511,7 +1514,8 @@ impl App {
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
-                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("y", "aceptar · n rechazar")), "Esc lista", &theme);
+                let pending = self.sessions.get(self.active).is_some_and(|s| s.active_plan.is_some() || s.active_plan_markdown.is_some());
+                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, pending.then_some(("y", "aceptar · n rechazar")), "Esc lista", &theme);
             }
         }
         if let Some(Modal::Docs(m)) = &mut self.modal {
@@ -2529,7 +2533,7 @@ mod tests {
         app.sessions[0].state.apply(crate::event::Event::Ask { request_id: "r".into(), input });
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Permission);
         let s = screen(&mut app, 120, 40);
-        assert!(s.contains("INPUT REQUERIDO") && s.contains("Rojo"));
+        assert!(s.contains("Pregunta") && s.contains("Rojo"));
         app.on_key(key(KeyCode::Enter));
         app.on_key(key(KeyCode::Down));
         app.on_key(key(KeyCode::Down));

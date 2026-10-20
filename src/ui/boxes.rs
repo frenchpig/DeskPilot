@@ -217,6 +217,7 @@ fn is_compact(c: &Ctx, rows: usize) -> bool {
 fn activity_now(s: &State, t: &Theme) -> (Option<Art>, String) {
     let step = t.look.motion.step(s.frame);
     let (pose, label) = match s.current_action() {
+        _ if s.pending_ask.is_some() => (None, "esperando tu respuesta".to_string()),
         _ if s.pending.is_some() => (None, "esperando tu permiso".to_string()),
         Some((kind, label)) => (Some(kind.pose()), label.to_string()),
         None if s.busy => (Some(crate::robots::Pose::Think), "pensando".to_string()),
@@ -356,6 +357,9 @@ fn agent_rows(a: &crate::model::PhaseAgent, frame: u64, w: usize, t: &Theme) -> 
 pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let s = c.state;
     if s.plan.is_empty() {
+        if c.backend == BackendKind::Cursor {
+            return Some(BoxSpec::new("PLAN", c.theme.dim, vec![one("F8 abre el plan · y aceptar · n rechaza (vuelve al agente)", fg(c.theme.dim))]));
+        }
         return None;
     }
     let t = c.theme;
