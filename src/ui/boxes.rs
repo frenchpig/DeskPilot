@@ -84,6 +84,12 @@ fn one(text: impl Into<String>, style: Style) -> Line<'static> {
     Line::from(Span::styled(text.into(), style))
 }
 
+/// Puntos del blink, o puntos suspensivos si el tema no anima.
+fn blink_dots(t: &Theme, frame: u64) -> String {
+    let m = t.look.motion;
+    if m.blink { ".".repeat((m.step(frame) % 3) as usize + 1) } else { "…".to_string() }
+}
+
 fn wrapped(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
     wrap_spans(&[Span::styled(text.to_string(), style)], width)
 }
@@ -441,7 +447,7 @@ pub fn asked(c: &Ctx) -> Option<BoxSpec> {
     (!s.asked.is_empty()).then(|| BoxSpec::new("usuario", c.theme.dim, wrapped(&format!("{} usuario :: {}", c.theme.look.user, s.asked), fg(c.theme.info), c.inner())))
 }
 
-/// Respuesta final del orquestador con Markdown, plegada por párrafos.
+/// Respuesta del orquestador: preview del stream mientras escribe; Markdown plegado al cerrar.
 pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
     let s = c.state;
     let t = c.theme;
@@ -449,12 +455,12 @@ pub fn said(c: &Ctx, rows: usize) -> Option<BoxSpec> {
         if s.busy && !s.streaming.is_empty() {
             let folded_rows = (rows.saturating_sub(20)).clamp(SAID_FOLDED_MIN, SAID_FOLDED_MAX);
             let preview = fold_lines(&s.streaming, folded_rows, c.inner()).visible.join("\n");
-            let mut lines = vec![one(t.look.assistant, fg(t.accent).add_modifier(Modifier::BOLD))];
+            let mut lines = vec![one(format!("{} escribiendo…", t.look.assistant), fg(t.dim).add_modifier(Modifier::ITALIC))];
             lines.extend(super::memo::render_md(&preview, c.inner(), c.md).iter().cloned());
-            return Some(BoxSpec::new("orquestador", t.dim, lines));
+            lines.push(one(format!("{} aún no termina", blink_dots(t, s.frame)), fg(t.warn).add_modifier(Modifier::ITALIC)));
+            return Some(BoxSpec::new("orquestador · en curso", t.warn, lines));
         }
-        let m = t.look.motion;
-        let dots = if m.blink { ".".repeat((m.step(s.frame) % 3) as usize + 1) } else { "…".to_string() };
+        let dots = blink_dots(t, s.frame);
         return (s.busy && !s.asked.is_empty()).then(|| BoxSpec::new("orquestador", t.dim, vec![one(format!("{} respondiendo{dots}", t.look.assistant), fg(t.dim))]));
     }
     let folded_rows = (rows.saturating_sub(20)).clamp(SAID_FOLDED_MIN, SAID_FOLDED_MAX);
@@ -850,7 +856,11 @@ mod tests {
         s.apply(Event::TextDelta { parent: None, text: "primer párrafo del stream".into() });
         let spec = said_box(&s, 30).expect("SAID con stream");
         let text = spec_text(&spec);
+        assert_eq!(spec.title, "orquestador · en curso");
+        assert_eq!(spec.color, Theme::mono().warn);
         assert!(text.contains("primer párrafo del stream"), "{text}");
+        assert!(text.contains("escribiendo"), "{text}");
+        assert!(text.contains("aún no termina"), "{text}");
         assert!(!text.contains("respondiendo"), "{text}");
     }
 
@@ -862,6 +872,11 @@ mod tests {
         s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "success".into(), duration_ms: 1, context_window: 0, usage: Default::default() });
         assert_eq!(s.said, "respuesta final");
         let spec = said_box(&s, 30).expect("SAID tras el turno");
-        assert!(spec_text(&spec).contains("respuesta final"));
+        assert_eq!(spec.title, "orquestador");
+        assert_eq!(spec.color, Theme::mono().accent);
+        let text = spec_text(&spec);
+        assert!(text.contains("respuesta final"), "{text}");
+        assert!(!text.contains("en curso"), "{text}");
+        assert!(!text.contains("aún no termina"), "{text}");
     }
 }
