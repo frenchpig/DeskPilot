@@ -364,7 +364,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let s = c.state;
     if s.plan.is_empty() {
         if c.backend == BackendKind::Cursor {
-            return Some(BoxSpec::new("PLAN", c.theme.dim, vec![one("F8 abre el plan · y aceptar · n rechaza (vuelve al agente)", fg(c.theme.dim))]));
+            return Some(BoxSpec::new("PLAN", c.theme.dim, vec![one("F8 abre planes de este proyecto", fg(c.theme.dim))]));
         }
         return None;
     }
@@ -374,7 +374,7 @@ pub fn plan(c: &Ctx) -> Option<BoxSpec> {
     let w = c.inner();
     let mut lines = Vec::new();
     if c.backend == BackendKind::Cursor {
-        lines.push(one("Cursor: F8 ver plan · y aceptar · n rechazar", fg(t.dim)));
+        lines.push(one("Cursor: F8 ver plan de esta sesión", fg(t.dim)));
     }
     for (i, p) in s.phases.iter().enumerate() {
         let doing = p.status == PlanStatus::InProgress;

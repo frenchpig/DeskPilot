@@ -189,7 +189,7 @@ impl App {
         let mut modal = PlansModal::new(items);
         if let Some(s) = self.sessions.get(self.active) {
             if let Some(text) = s.active_plan_text() {
-                modal.viewing = Some((text, 0));
+                modal.view_text(text, s.active_plan_path().cloned());
             }
         }
         self.modal = Some(Modal::Plans(modal));
@@ -201,8 +201,9 @@ impl App {
         let Some(text) = s.active_plan_text() else { return };
         let cwd = std::path::Path::new(&s.cwd);
         let items = list_plans_for_cwd(cwd);
+        let path = s.active_plan_path().cloned();
         let mut modal = PlansModal::new(items);
-        modal.viewing = Some((text, 0));
+        modal.view_text(text, path);
         self.modal = Some(Modal::Plans(modal));
     }
 
@@ -229,13 +230,12 @@ impl App {
 
     fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
         if m.viewing.is_some() {
-            let path = self
-                .sessions
-                .get(self.active)
-                .and_then(|s| s.active_plan_path().cloned())
-                .or_else(|| m.selected().map(|p| p.path.clone()));
+            let path = m.viewing_path.clone();
             match key.code {
-                KeyCode::Esc => m.viewing = None,
+                KeyCode::Esc => {
+                    m.close_view();
+                    return Some(Modal::Plans(m));
+                }
                 KeyCode::Char('n') => {
                     self.reject_plan_from_modal();
                     return None;

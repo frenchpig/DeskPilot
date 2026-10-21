@@ -41,8 +41,6 @@ const WHEEL_STEP: usize = 3;
 pub(crate) const PAGE_STEP: usize = 8;
 /// Cada cuánto se mira si `config.toml` cambió para recargarlo en caliente.
 const CONFIG_POLL: Duration = Duration::from_secs(1);
-const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
-
 /// Ventana modal abierta.
 pub enum Modal {
     /// Lista de proyectos con buscador: `query` filtra, `sel` indexa las filas visibles (la última es «agregar»).
@@ -1022,14 +1020,6 @@ impl App {
                 }
             }
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => {
-                if matches!(key.code, KeyCode::Char('i') | KeyCode::Char('y')) {
-                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
-                        if s.active_plan_path().is_some() || s.active_plan_markdown.is_some() {
-                            s.implement_active_plan(&self.cfg);
-                            return true;
-                        }
-                    }
-                }
                 self.editor_key(key);
             }
         }
@@ -2270,6 +2260,64 @@ mod tests {
         assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_none()), "Esc vuelve a la lista");
         press(&mut app, KeyCode::Esc);
         assert!(app.modal.is_none());
+    }
+
+    fn chat_blob(app: &App) -> String {
+        let Some(s) = app.sessions.get(app.active) else { return String::new() };
+        s.state
+            .chat
+            .iter()
+            .map(|c| match c {
+                crate::model::ChatItem::User(t) | crate::model::ChatItem::Note(t) | crate::model::ChatItem::Assistant(t) | crate::model::ChatItem::Error(t) => t.as_str(),
+                crate::model::ChatItem::Tool { .. } => "",
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn aceptar_borrador_no_manda_un_plan_ajeno_de_la_lista() {
+        let proj = temp("proj-plan-draft");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan de esta sesión\n- [ ] A\n".into(), "draft".into());
+        let alien = temp("alien-plan");
+        std::fs::write(alien.join("procasa.md"), "# Plan · ProCasa T7\n").expect("ajeno");
+        let mut modal = PlansModal::new(list_plans(&alien));
+        modal.view_text("# Plan de esta sesión\n- [ ] A\n".into(), None);
+        app.modal = Some(Modal::Plans(modal));
+        press(&mut app, KeyCode::Char('y'));
+        let chat = chat_blob(&app);
+        assert!(chat.contains("Implementa el plan que acabas de proponer"), "{chat}");
+        assert!(!chat.contains("procasa") && !chat.contains("ProCasa"), "{chat}");
+    }
+
+    #[test]
+    fn s_en_el_visor_no_acepta_el_plan() {
+        let proj = temp("proj-plan-s");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan\n".into(), "draft".into());
+        let mut modal = PlansModal::new(Vec::new());
+        modal.view_text("# Plan\n".into(), None);
+        app.modal = Some(Modal::Plans(modal));
+        press(&mut app, KeyCode::Char('s'));
+        assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_some()), "s no cierra el visor");
+        assert!(!chat_blob(&app).contains("Implementa el plan"));
+    }
+
+    #[test]
+    fn y_en_el_chat_no_implementa_un_borrador_enlazado() {
+        let proj = temp("proj-plan-y");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan\n".into(), "draft".into());
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(app.sessions[0].editor.text(), "y");
+        assert!(!chat_blob(&app).contains("Implementa el plan"));
     }
 
     #[test]
