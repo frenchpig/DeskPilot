@@ -28,9 +28,9 @@ Claude, Cursor y Codex deben exponer la **misma superficie** (Ask, Plan con acep
 | Mecanismo | Comportamiento |
 |-----------|----------------|
 | **CreatePlan** | `createPlanToolCall` y/o `interaction_query` `createPlanRequestQuery`. Fases desde `todos` o markdown. Si hay `planUri`/`path` → `PlanFile`; si no → `PlanDraft` en memoria. |
-| **Visor** | Al terminar el turno abre el plan; **y** aceptar (implementar), **n**/Esc rechazar. No hace falta escribir «ejecuta el plan» en el chat. |
+| **Visor** | Al terminar el turno abre el plan de **esta** sesión; **y** aceptar (implementar ese borrador o archivo), **n**/Esc rechazar. `y`/`i` en el chat no implementan. |
 | **Bloque \`\`\`plan\`\`\`** | Si `[cursor] plan_prompt = true`, se antepone al prompt. |
-| **F8** | Plan enlazado o lista en disco. |
+| **F8** | Plan enlazado o lista del proyecto. No mezcla `~/.claude/plans` de otros cwd. |
 | **Config recomendada** | `permission_mode = "plan"` para que CreatePlan y el prompt de fases tengan sentido. |
 
 ## AskQuestion
