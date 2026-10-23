@@ -47,6 +47,7 @@ pub enum Modal {
     Projects { query: String, sel: usize },
     /// Agregar proyecto: ruta escrita a mano o elegida en el selector de carpetas desde `~`.
     AddPath(PathPicker),
+    Github(crate::github::GithubImport),
     Rename { index: usize, editor: Editor },
     /// Renombrar la pestaña activa (índice en `sessions`).
     RenameSession { tab: usize, editor: Editor },
@@ -575,6 +576,7 @@ impl App {
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config() | self.poll_worktrees(now);
+        changed |= self.poll_github();
         changed |= self.poll_missions(now);
         self.poll_rpc();
         let mut alerts = Vec::new();
@@ -1379,6 +1381,7 @@ impl App {
         match &mut self.modal {
             None if self.main == MainView::Missions => self.missions.paste(text),
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
+            Some(Modal::Github(form)) if !form.busy() && form.completed.is_none() => form.paste(text),
             Some(Modal::Rename { editor, .. } | Modal::RenameSession { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
             Some(_) => return false,
@@ -2636,6 +2639,33 @@ mod tests {
         assert!(matches!(app.modal, Some(Modal::Sessions { .. })), "Enter en la fila 0 agrega el proyecto");
         assert!(app.projects.projects.iter().any(|p| p.path.ends_with("/vacio")));
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn github_selector_valida_y_registra_con_reintento() {
+        let dir = temp("github-registro");
+        let repo = dir.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let mut app = app_with_cat(None);
+        app.on_key(key(KeyCode::F(2)));
+        assert!(screen(&mut app, 100, 30).contains("clonar desde GitHub"));
+        app.on_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+        assert!(matches!(app.modal, Some(Modal::Github(_))));
+        app.on_paste("https://evil.com/owner/repo");
+        app.on_key(key(KeyCode::Enter));
+        assert!(screen(&mut app, 80, 24).contains("Repositorio inválido"));
+        if let Some(Modal::Github(form)) = &mut app.modal {
+            form.completed = Some(repo.clone());
+        }
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.projects.projects.is_empty(), "un fallo al guardar no registra en memoria");
+        assert!(matches!(&app.modal, Some(Modal::Github(form)) if form.error.as_ref().unwrap().contains("no se pudo registrar")));
+        app.state_dir = Some(dir.clone());
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(Modal::Sessions { .. })));
+        assert_eq!(Projects::load(&dir).unwrap().projects[0].path, repo.to_string_lossy());
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

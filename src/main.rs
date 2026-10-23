@@ -13,6 +13,7 @@ mod export;
 mod event;
 mod fuzzy;
 mod grouping;
+mod github;
 mod history;
 mod host;
 mod input;
