@@ -2,7 +2,7 @@
 title: Inicio
 description: Qué es agent-team-claude y dónde está cada documento
 order: 0
-updated: 2026-10-20
+updated: 2026-10-26
 ---
 
 # agent-team-claude
@@ -14,7 +14,7 @@ Front-end en Rust para Claude Code, Codex y Cursor Agent: varias sesiones y proy
 - [Uso](uso.md) — arranque, atajos de teclado y configuración
 - [Arquitectura](arquitectura.md) — módulos y flujo de datos
 - [Desarrollo](desarrollo.md) — build, pruebas y vista previa
-- [Escritorio y paridad](desktop-parity.md) — decisiones, matriz de aceptación y avance
+- [Escritorio (Tauri)](desktop.md) — decisiones, presupuesto y matriz de paridad
 - [Backends alternativos](backends.md) — Codex y Cursor Agent como agente principal
 - [Servidor MCP](mcp.md) — `agent-team`: consultar a los otros agentes
 - [Misiones multi-proyecto](misiones.md) — equipos, coordinador, aprobación y servicio persistente

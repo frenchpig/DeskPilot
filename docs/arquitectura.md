@@ -13,7 +13,7 @@ El workspace separa `agent-team-core` (estado y parsers sin UI),
 `agent-team-protocol` (contrato de sesiones) y `agent-team-client` (transporte
 Unix). La TUI consume el core y el transporte. El servicio todavía administra
 misiones; la migración de sesiones normales está pendiente. Véase
-[Escritorio y paridad](desktop-parity.md).
+[Escritorio (Tauri)](desktop.md).
 
 Cada pestaña es una `Session` con su propio proceso hijo del agente (Claude Code por `claude -p` con `stream-json` bidireccional, Codex por `codex app-server` o Cursor por `cursor-agent -p`). Las líneas del hijo se convierten en eventos tipados que alimentan un `State` puro; la interfaz solo lee ese estado y redibuja cuando cambia.
 

@@ -27,7 +27,7 @@ Las pruebas viven en módulos `#[cfg(test)]` dentro de `src/` y `crates/`.
 `agent-team-core` contiene estado y parsers sin dependencias gráficas;
 `agent-team-protocol` define el contrato de clientes. `tests/fixtures` contiene
 salidas reales de `claude -p` y JSON de workflows (mismo formato, sin contenido).
-El [avance de escritorio](desktop-parity.md) registra la paridad y sus pendientes.
+El [escritorio Tauri](desktop.md) registra la paridad y sus pendientes.
 
 ## Convenciones
 
