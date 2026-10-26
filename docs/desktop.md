@@ -106,7 +106,7 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 | A03 | Agentes | Compactar cuando esté disponible, mostrar ausencia de capacidad | Pendiente |
 | A04 | Permisos | Aprobar, reglas de sesión, denegar con motivo y cancelar petición retirada | Pendiente (servicio listo) |
 | A05 | Preguntas | Opción única, múltiple, texto libre, campos secretos y cancelar | Pendiente |
-| A06 | Planes | Ver, aceptar, pedir cambios y reabrir planes de los tres agentes (`i`/`y` solo en la sesión propia) | Pendiente (`library_v1`) |
+| A06 | Planes | Ver, aceptar, pedir cambios y reabrir planes de los tres agentes (`i`/`y` solo en la sesión propia) | Fase 7: F8 con `LoadPlan`/`ImplementPlan` y `expected_revision`; `y`, `i` y Enter solo implementan el plan de la sesión o uno de la lista cargada para su carpeta (Playwright con `MockIpc`) |
 | V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Pendiente |
 | V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Pendiente |
 | V03 | Información | Costos, contexto, límites, gráficas, Gantt y alertas con datos reales | Pendiente (`usage_get`) |
@@ -114,11 +114,11 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 | M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Pendiente |
 | M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Pendiente |
 | M04 | Misiones | Pausar, continuar, cancelar, reintentar, bloquear y resolver según disponibilidad | Pendiente |
-| S01 | Configuración | Buscar, editar, validar y restaurar; conservar comentarios y `--config` | Pendiente (servicio listo) |
-| S02 | Configuración | Aplicación inmediata o en sesiones nuevas; confirmaciones sensibles | Pendiente |
-| S03 | Integración | F1 documentación, planes, worktrees, verificación inicial y sync | Pendiente (`library_v1`) |
+| S01 | Configuración | Buscar, editar, validar y restaurar; conservar comentarios y `--config` | Fase 7: Alt+S con el catálogo del servicio, vista previa, guardado por revisión y conflicto de revisión; `--config` y comentarios los conserva el servicio |
+| S02 | Configuración | Aplicación inmediata o en sesiones nuevas; confirmaciones sensibles | Fase 7: etiqueta «se aplica al momento» o «sesiones nuevas» y confirmación explícita del riesgo |
+| S03 | Integración | F1 documentación, planes, worktrees, verificación inicial y sync | Parcial: F1, planes y verificación inicial (`startup_check` planifica; aplicar exige confirmar) en Fase 7; worktrees y sync, pendientes |
 | S04 | Integración | CLI/MCP siguen operativos sin la app abierta | Pendiente (servicio listo) |
-| D01 | Apariencia | Cuatro pieles, previsualización, guardar/cancelar/restaurar | Pendiente |
+| D01 | Apariencia | Cuatro pieles, previsualización, guardar/cancelar/restaurar | Fase 7: Alt+T con piel, movimiento y tamaño en vista previa, guardar, cancelar, restaurar e importar/exportar JSON |
 | D02 | Movimiento | Tres niveles, reduced-motion y lectura sin saltos; p95 ≤16,7 ms | Pendiente |
 | D03 | Accesibilidad | Foco, teclado completo, lector de pantalla, contraste y escalado | Pendiente |
 | L01 | Windows | WebView2, escalas 100/150/200 %, instalador NSIS, updater y Smart App Control | Pendiente |
