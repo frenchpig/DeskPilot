@@ -85,13 +85,21 @@
     };
   });
 
+  /**
+   * Firma de las filas: total más primera y última clave. Cambia al pasar de la fila de streaming a la
+   * entrada final o al reemplazar filas sin variar el total, casos en los que `count` solo no basta.
+   */
+  const signature = $derived(count === 0 ? '' : `${count}|${keyOf(0)}|${keyOf(count - 1)}`);
+
   $effect(() => {
+    void signature;
     const n = count;
     const k = keyOf;
     untrack(() => {
       const shifted = prependedCount(firstKey, n, k);
       const before = virt.getTotalSize();
-      virt.setOptions({ ...virt.options, count: n, getItemKey: k, overscan, estimateSize: () => estimate });
+      // Una función nueva invalida las medidas memorizadas del virtualizador, que dependen de la identidad de `getItemKey`.
+      virt.setOptions({ ...virt.options, count: n, getItemKey: (index) => k(index), overscan, estimateSize: () => estimate });
       virt._willUpdate();
       refresh();
       firstKey = n > 0 ? k(0) : undefined;
