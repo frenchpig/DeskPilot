@@ -188,6 +188,7 @@ fn event_line(kind: &crate::missions::EventKind) -> (&'static str, String) {
         E::Error { text } => ("error", text.clone()),
         E::Note { text } => ("note", text.clone()),
         E::Resolved { summary, .. } => ("resolved", summary.clone()),
+        E::AcceptedManually { report } => ("accepted_manually", report.clone()),
     }
 }
 
