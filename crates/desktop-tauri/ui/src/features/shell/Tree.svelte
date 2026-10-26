@@ -5,15 +5,19 @@
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
-  import { palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import { connection, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import { agentLabel, AGENTS } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
   import Mascot from './Mascot.svelte';
+  import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
   import { allViews, navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
+
+  /** Los iconos de estado se cargan al pintar la primera misión: no pesan en el JS inicial. */
+  const stateIcon = import('../../lib/ui/StateIcon.svelte').then((m) => m.default);
 
   const sources = treeSources();
   onMount(() => void Promise.all(sources.map((s) => s.load())));
@@ -24,7 +28,7 @@
   let collapsed = $state<Record<string, boolean>>({});
   const voice = $derived(themeById(prefs.skin).voice);
   const showMascot = $derived(prefs.skin === 'crt');
-  const busy = $derived(sessions.active?.status === 'busy');
+  const mascot = $derived(mascotState(sessions.active?.status, connection.online));
 
   function open(id: string): void {
     sessions.open(id);
@@ -93,7 +97,7 @@
             {#each missionsFor(sources, project.path) as m (m.id)}
               <li class="mis" data-tone={m.tone}>
                 <button class="sess hv" type="button" title="{m.title}: {m.label}" onclick={() => void navigate('missions')}>
-                  <span class="mis__glyph" aria-hidden="true">{m.glyph}</span>
+                  <span class="mis__glyph">{#await stateIcon then Icon}<Icon glyph={m.glyph} size={14} />{/await}</span>
                   <span class="sess__label">{m.title}</span>
                   <span class="sr-only">{m.label}</span>
                 </button>
@@ -106,7 +110,7 @@
   </div>
 
   <div class="tree__foot">
-    {#if showMascot}<Mascot working={busy} />{/if}
+    {#if showMascot}<Mascot state={mascot} />{/if}
     <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
@@ -135,7 +139,7 @@
     .sess-item { position: relative; display: flex; align-items: center; border-radius: var(--btn-radius); }
     .sess { font-size: var(--fs-2); }
     .mis { display: flex; }
-    .mis__glyph { width: 20px; flex: none; text-align: center; color: var(--fg-muted); font-family: var(--font-mono); }
+    .mis__glyph { display: inline-grid; place-items: center; width: 20px; flex: none; color: var(--fg-muted); }
     .mis[data-tone='warn'] .mis__glyph { color: var(--warn); }
     .mis[data-tone='danger'] .mis__glyph { color: var(--danger); }
     .mis[data-tone='ok'] .mis__glyph { color: var(--ok); }

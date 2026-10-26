@@ -4,7 +4,7 @@
   } from './derive.ts';
   import { flip } from '../../lib/motion/flip.ts';
   import type { Mission, Task } from './model.ts';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
   import TaskChip from './TaskChip.svelte';
 
   interface Props {

@@ -11,7 +11,7 @@ import { IpcError } from '../../lib/ipc/client.ts';
 import type { MissionBoard } from '../../lib/ipc/types.ts';
 import { missionAction, taskAction } from './actions.ts';
 import { attentionOf, currentTasks, satisfied, stateClass, taskOutput } from './derive.ts';
-import { questionKey, questionsOf, type Agent, type LiveTool, type Mission, type Pending, type Stage, type Task, type TaskState, type Team } from './model.ts';
+import { questionKey, questionsOf, type Agent, type LiveTool, type Mission, type Pending, type Stage, type Task, type TaskBlocker, type TaskState, type Team } from './model.ts';
 
 /** Instante base de las maquetas (el mismo que usan las demás pantallas). */
 export const SIM_EPOCH = 1_791_991_960;
@@ -243,6 +243,22 @@ export class MissionsSim {
     m.fingerprint = `fp-${m.id}-v${m.version}`;
     this.setStage(m, 'approval');
     return true;
+  }
+
+  /**
+   * Bloqueo que informaría el servicio con `task_blocker_v1`: la dependencia detenida de una tarea en cola.
+   *
+   * @param m misión.
+   * @param t tarea a comprobar.
+   * @returns el bloqueo, o `null` si la tarea no espera a una dependencia detenida.
+   */
+  private blockerOf(m: Mission, t: Task): TaskBlocker | null {
+    if (t.status.state !== 'submitted' || t.stage !== m.stage) return null;
+    const stuck = (d: Task): boolean => !satisfied(d) && ['needs-human', 'failed', 'off'].includes(stateClass(d.status.state));
+    const dep = t.dependencies.map((id) => m.tasks.find((x) => x.id === id)).find((d): d is Task => d !== undefined && stuck(d));
+    if (!dep) return null;
+    const label = m.team.members.find((x) => x.id === dep.member_id)?.label ?? dep.member_id;
+    return { kind: 'dependency', task_id: dep.id, member_id: dep.member_id, label, state: dep.status.state };
   }
 
   private ready(m: Mission): Task | undefined {
@@ -543,7 +559,12 @@ export class MissionsSim {
     const board: MissionBoard = { revision: this.revision, activity: this.revision, missions, overview };
     const open = openId ? this.missions.get(openId) : undefined;
     if (open) {
-      board.mission = structuredClone(open) as unknown as NonNullable<MissionBoard['mission']>;
+      const snapshot = structuredClone(open);
+      for (const t of snapshot.tasks) {
+        const blocker = this.blockerOf(open, t);
+        if (blocker) t.blocked_by = blocker;
+      }
+      board.mission = snapshot as unknown as NonNullable<MissionBoard['mission']>;
       board.pending = structuredClone(this.pending(open.id)) as unknown as NonNullable<MissionBoard['pending']>;
       board.active = this.activeIds(open.id);
       board.live = Object.fromEntries(this.activeIds(open.id).map((id) => [id, LIVE])) as unknown as NonNullable<MissionBoard['live']>;

@@ -20,7 +20,7 @@
         <span class="chip" data-tone={live ? 'warn' : 'info'}>{live ? 'En curso' : 'Terminado'}</span>
         <span class="run__name" title={run.name}>{run.name}</span>
       </p>
-      <div class="run__bar" role="presentation" style:--p={run.agents.length ? done / run.agents.length : 0}><div class="run__fill"></div></div>
+      <div class="run__bar bar" role="presentation" style:--p={run.agents.length ? done / run.agents.length : 0}><div class="run__fill bar__fill"></div></div>
       <p class="run__meta num">{done} de {run.agents.length} agentes · {run.tools} herramientas · {shortTokens(run.tokens)} tokens</p>
       {#each flowPhases(run) as phase, i (phase.title + i)}
         {@const running = phase.agents.some(isFlowLive)}
@@ -46,8 +46,7 @@
     .run + .run { padding-top: var(--space-2); border-top: 1px dashed var(--line); }
     .run__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-2); font-weight: 600; }
     .run__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .run__bar { position: relative; height: 3px; overflow: hidden; background: var(--gauge-track, var(--surface-3)); border-radius: var(--gauge-bar-radius, 99px); }
-    .run__fill { position: absolute; inset: 0; background: var(--ok); border-radius: inherit; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform var(--dur-slow) var(--ease-move); }
+    .run__bar { --bar-color: var(--ok); height: 3px; }
     .run__meta { font-size: var(--fs-1); color: var(--fg-muted); }
     .phase { display: grid; gap: 3px; font-size: var(--fs-1); }
     .phase__title { color: var(--fg-muted); }

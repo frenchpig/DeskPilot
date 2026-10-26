@@ -44,7 +44,7 @@
 <h1 class="sr-only">Agent Team</h1>
 <div class="shell" data-side={showSide} data-tree={settings.treeOpen}>
   {#if settings.treeOpen}<Tree />{/if}
-  <main class="center pane">
+  <main class="center pane" data-view={current.id}>
     <Tabs />
     <ConnectionBanner />
     {#key current.id}<ViewHost component={current.component} load={current.load} title={current.title} />{/key}

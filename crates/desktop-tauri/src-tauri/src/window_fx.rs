@@ -16,7 +16,18 @@ pub enum WindowEffect {
 /// Color de teñido del Acrylic (RGBA); semitransparente para que se note el desenfoque.
 pub const ACRYLIC_TINT: (u8, u8, u8, u8) = (18, 18, 22, 160);
 
+impl WindowEffect {
+    /// Los efectos translúcidos se pintan según el tema de la ventana, no el de la página: las pieles
+    /// que los piden son oscuras, así que la ventana debe ser oscura aunque Windows esté en claro.
+    pub fn forces_dark_window(self) -> bool {
+        !matches!(self, WindowEffect::Opaque)
+    }
+}
+
 /// Aplica `effect` a la ventana, quitando antes el efecto anterior.
+///
+/// En Windows fija el tema de la ventana en oscuro mientras haya un efecto translúcido y devuelve el
+/// del sistema al volver a opaco.
 ///
 /// @returns `Ok(true)` si el sistema aplicó el efecto, `Ok(false)` si no lo soporta (Windows 10,
 ///   Linux): en ese caso la UI debe pintar un fondo opaco.
@@ -27,9 +38,10 @@ pub fn apply(window: &tauri::WebviewWindow, effect: WindowEffect) -> Result<bool
         use window_vibrancy::{apply_acrylic, apply_mica, clear_acrylic, clear_mica};
         let _ = clear_mica(window);
         let _ = clear_acrylic(window);
+        let _ = window.set_theme(effect.forces_dark_window().then_some(tauri::Theme::Dark));
         return match effect {
             WindowEffect::Opaque => Ok(false),
-            WindowEffect::Mica => apply_mica(window, None).map(|()| true).or(Ok(false)),
+            WindowEffect::Mica => apply_mica(window, Some(true)).map(|()| true).or(Ok(false)),
             WindowEffect::Acrylic => apply_acrylic(window, Some(ACRYLIC_TINT)).map(|()| true).or(Ok(false)),
         };
     }
@@ -82,6 +94,13 @@ pub async fn window_effect_set(window: tauri::WebviewWindow, effect: WindowEffec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solo_los_efectos_translucidos_fuerzan_ventana_oscura() {
+        assert!(WindowEffect::Mica.forces_dark_window());
+        assert!(WindowEffect::Acrylic.forces_dark_window());
+        assert!(!WindowEffect::Opaque.forces_dark_window());
+    }
 
     #[test]
     fn el_efecto_viaja_en_minusculas() {

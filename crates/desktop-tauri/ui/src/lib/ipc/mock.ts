@@ -11,13 +11,13 @@ import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
 import type { Attachment } from './gen/index.ts';
+import { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, type MockOptions } from './mock-options.ts';
 import type { CallArgs, CallResult, CallableName, InteractionReply, SessionCommand, SnapshotDelta, SyncMsg } from './types.ts';
 
 interface SnapshotRequest { session: string; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }
 interface HistoryRequest { session: string; before?: number | null; limit?: number | null }
 
-/** Tamaño máximo de página del servicio (`protocol::MAX_PAGE_SIZE`). */
-export const MAX_PAGE_SIZE = 200;
+export { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, type MockOptions };
 /** Cadencia de entrega del streaming (el núcleo limita a 20 Hz). */
 export const STREAM_INTERVAL_MS = 50;
 const CHARS_PER_TICK = 14;
@@ -26,18 +26,8 @@ const REPLY_DELAY_MS = 350;
 /** Texto del guion en el que se congela el streaming para capturas deterministas. */
 const FROZEN_MARKER = 'Los tres comparten';
 
-export interface MockOptions {
-  /** Entradas sintéticas previas al guion de la sesión principal. */
-  history: number;
-  stream: 'live' | 'frozen' | 'off';
-  questionFirst: boolean;
-  /** Entradas por página; el servicio real usa 200. */
-  pageSize: number;
-  /** Latencia simulada de cada llamada. */
-  latencyMs: number;
-  /** Imita un servicio antiguo: sin `snapshot_delta_v1` y con snapshots siempre completos. */
-  legacy: boolean;
-}
+/** Capacidades que anuncia un servicio antiguo. */
+const LEGACY_FEATURES = ['shared_sessions_v1'];
 
 /** Tamaño máximo de un adjunto (igual que el servicio y el puente). */
 const MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024;
@@ -52,8 +42,6 @@ function sniffAttachment(b: Uint8Array): string | null {
   if (startsWith(b, [0x52, 0x49, 0x46, 0x46]) && startsWith(b, [0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
   return startsWith(b, [0x25, 0x50, 0x44, 0x46]) ? 'application/pdf' : null;
 }
-
-export const DEFAULT_MOCK_OPTIONS: Readonly<MockOptions> = { history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false };
 
 interface Stored { entry: ChatEntry; rev: number }
 
@@ -111,14 +99,14 @@ export class MockIpc implements IpcClient {
     this.stopStream();
     this.seen.clear();
     this.service = createServiceStub(DEFAULT_STUB_SEED);
-    this.sessions = PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s })));
+    this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s })));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
-    if (this.opts.stream === 'frozen') this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
+    if (this.opts.stream === 'frozen' && !this.opts.empty) this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
     if (this.listener) {
       this.emit({ type: 'sessions', data: this.sessions });
       this.emit({ type: 'resync', data: { session: null, reason: 'reinicio de la maqueta' } });
-      if (this.opts.stream === 'live') this.startReply(MAIN_SESSION, true);
+      if (this.opts.stream === 'live' && !this.opts.empty) this.startReply(MAIN_SESSION, true);
     }
   }
 
@@ -128,7 +116,7 @@ export class MockIpc implements IpcClient {
     this.emit({ type: 'status', data: this.status('connected') });
     this.emit({ type: 'sessions', data: this.sessions });
     this.emit({ type: 'missions', data: MISSION_BOARD });
-    if (this.opts.stream === 'live') this.startReply(MAIN_SESSION, true);
+    if (this.opts.stream === 'live' && !this.opts.empty) this.startReply(MAIN_SESSION, true);
     return () => {
       this.listener = null;
       this.stopStream();
@@ -171,7 +159,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? ['shared_sessions_v1'] : ['shared_sessions_v1', 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -223,6 +211,7 @@ export class MockIpc implements IpcClient {
       case 'mission_board': return MISSION_BOARD;
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
       case 'link_status': return this.status('connected');
+      case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';
       default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
     }
   }
@@ -353,7 +342,7 @@ export class MockIpc implements IpcClient {
     const id = `s${this.sessions.length + 1}`;
     const summary: SessionSummary = {
       id, label: 'sesión nueva', project, cwd: data.cwd, agent: data.agent as SessionSummary['agent'], status: 'idle',
-      revision: 1, capabilities: this.sessions[0].capabilities,
+      revision: 1, capabilities: (this.sessions[0] ?? PROJECTS[0].sessions[0]).capabilities,
     };
     this.sessions = [...this.sessions, summary];
     this.data.set(id, { ...this.createData(summary), transcript: [], rev: 0 });

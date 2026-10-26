@@ -50,7 +50,7 @@ test('los efectos de cada piel se montan solo con movimiento completo y foco', a
   await expect(page.locator('.fx-crt-scan')).toHaveCount(0);
 
   await openApp(page, { skin: 'aero', motion: 'full' });
-  await expect(page.locator('canvas.fx-aero-bubbles')).toHaveCount(1);
+  await expect(page.locator('.fx-aero-bubbles')).toHaveCount(1);
 
   await openApp(page, { skin: 'tui' });
   await expect(page.locator('[class^="fx-"]')).toHaveCount(0);

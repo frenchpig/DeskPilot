@@ -8,6 +8,15 @@
   import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
 
+  let list = $state<HTMLUListElement>();
+
+  /** La pestaña activa siempre queda a la vista cuando la tira desborda. */
+  $effect(() => {
+    const id = sessions.activeId;
+    if (!list || id === null) return;
+    list.querySelector<HTMLElement>(`[data-flip="${CSS.escape(id)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  });
+
   /** La pestaña nueva se abre en el proyecto vigente; sin sesiones, se elige uno. */
   function newTab(): void {
     const active = sessions.active;
@@ -17,7 +26,7 @@
 </script>
 
 <div class="tabs">
-  <ul class="tabs__list" aria-label="Sesiones abiertas" use:flip={sessions.openTabs.join()}>
+  <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
       <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id}>
         <button
@@ -49,9 +58,10 @@
   @layer components {
     .tabs { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--tabs-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--line); }
     .tabs__list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-    .tab { position: relative; display: inline-flex; align-items: center; flex: none; max-width: 220px; border-radius: var(--btn-radius); color: var(--fg-muted); }
+    /* Las pestañas se comprimen (con elipsis) hasta un mínimo legible y solo entonces desbordan: nunca queda una cortada a media palabra. */
+    .tab { position: relative; display: inline-flex; align-items: center; flex: 0 1 220px; min-width: 112px; border-radius: var(--btn-radius); color: var(--fg-muted); }
     .tab[data-active='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
-    .tab__main { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: 32px; padding: 0 4px 0 var(--space-3); border-radius: inherit; font-size: var(--fs-2); }
+    .tab__main { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; height: 32px; padding: 0 4px 0 var(--space-3); border-radius: inherit; font-size: var(--fs-2); }
     .tab__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tab__close { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; border-radius: var(--chip-radius); color: inherit; opacity: 0.75; }
     .tab__close:hover { opacity: 1; }

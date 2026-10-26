@@ -39,8 +39,8 @@
   :root[data-skin='aero'] .btn:active:not([disabled]) { transform: translateY(1px) scale(0.985); }
 
   /* Tubo de cristal con relleno brillante, como la barra de progreso de Vista. */
-  :root[data-skin='aero'] .gauge__bar { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.4), 0 1px 0 rgba(255, 255, 255, 0.85); }
-  :root[data-skin='aero'] .gauge__fill::after {
+  :root[data-skin='aero'] .bar { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.4), 0 1px 0 rgba(255, 255, 255, 0.85); }
+  :root[data-skin='aero'] .bar__fill::after {
     content: ''; position: absolute; inset: 0 0 48% 0; border-radius: inherit;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.12));
   }
@@ -62,8 +62,7 @@
 
   /* Orbes de estado con brillo. */
   :root[data-skin='aero'] .status__mark { width: 10px; height: 10px; background: radial-gradient(circle at 32% 28%, #ffffff 0, currentColor 62%); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent); }
-  :root[data-skin='aero'] .gauge__bar-fill { background: linear-gradient(180deg, color-mix(in srgb, var(--gauge-color) 70%, #fff), var(--gauge-color)); }
-  :root[data-skin='aero'] .gauge__fill { background: linear-gradient(180deg, color-mix(in srgb, var(--gauge-color) 70%, #fff), var(--gauge-color)); }
+  :root[data-skin='aero'] .bar__fill { background: linear-gradient(180deg, color-mix(in srgb, var(--bar-color) 70%, #fff), var(--bar-color)); }
   :root[data-skin='aero'] :is(.palette, .dlg, .menu__list, .suggest) { background: rgba(255, 255, 255, 0.94); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.3), 0 30px 70px -20px rgba(8, 60, 100, 0.55); }
   :root[data-skin='aero'] .card, :root[data-skin='aero'] .qform { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.25), 0 8px 20px -10px rgba(8, 60, 100, 0.4); }
   :root[data-skin='aero'] .code { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.15); }

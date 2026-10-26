@@ -41,4 +41,12 @@
     --view-in: vt-fade-in;
     --view-out: vt-fade-out;
   }
+
+  /* Ventana mínima (900 px, p. ej. con escala del 200 %): columnas laterales más estrechas para que la central conserve ~440 px. */
+  @media (max-width: 1099px) {
+    :root {
+      --tree-w: 212px;
+      --side-w: 248px;
+    }
+  }
 }

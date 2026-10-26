@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ago, feedOf } from './derive.ts';
   import type { LiveTool, Mission } from './model.ts';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
 
   interface Props {
     mission: Mission;

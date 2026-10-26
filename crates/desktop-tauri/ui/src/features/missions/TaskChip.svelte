@@ -1,7 +1,7 @@
 <script lang="ts">
   import { blockedBy, describeBlocker, stateTone, taskGlyph, taskLabel, taskStateLabel, type Relation } from './derive.ts';
   import type { Mission, Task } from './model.ts';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
 
   interface Props {
     mission: Mission;

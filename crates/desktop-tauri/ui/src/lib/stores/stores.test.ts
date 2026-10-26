@@ -242,7 +242,7 @@ describe('SessionsStore', () => {
 
 describe('ConnectionStore', () => {
   const status = (over: Partial<ConnectionStatus>): ConnectionStatus => ({
-    state: 'connected', transport: 'mock', features: ['snapshot_delta_v1'], latency_ms: 3, attempt: 0, message: null, ...over,
+    state: 'connected', transport: 'mock', features: ['shared_sessions_v1', 'snapshot_delta_v1', 'library_v1', 'models_v1', 'panel_data_v2'], latency_ms: 3, attempt: 0, message: null, ...over,
   });
 
   it('avisos según el estado', () => {
@@ -266,6 +266,19 @@ describe('ConnectionStore', () => {
     c.set(status({ state: 'degraded', features: [] }));
     expect(c.legacy).toBe(true);
     expect(c.banner?.tone).toBe('info');
+  });
+
+  it('explica qué falta y qué hacer con un servicio sin biblioteca, y avisa si no aloja chats', () => {
+    const c = new ConnectionStore();
+    c.set(status({ features: ['shared_sessions_v1'] }));
+    expect(c.noSessions).toBe(false);
+    expect(c.missing.join(' ')).toMatch(/carpetas del servidor.*catálogo de modelos/);
+    expect(c.banner?.detail).toMatch(/Sin carpetas del servidor.*Actualiza el servicio cuando no haya misiones/);
+    c.set(status({ features: ['block', 'resolve', 'board_rev'] }));
+    expect(c.noSessions).toBe(true);
+    expect(c.banner).toMatchObject({ tone: 'warn', text: expect.stringContaining('no puede alojar chats') });
+    c.set(status({ features: [] }));
+    expect(c.noSessions).toBe(false);
   });
 });
 

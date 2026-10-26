@@ -38,14 +38,14 @@
     position: absolute; top: -0.8em; left: var(--space-3); z-index: 1; padding: 0 4px;
     font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em; text-shadow: var(--glow);
   }
-  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
+  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Navegación' var(--title-post); }
   :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
-  /* El rótulo sigue a la vista: cada una trae su propio encabezado. */
-  :root[data-skin='crt'] .center:has(.library__title)::before { content: var(--title-pre) 'Biblioteca' var(--title-post); }
-  :root[data-skin='crt'] .center:has(.usage__title)::before { content: var(--title-pre) 'Uso' var(--title-post); }
-  :root[data-skin='crt'] .center:has(.appearance__title)::before { content: var(--title-pre) 'Apariencia' var(--title-post); }
-  :root[data-skin='crt'] .center:has(.settings__title, .startup-view__title)::before { content: var(--title-pre) 'Ajustes' var(--title-post); }
-  :root[data-skin='crt'] .center:has(.ov__title, .mhead__objective, .tl__title, .te__title, .nm__title)::before { content: var(--title-pre) 'Misiones' var(--title-post); }
+  /* El rótulo sigue a la vista activa (`data-view` de `.center`). */
+  :root[data-skin='crt'] .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='usage']::before { content: var(--title-pre) 'Uso' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='appearance']::before { content: var(--title-pre) 'Apariencia' var(--title-post); }
+  :root[data-skin='crt'] .center:is([data-view='settings'], [data-view='startup'])::before { content: var(--title-pre) 'Ajustes' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='missions']::before { content: var(--title-pre) 'Misiones' var(--title-post); }
   :root[data-skin='crt'] .tabs { padding-top: 0.9em; }
   :root[data-skin='crt'] .shell { padding-top: 0.8em; }
   :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
@@ -64,7 +64,7 @@
   :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__row, .gauge__bar) { display: flex; }
   :root[data-skin='crt'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
   :root[data-skin='crt'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
-  :root[data-skin='crt'] .gauge__fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
+  :root[data-skin='crt'] .bar__fill { background: repeating-linear-gradient(90deg, var(--bar-color) 0 7px, transparent 7px 9px); }
 
   :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
 
@@ -95,7 +95,6 @@
 
   /* Mascota ASCII (`mascot.rs::TERMINAL`): más grande, con el halo de pantalla; sin movimiento muestra un solo fotograma. */
   :root[data-skin='crt'] .mascot { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
-  :root[data-motion='none'][data-skin='crt'] .mascot__f--b { display: none; }
 
   /* Persistencia de fósforo al cambiar de vista: lo anterior se apaga en ≤90 ms y lo nuevo enciende con parpadeo. */
   :root[data-skin='crt']::view-transition-old(root) { animation-duration: calc(90ms * var(--ms)); animation-timing-function: linear; }

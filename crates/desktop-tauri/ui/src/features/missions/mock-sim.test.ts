@@ -48,6 +48,10 @@ describe('maqueta de misiones', () => {
     expect(api.status.state).toBe('input-required');
     expect(stuckTasks(m).map((t) => t.id)).toEqual([api.id]);
     expect(web.status.state).toBe('submitted');
+    // `task_blocker_v1`: la tarea en cola que espera a la detenida lo informa el tablero, y la detenida no.
+    const tasks = parseMission(sim.board(id).mission)!.tasks;
+    expect(tasks.find((t) => t.id === web.id)?.blocked_by).toMatchObject({ kind: 'dependency', task_id: api.id, state: 'input-required' });
+    expect(tasks.find((t) => t.id === api.id)?.blocked_by ?? null).toBeNull();
     expect(() => sim.handle('mission_retry', { mission_id: id, task_id: api.id, reconciled: false })).toThrow(/revisaste/);
     sim.handle('mission_retry', { mission_id: id, task_id: api.id, reconciled: true, text: 'termina con un resumen', fresh: false, agent: null });
     expect(api.status.state).toBe('submitted');

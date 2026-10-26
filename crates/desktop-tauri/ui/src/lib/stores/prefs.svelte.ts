@@ -1,6 +1,7 @@
 import { effectiveMotion, parseMotion, transitionView, type MotionLevel } from '../motion/engine.ts';
 import { DEFAULT_SKIN, parseSkin, themeById, type SkinId } from '../theme/registry.ts';
 import type { EffectContext } from '../theme/types.ts';
+import { applyWindowFx, NATIVE_FX, type WindowEffectCall } from '../theme/window-fx.ts';
 
 /** Clave de `localStorage`; el script anti-destello de `index.html` lee la misma. */
 export const PREFS_KEY = 'atc.prefs';
@@ -35,6 +36,8 @@ class Prefs {
   private disposeEffect: (() => void) | null = null;
   private generation = 0;
   private persist = true;
+  private windowCall: WindowEffectCall | null = null;
+  private windowGeneration = 0;
 
   /**
    * Lee preferencias guardadas y parámetros de URL (`?skin=&motion=`, sin persistir),
@@ -74,6 +77,31 @@ class Prefs {
     this.save();
     this.sync();
     void this.mountEffect();
+    void this.syncWindow();
+  }
+
+  /**
+   * Conecta el efecto de ventana nativo (Mica/Acrylic) y lo aplica a la piel vigente. Sin esta llamada
+   * (navegador, pruebas) la UI pinta su propio fondo.
+   *
+   * @param call comando del núcleo que aplica el efecto.
+   */
+  bindWindow(call: WindowEffectCall): Promise<void> {
+    this.windowCall = call;
+    return this.syncWindow();
+  }
+
+  /** Pide el efecto de la piel y marca `data-window-fx="native"` solo si el sistema lo aplicó. */
+  private async syncWindow(): Promise<void> {
+    const call = this.windowCall;
+    if (!call) return;
+    const gen = ++this.windowGeneration;
+    const root = document.documentElement;
+    delete root.dataset.windowFx;
+    const native = await applyWindowFx(call, themeById(this.skin).window);
+    if (gen !== this.windowGeneration) return;
+    if (native) root.dataset.windowFx = NATIVE_FX;
+    else delete root.dataset.windowFx;
   }
 
   setMotion(level: MotionLevel): void {

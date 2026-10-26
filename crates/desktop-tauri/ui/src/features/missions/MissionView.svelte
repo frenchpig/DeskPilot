@@ -9,7 +9,7 @@
   import Lanes from './Lanes.svelte';
   import MissionSide from './MissionSide.svelte';
   import StageBar from './StageBar.svelte';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
   import StatusBand from './StatusBand.svelte';
   import StuckBand from './StuckBand.svelte';
   import Skeleton from '../../lib/ui/Skeleton.svelte';

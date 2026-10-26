@@ -266,8 +266,8 @@
     .composer__prompt { flex: none; color: var(--accent-text); font-family: var(--font-mono); font-size: var(--fs-2); line-height: 1.6; white-space: pre; }
     .composer__input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; line-height: 1.6; max-height: 180px; resize: none; }
     .composer__input::placeholder { color: var(--fg-subtle); opacity: 1; }
-    .composer__bar { display: flex; align-items: center; gap: var(--space-2); }
-    .composer__hint { flex: 1; font-size: var(--fs-1); color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+    .composer__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .composer__hint { flex: 1 1 14ch; min-width: 0; font-size: var(--fs-1); color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
     .suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: var(--z-popover); display: grid; padding: var(--space-1); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 -14px 40px -16px rgba(0, 0, 0, 0.55); max-height: 260px; overflow-y: auto; }
     .suggest__row { display: flex; justify-content: space-between; gap: var(--space-3); padding: 5px var(--space-3); cursor: pointer; font-size: var(--fs-2); border-radius: var(--btn-radius); }
     .suggest__row[data-active='true'] { background: var(--sel-row-bg, var(--accent-soft)); color: var(--sel-row-fg, var(--fg)); }

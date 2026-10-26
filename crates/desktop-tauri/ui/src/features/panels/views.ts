@@ -9,7 +9,6 @@
  */
 import type { Component } from 'svelte';
 import ChartDonut from 'phosphor-svelte/lib/ChartDonut';
-import UsageView from './UsageView.svelte';
 
 /** Vista registrada por una feature (misma forma que la de misiones). */
 export interface ViewEntry {
@@ -18,7 +17,8 @@ export interface ViewEntry {
   /** Atajo configurable (`[keys]`) que la abre; vacío si no tiene. */
   key: string;
   icon: Component<{ size?: number; weight?: 'regular' | 'fill' | 'bold'; 'aria-hidden'?: 'true' }>;
-  component: Component;
+  /** Carga diferida: la vista no entra en el JS inicial. */
+  load: () => Promise<{ default: Component<any> }>;
 }
 
-export const views: ViewEntry[] = [{ id: 'usage', label: 'Uso', key: '', icon: ChartDonut as ViewEntry['icon'], component: UsageView as Component }];
+export const views: ViewEntry[] = [{ id: 'usage', label: 'Uso', key: '', icon: ChartDonut as ViewEntry['icon'], load: () => import('./UsageView.svelte') }];

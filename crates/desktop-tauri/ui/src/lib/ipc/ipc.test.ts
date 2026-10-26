@@ -87,18 +87,18 @@ describe('createTauriIpc', () => {
 describe('createIpc y parseMockOptions', () => {
   it('lee y valida las opciones de la URL', () => {
     expect(parseMockOptions('')).toMatchObject({ history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false });
-    expect(parseMockOptions('?history=10000&page=10000&stream=frozen&q=1&latency=40&legacy=1')).toEqual({
-      history: 10000, pageSize: 10000, stream: 'frozen', questionFirst: true, latencyMs: 40, legacy: true,
+    expect(parseMockOptions('?history=10000&page=10000&stream=frozen&q=1&latency=40&legacy=1&fx=native')).toEqual({
+      history: 10000, pageSize: 10000, stream: 'frozen', questionFirst: true, latencyMs: 40, legacy: true, nativeFx: true, empty: false,
     });
     expect(parseMockOptions('?history=-1&page=0&stream=x&latency=99999&history=')).toMatchObject({ history: 120, pageSize: 1, stream: 'live', latencyMs: 0 });
     expect(parseMockOptions('?history=1.5').history).toBe(120);
   });
 
-  it('elige Tauri dentro de Tauri o con ?ipc=tauri, y el mock si no', () => {
-    expect(createIpc('').kind).toBe('mock');
-    expect(createIpc('?ipc=tauri').kind).toBe('tauri');
-    expect(createIpc('', { __TAURI_INTERNALS__: {} }).kind).toBe('tauri');
-    expect(createIpc('?ipc=mock', { __TAURI_INTERNALS__: {} }).kind).toBe('mock');
+  it('elige Tauri dentro de Tauri o con ?ipc=tauri, y el mock si no', async () => {
+    expect((await createIpc('')).kind).toBe('mock');
+    expect((await createIpc('?ipc=tauri')).kind).toBe('tauri');
+    expect((await createIpc('', { __TAURI_INTERNALS__: {} })).kind).toBe('tauri');
+    expect((await createIpc('?ipc=mock', { __TAURI_INTERNALS__: {} })).kind).toBe('mock');
   });
 });
 

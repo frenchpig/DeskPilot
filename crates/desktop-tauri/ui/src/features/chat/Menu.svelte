@@ -8,6 +8,7 @@
 
 <script lang="ts">
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
+  import Check from 'phosphor-svelte/lib/Check';
   import type { Component, Snippet } from 'svelte';
 
   interface Props {
@@ -103,7 +104,7 @@
             onclick={() => pick(item)}
             onpointermove={() => (active = i)}
           >
-            <span class="menu__label">{item.label}</span>
+            <span class="menu__label">{#if item.id === selected}<Check size={12} weight="bold" aria-hidden="true" />{/if}{item.label}</span>
             {#if item.detail}<span class="menu__detail">{item.detail}</span>{/if}
           </button>
         </li>
@@ -123,7 +124,7 @@
     .menu__list { position: absolute; top: calc(100% + 4px); right: 0; z-index: var(--z-popover); min-width: 220px; max-width: 340px; max-height: 50vh; overflow-y: auto; padding: var(--space-1); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 18px 50px -16px rgba(0, 0, 0, 0.6); }
     .menu__item { display: grid; gap: 1px; width: 100%; padding: 6px var(--space-3); text-align: left; border-radius: var(--btn-radius); font-size: var(--fs-2); }
     .menu__item[aria-checked='true'] { font-weight: 700; color: var(--accent-text); }
-    .menu__item[aria-checked='true'] .menu__label::before { content: '✓ '; }
+    .menu__label { display: inline-flex; align-items: center; gap: var(--space-1); }
     .menu__item[data-active='true'] { background: var(--sel-row-bg, var(--accent-soft)); color: var(--sel-row-fg, var(--fg)); }
     .menu__detail { font-size: var(--fs-1); color: var(--fg-muted); }
     .menu__item[data-active='true'] .menu__detail { color: inherit; opacity: 0.85; }

@@ -43,7 +43,9 @@ function repository(raw: string): { url: string; name: string } {
 /** Estado del catálogo y de los clonados simulados. */
 class State {
   revision = 1;
-  projects: Project[] = PROJECTS.map((p, i) => ({ name: p.name, path: p.path, last_used: NOW - i * 3600 }));
+  projects: Project[] = new URLSearchParams(globalThis.location?.search ?? '').get('empty') === '1'
+    ? []
+    : PROJECTS.map((p, i) => ({ name: p.name, path: p.path, last_used: NOW - i * 3600 }));
   clones = new Map<string, { path: string; polls: number }>();
   jobs = 0;
 

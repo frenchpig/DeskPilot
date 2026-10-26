@@ -28,7 +28,7 @@
     <span class="gauge__num num">{pct}%{#if level !== 'ok'}<span class="gauge__alert">{level === 'danger' ? 'CRÍTICO' : 'ALTO'}</span>{/if}</span>
   </div>
   <div class="gauge__track">
-    <div class="gauge__bar" aria-hidden="true"><div class="gauge__fill"></div></div>
+    <div class="gauge__bar bar" aria-hidden="true"><div class="gauge__fill bar__fill"></div></div>
     {#each marks as m}<PaceMark at={m.at} kind={m.kind} label={m.label} />{/each}
   </div>
   {#if detail}<span class="gauge__detail">{detail}</span>{/if}
@@ -36,7 +36,7 @@
 
 <style>
   @layer components {
-    .gauge { --gauge-color: var(--accent); display: grid; gap: 4px; min-width: 0; }
+    .gauge { --gauge-color: var(--accent); --bar-color: var(--gauge-color); display: grid; gap: 4px; min-width: 0; }
     .gauge[data-tone='warn'] { --gauge-color: var(--warn); }
     .gauge[data-tone='danger'] { --gauge-color: var(--danger); }
 

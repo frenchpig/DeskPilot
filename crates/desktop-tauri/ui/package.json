@@ -11,6 +11,8 @@
     "test": "vitest run",
     "budget": "node scripts/check-budget.mjs",
     "e2e": "playwright test",
+    "e2e:all": "pnpm build && PW_SKIP_BUILD=1 playwright test && PW_SKIP_BUILD=1 playwright test -c src/features/panels/e2e/playwright.config.ts",
+    "verify": "pnpm check && pnpm test && pnpm build && pnpm budget && pnpm e2e:all",
     "probe": "node ../../../scripts/desktop/frame-probe.ts",
     "test:cov": "vitest run --coverage"
   },

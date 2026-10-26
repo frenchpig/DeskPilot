@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
-  import { chat, interactions, palette, rt, sessions, settings } from '../../lib/stores/index.ts';
+  import { chat, interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
   import VirtualList from '../../lib/virtual/VirtualList.svelte';
-  import { dialogs } from '../shell/dialogs.svelte.ts';
+  import FirstRun from '../shell/FirstRun.svelte';
   import AgentBar from './AgentBar.svelte';
   import { installDrop } from './attach-input.ts';
   import ChatRow from './ChatRow.svelte';
@@ -105,10 +105,7 @@
     </div>
   {/if}
   {#if session === null}
-    <div class="chat__empty">
-      <p>No hay sesiones abiertas. Pulsa {settings.keymap.label('new_session')} o abre la paleta (Ctrl K) para crear una.</p>
-      <button class="btn btn--primary" type="button" onclick={() => dialogs.open('projects')}>Elegir proyecto</button>
-    </div>
+    <FirstRun />
   {:else if !loaded}
     <div class="chat__loading"><Skeleton lines={6} label="Cargando la conversación" /></div>
   {:else}

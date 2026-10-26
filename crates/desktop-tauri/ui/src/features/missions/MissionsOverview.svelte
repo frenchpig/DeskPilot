@@ -5,7 +5,7 @@
   import type { MissionsController } from './controller.svelte.ts';
   import { ago, attentionMark, summaryOrder } from './derive.ts';
   import { flip } from '../../lib/motion/flip.ts';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
   import { STAGE_LABEL } from './model.ts';
 
   interface Props { ctl: MissionsController; now: number }
@@ -49,7 +49,7 @@
               <td class="row__objective"><button class="row__open" type="button" onclick={() => void ctl.open(r.id)}>{r.objective}</button></td>
               <td class="row__muted">{r.team}</td>
               <td class="row__muted">{STAGE_LABEL[r.stage]}</td>
-              <td><span class="meter" aria-hidden="true"><span class="meter__bar" style:width="{pct}%"></span></span><span class="num row__muted"> {r.done}/{r.total}</span><span class="sr-only"> tareas hechas</span></td>
+              <td><span class="meter bar" aria-hidden="true" style:--p={pct / 100}><span class="meter__bar bar__fill"></span></span><span class="num row__muted"> {r.done}/{r.total}</span><span class="sr-only"> tareas hechas</span></td>
               <td class="r num row__muted">${r.cost_usd.toFixed(2)}</td>
               <td class="r row__muted num">{ago(now, r.updated_at)}</td>
             </tr>
@@ -84,8 +84,7 @@
     .row__open { display: block; width: 100%; text-align: left; font-weight: 600; font-size: var(--fs-3); color: var(--fg); overflow-wrap: anywhere; }
     .row__open:hover { color: var(--accent-text); }
     .row__muted { color: var(--fg-muted); white-space: nowrap; }
-    .meter { display: inline-block; vertical-align: middle; width: 64px; height: 6px; background: var(--surface-3); border-radius: var(--chip-radius); overflow: hidden; }
-    .meter__bar { display: block; height: 100%; background: var(--accent); }
+    .meter { --bar-color: var(--accent); display: inline-block; vertical-align: middle; width: 64px; height: 6px; border-radius: var(--chip-radius); }
     @media (max-width: 900px) { .ov__table :is(th, td):nth-child(3), .ov__table :is(th, td):nth-child(4) { display: none; } }
   }
 </style>

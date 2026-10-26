@@ -1,8 +1,8 @@
 <script lang="ts">
   import Check from 'phosphor-svelte/lib/Check';
-  import ChatText from 'phosphor-svelte/lib/ChatText';
   import FlagCheckered from 'phosphor-svelte/lib/FlagCheckered';
   import Pause from 'phosphor-svelte/lib/Pause';
+  import PaperPlaneTilt from 'phosphor-svelte/lib/PaperPlaneTilt';
   import Pencil from 'phosphor-svelte/lib/Pencil';
   import Play from 'phosphor-svelte/lib/Play';
   import Band from './Band.svelte';
@@ -35,7 +35,7 @@
     {#snippet actions()}
       {#if ctl.followupSupported}
         <button class="btn btn--primary" type="button" disabled={ctl.busy || !accept.allowed} title={accept.why || undefined} onclick={() => void ctl.accept()}><Check size={14} weight="bold" aria-hidden="true" />Aceptar y cerrar</button>
-        <button class="btn" type="button" disabled={ctl.busy || !followup.allowed} title={followup.why || undefined} onclick={onfollowup}><ChatText size={14} aria-hidden="true" />Indicar al coordinador</button>
+        <button class="btn" type="button" disabled={ctl.busy || !followup.allowed} title={followup.why || undefined} onclick={onfollowup}><PaperPlaneTilt size={14} aria-hidden="true" />Indicar al coordinador</button>
       {:else}
         <button class="btn btn--primary" type="button" disabled={ctl.busy || !message.allowed} title={message.why || undefined} onclick={onchanges}><Pencil size={14} aria-hidden="true" />Replanificar</button>
       {/if}

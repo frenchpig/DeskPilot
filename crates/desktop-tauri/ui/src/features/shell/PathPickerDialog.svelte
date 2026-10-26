@@ -18,6 +18,8 @@
   let busy = $state(false);
   let listing = $state<DirListing | null>(null);
   let listedBase = '';
+  /** Explicación cuando el servicio no lista carpetas: la ruta se escribe completa y se valida al añadirla. */
+  let manual = $state<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Respuestas tardías de una base que ya no es la escrita se descartan. */
   let generation = 0;
@@ -29,7 +31,7 @@
   /** Lee las subcarpetas de la base escrita (sin releer si no cambió). */
   async function refresh(): Promise<void> {
     const base = parts.base;
-    if (base === listedBase && listing) return;
+    if (manual !== null || (base === listedBase && listing)) return;
     const mine = ++generation;
     try {
       const value = await rt().ipc.call('fs_dirs', { path: base || null });
@@ -41,7 +43,10 @@
       if (mine !== generation) return;
       listing = null;
       listedBase = base;
-      error = toIpcError(e).message;
+      const failure = toIpcError(e);
+      // Un servicio sin listado de carpetas no es un error de la persona: se escribe la ruta a mano.
+      if (failure.code === 'unsupported') manual = failure.message;
+      else error = failure.message;
     }
   }
 
@@ -79,6 +84,9 @@
     if (!raw || busy) return;
     busy = true;
     error = null;
+    // Un listado pendiente (tecleo reciente) no debe borrar después el motivo del rechazo.
+    clearTimeout(timer);
+    generation += 1;
     try {
       const path = await toService(raw);
       const project = await projects.add(rt().ipc, path);
@@ -149,7 +157,11 @@
       </li>
     {/each}
   </ul>
+  {#if manual}
+    <p class="pk__hint" data-manual>{manual}</p>
+  {:else}
   <p class="pk__hint"><span class="kbd">Tab</span> entra en la carpeta · <span class="kbd">Retroceso</span> sube un nivel · <span class="kbd">Enter</span> añade la ruta</p>
+  {/if}
 
   {#snippet footer()}
     {#if inTauri}<button class="btn" type="button" onclick={() => void chooseWindowsFolder()}>Elegir carpeta de Windows…</button>{/if}

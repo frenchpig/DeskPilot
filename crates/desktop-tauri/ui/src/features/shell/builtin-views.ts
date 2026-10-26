@@ -9,7 +9,7 @@
  */
 import BookOpenText from 'phosphor-svelte/lib/BookOpenText';
 import ChartDonut from 'phosphor-svelte/lib/ChartDonut';
-import ChatsCircle from 'phosphor-svelte/lib/ChatsCircle';
+import ChatCircleText from 'phosphor-svelte/lib/ChatCircleText';
 import Palette from 'phosphor-svelte/lib/Palette';
 import type { Loader, ViewDef } from './registry.ts';
 
@@ -35,6 +35,6 @@ const SERIES: MaybeLoaded[] = [
 ];
 
 export const BUILTIN_VIEWS: ViewDef[] = [
-  { id: 'chat', title: 'Chat', icon: ChatsCircle, order: 10, load: () => import('../chat/ChatView.svelte'), sideLoad: () => import('../panels/SidePanel.svelte') },
+  { id: 'chat', title: 'Chat', icon: ChatCircleText, order: 10, load: () => import('../chat/ChatView.svelte'), sideLoad: () => import('../panels/SidePanel.svelte') },
   ...SERIES.flatMap((v): ViewDef[] => (v.load ? [{ ...v, load: v.load }] : [])),
 ];

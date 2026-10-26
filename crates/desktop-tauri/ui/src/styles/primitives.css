@@ -42,8 +42,20 @@
   .btn--primary { color: var(--btn-primary-fg); background: var(--btn-primary-bg); border: var(--btn-primary-border, var(--btn-border)); box-shadow: var(--btn-primary-shadow, var(--btn-shadow)); font-weight: 600; }
   .btn--danger { color: var(--danger); }
   .btn--icon { width: var(--control-h); padding: 0; }
-  .btn[disabled], .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
-  .btn[disabled]:active { transform: none; }
+  /*
+   * Barra de progreso con clases estables (`bar` pista, `bar__fill` relleno): medidores, plan, ejecuciones y misiones
+   * comparten estas dos clases y las pieles las decoran sin conocer cada componente. El avance llega en `--p` (0-1) y
+   * el color en `--bar-color`.
+   */
+  .bar { position: relative; overflow: hidden; background: var(--gauge-track, var(--surface-3)); border-radius: var(--gauge-bar-radius, 99px); }
+  .bar__fill { position: absolute; inset: 0; background: var(--bar-color, var(--accent)); border-radius: inherit; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform var(--dur-slow) var(--ease-move); }
+
+  /* Deshabilitado con tokens, sin opacidad: texto apagado (--fg-subtle, ≥ AA en cada piel), marco discontinuo y sin relieve ni acento. */
+  .btn[disabled], .btn[aria-disabled='true'] {
+    color: var(--fg-subtle); background: var(--surface-2); border: 1px dashed var(--line-strong, var(--line)); box-shadow: none; text-shadow: none; cursor: not-allowed;
+  }
+  .btn[disabled]:hover::after, .btn[aria-disabled='true']:hover::after { opacity: 0; }
+  .btn[disabled]:active, .btn[aria-disabled='true']:active { transform: none; }
 
   .chip {
     display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 var(--space-2); flex: none;

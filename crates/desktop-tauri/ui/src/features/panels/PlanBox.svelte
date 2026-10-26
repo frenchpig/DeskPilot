@@ -31,7 +31,7 @@
   {#if total === 0}
     <p class="box__empty">{cursor ? 'Cursor: ' : ''}<span class="kbd">{settings.keymap.label('plans')}</span> abre los planes de este proyecto.</p>
   {:else}
-    <div class="plan__bar" role="presentation" style:--p={done / total}><div class="plan__fill"></div></div>
+    <div class="plan__bar bar" role="presentation" style:--p={done / total}><div class="plan__fill bar__fill"></div></div>
     <ol class="steps">
       {#each data.plan as step, i}
         {@const phase = phaseAt(i)}
@@ -71,8 +71,7 @@
 
 <style>
   @layer components {
-    .plan__bar { position: relative; height: 3px; overflow: hidden; background: var(--gauge-track, var(--surface-3)); border-radius: var(--gauge-bar-radius, 99px); }
-    .plan__fill { position: absolute; inset: 0; background: var(--ok); border-radius: inherit; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform var(--dur-slow) var(--ease-move); }
+    .plan__bar { --bar-color: var(--ok); height: 3px; }
     .steps { display: grid; gap: var(--space-2); }
     .step { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--fs-2); color: var(--fg-muted); }
     .step__icon { display: inline-flex; margin-top: 3px; flex: none; }

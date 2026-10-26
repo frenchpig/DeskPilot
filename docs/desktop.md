@@ -98,7 +98,7 @@ UI Svelte 5 ──Channel<SyncMsg>──▶ núcleo Tauri (Rust) ──stdio─�
 | Tecla a pintado | ≤50 ms p95 |
 | CPU en reposo | ≤1 % |
 | Puente | `status` ≤15 ms, delta ≤30 ms p95 |
-| JS inicial | ≤180 KB gzip |
+| JS inicial | ≤100 KB gzip |
 
 ## Estado
 

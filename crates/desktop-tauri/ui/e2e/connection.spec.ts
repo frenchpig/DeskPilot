@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 import { openApp } from './helpers.ts';
 
 test('muestra un esqueleto mientras carga la conversación', async ({ page }) => {
-  await page.goto('/?stream=off&latency=600&motion=none');
+  // La latencia fija cuánto dura el esqueleto: debe superar con holgura el intervalo de sondeo de Playwright.
+  await page.goto('/?stream=off&latency=1500&motion=none');
   await expect(page.getByRole('status', { name: 'Cargando la conversación' })).toBeVisible();
   await expect(page.getByRole('log', { name: 'Conversación' })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('status', { name: 'Cargando la conversación' })).toBeHidden();

@@ -9,7 +9,7 @@
   } from './derive.ts';
   import type { LiveTool, Mission, Task } from './model.ts';
   import { STAGE_LABEL } from './model.ts';
-  import StateIcon from './StateIcon.svelte';
+  import StateIcon from '../../lib/ui/StateIcon.svelte';
   import TaskActions from './TaskActions.svelte';
 
   interface Props {

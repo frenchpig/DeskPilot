@@ -48,8 +48,13 @@
       position: absolute; top: -0.8em; left: 2ch; z-index: 1; padding: 0 1px;
       font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg);
     }
-    .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post) / ''; }
+    .tree::before { content: var(--title-pre) 'Navegación' var(--title-post) / ''; }
     .center::before { content: var(--title-pre) 'Sesión' var(--title-post) / ''; }
+    .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post) / ''; }
+    .center[data-view='usage']::before { content: var(--title-pre) 'Uso' var(--title-post) / ''; }
+    .center[data-view='appearance']::before { content: var(--title-pre) 'Apariencia' var(--title-post) / ''; }
+    .center:is([data-view='settings'], [data-view='startup'])::before { content: var(--title-pre) 'Ajustes' var(--title-post) / ''; }
+    .center[data-view='missions']::before { content: var(--title-pre) 'Misiones' var(--title-post) / ''; }
     .center:focus-within { border-color: var(--accent); }
     .tabs { padding-top: 0.5em; }
     .shell { padding-top: 0.8em; }
@@ -179,11 +184,10 @@
     .step__spin { animation-timing-function: steps(8); }
 
     /* ── Medidores: bloques de 1/8 de celda como `gauge.rs` ───────────── */
-    .gauge__bar, .plan__bar { border-radius: 0; }
-    .gauge__bar { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 calc(1ch - 1px), transparent calc(1ch - 1px) 1ch); }
-    .plan__bar { height: var(--gauge-thin-h); background: repeating-linear-gradient(90deg, var(--ok) 0 calc(1ch - 1px), transparent calc(1ch - 1px) 1ch); }
+    .bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--bar-color) 0 calc(1ch - 1px), transparent calc(1ch - 1px) 1ch); }
+    .plan__bar, .run__bar, .meter { height: var(--gauge-thin-h); }
     /* El relleno es una cubierta punteada (░) que se desplaza sobre las celdas; avanza de 1/8 en 1/8 de celda. */
-    .gauge__fill, .plan__fill {
+    .bar__fill {
       border-radius: 0; background: var(--pane-bg) repeating-conic-gradient(var(--line-strong) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
       transform: translateX(round(down, calc(var(--p) * 100%), 0.125ch));
     }

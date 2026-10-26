@@ -9,13 +9,18 @@ Interfaz de la app Tauri. Corre contra el núcleo real por IPC o, en desarrollo 
 | Comando | Qué hace |
 |---|---|
 | `pnpm dev` | servidor de desarrollo (puerto 5173) con el servidor simulado |
-| `pnpm build` / `pnpm budget` | build y comprobación de los 180 KB gzip de JS inicial |
+| `pnpm build` / `pnpm budget` | build y comprobación de los 100 KB gzip de JS inicial |
 | `pnpm test` | vitest (muelles, movimiento, pieles, contraste, keymap, stores, IPC, Markdown, resaltado) |
 | `pnpm test:cov` | vitest con cobertura de `src/lib/` (umbral 90 % en líneas, ramas, funciones y sentencias) |
 | `pnpm check` | `svelte-check` (usa TypeScript 6; `svelte-check` aún no soporta TS 7 sin tsgo) |
-| `pnpm e2e` | Playwright (Chromium): capturas, axe, keymap completo, virtualización, visor, conexión |
+| `pnpm e2e` | Playwright (Chromium): capturas, axe, keymap completo, teclado y escalas 100/150/200 % por piel, virtualización, visor, conexión |
+| `pnpm e2e:all` / `pnpm verify` | build + suite principal y de paneles / `check` + vitest + build + presupuesto + e2e |
 | `node scripts/desktop/frame-probe.ts` (raíz del repo) | p95 de coste de cuadro con streaming y scroll |
 | `node scripts/csp-hash.mjs [index.html]` | hash CSP del script inline anti-destello |
+
+Cada configuración de Playwright levanta su propio `vite preview` y nunca reutiliza uno abierto: el puerto sale de `PW_PORT`
+(por defecto 4173 la principal, 4176 la de paneles y 4183 la de la piel TUI) y `PW_SKIP_BUILD=1` omite la compilación si `dist/` ya
+está al día. Dos suites que compilan a la vez se pisan `dist/`; ejecútalas en serie.
 
 Las capturas de Playwright se escriben en `e2e/__screenshots__/` y **no están en git** (`.gitignore`): se regeneran con `pnpm e2e`.
 Si `PLAYWRIGHT_BROWSERS_PATH` apunta a una carpeta sin la revisión de Chromium que pide Playwright, `e2e/browser.ts` busca el
