@@ -78,6 +78,21 @@ pub async fn mission_message(core: CoreState<'_>, mission_id: String, text: Stri
     core.rpc("mission_message", params).await
 }
 
+/// Acepta el informe de una revisión pausada y cierra la misión (capacidad `followup` del servicio).
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn mission_accept(core: CoreState<'_>, mission_id: String) -> CmdResult<Value> {
+    core.rpc("mission_accept", mission_call_params(&mission_id)?).await
+}
+
+/// Indica algo al coordinador durante la revisión sin replanificar (capacidad `followup` del servicio).
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn mission_followup(core: CoreState<'_>, mission_id: String, text: String) -> CmdResult<Value> {
+    require(&text, "text", 64 * 1024)?;
+    let mut params = mission_call_params(&mission_id)?;
+    params["text"] = json!(text);
+    core.rpc("mission_followup", params).await
+}
+
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn mission_pause(core: CoreState<'_>, mission_id: String) -> CmdResult<Value> {
     core.rpc("mission_pause", mission_call_params(&mission_id)?).await

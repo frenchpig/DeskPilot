@@ -43,6 +43,8 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     mission_board: (args: { mission_id?: string | null }) => invoke<MissionBoard>('mission_board', args),
     mission_artifact: (args: { mission_id: string; artifact_id: string }) => invoke<unknown>('mission_artifact', args),
     mission_message: (args: { mission_id: string; text: string }) => invoke<unknown>('mission_message', args),
+    mission_accept: (args: { mission_id: string }) => invoke<unknown>('mission_accept', args),
+    mission_followup: (args: { mission_id: string; text: string }) => invoke<unknown>('mission_followup', args),
     mission_pause: (args: { mission_id: string }) => invoke<unknown>('mission_pause', args),
     mission_resume: (args: { mission_id: string }) => invoke<unknown>('mission_resume', args),
     mission_cancel: (args: { mission_id: string }) => invoke<unknown>('mission_cancel', args),

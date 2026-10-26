@@ -49,6 +49,8 @@ pub const COMMANDS: &[Sig] = &[
     plain("mission_board", "{ mission_id?: string | null }", "MissionBoard"),
     plain("mission_artifact", "{ mission_id: string; artifact_id: string }", "unknown"),
     plain("mission_message", "{ mission_id: string; text: string }", "unknown"),
+    plain("mission_accept", "{ mission_id: string }", "unknown"),
+    plain("mission_followup", "{ mission_id: string; text: string }", "unknown"),
     plain("mission_pause", "{ mission_id: string }", "unknown"),
     plain("mission_resume", "{ mission_id: string }", "unknown"),
     plain("mission_cancel", "{ mission_id: string }", "unknown"),
