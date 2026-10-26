@@ -18,7 +18,7 @@ async function allow(page: Page): Promise<void> {
 }
 
 /** Cualquier mascota (ASCII o SVG) dentro de `scope`. */
-const figure = (page: Page, scope: string) => page.locator(`${scope} :is(.mascot, svg.am, svg.gm)`).first();
+const figure = (page: Page, scope: string) => page.locator(`${scope} :is(.mascot, svg.am, svg.gm, svg.cm, svg.ca)`).first();
 
 for (const skin of SKINS) {
   test.describe(`mascotas ${skin}`, () => {
@@ -90,7 +90,7 @@ test('sin movimiento no se superponen fotogramas de la mascota ASCII y no corre 
   }
   for (const skin of ['aero', 'glass'] as Skin[]) {
     await openApp(page, { skin, stream: 'off', motion: 'none' });
-    await expect(page.locator('.tree__foot :is(svg.am, svg.gm)')).toHaveAttribute('data-run', 'false');
+    await expect(page.locator('.tree__foot :is(svg.am, svg.gm, svg.cm, svg.ca)')).toHaveAttribute('data-run', 'false');
   }
 });
 

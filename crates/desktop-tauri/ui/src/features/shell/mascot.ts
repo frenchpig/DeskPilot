@@ -35,8 +35,11 @@ export const POSE_OF_TOOL: Readonly<Record<ToolKind, MascotPose>> = {
  */
 export type MascotSize = 'md' | 'sm' | 'xs';
 
-/** Figura de cada piel: terminal VT100 (CRT), robot (TUI), gota (Aero) y orbe (Glass). */
-export type MascotKind = 'terminal' | 'robot' | 'drop' | 'orb';
+/**
+ * Figura de cada piel: terminal VT100 (CRT), robot (TUI), orbe (Glass) y, en Aero, a elegir entre la gota, el monitor CRT
+ * y la pinza asistente (`mascot-choice.ts`).
+ */
+export type MascotKind = 'terminal' | 'robot' | 'drop' | 'orb' | 'monitor' | 'clip';
 
 /** Propiedades comunes de todas las figuras (`kind` solo lo usan las ASCII). */
 export interface FigureProps {

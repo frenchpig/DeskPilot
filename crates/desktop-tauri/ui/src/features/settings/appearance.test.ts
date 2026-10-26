@@ -4,14 +4,14 @@ import {
 } from './appearance.ts';
 import { SizePref } from './appearance.svelte.ts';
 
-const CURRENT: Appearance = { skin: 'tui', motion: 'subtle', size: 'lg' };
+const CURRENT: Appearance = { skin: 'tui', motion: 'subtle', size: 'lg', mascot: 'clip' };
 
 describe('exportar e importar la apariencia', () => {
   it('lo exportado se importa igual (ida y vuelta)', () => {
     const text = exportAppearance(CURRENT);
     expect(text.endsWith('\n')).toBe(true);
     expect(JSON.parse(text)).toEqual({ format: APPEARANCE_FORMAT, version: 1, ...CURRENT });
-    expect(importAppearance(text, APPEARANCE_DEFAULTS)).toEqual({ ok: true, value: CURRENT, changed: ['skin', 'motion', 'size'] });
+    expect(importAppearance(text, APPEARANCE_DEFAULTS)).toEqual({ ok: true, value: CURRENT, changed: ['skin', 'motion', 'size', 'mascot'] });
   });
 
   it('los campos ausentes conservan lo vigente y solo se listan los que cambian', () => {
@@ -35,6 +35,7 @@ describe('exportar e importar la apariencia', () => {
     expect(result.ok).toBe(false);
     expect(result.ok ? '' : result.error).toContain('«motion»');
     expect(importAppearance(JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, size: 3 }), CURRENT)).toMatchObject({ ok: false });
+    expect(importAppearance(JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, mascot: 'dragon' }), CURRENT)).toMatchObject({ ok: false, error: expect.stringContaining('«mascot»') });
   });
 
   it('rechaza un archivo demasiado grande', () => {
@@ -45,6 +46,7 @@ describe('exportar e importar la apariencia', () => {
   it('compara preferencias y valida tamaños', () => {
     expect(sameAppearance(CURRENT, { ...CURRENT })).toBe(true);
     expect(sameAppearance(CURRENT, { ...CURRENT, size: 'xl' })).toBe(false);
+    expect(sameAppearance(CURRENT, { ...CURRENT, mascot: 'monitor' })).toBe(false);
     expect(parseSize('lg')).toBe('lg');
     expect(parseSize('enorme')).toBe('md');
     expect(parseSize(undefined, 'sm')).toBe('sm');

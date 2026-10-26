@@ -9,9 +9,12 @@
   import { themeById } from '../../lib/theme/registry.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
+  import { liveActivity } from '../chat/live-activity.ts';
   import { agentLabel, AGENTS } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
   import Mascot from './Mascot.svelte';
+  import { mascotChoice } from './mascot-choice.svelte.ts';
+  import { mascotKind, narratesTool } from './mascot-choice.ts';
   import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
@@ -33,6 +36,10 @@
   const voice = $derived(themeById(prefs.skin).voice);
   /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
   const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
+  /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */
+  const pose = $derived(
+    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.aero)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
+  );
 
   function open(id: string): void {
     sessions.open(id);
@@ -132,7 +139,7 @@
   </div>
 
   <div class="tree__foot">
-    <Mascot mood={mascot} />
+    <Mascot mood={mascot} {pose} />
     <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
