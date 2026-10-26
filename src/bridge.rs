@@ -1,0 +1,737 @@
+//! Puente stdio hacia el servicio local: `agent-team-claude bridge`.
+//!
+//! Lo lanza un cliente remoto (la app de escritorio vía `wsl.exe`) y habla NDJSON v1 por
+//! stdin/stdout (ver `agent_team_protocol::bridge`). Cada petición abre su propia conexión
+//! al socket del servicio y su respuesta vuelve envuelta sin reserializar. El puente no
+//! escucha en red, nunca detiene ni reinicia el servicio (solo lo arranca si `status` falla)
+//! y en los logs (stderr) solo escribe metadatos, nunca parámetros ni respuestas.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use agent_team_client::transport::{Transport, UnixTransport};
+use agent_team_client::{Error as ClientError, encode_raw};
+use agent_team_protocol::bridge::{
+    BRIDGE_VERSION, BridgeFrame, ErrorCode, Hello, LOCAL_METHODS, MAX_FRAME_BYTES, MAX_INFLIGHT, MAX_METHOD_BYTES, MAX_REPLY_BYTES,
+    METHOD_PUT_FILE, METHOD_WSLPATH, PING_INTERVAL_SECS, REJECTED_METHODS, Reply, Req, TransportError,
+};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+
+use crate::service;
+
+/// Tamaño máximo de un archivo subido por `bridge_put_file`.
+const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
+/// Vida de un archivo subido antes de que el puente lo borre.
+const UPLOAD_TTL: Duration = Duration::from_secs(30 * 60);
+/// Subidas simultáneas en curso por puente.
+const MAX_ACTIVE_UPLOADS: usize = 8;
+const MAX_UPLOAD_NAME_BYTES: usize = 100;
+const MAX_WSLPATH_INPUT_BYTES: usize = 4096;
+const WSLPATH_TIMEOUT: Duration = Duration::from_secs(5);
+const WSLPATH_BIN: &str = "wslpath";
+/// Espera máxima, tras EOF de stdin, a que terminen las peticiones ya enviadas al servicio.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
+const OUTBOX_FRAMES: usize = 256;
+const UPLOADS_SUBDIR: &str = "uploads";
+
+type Recover = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
+type Failure = (ErrorCode, String);
+
+/// Ajustes del puente, separados de la lógica para poder probarla con valores propios.
+pub struct Settings {
+    pub uploads_dir: PathBuf,
+    pub wslpath_bin: PathBuf,
+    pub ping_interval: Duration,
+    pub upload_ttl: Duration,
+    pub drain_grace: Duration,
+}
+
+impl Settings {
+    /// Valores de producción para un directorio de subidas dado.
+    pub fn new(uploads_dir: PathBuf) -> Self {
+        Self {
+            uploads_dir,
+            wslpath_bin: PathBuf::from(WSLPATH_BIN),
+            ping_interval: Duration::from_secs(PING_INTERVAL_SECS),
+            upload_ttl: UPLOAD_TTL,
+            drain_grace: DRAIN_GRACE,
+        }
+    }
+}
+
+/// Mensaje hacia el escritor único de stdout.
+enum Outbound {
+    Line(Vec<u8>),
+    Close,
+}
+
+/// Registro de peticiones en curso: tope de `MAX_INFLIGHT` e ids sin repetir.
+struct Inflight {
+    ids: Mutex<HashSet<u64>>,
+    idle: Condvar,
+}
+
+/// Reserva de un id en curso; se libera al soltarla.
+struct Slot {
+    inflight: Arc<Inflight>,
+    id: u64,
+}
+
+impl Inflight {
+    fn new() -> Arc<Self> {
+        Arc::new(Self { ids: Mutex::new(HashSet::new()), idle: Condvar::new() })
+    }
+
+    /// Reserva `id`.
+    ///
+    /// @returns la reserva, o `Busy` si ya hay `MAX_INFLIGHT`, o `DuplicateId` si el id está en uso.
+    fn acquire(self: &Arc<Self>, id: u64) -> Result<Slot, ErrorCode> {
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        if ids.len() >= MAX_INFLIGHT {
+            return Err(ErrorCode::Busy);
+        }
+        if !ids.insert(id) {
+            return Err(ErrorCode::DuplicateId);
+        }
+        Ok(Slot { inflight: Arc::clone(self), id })
+    }
+
+    /// Espera hasta `grace` a que no quede ninguna petición en curso.
+    fn wait_idle(&self, grace: Duration) {
+        let deadline = Instant::now() + grace;
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        while !ids.is_empty() {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { return };
+            ids = self.idle.wait_timeout(ids, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut ids = self.inflight.ids.lock().unwrap_or_else(|e| e.into_inner());
+        ids.remove(&self.id);
+        self.inflight.idle.notify_all();
+    }
+}
+
+/// Estado compartido por el lector, los workers y el hilo de mantenimiento.
+struct Shared {
+    transport: Arc<dyn Transport>,
+    recover: Recover,
+    recover_lock: Mutex<()>,
+    uploads: Uploads,
+    wslpath_bin: PathBuf,
+    out: SyncSender<Outbound>,
+    inflight: Arc<Inflight>,
+}
+
+impl Shared {
+    /// Encola una trama para el escritor; si el escritor murió, la trama se descarta.
+    fn send(&self, frame: &BridgeFrame) {
+        match frame.encode() {
+            Ok(line) => {
+                let _ = self.out.send(Outbound::Line(line));
+            }
+            Err(e) => log(&format!("no se pudo codificar una trama: {e}")),
+        }
+    }
+
+    fn send_error(&self, id: Option<u64>, code: ErrorCode, message: &str) {
+        self.send(&BridgeFrame::TransportError(TransportError { id, code, message: message.into() }));
+    }
+}
+
+/// Recorta el nombre de un método para que un cliente no pueda inflar los logs.
+fn short(method: &str) -> String {
+    method.chars().take(32).collect()
+}
+
+/// Escribe un metadato de diagnóstico en stderr. Nunca recibe parámetros ni cuerpos.
+fn log(message: &str) {
+    eprintln!("bridge: {message}");
+}
+
+/// Punto de entrada de `agent-team-claude bridge`.
+///
+/// @param args argumentos tras `bridge`; no admite ninguno.
+/// @returns 0 al terminar por EOF de stdin; 1 si el servicio no pudo quedar disponible; 2 por uso.
+pub fn run_cli(args: &[String]) -> ExitCode {
+    if !args.is_empty() {
+        eprintln!("uso: agent-team-claude bridge  (habla NDJSON por stdin/stdout)");
+        return ExitCode::from(2);
+    }
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            log(&e);
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// Prepara el servicio y sirve el protocolo por la entrada y salida estándar.
+///
+/// @throws error si no hay directorio de estado o el servicio no está disponible.
+fn run() -> Result<(), String> {
+    let socket = service::directory()?.join("service.sock");
+    let transport: Arc<dyn Transport> = Arc::new(UnixTransport::new(socket));
+    let uploads_dir = crate::store::state_dir().ok_or("falta directorio de estado")?.join(UPLOADS_SUBDIR);
+    let (features, started) = match handshake(transport.as_ref(), &|| service::ensure()) {
+        Ok(ready) => ready,
+        Err(e) => {
+            let frame = BridgeFrame::TransportError(TransportError { id: None, code: ErrorCode::ServiceUnavailable, message: e.clone() });
+            if let Ok(line) = frame.encode() {
+                let _ = io::stdout().write_all(&line);
+            }
+            return Err(e);
+        }
+    };
+    log("servicio listo; sirviendo por stdio");
+    let recover: Recover = Box::new(|| service::ensure());
+    let result = serve(io::stdin().lock(), io::stdout(), transport, recover, hello(features, started), Settings::new(uploads_dir));
+    log("stdin cerrado; el servicio no se toca");
+    result
+}
+
+/// Comprueba el servicio y, solo si `status` falla, pide arrancarlo.
+///
+/// @param ensure arranca el servicio (nunca lo detiene ni lo reinicia).
+/// @returns `FEATURES` del servicio y si hubo que arrancarlo.
+/// @throws error si tras `ensure` el servicio sigue sin responder.
+fn handshake(transport: &dyn Transport, ensure: &dyn Fn() -> Result<(), String>) -> Result<(Vec<String>, bool), String> {
+    let (status, started) = match transport.call("status", json!({})) {
+        Ok(status) => (status, false),
+        Err(_) => {
+            ensure()?;
+            (transport.call("status", json!({})).map_err(|e| e.to_string())?, true)
+        }
+    };
+    let features = status.get("features").and_then(Value::as_array).map(|list| {
+        list.iter().filter_map(|f| f.as_str().map(String::from)).collect()
+    });
+    Ok((features.unwrap_or_default(), started))
+}
+
+/// Trama `hello` con los límites efectivos del puente.
+fn hello(features: Vec<String>, started: bool) -> Hello {
+    Hello {
+        v: BRIDGE_VERSION,
+        bridge: env!("CARGO_PKG_VERSION").into(),
+        max_inflight: MAX_INFLIGHT,
+        max_request: MAX_FRAME_BYTES,
+        max_reply: MAX_REPLY_BYTES,
+        ping_secs: PING_INTERVAL_SECS,
+        local: LOCAL_METHODS.iter().map(|m| (*m).into()).collect(),
+        features,
+        started,
+    }
+}
+
+/// Bucle principal: lee tramas `req` de `input`, las atiende en paralelo y escribe en `output`.
+///
+/// Un único hilo escribe en `output`. Termina al llegar EOF en `input`, esperando un plazo
+/// breve a las peticiones ya enviadas; no toca el servicio.
+///
+/// @param recover reintenta dejar el servicio disponible cuando no acepta conexiones.
+/// @throws error si falla la lectura de `input`.
+fn serve<R: BufRead, W: Write + Send + 'static>(
+    mut input: R,
+    output: W,
+    transport: Arc<dyn Transport>,
+    recover: Recover,
+    hello: Hello,
+    settings: Settings,
+) -> Result<(), String> {
+    let (out, outbox) = mpsc::sync_channel(OUTBOX_FRAMES);
+    let writer = thread::Builder::new().name("bridge-out".into()).spawn(move || write_loop(output, outbox)).map_err(|e| e.to_string())?;
+    let uploads = Uploads::new(settings.uploads_dir.clone(), settings.upload_ttl);
+    uploads.sweep();
+    let shared = Arc::new(Shared {
+        transport,
+        recover,
+        recover_lock: Mutex::new(()),
+        uploads,
+        wslpath_bin: settings.wslpath_bin,
+        out,
+        inflight: Inflight::new(),
+    });
+    shared.send(&BridgeFrame::Hello(hello));
+    let (stop_housekeeping, stop_signal) = mpsc::channel::<()>();
+    let housekeeping = {
+        let shared = Arc::clone(&shared);
+        let interval = settings.ping_interval;
+        thread::Builder::new().name("bridge-ping".into()).spawn(move || housekeeping_loop(&shared, interval, &stop_signal)).map_err(|e| e.to_string())?
+    };
+    let result = read_loop(&mut input, &shared);
+    shared.inflight.wait_idle(settings.drain_grace);
+    drop(stop_housekeeping);
+    let _ = housekeeping.join();
+    let _ = shared.out.send(Outbound::Close);
+    let _ = writer.join();
+    result
+}
+
+/// Escritor único de la salida: serializa todas las tramas y vacía el búfer en cada una.
+///
+/// Termina con `Close`, al cerrarse el canal o ante el primer error de escritura.
+fn write_loop<W: Write>(mut output: W, outbox: mpsc::Receiver<Outbound>) {
+    while let Ok(Outbound::Line(line)) = outbox.recv() {
+        if output.write_all(&line).and_then(|()| output.flush()).is_err() {
+            log("salida cerrada; descartando tramas");
+            return;
+        }
+    }
+}
+
+/// Emite `ping` cada intervalo y borra subidas caducadas hasta que se cierra `stop`.
+fn housekeeping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<()>) {
+    while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(interval) {
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        shared.send(&BridgeFrame::Ping { ts });
+        shared.uploads.sweep();
+    }
+}
+
+/// Lee líneas de `input` hasta EOF y despacha cada petición.
+fn read_loop<R: BufRead>(input: &mut R, shared: &Arc<Shared>) -> Result<(), String> {
+    let mut line = Vec::new();
+    loop {
+        match read_line_bounded(input, &mut line, MAX_FRAME_BYTES).map_err(|e| e.to_string())? {
+            Line::Eof => return Ok(()),
+            Line::TooLong => shared.send_error(None, ErrorCode::TooLarge, "trama mayor que el límite de subida"),
+            Line::Complete if line.iter().all(u8::is_ascii_whitespace) => {}
+            Line::Complete => match BridgeFrame::decode(&line) {
+                Ok(BridgeFrame::Req(req)) => dispatch(shared, req),
+                Ok(BridgeFrame::Ping { .. }) => {}
+                Ok(_) => shared.send_error(None, ErrorCode::BadFrame, "el cliente solo envía req y ping"),
+                Err(e) => shared.send_error(None, ErrorCode::BadFrame, &e),
+            },
+        }
+    }
+}
+
+/// Resultado de leer una línea acotada.
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    Eof,
+    Complete,
+    /// Superó el límite; el resto de la línea ya se descartó.
+    TooLong,
+}
+
+/// Lee una línea sin el `\n` en `buf`, sin acumular más de `limit` bytes.
+///
+/// Si se supera el límite, descarta hasta el siguiente salto de línea y devuelve `TooLong`,
+/// de modo que el flujo sigue alineado con la trama siguiente.
+///
+/// @throws error de E/S del lector.
+fn read_line_bounded<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>, limit: usize) -> io::Result<Line> {
+    buf.clear();
+    let mut overflow = false;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(match (overflow, buf.is_empty()) {
+                (true, _) => Line::TooLong,
+                (false, true) => Line::Eof,
+                (false, false) => Line::Complete,
+            });
+        }
+        let newline = chunk.iter().position(|b| *b == b'\n');
+        let body = newline.map_or(chunk.len(), |i| i);
+        if !overflow {
+            if buf.len() + body > limit {
+                overflow = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(&chunk[..body]);
+            }
+        }
+        reader.consume(newline.map_or(body, |i| i + 1));
+        if newline.is_some() {
+            return Ok(if overflow { Line::TooLong } else { Line::Complete });
+        }
+    }
+}
+
+/// Valida el método y lanza un worker; rechaza sin tocar el servicio lo que no corresponde.
+fn dispatch(shared: &Arc<Shared>, req: Req) {
+    let id = req.id;
+    if let Err((code, message)) = validate_method(&req.method) {
+        log(&format!("req id={id} method={:?} rechazado: {code:?}", short(&req.method)));
+        return shared.send_error(Some(id), code, &message);
+    }
+    let slot = match shared.inflight.acquire(id) {
+        Ok(slot) => slot,
+        Err(code) => return shared.send_error(Some(id), code, "límite de peticiones simultáneas o id repetido"),
+    };
+    let worker = Arc::clone(shared);
+    let spawned = thread::Builder::new().name("bridge-req".into()).spawn(move || {
+        let started = Instant::now();
+        let outcome = execute(&worker, &req);
+        // Se libera el id antes de responder: el cliente puede reutilizarlo al recibir el reply.
+        drop(slot);
+        let frame = match outcome {
+            Ok(body) => match Reply::from_bytes(id, body) {
+                Ok(reply) => BridgeFrame::Reply(reply),
+                Err(e) => failure_frame(id, (ErrorCode::InvalidResponse, e)),
+            },
+            Err(failure) => {
+                log(&format!("req id={id} method={:?} fallo: {:?} en {} ms", short(&req.method), failure.0, started.elapsed().as_millis()));
+                failure_frame(id, failure)
+            }
+        };
+        worker.send(&frame);
+    });
+    if let Err(e) = spawned {
+        shared.send_error(Some(id), ErrorCode::Internal, &e.to_string());
+    }
+}
+
+fn failure_frame(id: u64, (code, message): Failure) -> BridgeFrame {
+    BridgeFrame::TransportError(TransportError { id: Some(id), code, message })
+}
+
+/// Rechaza métodos reservados, vacíos, demasiado largos o con NUL.
+fn validate_method(method: &str) -> Result<(), Failure> {
+    if method.trim().is_empty() || method.len() > MAX_METHOD_BYTES || method.contains('\0') {
+        return Err((ErrorCode::InvalidMethod, "método vacío, mayor de 128 bytes o con caracteres inválidos".into()));
+    }
+    if REJECTED_METHODS.contains(&method) {
+        return Err((ErrorCode::MethodRejected, format!("el puente no reenvía {method}")));
+    }
+    Ok(())
+}
+
+/// Resuelve una petición ya validada: método local o relevo al servicio.
+///
+/// @returns los bytes JSON de la respuesta (sin salto de línea final).
+fn execute(shared: &Shared, req: &Req) -> Result<Vec<u8>, Failure> {
+    if req.method.starts_with("bridge_") {
+        return Ok(local_body(local_call(shared, &req.method, req.params.as_deref())));
+    }
+    let params = match &req.params {
+        Some(params) => params.clone(),
+        None => RawValue::from_string("{}".into()).map_err(|e| (ErrorCode::Internal, e.to_string()))?,
+    };
+    relay(shared, &req.method, &params)
+}
+
+/// Reenvía la petición al servicio por una conexión nueva y devuelve su respuesta cruda.
+///
+/// Si el servicio no acepta la conexión (nada se envió) intenta recuperarlo una vez con
+/// `recover`, que solo arranca y nunca reinicia, y repite. Un corte posterior a la escritura
+/// no se reintenta.
+fn relay(shared: &Shared, method: &str, params: &RawValue) -> Result<Vec<u8>, Failure> {
+    let line = encode_raw(method, params).map_err(|e| (ErrorCode::TooLarge, e.to_string()))?;
+    let mut response = shared.transport.exchange(&line);
+    if matches!(response, Err(ClientError::Unavailable(_))) {
+        let _guard = shared.recover_lock.lock().unwrap_or_else(|e| e.into_inner());
+        (shared.recover)().map_err(|e| (ErrorCode::Unavailable, e))?;
+        response = shared.transport.exchange(&line);
+    }
+    let mut bytes = response.map_err(client_failure)?;
+    if bytes.last() != Some(&b'\n') {
+        return Err((ErrorCode::OutcomeUnknown, "el servicio cerró antes de completar la respuesta".into()));
+    }
+    bytes.pop();
+    Ok(bytes)
+}
+
+/// Traduce un error del cliente al código de transporte equivalente.
+fn client_failure(error: ClientError) -> Failure {
+    let code = match &error {
+        ClientError::Unavailable(_) => ErrorCode::Unavailable,
+        ClientError::OutcomeUnknown(_) => ErrorCode::OutcomeUnknown,
+        ClientError::InvalidRequest(_) => ErrorCode::TooLarge,
+        _ => ErrorCode::InvalidResponse,
+    };
+    (code, error.to_string())
+}
+
+/// Envuelve el resultado de un método local con la misma forma que una respuesta del servicio.
+fn local_body(result: Result<Value, String>) -> Vec<u8> {
+    let body = match result {
+        Ok(result) => json!({"version": 1, "result": result}),
+        Err(error) => json!({"version": 1, "error": error}),
+    };
+    body.to_string().into_bytes()
+}
+
+/// Ejecuta `bridge_put_file` o `bridge_wslpath`.
+///
+/// @throws error de texto si faltan parámetros o la operación falla.
+fn local_call(shared: &Shared, method: &str, params: Option<&RawValue>) -> Result<Value, String> {
+    let raw = params.map_or("{}", RawValue::get);
+    match method {
+        METHOD_PUT_FILE => {
+            let chunk: PutFile = serde_json::from_str(raw).map_err(|e| format!("parámetros inválidos: {e}"))?;
+            shared.uploads.put(chunk)
+        }
+        METHOD_WSLPATH => {
+            let query: WslPath = serde_json::from_str(raw).map_err(|e| format!("parámetros inválidos: {e}"))?;
+            wslpath(&shared.wslpath_bin, &query)
+        }
+        other => Err(format!("método local desconocido: {other}")),
+    }
+}
+
+/// Trozo de una subida: el primero (sin `upload_id`) lleva `name`; el último lleva `last`.
+#[derive(Deserialize)]
+struct PutFile {
+    upload_id: Option<String>,
+    name: Option<String>,
+    #[serde(default)]
+    seq: u64,
+    data: String,
+    #[serde(default)]
+    last: bool,
+}
+
+/// Subida en curso: el archivo abierto y el siguiente `seq` esperado.
+struct Upload {
+    file: File,
+    path: PathBuf,
+    next_seq: u64,
+    size: u64,
+    touched: SystemTime,
+}
+
+/// Almacén de subidas del puente bajo `$STATE/agent-team-claude/uploads/<uuid>/<nombre>`.
+struct Uploads {
+    dir: PathBuf,
+    ttl: Duration,
+    active: Mutex<HashMap<String, Upload>>,
+}
+
+impl Uploads {
+    fn new(dir: PathBuf, ttl: Duration) -> Self {
+        Self { dir, ttl, active: Mutex::new(HashMap::new()) }
+    }
+
+    /// Recibe un trozo en orden (`seq` 0, 1, 2...) y, en el último, devuelve la ruta final.
+    ///
+    /// Los trozos de una misma subida deben esperarse uno a uno. Cualquier error aborta y
+    /// borra la subida. El archivo final queda 0600 dentro de un directorio 0700 propio.
+    ///
+    /// @returns `{upload_id, received, next_seq}` o, con `last`, `{upload_id, path, size}`.
+    /// @throws error si el trozo es inválido, fuera de orden o supera 16 MiB en total.
+    fn put(&self, chunk: PutFile) -> Result<Value, String> {
+        let data = STANDARD.decode(chunk.data.as_bytes()).map_err(|e| format!("data no es base64: {e}"))?;
+        let (id, mut upload) = match chunk.upload_id {
+            None => self.start(chunk.name.as_deref().unwrap_or("file"), chunk.seq)?,
+            Some(id) => {
+                let upload = self.take(&id)?;
+                (id, upload)
+            }
+        };
+        if let Err(e) = self.append(&mut upload, chunk.seq, &data) {
+            self.abort(&id, &upload);
+            return Err(e);
+        }
+        if chunk.last {
+            return Ok(json!({"upload_id": id, "path": upload.path, "size": upload.size}));
+        }
+        let reply = json!({"upload_id": id, "received": upload.size, "next_seq": upload.next_seq});
+        self.active.lock().unwrap_or_else(|e| e.into_inner()).insert(id, upload);
+        Ok(reply)
+    }
+
+    /// Crea el directorio y el archivo de una subida nueva.
+    ///
+    /// @throws error si `seq` no es 0, hay demasiadas subidas o falla el disco.
+    fn start(&self, name: &str, seq: u64) -> Result<(String, Upload), String> {
+        if seq != 0 {
+            return Err("la primera parte debe llevar seq 0".into());
+        }
+        self.sweep();
+        if self.active.lock().unwrap_or_else(|e| e.into_inner()).len() >= MAX_ACTIVE_UPLOADS {
+            return Err("demasiadas subidas en curso".into());
+        }
+        let id = new_uuid().map_err(|e| format!("sin aleatoriedad: {e}"))?;
+        let dir = self.dir.join(&id);
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.dir).map_err(|e| e.to_string())?;
+        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(safe_name(name));
+        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| {
+            let _ = fs::remove_dir_all(&dir);
+            e.to_string()
+        })?;
+        Ok((id, Upload { file, path, next_seq: 0, size: 0, touched: SystemTime::now() }))
+    }
+
+    /// Saca una subida del registro; falla si el id es inválido o no está (o está en uso).
+    fn take(&self, id: &str) -> Result<Upload, String> {
+        if !is_uuid(id) {
+            return Err("upload_id inválido".into());
+        }
+        self.active.lock().unwrap_or_else(|e| e.into_inner()).remove(id).ok_or_else(|| "subida desconocida, caducada o en uso".to_string())
+    }
+
+    /// Añade `data` al archivo si `seq` es el esperado y no se supera el máximo.
+    fn append(&self, upload: &mut Upload, seq: u64, data: &[u8]) -> Result<(), String> {
+        if seq != upload.next_seq {
+            return Err(format!("seq inesperado: llegó {seq}, se esperaba {}", upload.next_seq));
+        }
+        if upload.size + data.len() as u64 > MAX_UPLOAD_BYTES {
+            return Err("el archivo supera 16 MiB".into());
+        }
+        upload.file.write_all(data).and_then(|()| upload.file.flush()).map_err(|e| e.to_string())?;
+        upload.size += data.len() as u64;
+        upload.next_seq += 1;
+        upload.touched = SystemTime::now();
+        Ok(())
+    }
+
+    /// Borra los restos de una subida fallida.
+    fn abort(&self, id: &str, upload: &Upload) {
+        if let Some(dir) = upload.path.parent().filter(|d| d.ends_with(id)) {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    /// Borra subidas terminadas o abandonadas con más de `ttl` sin actividad.
+    ///
+    /// También olvida las subidas en curso inactivas. Ignora entradas ajenas (no uuid).
+    fn sweep(&self) {
+        let now = SystemTime::now();
+        let stale = |t: SystemTime| now.duration_since(t).is_ok_and(|age| age > self.ttl);
+        self.active.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, upload| !stale(upload.touched));
+        let Ok(entries) = fs::read_dir(&self.dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let path = entry.path();
+            let abandoned = name.to_str().is_some_and(is_uuid) && last_activity(&path).is_some_and(stale);
+            let live = self.active.lock().unwrap_or_else(|e| e.into_inner()).contains_key(name.to_string_lossy().as_ref());
+            if abandoned && !live {
+                let _ = fs::remove_dir_all(&path);
+            }
+        }
+    }
+}
+
+/// Instante de la última modificación del directorio o de cualquiera de sus archivos.
+fn last_activity(dir: &Path) -> Option<SystemTime> {
+    let own = fs::metadata(dir).and_then(|m| m.modified()).ok()?;
+    let children = fs::read_dir(dir).ok()?.flatten().filter_map(|e| e.metadata().and_then(|m| m.modified()).ok());
+    Some(children.fold(own, SystemTime::max))
+}
+
+/// Reduce un nombre de archivo a su último componente, con caracteres seguros y longitud acotada.
+///
+/// Conserva la extensión (el servicio decide por ella si es una imagen).
+fn safe_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect();
+    let cleaned = cleaned.trim_start_matches('.');
+    if cleaned.is_empty() {
+        return "file".into();
+    }
+    // Todos los caracteres son ASCII, así que cortar por bytes es seguro.
+    let keep = cleaned.len().min(MAX_UPLOAD_NAME_BYTES);
+    if keep == cleaned.len() {
+        return cleaned.into();
+    }
+    match cleaned.rsplit_once('.').filter(|(_, ext)| ext.len() <= 10) {
+        Some((stem, ext)) => format!("{}.{ext}", &stem[..MAX_UPLOAD_NAME_BYTES - ext.len() - 1]),
+        None => cleaned[..keep].into(),
+    }
+}
+
+/// `true` si `text` tiene la forma canónica de un UUID en minúsculas (8-4-4-4-12 hex).
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        })
+}
+
+/// UUID v4 aleatorio leído de `/dev/urandom`.
+///
+/// @throws error de E/S si no se puede leer la fuente.
+fn new_uuid() -> io::Result<String> {
+    let mut b = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    Ok(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
+}
+
+/// Consulta de `bridge_wslpath`: `to` es `linux` (por defecto) o `windows`.
+#[derive(Deserialize)]
+struct WslPath {
+    path: String,
+    #[serde(default)]
+    to: Option<String>,
+}
+
+/// Convierte una ruta con `wslpath -a` (y `-w` para ir a Windows), sin shell y con plazo.
+///
+/// @returns `{"path": "<ruta convertida>"}`.
+/// @throws error si la ruta es inválida, `wslpath` no existe, falla o excede el plazo.
+fn wslpath(bin: &Path, query: &WslPath) -> Result<Value, String> {
+    let path = &query.path;
+    if path.is_empty() || path.len() > MAX_WSLPATH_INPUT_BYTES || path.contains('\0') || path.starts_with('-') {
+        return Err("ruta vacía, demasiado larga o inválida".into());
+    }
+    let mut command = Command::new(bin);
+    command.arg("-a");
+    match query.to.as_deref() {
+        None | Some("linux") => {}
+        Some("windows") => {
+            command.arg("-w");
+        }
+        Some(_) => return Err("to debe ser linux o windows".into()),
+    }
+    let mut child = command
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("no se pudo ejecutar wslpath: {e}"))?;
+    let deadline = Instant::now() + WSLPATH_TIMEOUT;
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("wslpath excedió el plazo".into());
+            }
+            None => thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    if !status.success() {
+        return Err("wslpath no pudo convertir la ruta".into());
+    }
+    let mut out = String::new();
+    child.stdout.take().ok_or("sin salida de wslpath")?.take(MAX_WSLPATH_INPUT_BYTES as u64 * 2).read_to_string(&mut out).map_err(|e| e.to_string())?;
+    let converted = out.trim_end_matches(['\n', '\r']);
+    if converted.is_empty() {
+        return Err("wslpath devolvió una ruta vacía".into());
+    }
+    Ok(json!({"path": converted}))
+}
+
+#[cfg(test)]
+mod tests;
