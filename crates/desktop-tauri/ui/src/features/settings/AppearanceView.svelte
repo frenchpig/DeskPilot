@@ -1,27 +1,150 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
+  import Copy from 'phosphor-svelte/lib/Copy';
+  import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
   import Play from 'phosphor-svelte/lib/Play';
+  import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
-  import { THEMES } from '../../lib/theme/registry.ts';
+  import { THEMES, type SkinId } from '../../lib/theme/registry.ts';
+  import {
+    APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
+  } from './appearance.ts';
+  import { sizePref } from './appearance.svelte.ts';
 
   const MOTION_COPY: Record<MotionLevel, { name: string; text: string }> = {
     full: { name: 'Completo', text: 'Transiciones de vista, muelles y efectos ambientales de la piel.' },
     subtle: { name: 'Sutil', text: 'Solo fundidos cortos. Sin rebotes ni efectos ambientales.' },
     none: { name: 'Ninguno', text: 'Todo cambia al instante. Los cursores quedan fijos.' },
   };
+  const FIELD_NAMES: Record<keyof Appearance, string> = { skin: 'piel', motion: 'movimiento', size: 'tamaño' };
+  const FILE_NAME = 'agent-team-apariencia.json';
 
+  /** Aviso ligado a las preferencias con que se produjo: deja de mostrarse en cuanto estas cambian. */
+  type Status = { tone: 'ok' | 'error'; text: string; key: string };
+
+  const snapshot = (): Appearance => ({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size });
+  const keyOf = (a: Appearance): string => `${a.skin}|${a.motion}|${a.size}`;
+
+  /** Lo guardado: la vista cambia las preferencias al instante (vista previa) y esto marca a qué volver al cancelar. */
+  let saved = $state<Appearance>(snapshot());
   let replay = $state(0);
+  let status = $state<Status | null>(null);
+  let text = $state(exportAppearance(snapshot()));
+  let edited = $state(false);
+  let fileInput = $state<HTMLInputElement>();
+
+  const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size });
+  const dirty = $derived(!sameAppearance(current, saved));
+  const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
+
+  /** El cuadro de JSON sigue a las preferencias mientras el usuario no lo haya editado. */
+  $effect(() => {
+    const next = exportAppearance(current);
+    if (!edited) text = next;
+  });
+
+  /** Una vista previa sin guardar no sobrevive a salir de la pantalla. */
+  onDestroy(() => {
+    if (dirty) apply(saved);
+  });
+
+  function apply(a: Appearance): void {
+    prefs.setSkin(a.skin);
+    prefs.setMotion(a.motion);
+    sizePref.set(a.size);
+  }
+
+  /**
+   * Deja un aviso en la barra de guardado.
+   *
+   * @param tone `ok` o `error`.
+   * @param message texto.
+   * @param after preferencias que quedan tras la acción (por defecto, las vigentes).
+   */
+  function say(tone: Status['tone'], message: string, after: Appearance = current): void {
+    status = { tone, text: message, key: keyOf(after) };
+  }
+
+  function save(): void {
+    saved = { ...current };
+    say('ok', 'Apariencia guardada.');
+  }
+
+  function cancel(): void {
+    apply(saved);
+    status = null;
+  }
+
+  function restore(): void {
+    apply(APPEARANCE_DEFAULTS);
+    say('ok', 'Valores por defecto en vista previa. Guarda para conservarlos.', APPEARANCE_DEFAULTS);
+  }
+
+  /**
+   * Valida el JSON y lo aplica como vista previa.
+   *
+   * @param source texto del archivo.
+   */
+  function importText(source: string): void {
+    const result = importAppearance(source, current);
+    if (!result.ok) {
+      say('error', result.error);
+      return;
+    }
+    apply(result.value);
+    edited = false;
+    say('ok', result.changed.length > 0 ? `Importado: cambia ${result.changed.map((k) => FIELD_NAMES[k]).join(', ')}. Guarda para conservarlo.` : 'Importado: ya tenías esa apariencia.', result.value);
+  }
+
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(exportAppearance(current));
+      say('ok', 'JSON copiado al portapapeles.');
+    } catch {
+      say('error', 'No se pudo copiar: selecciona el texto y cópialo a mano.');
+    }
+  }
+
+  function download(): void {
+    const url = URL.createObjectURL(new Blob([exportAppearance(current)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = FILE_NAME;
+    link.click();
+    URL.revokeObjectURL(url);
+    say('ok', `Descargado ${FILE_NAME}.`);
+  }
+
+  async function onFile(e: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      say('error', `El archivo supera ${MAX_IMPORT_BYTES / 1024} KiB.`);
+      return;
+    }
+    text = await file.text();
+    importText(text);
+  }
 </script>
 
 <div class="appearance">
-  <h2 class="appearance__title">Apariencia</h2>
+  <header class="head">
+    <div>
+      <h2 class="appearance__title">Apariencia</h2>
+      <p class="head__lead">Los cambios se ven al instante. Guárdalos o cancela para volver a lo anterior.</p>
+    </div>
+    <button class="btn" type="button" onclick={restore}><ArrowCounterClockwise size={14} aria-hidden="true" />Restaurar valores</button>
+  </header>
 
   <fieldset class="group">
     <legend class="group__legend">Piel</legend>
     <div class="skins">
       {#each THEMES as t}
         <label class="skin hv" data-skin-option={t.id}>
-          <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => prefs.setSkin(t.id as typeof prefs.skin)} />
+          <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => prefs.setSkin(t.id as SkinId)} />
           <span class="skin__swatch" aria-hidden="true">
             {#each t.swatch as c}<span style:background={c}></span>{/each}
           </span>
@@ -58,18 +181,62 @@
       </div>
     </div>
   </fieldset>
+
+  <fieldset class="group">
+    <legend class="group__legend">Tamaño</legend>
+    <div class="sizes">
+      {#each SIZES as size}
+        <label class="size hv" data-size-option={size}>
+          <input class="sr-only" type="radio" name="size" value={size} checked={sizePref.size === size} onchange={() => sizePref.set(size)} />
+          <span class="size__sample" aria-hidden="true" data-sample={size}>Aa</span>
+          <span class="size__name">{SIZE_COPY[size].name}</span>
+          <span class="size__text">{SIZE_COPY[size].text}</span>
+        </label>
+      {/each}
+    </div>
+  </fieldset>
+
+  <section class="group share" aria-labelledby="share-title">
+    <h3 id="share-title" class="group__legend">Importar y exportar</h3>
+    <p class="group__note">La apariencia se guarda en este equipo. Expórtala para llevarla a otro o para respaldarla.</p>
+    <label class="share__label" for="appearance-json">Archivo de apariencia (JSON)</label>
+    <textarea id="appearance-json" class="field share__text" rows="8" spellcheck="false" bind:value={text} oninput={() => (edited = true)}></textarea>
+    <div class="share__row">
+      <button class="btn" type="button" onclick={() => void copy()}><Copy size={14} aria-hidden="true" />Copiar</button>
+      <button class="btn" type="button" onclick={download}><DownloadSimple size={14} aria-hidden="true" />Descargar</button>
+      <button class="btn" type="button" onclick={() => fileInput?.click()}><UploadSimple size={14} aria-hidden="true" />Cargar archivo</button>
+      <button class="btn btn--primary" type="button" onclick={() => importText(text)}>Aplicar el JSON</button>
+      <input bind:this={fileInput} class="sr-only" type="file" accept="application/json,.json" tabindex="-1" aria-label="Elegir un archivo de apariencia" onchange={onFile} />
+    </div>
+  </section>
+
+  <div class="savebar" data-dirty={dirty}>
+    <p class="savebar__text" role="status" aria-live="polite">
+      {#if status && status.key === keyOf(current)}<span class="savebar__status" data-tone={status.tone}>{status.text}</span>
+      {:else if dirty}Sin guardar: {changes.join(', ')}.
+      {:else}Todo guardado.{/if}
+    </p>
+    <div class="savebar__actions">
+      <button class="btn" type="button" disabled={!dirty} onclick={cancel}>Cancelar</button>
+      <button class="btn btn--primary" type="button" disabled={!dirty} onclick={save}>Guardar</button>
+    </div>
+  </div>
 </div>
 
 <style>
   @layer components {
-    .appearance { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: grid; align-content: start; gap: var(--space-5); max-width: 880px; }
+    .appearance { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5) var(--space-5) 0; display: flex; flex-direction: column; gap: var(--space-5); }
+    /* El contenido se limita a una medida legible; la barra de guardado ocupa todo el ancho. */
+    .appearance > :not(.savebar) { flex: none; max-width: 920px; width: 100%; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
     .appearance__title { font-size: var(--fs-5); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .head__lead { margin-top: 2px; font-size: var(--fs-2); color: var(--fg-muted); }
     .group { border: 0; padding: 0; min-width: 0; }
     .group__legend { padding: 0; margin-bottom: var(--space-3); font-size: var(--fs-2); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .skins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-    .skin, .motion { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); cursor: pointer; }
-    .skin:has(input:checked), .motion:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-    .skin:has(input:focus-visible), .motion:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .skin, .motion, .size { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); cursor: pointer; }
+    .skin:has(input:checked), .motion:has(input:checked), .size:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+    .skin:has(input:focus-visible), .motion:has(input:focus-visible), .size:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
     .skin__swatch { display: inline-flex; flex: none; width: 56px; height: 36px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); }
     .skin__swatch span { flex: 1; }
     .skin__text { display: grid; min-width: 0; flex: 1; }
@@ -79,10 +246,36 @@
     .motion { display: grid; align-items: start; gap: 2px; }
     .motion__name { font-weight: 600; font-size: var(--fs-3); }
     .motion__text { font-size: var(--fs-1); color: var(--fg-muted); }
-    .group__note { margin-top: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
+    .sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+    .size { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'sample name' 'sample text'; column-gap: var(--space-3); row-gap: 0; align-items: center; }
+    .size__sample { grid-area: sample; display: grid; place-items: center; width: 40px; height: 40px; font-weight: 600; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); color: var(--accent-text); }
+    .size__sample[data-sample='sm'] { font-size: 11px; }
+    .size__sample[data-sample='md'] { font-size: 14px; }
+    .size__sample[data-sample='lg'] { font-size: 17px; }
+    .size__sample[data-sample='xl'] { font-size: 21px; }
+    .size__name { grid-area: name; font-weight: 600; font-size: var(--fs-3); align-self: end; }
+    .size__text { grid-area: text; font-size: var(--fs-1); color: var(--fg-muted); align-self: start; }
+    .group__note { margin-bottom: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
     .try { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-3); }
     .try__stage { display: flex; align-items: center; gap: var(--space-3); }
     .try__label { font-size: var(--fs-1); color: var(--fg-muted); }
     .try__box { width: 72px; height: 40px; background: var(--btn-primary-bg); border: var(--btn-primary-border); border-radius: var(--btn-radius); }
+    .share { display: grid; gap: var(--space-2); }
+    .share .group__note { margin-bottom: 0; }
+    .share__label { font-size: var(--fs-2); font-weight: 600; }
+    .share__text { height: auto; resize: vertical; font-family: var(--font-mono); font-size: var(--fs-1); line-height: 1.45; }
+    .share__row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .savebar {
+      position: sticky; bottom: 0; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+      margin-inline: calc(var(--space-5) * -1); padding: var(--space-3) var(--space-5); background: var(--bg); border-top: 1px solid var(--line-strong);
+    }
+    .motion__name .chip { margin-left: var(--space-2); }
+    .savebar[data-dirty='true'] { border-top-color: var(--warn); }
+    .savebar__text { font-size: var(--fs-2); color: var(--fg-muted); }
+    .savebar[data-dirty='true'] .savebar__text { color: var(--fg); }
+    .savebar__status[data-tone='ok'] { color: var(--ok); }
+    .savebar__status[data-tone='error'] { color: var(--danger); }
+    .savebar__actions { display: flex; gap: var(--space-2); }
+    @media (max-width: 1100px) { .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   }
 </style>

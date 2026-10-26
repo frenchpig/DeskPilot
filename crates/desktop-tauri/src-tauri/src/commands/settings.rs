@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use agent_team_protocol::ErrorCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
@@ -34,6 +35,20 @@ fn edit_params(path: Option<String>, section: &str, key: &str, text: Option<Stri
         params["text"] = json!(text.ok_or_else(|| CallError::invalid("falta el valor"))?);
     }
     Ok(params)
+}
+
+/// Texto con que el servicio rechaza un guardado cuyo `revision` ya no es la del archivo.
+const STALE_REVISION_MARKER: &str = "el perfil cambió";
+
+/// Convierte el rechazo textual por revisión obsoleta en un `Conflict` tipado, para que la UI
+/// distinga «el archivo cambió fuera de la app» de un valor inválido. Otros errores pasan intactos.
+pub fn stale_revision_as_conflict(error: CallError) -> CallError {
+    match error {
+        CallError::Remote { message } if message.contains(STALE_REVISION_MARKER) => {
+            CallError::Protocol { code: ErrorCode::Conflict, message, retry_after_ms: None }
+        }
+        other => other,
+    }
 }
 
 /// Ajustes del perfil tal como los usa la UI: `keys` (sección `[keys]`, nombre de comando a atajo)
@@ -89,7 +104,7 @@ pub async fn settings_save(
     let mut params = edit_params(path, &section, &key, text, reset)?;
     params["revision"] = json!(revision);
     params["confirm_risk"] = json!(confirm_risk);
-    core.rpc("settings_save", params).await
+    core.rpc("settings_save", params).await.map_err(stale_revision_as_conflict)
 }
 
 /// Configuración local del escritorio.
@@ -150,5 +165,18 @@ mod tests {
         assert_eq!((doc.keys["new_session"].as_str(), doc.keys["quit"].as_str()), ("f2", "f10"));
         assert_eq!((doc.path.as_deref(), doc.revision.as_deref(), doc.fields.len()), (Some("/c.toml"), Some("abc"), 3));
         assert!(settings_doc_from_service(&json!({})).keys.is_empty());
+    }
+
+    #[test]
+    fn la_revision_obsoleta_es_un_conflicto_tipado_y_lo_demas_no_cambia() {
+        let stale = CallError::Remote { message: "el perfil cambió; recarga antes de guardar".into() };
+        assert_eq!(
+            stale_revision_as_conflict(stale),
+            CallError::Protocol { code: ErrorCode::Conflict, message: "el perfil cambió; recarga antes de guardar".into(), retry_after_ms: None }
+        );
+        let invalid = CallError::Remote { message: "opciones: plan, default".into() };
+        assert_eq!(stale_revision_as_conflict(invalid.clone()), invalid);
+        let down = CallError::unavailable("sin servicio");
+        assert_eq!(stale_revision_as_conflict(down.clone()), down);
     }
 }
