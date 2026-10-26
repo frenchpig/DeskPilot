@@ -17,13 +17,18 @@ export interface ChatSlice {
   thinking: string;
 }
 
-export type ApplyResult = 'replaced' | 'merged' | 'stale';
+/** `orphan`: delta sin copia local que no se puede aplicar; hay que reiniciar el seguimiento. */
+export type ApplyResult = 'replaced' | 'merged' | 'stale' | 'orphan';
+
+/** Instancia sintética del núcleo con un servicio sin `snapshot_delta_v1` (sus revisiones se reinician con el seguimiento). */
+export const LEGACY_INSTANCE = 'legacy';
 
 const EMPTY: ChatSlice = { entries: [], historyRev: 0, historyInstance: '', historyEpoch: 0, nextBefore: null, streaming: '', thinking: '' };
 
 /**
  * Historial por sesión. Las entradas se fusionan por `sequence` con `after_rev` / `history_instance`:
- * un delta inserta o reemplaza; `delta:false`, otra ejecución del servicio o un `/clear` reemplazan la copia.
+ * un delta inserta o reemplaza; un `delta:false` de la misma ejecución conserva las páginas anteriores a la que trae;
+ * otra ejecución del servicio o un `/clear` reemplazan la copia.
  */
 export class ChatStore {
   private slices = $state.raw(new Map<string, ChatSlice>());
@@ -63,20 +68,35 @@ export class ChatStore {
    * @param session sesión a la que pertenece.
    * @param d respuesta de `sessions_snapshot` o empuje `SyncMsg::Delta`.
    * @param protect sesión que no se debe expulsar del LRU (la visible).
-   * @returns qué se hizo: `replaced` (copia nueva), `merged` (delta) o `stale` (revisión vieja, ignorada).
+   * @returns qué se hizo: `replaced` (copia nueva), `merged` (delta o completo de la misma ejecución),
+   *   `stale` (revisión vieja, ignorada) u `orphan` (delta sin copia local, ignorado).
    */
   apply(session: string, d: SnapshotDelta, protect: string | null = null): ApplyResult {
     const prev = this.slices.get(session);
-    const sameRun = prev && prev.historyInstance === d.history_instance && prev.historyEpoch === d.history_epoch;
-    if (d.delta && sameRun && d.history_rev < prev.historyRev) return 'stale';
-    const merge = d.delta && !!sameRun;
-    const capped = capEntries(merge ? upsertEntries((prev as ChatSlice).entries, d.history.entries) : sortBySequence(d.history.entries));
-    const nextBefore = capped.trimmedBefore ?? (merge ? (prev as ChatSlice).nextBefore : d.history.next_before);
+    const sameRun = !!prev && prev.historyInstance === d.history_instance && prev.historyEpoch === d.history_epoch;
+    if (sameRun && d.history_instance !== LEGACY_INSTANCE && d.history_rev < (prev as ChatSlice).historyRev) return 'stale';
+    // Un delta de otra época (p. ej. tras `/clear`) ya trae todo lo de la época nueva; sin copia local no hay base.
+    if (d.delta && !prev) return 'orphan';
+    const base = sameRun ? (prev as ChatSlice) : undefined;
+    const merged = base && (d.delta || keepsOlder(base, d)) ? this.combine(base, d) : undefined;
+    const capped = capEntries(merged ? merged.entries : sortBySequence(d.history.entries));
+    const nextBefore = capped.trimmedBefore ?? (merged ? merged.nextBefore : d.history.next_before);
     this.put(session, {
       entries: capped.entries, historyRev: d.history_rev, historyInstance: d.history_instance, historyEpoch: d.history_epoch,
       nextBefore, streaming: d.streaming, thinking: d.thinking,
     }, protect);
-    return merge ? 'merged' : 'replaced';
+    return merged ? 'merged' : 'replaced';
+  }
+
+  /**
+   * Combina una respuesta de la misma ejecución con la copia local. Un delta se inserta por `sequence`; un
+   * completo (solo la última página) reemplaza desde su primera entrada y conserva las anteriores.
+   */
+  private combine(prev: ChatSlice, d: SnapshotDelta): { entries: ChatEntry[]; nextBefore: number | null } {
+    if (d.delta) return { entries: upsertEntries(prev.entries, d.history.entries), nextBefore: prev.nextBefore };
+    const incoming = sortBySequence(d.history.entries);
+    const older = prev.entries.filter((e) => e.sequence < incoming[0].sequence);
+    return { entries: [...older, ...incoming], nextBefore: older.length > 0 ? prev.nextBefore : d.history.next_before };
   }
 
   /**
@@ -143,6 +163,17 @@ export class ChatStore {
       this.onEvict?.(victim);
     }
   }
+}
+
+/**
+ * Si un completo (solo la última página) de la misma ejecución debe conservar las entradas anteriores de la copia local.
+ * No con un servicio antiguo (su `/clear` no cambia de época) ni si no se solapa con la copia: el hueco quedaría
+ * invisible y `loadOlder` no lo rellenaría.
+ */
+function keepsOlder(prev: ChatSlice, d: SnapshotDelta): boolean {
+  if (d.history_instance === LEGACY_INSTANCE || d.history.entries.length === 0) return false;
+  const first = Math.min(...d.history.entries.map((e) => e.sequence));
+  return (prev.entries.at(-1)?.sequence ?? -1) >= first;
 }
 
 function sortBySequence(entries: readonly ChatEntry[]): ChatEntry[] {

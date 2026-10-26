@@ -105,7 +105,7 @@ export class MockIpc implements IpcClient {
     if (this.opts.stream === 'frozen' && !this.opts.empty) this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
     if (this.listener) {
       this.emit({ type: 'sessions', data: this.sessions });
-      this.emit({ type: 'resync', data: { session: null, reason: 'reinicio de la maqueta' } });
+      this.resyncAll('reinicio de la maqueta');
       if (this.opts.stream === 'live' && !this.opts.empty) this.startReply(MAIN_SESSION, true);
     }
   }
@@ -150,10 +150,16 @@ export class MockIpc implements IpcClient {
       this.instanceCounter += 1;
       for (const d of this.data.values()) d.instance = `mock-${this.instanceCounter}`;
       this.emit({ type: 'status', data: this.status('connected') });
-      this.emit({ type: 'resync', data: { session: null, reason: 'el servicio se reinició' } });
+      this.resyncAll('el servicio se reinició');
     };
     if (holdMs > 0) setTimeout(recover, holdMs);
     else recover();
+  }
+
+  /** Como el núcleo real: un resync por sesión y, para la visible, la copia completa que le sigue. */
+  private resyncAll(reason: string): void {
+    for (const session of this.data.keys()) this.emit({ type: 'resync', data: { session, reason } });
+    if (this.visible && this.data.has(this.visible)) this.pushFull(this.visible);
   }
 
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
@@ -192,6 +198,7 @@ export class MockIpc implements IpcClient {
   private dispatch(cmd: CallableName, args: Record<string, unknown>): unknown {
     switch (cmd) {
       case 'set_visible_session': return this.setVisible(args.session as string | null);
+      case 'sync_reset_follow': return this.setVisible(this.visible);
       case 'sessions_list': return this.sessions;
       case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
       case 'sessions_history': return this.history(args as unknown as HistoryRequest);

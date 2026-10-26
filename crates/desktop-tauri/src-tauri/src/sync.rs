@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -83,6 +83,8 @@ struct Ctx {
     paused: watch::Receiver<bool>,
     wake: Arc<Notify>,
     summaries: Summaries,
+    /// Generación del seguimiento: cada cambio de sesión visible o reinicio pedido la incrementa y fuerza un `Follow` nuevo.
+    follow_gen: Arc<AtomicU64>,
 }
 
 impl Ctx {
@@ -386,7 +388,8 @@ impl Follow {
     }
 
     /// Siguiente espera: 20 Hz con cambios; con retroceso hasta 1 s si sigue ocupada; lenta en reposo.
-    fn next_interval(&mut self, changed: bool, tuning: &Tuning) -> Duration {
+    /// Sin delta del servidor ninguna espera pasa de `degraded_poll`: es el único camino por el que se ve lo nuevo.
+    fn next_interval(&mut self, changed: bool, tuning: &Tuning, caps: Caps) -> Duration {
         let active = self.meta.as_ref().is_some_and(|m| {
             matches!(m.summary.status, SessionStatus::Starting | SessionStatus::Busy | SessionStatus::Waiting) || !m.streaming.is_empty() || !m.thinking.is_empty()
         });
@@ -395,6 +398,9 @@ impl Follow {
             (false, true) => (self.interval * 2).clamp(tuning.delta_min, tuning.delta_busy_max),
             (false, false) => tuning.delta_idle,
         };
+        if !caps.delta {
+            self.interval = self.interval.min(tuning.degraded_poll);
+        }
         self.interval
     }
 }
@@ -403,6 +409,7 @@ async fn delta_loop(ctx: Arc<Ctx>) {
     let mut visible = ctx.visible.clone();
     let mut paused = ctx.paused.clone();
     let mut follow: Option<Follow> = None;
+    let mut follow_gen = 0;
     let mut last_poll: Option<Instant> = None;
     while ctx.alive() {
         let selected = visible.borrow_and_update().clone();
@@ -423,7 +430,10 @@ async fn delta_loop(ctx: Arc<Ctx>) {
             ctx.wait_link().await;
             continue;
         };
-        if follow.as_ref().is_none_or(|f| f.session != session) {
+        // `watch` fusiona cambios rápidos (A→B→A llega como A): la generación detecta que la UI soltó la sesión.
+        let generation = ctx.follow_gen.load(Ordering::Acquire);
+        if follow.as_ref().is_none_or(|f| f.session != session) || generation != follow_gen {
+            follow_gen = generation;
             follow = Some(Follow::new(session.clone(), &ctx.tuning));
         }
         let state = follow.as_mut().expect("seguimiento creado");
@@ -439,7 +449,7 @@ async fn delta_loop(ctx: Arc<Ctx>) {
                 for message in messages {
                     ctx.emit(message);
                 }
-                state.next_interval(changed, &ctx.tuning)
+                state.next_interval(changed, &ctx.tuning, caps)
             }
             Err(error) => {
                 ctx.pause_after(&error).await;
@@ -528,6 +538,7 @@ pub struct SyncHub {
     paused: watch::Sender<bool>,
     wake: Arc<Notify>,
     summaries: Summaries,
+    follow_gen: Arc<AtomicU64>,
 }
 
 impl Default for SyncHub {
@@ -539,6 +550,7 @@ impl Default for SyncHub {
             paused: watch::channel(false).0,
             wake: Arc::new(Notify::new()),
             summaries: Summaries::default(),
+            follow_gen: Arc::new(AtomicU64::new(0)),
         }
     }
 }
@@ -558,6 +570,7 @@ impl SyncHub {
             paused: self.paused.subscribe(),
             wake: self.wake.clone(),
             summaries: self.summaries.clone(),
+            follow_gen: self.follow_gen.clone(),
         });
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         running.push(runtime.spawn(status_loop(ctx.clone())));
@@ -573,13 +586,24 @@ impl SyncHub {
         }
     }
 
-    /// Sesión cuyo contenido se sincroniza (`None` = ninguna).
+    /// Sesión cuyo contenido se sincroniza (`None` = ninguna). Cada cambio reinicia el seguimiento, incluso
+    /// si varios cambios seguidos terminan en la misma sesión (A→B→A).
     pub fn select_session(&self, session: Option<String>) {
         self.visible.send_if_modified(|current| {
             let changed = *current != session;
             *current = session;
+            if changed {
+                self.follow_gen.fetch_add(1, Ordering::AcqRel);
+            }
             changed
         });
+    }
+
+    /// Descarta el seguimiento de la sesión visible: el siguiente sondeo entrega la última página
+    /// completa (sin `after_rev`). La UI lo pide cuando soltó su copia local.
+    pub fn reset_follow(&self) {
+        self.follow_gen.fetch_add(1, Ordering::AcqRel);
+        self.wake.notify_one();
     }
 
     /// Misión abierta en la vista de misiones (`None` = solo el resumen).

@@ -90,6 +90,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     sync_select_mission: (args: { mission: string | null }) => invoke<void>('sync_select_mission', args),
     sync_set_paused: (args: { paused: boolean }) => invoke<void>('sync_set_paused', args),
     sync_kick: () => invoke<void>('sync_kick'),
+    sync_reset_follow: () => invoke<void>('sync_reset_follow'),
     sync_stop: () => invoke<void>('sync_stop'),
     sync_start: (onMessage: (msg: SyncMsg) => void) => invoke<void>('sync_start', { channel: newChannel(onMessage) }),
     app_version: () => invoke<string>('app_version'),

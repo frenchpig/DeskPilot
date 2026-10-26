@@ -34,7 +34,7 @@ export class InteractionsStore {
 
 const NONE: Interaction[] = [];
 
-interface PanelsEntry { panels: Panels; rev: string; raw: JsonValue | null }
+interface PanelsEntry { panels: Panels | null; rev: string; raw: JsonValue | null }
 
 /** Paneles laterales por sesión; solo se reemplazan si cambia su huella (`panels_rev`). */
 export class PanelsStore {
@@ -58,11 +58,12 @@ export class PanelsStore {
    * Guarda los paneles de una sesión si cambió su huella.
    *
    * @param session sesión.
-   * @param panels recorte para la vista (`toPanels`).
+   * @param panels recorte para la vista (`toPanels`), o `null` si la vista no entiende lo recibido: la huella
+   *   se guarda igual, porque el núcleo ya la dio por entregada.
    * @param rev huella (`panels_rev`).
    * @param raw JSON completo de `snapshot.panels`.
    */
-  set(session: string, panels: Panels, rev: string, raw: JsonValue | null = null): void {
+  set(session: string, panels: Panels | null, rev: string, raw: JsonValue | null = null): void {
     if (this.map.get(session)?.rev === rev) return;
     this.map = new Map(this.map).set(session, { panels, rev, raw });
   }

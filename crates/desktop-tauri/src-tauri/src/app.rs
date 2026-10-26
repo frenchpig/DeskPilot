@@ -91,6 +91,7 @@ pub fn run() {
             commands::system::sync_select_mission,
             commands::system::sync_set_paused,
             commands::system::sync_kick,
+            commands::system::sync_reset_follow,
             commands::system::sync_stop,
             commands::system::sync_start,
             commands::system::app_version,
