@@ -1,0 +1,44 @@
+import { ScrollView } from "std-widgets.slint";
+
+export component Composer inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <bool> enabled <=> input.enabled;
+    in property <color> foreground;
+    in property <color> accent;
+    in property <color> surface;
+    in property <int> focus-request;
+    in property <int> cursor-target;
+    in property <int> cursor-request;
+    out property <int> cursor-offset: input.cursor-position-byte-offset;
+    callback key-pressed(KeyEvent) -> EventResult;
+    changed focus-request => { input.focus(); }
+    changed cursor-request => { input.set-selection-offsets(root.cursor-target, root.cursor-target); input.focus(); }
+    forward-focus: input;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? root.accent : root.foreground.with-alpha(0.35);
+    background: root.surface;
+    scroll := ScrollView {
+        x: 8px; y: 8px;
+        width: parent.width - 16px; height: parent.height - 16px;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, input.preferred-height);
+        input := TextInput {
+            single-line: false;
+            wrap: word-wrap;
+            color: root.foreground;
+            selection-background-color: root.accent;
+            selection-foreground-color: root.surface;
+            page-height: scroll.visible-height;
+            accessible-label: "Mensaje. Control Enter envía; Alt Arriba y Alt Abajo recorren el historial";
+            key-pressed(event) => { root.key-pressed(event) }
+            cursor-position-changed(position) => {
+                if position.y + scroll.content-y < 0px {
+                    scroll.content-y = min(0px, -position.y);
+                } else if position.y + scroll.content-y > scroll.visible-height - 24px {
+                    scroll.content-y = min(0px, scroll.visible-height - position.y - 24px);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,869 @@
+import { ComboBox, LineEdit, TextEdit, ScrollView, ListView, CheckBox, SpinBox, Palette, AboutSlint } from "std-widgets.slint";
+import { Composer } from "composer.slint";
+import { SessionRow, ChatRow, PluginRow, QuestionRow, SettingRow, MissionRow, MissionTaskRow, PhaseRow } from "types.slint";
+
+global Controls {
+    in-out property <color> foreground: #e5f3e9;
+    in-out property <color> surface: #101711;
+    in-out property <color> accent: #00ff9c;
+    in-out property <color> muted: #9eb4a7;
+    in-out property <bool> reduced-motion;
+    in-out property <int> motion-ms: 160;
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: 72px;
+    preferred-width: label.preferred-width + 24px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Controls.accent : Controls.muted.with-alpha(root.enabled ? 0.3 : 0.12);
+    background: root.primary ? Controls.accent.with-alpha(root.enabled ? 1 : 0.25)
+        : Controls.foreground.with-alpha(touch.pressed ? 0.17 : touch.has-hover && root.enabled ? 0.10 : 0.035);
+    animate background { duration: Controls.reduced-motion ? 0ms : Controls.motion-ms * 1ms; }
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    label := Text {
+        x: 12px; width: parent.width - 24px; height: parent.height;
+        text: root.text;
+        color: (root.primary ? Controls.surface : Controls.foreground).with-alpha(root.enabled ? 1 : 0.45);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+
+export component DesktopWindow inherits Window {
+    in property <bool> dark-controls: true;
+    init => { Palette.color-scheme = root.dark-controls ? ColorScheme.dark : ColorScheme.light; }
+    changed dark-controls => { Palette.color-scheme = root.dark-controls ? ColorScheme.dark : ColorScheme.light; }
+    changed foreground => { Controls.foreground = root.foreground; }
+    changed surface => { Controls.surface = root.surface; }
+    changed accent => { Controls.accent = root.accent; }
+    changed muted => { Controls.muted = root.muted; }
+    changed reduced-motion => { Controls.reduced-motion = root.reduced-motion; }
+    changed motion-ms => { Controls.motion-ms = root.motion-ms; }
+    // PLUGIN_PROPERTIES
+    title: "Agent Team";
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 860px;
+    min-height: 600px;
+    background: root.surface;
+    animate background { duration: root.reduced-motion ? 0ms : root.motion-ms * 1ms; }
+    default-font-size: root.text-size * 1px;
+    default-font-family: root.text-family;
+    in property <color> surface: #101711;
+    in property <color> foreground: #e5f3e9;
+    in property <color> accent: #00ff9c;
+    in property <color> muted: #9eb4a7;
+    in property <[SessionRow]> sessions;
+    in property <[ChatRow]> messages;
+    in property <string> session-title: "Selecciona una sesión";
+    in property <string> session-detail;
+    in-out property <string> error;
+    in property <string> connection: "Conectando al servicio…";
+    in property <string> panel-content;
+    in property <[PhaseRow]> phase-rows;
+    in property <float> context-ratio;
+    in property <string> context-label;
+    in-out property <string> active-panel: "Plan";
+    in property <string> interaction-text;
+    in property <bool> has-permission;
+    in property <bool> can-approve: true;
+    in property <string> permission-label: "Permitir una vez";
+    in-out property <string> permission-reason;
+    in property <[QuestionRow]> questions;
+    in property <string> question-id;
+    in property <bool> questions-complete;
+    in property <bool> has-session;
+    in property <bool> can-send;
+    in property <[string]> permission-modes;
+    in property <bool> busy;
+    in property <bool> queue-paused;
+    in-out property <int> draft-cursor;
+    in-out property <int> cursor-target;
+    in-out property <int> cursor-request;
+    callback input-history(int);
+    callback previous-sessions();
+    in property <bool> previous-busy;
+    in property <[SessionRow]> previous-rows;
+    in-out property <bool> previous-open;
+    in-out property <string> launch-resume;
+    in property <string> queue-first;
+    in property <string> queue-text;
+    in property <bool> reduced-motion;
+    in-out property <int> text-size: 15;
+    in-out property <string> text-family;
+    in-out property <int> tree-size: 236;
+    in-out property <int> panel-size: 270;
+    in-out property <int> gap: 12;
+    in-out property <int> motion-ms: 160;
+    in-out property <string> appearance-path;
+    in-out property <string> background-input;
+    in-out property <string> foreground-input;
+    in-out property <string> accent-input;
+    in-out property <string> draft;
+    in-out property <bool> follow-conversation: true;
+    in-out property <length> conversation-y;
+    in-out property <bool> restore-conversation;
+    in-out property <int> reading-generation;
+    out property <length> conversation-height;
+    out property <length> conversation-visible-height;
+    in-out property <bool> preserve-anchor;
+    private property <int> focus-search: 0;
+    private property <int> panel-index: 1;
+    in-out property <int> composer-focus: 0;
+    in property <[string]> completions;
+    in-out property <bool> completion-dismissed;
+    callback complete-input(string);
+    changed draft => { root.completion-dismissed = false; }
+    in-out property <string> attachment-path;
+    in property <string> attachment-names;
+    in-out property <string> directory;
+    in property <[SessionRow]> projects;
+    in-out property <bool> projects-open;
+    in-out property <string> project-name;
+    in-out property <string> project-path;
+    callback project-action(string);
+    callback project-search(string);
+    in-out property <string> profile-path;
+    in-out property <bool> launch-options-open;
+    in-out property <string> launch-model;
+    in-out property <string> launch-reasoning;
+    in-out property <string> launch-sandbox;
+    in-out property <bool> appearance-open;
+    in-out property <bool> settings-open;
+    in property <[SettingRow]> settings;
+    in-out property <string> setting-section;
+    in-out property <string> setting-key;
+    in-out property <string> setting-value;
+    in-out property <string> setting-help;
+    in property <string> setting-preview;
+    in property <bool> setting-save-ready;
+    in-out property <bool> setting-confirm;
+    callback settings-action(string);
+    callback settings-search(string);
+    in property <string> integration-report: "Verificando reglas, skills, agentes, hooks y MCP…";
+    in property <bool> integration-busy;
+    callback integration-action(string);
+    in-out property <bool> missions-open;
+    in property <bool> mission-starting;
+    in property <bool> mission-active;
+    in property <bool> mission-paused;
+    in property <bool> mission-approval;
+    in property <[MissionRow]> missions;
+    in property <[MissionTaskRow]> mission-tasks;
+    in property <string> mission-detail;
+    in-out property <string> mission-team;
+    in-out property <string> mission-provider: "claude";
+    in-out property <string> mission-model;
+    in-out property <string> mission-text;
+    in-out property <string> mission-task;
+    changed mission-task => { root.mission-reconciled = false; }
+    in-out property <bool> mission-reconciled;
+    in-out property <bool> retry-fresh;
+    in-out property <string> retry-provider: "conservar";
+    in-out property <string> retry-model;
+    callback mission-action(string, string);
+    in-out property <bool> team-editor-open;
+    in-out property <string> team-name;
+    in-out property <string> member-id;
+    in-out property <string> member-name;
+    in-out property <string> member-path;
+    in-out property <string> member-model;
+    in-out property <string> member-provider: "claude";
+    in property <string> team-detail;
+    in property <string> mission-pending;
+    in property <bool> mission-is-question;
+    in property <[QuestionRow]> mission-questions;
+    callback mission-question(string, string);
+    in property <[PluginRow]> plugins;
+    in-out property <string> plugin-path;
+    in-out property <string> pending-plugin;
+    in-out property <string> plugin-grants;
+    callback select-session(string);
+    callback create-session(string, string);
+    callback send-message(string);
+    callback interrupt-session();
+    callback recover-session();
+    callback finish-session();
+    callback restore-sessions();
+    in property <string> selected-session;
+    callback session-action(string, string);
+    callback copy-text(string);
+    callback open-link(string);
+    callback search-messages(string);
+    callback selection-changed();
+    in-out property <bool> selection-view;
+    in property <bool> sending;
+    in-out property <bool> creating;
+    in property <string> selection-text;
+    callback export-history(string);
+    in-out property <bool> about-open;
+    callback older-messages();
+    in property <bool> has-older;
+    in-out property <string> model-input;
+    in property <[string]> available-models;
+    in property <bool> can-compact;
+    in property <bool> can-model;
+    in property <bool> can-collaboration;
+    in property <bool> can-permissions;
+    in property <bool> can-images;
+    in-out property <bool> session-options-open;
+    callback answer-permission(bool);
+    callback choose-panel(string);
+    callback choose-theme(string);
+    callback set-reduced-motion(bool);
+    callback appearance-action(string);
+    callback plugin-action(string, string);
+    callback install-plugin(string);
+    callback remove-plugin(string);
+    callback manage-plugin(string, bool);
+    callback question-input(string, string);
+    callback question-option(string, string, bool);
+    callback submit-questions(bool);
+    callback attach-path(string);
+    callback remove-attachment();
+    callback paste-attachment();
+    pure callback can-drop-files(data-transfer) -> bool;
+    callback drop-files(data-transfer);
+
+    forward-focus: shortcuts;
+    shortcuts := FocusScope {
+      width: root.width; height: root.height;
+      key-pressed(event) => {
+        if event.text == Key.F1 {
+            root.active-panel = "Documentación";
+            root.panel-index = 16;
+            root.choose-panel("Documentación");
+            return accept;
+        }
+        if event.modifiers.control && event.text == "f" {
+            root.focus-search += 1;
+            return accept;
+        }
+        return reject;
+      }
+      VerticalLayout {
+        padding: 16px;
+        spacing: root.gap * 1px;
+        HorizontalLayout {
+            height: 40px;
+            Text { text: "Agent Team"; color: root.foreground; font-size: 22px; font-weight: 700; }
+            Text { text: root.connection; color: root.muted; horizontal-alignment: right; vertical-alignment: center; }
+            Button { text: "Apariencia"; max-width: 120px; clicked => {
+                root.appearance-open = !root.appearance-open;
+                root.settings-open = false; root.missions-open = false;
+            } }
+            Button { text: "Configuración"; max-width: 140px; clicked => {
+                root.settings-open = !root.settings-open;
+                root.appearance-open = false; root.missions-open = false;
+                if root.settings-open { root.settings-action("load"); }
+            } }
+            Button { text: "Misiones"; max-width: 100px; clicked => {
+                root.missions-open = !root.missions-open;
+                root.appearance-open = false; root.settings-open = false;
+                if root.missions-open { root.mission-action("refresh", ""); }
+            } }
+            // PLUGIN_MENU
+            Button { text: "Acerca de"; max-width: 100px; clicked => { root.about-open = !root.about-open; } }
+        }
+        if root.about-open: AboutSlint { height: 90px; }
+        if root.settings-open: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                width: 260px;
+                LineEdit { placeholder-text: "Buscar configuración"; edited(value) => { root.settings-search(value); } }
+                ListView {
+                    for field in root.settings: Button {
+                        text: field.id;
+                        clicked => {
+                            root.setting-section = field.section;
+                            root.setting-key = field.key;
+                            root.setting-value = field.value;
+                            root.setting-help = field.help + "\nAplicación: " + field.apply;
+                            root.setting-confirm = false;
+                            root.settings-action("select");
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                LineEdit { text <=> root.profile-path; placeholder-text: "Ruta del perfil (vacía: perfil predeterminado)"; }
+                Text { text: root.setting-section + "." + root.setting-key; color: root.foreground; }
+                Text { text: root.setting-help; color: root.muted; wrap: word-wrap; }
+                LineEdit { text <=> root.setting-value; edited => { root.settings-action("select"); } }
+                Text { text: root.setting-preview; color: root.foreground; wrap: word-wrap; }
+                CheckBox { text: "Confirmo el riesgo indicado"; checked <=> root.setting-confirm; }
+                HorizontalLayout {
+                    Button { text: "Validar cambio"; clicked => { root.settings-action("preview"); } }
+                    Button { text: "Guardar"; enabled: root.setting-save-ready; clicked => { root.settings-action("save"); } }
+                    Button { text: "Restablecer opción"; clicked => { root.settings-action("reset"); } }
+                    Button { text: "Recargar"; clicked => { root.settings-action("load"); } }
+                }
+                Text { text: "Integraciones · reglas, skills, agentes, hooks y MCP"; color: root.foreground; font-weight: 600; }
+                TextEdit { text: root.integration-report; read-only: true; min-height: 100px; accessible-label: "Informe de integraciones"; }
+                HorizontalLayout {
+                    Button { text: root.integration-busy ? "Comprobando…" : "Verificar"; enabled: !root.integration-busy; clicked => { root.integration-action("verify"); } }
+                    Button { text: "Sincronizar cambios"; enabled: !root.integration-busy; clicked => { root.integration-action("apply"); } }
+                }
+                Text { text: "La sincronización conserva respaldos y omite archivos ajenos. Usa el perfil indicado arriba."; color: root.muted; wrap: word-wrap; }
+            }
+        }
+        if root.appearance-open: HorizontalLayout {
+            height: 40px;
+            spacing: 12px;
+            Text { text: "Tema"; color: root.foreground; vertical-alignment: center; }
+            ComboBox {
+                model: ["v1.0", "nordico", "ambar", "papel", "synthwave", "contraste"];
+                selected(value) => { root.choose-theme(value); }
+            }
+            CheckBox { text: "Reducir movimiento"; checked: root.reduced-motion; toggled => { root.set-reduced-motion(self.checked); } }
+            Text { text: "Interfaz creada con Slint · slint.dev"; color: root.muted; vertical-alignment: center; }
+        }
+        if root.appearance-open: ScrollView {
+          VerticalLayout {
+            spacing: 12px;
+            HorizontalLayout {
+                height: 40px; spacing: 12px;
+                LineEdit { text <=> root.background-input; placeholder-text: "Fondo #rrggbb"; }
+                LineEdit { text <=> root.foreground-input; placeholder-text: "Texto #rrggbb"; }
+                LineEdit { text <=> root.accent-input; placeholder-text: "Acento #rrggbb"; }
+                LineEdit { text <=> root.text-family; placeholder-text: "Fuente del sistema"; }
+                Button { text: "Vista previa"; clicked => { root.appearance-action("preview"); } }
+            }
+            HorizontalLayout {
+                height: 40px; spacing: 12px;
+                LineEdit { text <=> root.plugin-path; placeholder-text: "Carpeta de un plugin local"; }
+                Button { text: "Instalar plugin"; clicked => { root.install-plugin(root.plugin-path); } }
+            }
+            for plugin in root.plugins: HorizontalLayout {
+                height: 40px; spacing: 12px;
+                Button { text: "Retirar"; enabled: !plugin.enabled; clicked => { root.remove-plugin(plugin.id); } }
+                Text { text: plugin.name + " · " + plugin.capabilities; color: root.foreground; wrap: word-wrap; }
+                Button {
+                    text: plugin.enabled ? "Deshabilitar" : "Revisar y habilitar";
+                    clicked => {
+                        if plugin.enabled { root.manage-plugin(plugin.id, false); }
+                        else { root.pending-plugin = plugin.id; root.plugin-grants = plugin.capabilities; }
+                    }
+                }
+            }
+            if root.pending-plugin != "": VerticalLayout {
+                Text {
+                    text: "Habilitar " + root.pending-plugin + "\nLos componentes Slint son código visual de confianza. El aislamiento WebAssembly se aplica a su lógica.\nConceder capacidades: " + root.plugin-grants;
+                    color: root.foreground;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    Button { text: "Cancelar"; clicked => { root.pending-plugin = ""; } }
+                    Button { text: "Confiar y habilitar"; clicked => { root.manage-plugin(root.pending-plugin, true); root.pending-plugin = ""; } }
+                }
+            }
+            // PLUGIN_SETTINGS
+            HorizontalLayout {
+                height: 40px; spacing: 8px;
+                Text { text: "Texto"; color: root.foreground; vertical-alignment: center; }
+                SpinBox { value <=> root.text-size; minimum: 11; maximum: 24; }
+                Text { text: "Árbol"; color: root.foreground; vertical-alignment: center; }
+                SpinBox { value <=> root.tree-size; minimum: 160; maximum: 360; }
+                Text { text: "Panel"; color: root.foreground; vertical-alignment: center; }
+                SpinBox { value <=> root.panel-size; minimum: 180; maximum: 400; }
+                Text { text: "Espacio"; color: root.foreground; vertical-alignment: center; }
+                SpinBox { value <=> root.gap; minimum: 4; maximum: 24; }
+                Text { text: "Movimiento (ms)"; color: root.foreground; vertical-alignment: center; }
+                SpinBox { value <=> root.motion-ms; minimum: 0; maximum: 1000; }
+            }
+            HorizontalLayout {
+                height: 40px; spacing: 8px;
+                LineEdit { text <=> root.appearance-path; placeholder-text: "Ruta del archivo para importar o exportar"; }
+                Button { text: "Importar"; clicked => { root.appearance-action("import"); } }
+                Button { text: "Exportar"; clicked => { root.appearance-action("export"); } }
+                Button { text: "Restablecer"; clicked => { root.appearance-action("reset"); } }
+                Button { text: "Cancelar"; clicked => { root.appearance-action("cancel"); } }
+                Button { text: "Guardar"; primary: true; clicked => { root.appearance-action("save"); } }
+            }
+            Rectangle { vertical-stretch: 1; }
+          }
+        }
+        if root.error != "": Rectangle {
+            background: #50272c;
+            min-height: 46px;
+            HorizontalLayout {
+                padding: 8px;
+                Text { text: root.error; color: #fff0f0; wrap: word-wrap; vertical-alignment: center; }
+                Button { text: "Cerrar aviso"; clicked => { root.error = ""; } }
+            }
+        }
+        if root.missions-open: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                width: 230px;
+                ListView {
+                    for mission in root.missions: Button {
+                        height: 70px;
+                        text: mission.label;
+                        clicked => { root.mission-action("select", mission.id); }
+                    }
+                }
+                LineEdit { text <=> root.mission-team; placeholder-text: "ID del equipo"; }
+                Button { text: "Editar equipo"; clicked => {
+                    root.team-editor-open = !root.team-editor-open;
+                    if root.team-editor-open { root.mission-action("team-load", ""); }
+                } }
+                ComboBox { model: ["claude", "codex", "cursor"]; selected(value) => { root.mission-provider = value; } }
+                LineEdit { text <=> root.mission-model; placeholder-text: "Modelo del coordinador"; }
+                Button { text: root.mission-starting ? "Creando misión…" : "Nueva misión"; enabled: !root.mission-starting; clicked => { root.mission-action("start", ""); } }
+            }
+            VerticalLayout {
+                if root.team-editor-open: VerticalLayout {
+                    LineEdit { text <=> root.team-name; placeholder-text: "Nombre del equipo"; }
+                    ScrollView { max-height: 140px; Text { text: root.team-detail; color: root.foreground; wrap: word-wrap; } }
+                    HorizontalLayout {
+                        LineEdit { text <=> root.member-id; placeholder-text: "ID del miembro"; }
+                        LineEdit { text <=> root.member-name; placeholder-text: "Nombre"; }
+                    }
+                    LineEdit { text <=> root.member-path; placeholder-text: "Carpeta absoluta del proyecto"; }
+                    HorizontalLayout {
+                        ComboBox { model: ["claude", "codex", "cursor"]; selected(value) => { root.member-provider = value; } }
+                        LineEdit { text <=> root.member-model; placeholder-text: "Modelo del miembro"; }
+                    }
+                    HorizontalLayout {
+                        Button { text: "Añadir o actualizar miembro"; clicked => { root.mission-action("team-member", ""); } }
+                        Button { text: "Quitar miembro"; clicked => { root.mission-action("team-remove", ""); } }
+                        Button { text: "Guardar equipo"; clicked => { root.mission-action("team-save", ""); } }
+                    }
+                }
+                if !root.team-editor-open: ScrollView {
+                    VerticalLayout {
+                        spacing: 8px;
+                        for task in root.mission-tasks: VerticalLayout {
+                            spacing: 3px;
+                            Button { text: task.label; primary: root.mission-task == task.id; clicked => { root.mission-task = task.id; root.mission-reconciled = false; } }
+                            Text { text: task.detail; color: root.muted; wrap: word-wrap; }
+                            Rectangle {
+                                height: 6px; background: root.muted.with-alpha(0.15);
+                                Rectangle { x: task.offset * parent.width; width: task.span * parent.width; height: parent.height; background: root.accent; }
+                            }
+                        }
+                        Text { text: root.mission-detail; color: root.foreground; wrap: word-wrap; }
+                    }
+                }
+                if root.mission-pending != "" && !root.team-editor-open: VerticalLayout {
+                    Text { text: root.mission-pending; color: root.accent; wrap: word-wrap; }
+                    for question in root.mission-questions: VerticalLayout {
+                        Text { text: question.prompt; color: root.foreground; wrap: word-wrap; }
+                        if question.options.length > 0: ComboBox {
+                            model: question.options;
+                            selected(value) => { root.mission-question(question.id, value); }
+                        }
+                        LineEdit {
+                            placeholder-text: question.multi ? "Opciones separadas por coma u otra respuesta" : "Otra respuesta";
+                            input-type: question.secret ? password : text;
+                            edited(value) => { root.mission-question(question.id, value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        Button { text: root.mission-is-question ? "Pausar para revisar" : "Denegar petición"; clicked => { root.mission-action(root.mission-is-question ? "pause" : "deny", ""); } }
+                        Button { text: root.mission-is-question ? "Enviar respuestas" : "Permitir una vez"; clicked => { root.mission-action("answer", ""); } }
+                    }
+                }
+                LineEdit { text <=> root.mission-text; placeholder-text: "Objetivo, revisión del plan o resumen de conciliación"; }
+                HorizontalLayout {
+                    Button { text: "Enviar revisión"; clicked => { root.mission-action("message", ""); } }
+                    Button { text: "Aprobar plan mostrado"; enabled: root.mission-approval && !root.mission-paused; clicked => { root.mission-action("approve", ""); } }
+                    Button { text: "Pausar"; enabled: root.mission-active && !root.mission-paused; clicked => { root.mission-action("pause", ""); } }
+                    Button { text: "Reanudar"; enabled: root.mission-active && root.mission-paused; clicked => { root.mission-action("resume", ""); } }
+                    Button { text: "Cancelar"; enabled: root.mission-active; clicked => { root.mission-action("cancel", ""); } }
+                }
+                LineEdit { text <=> root.mission-task; placeholder-text: "ID exacto de la tarea para conciliar"; }
+                CheckBox { text: "Revisé los efectos y artefactos de esta tarea"; checked <=> root.mission-reconciled; }
+                HorizontalLayout {
+                    CheckBox { text: "Reintentar con sesión nueva"; checked <=> root.retry-fresh; }
+                    ComboBox { model: ["conservar", "claude", "codex", "cursor"]; current-value <=> root.retry-provider; }
+                    LineEdit { text <=> root.retry-model; placeholder-text: "Modelo para el reintento"; enabled: root.retry-provider != "conservar"; }
+                }
+                HorizontalLayout {
+                    Button { text: "Reintentar"; enabled: root.mission-reconciled; clicked => { root.mission-action("retry", ""); } }
+                    Button { text: "Marcar completada"; enabled: root.mission-reconciled; clicked => { root.mission-action("resolve", "completed"); } }
+                    Button { text: "Omitir tarea"; enabled: root.mission-reconciled; clicked => { root.mission-action("resolve", "skipped"); } }
+                    Button { text: "Actualizar"; clicked => { root.mission-action("refresh", ""); } }
+                }
+            }
+        }
+        if !root.missions-open && !root.settings-open && !root.appearance-open: HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                width: root.tree-size * 1px;
+                spacing: 10px;
+                Text { text: "Proyectos y sesiones"; color: root.foreground; font-weight: 600; }
+                Button {
+                    text: "Proyectos guardados";
+                    clicked => { root.projects-open = !root.projects-open; if root.projects-open { root.project-action("load"); } }
+                }
+                if root.projects-open: VerticalLayout {
+                    spacing: 4px;
+                    LineEdit { placeholder-text: "Buscar proyecto"; edited(value) => { root.project-search(value); } }
+                    ListView {
+                        max-height: 180px; min-height: 60px;
+                        for project in root.projects: Button {
+                            text: project.label; clicked => {
+                                root.project-path = project.id; root.project-name = project.label; root.directory = project.id;
+                            }
+                        }
+                    }
+                    LineEdit { text <=> root.project-name; placeholder-text: "Nombre del proyecto"; }
+                    Button { text: "Registrar carpeta de abajo"; clicked => { root.project-action("add"); } }
+                    HorizontalLayout {
+                        Button { text: "Renombrar"; enabled: root.project-path != ""; clicked => { root.project-action("rename"); } }
+                        Button { text: "Retirar"; enabled: root.project-path != ""; clicked => { root.project-action("remove"); } }
+                    }
+                    Text { text: "Retirar solo quita el registro. Puedes volver a registrar la carpeta."; color: root.muted; wrap: word-wrap; font-size: 11px; }
+                }
+                ListView {
+                    for session in root.sessions: Button {
+                        height: 70px;
+                        primary: root.selected-session == session.id;
+                        text: session.label + "\n" + session.detail;
+                        clicked => { root.select-session(session.id); }
+                    }
+                }
+                Button { text: "Restaurar pestañas ocultas"; clicked => { root.restore-sessions(); } }
+                Text { text: "Nueva sesión"; color: root.foreground; font-weight: 600; }
+                LineEdit { text <=> root.directory; placeholder-text: "Directorio del proyecto"; }
+                LineEdit { text <=> root.profile-path; placeholder-text: "Perfil TOML opcional"; }
+                provider := ComboBox { model: ["claude", "codex", "cursor"]; }
+                Button { text: root.previous-busy ? "Leyendo historial…" : "Conversaciones anteriores"; enabled: !root.previous-busy; clicked => { root.previous-open = !root.previous-open; if root.previous-open { root.previous-sessions(); } } }
+                if root.previous-open && !root.previous-busy: VerticalLayout {
+                    if root.previous-rows.length == 0 && !root.previous-busy: Text { text: "No hay conversaciones anteriores en esta carpeta."; color: root.muted; wrap: word-wrap; }
+                    ListView {
+                        max-height: 140px; min-height: 50px;
+                        for previous in root.previous-rows: Button {
+                            text: previous.detail + " · " + previous.label;
+                            enabled: !root.creating;
+                            clicked => { root.launch-resume = previous.id; root.creating = true; root.create-session(previous.detail, root.directory); root.launch-resume = ""; }
+                        }
+                    }
+                }
+                Button { text: "Opciones de inicio"; clicked => { root.launch-options-open = !root.launch-options-open; } }
+                if root.launch-options-open: VerticalLayout {
+                    LineEdit { text <=> root.launch-model; placeholder-text: "Modelo · vacío usa el perfil"; }
+                    LineEdit { text <=> root.launch-resume; placeholder-text: "ID de conversación para retomar (opcional)"; }
+                    if provider.current-value == "codex": VerticalLayout {
+                        Text { text: "Razonamiento y sandbox (sesión nueva)"; color: root.muted; wrap: word-wrap; }
+                        ComboBox {
+                            model: ["perfil", "minimal", "low", "medium", "high", "xhigh"];
+                            selected(value) => { root.launch-reasoning = value == "perfil" ? "" : value; }
+                        }
+                        ComboBox {
+                            model: ["perfil", "read-only", "workspace-write", "danger-full-access"];
+                            selected(value) => { root.launch-sandbox = value == "perfil" ? "" : value; }
+                        }
+                        if root.launch-sandbox == "danger-full-access": Text {
+                            text: "Codex tendrá acceso completo fuera del proyecto.";
+                            color: root.accent; wrap: word-wrap;
+                        }
+                    }
+                }
+                Button { text: root.creating ? "Abriendo…" : "Abrir sesión"; enabled: root.directory != "" && !root.creating; clicked => { root.creating = true; root.create-session(provider.current-value, root.directory); } }
+            }
+            Rectangle {
+                width: 5px; background: tree-drag.has-hover ? root.accent.with-alpha(0.5) : root.muted.with-alpha(0.25);
+                tree-drag := TouchArea {
+                    mouse-cursor: ew-resize;
+                    moved => { if self.pressed { root.tree-size = clamp(root.tree-size + (self.mouse-x - self.pressed-x) / 1px, 160, 360); } }
+                }
+            }
+            VerticalLayout {
+                spacing: 10px;
+                Text { text: root.session-title; color: root.foreground; font-size: 20px; font-weight: 600; }
+                Text { text: root.session-detail; color: root.muted; font-size: 12px; }
+                if root.has-session: HorizontalLayout {
+                    Button { text: "Opciones de sesión"; clicked => { root.session-options-open = !root.session-options-open; } }
+                    Button { text: "Compactar"; enabled: !root.busy && root.can-compact; clicked => { root.session-action("compact", ""); } }
+                }
+                if root.session-options-open && root.has-session: VerticalLayout {
+                    Button { text: "Ocultar pestaña · el agente continúa"; clicked => { root.session-action("hide", ""); } }
+                    HorizontalLayout {
+                        export-path := LineEdit { placeholder-text: "Ruta de un archivo nuevo para exportar Markdown"; }
+                        Button { text: "Exportar"; clicked => { root.export-history(export-path.text); } }
+                    }
+                    HorizontalLayout {
+                        if root.available-models.length > 0: ComboBox { model: root.available-models; selected(value) => { root.model-input = value; } }
+                        LineEdit { text <=> root.model-input; placeholder-text: "Identificador del modelo"; }
+                        Button { text: "Cambiar modelo"; enabled: root.can-model; clicked => { root.session-action("model", root.model-input); } }
+                    }
+                    HorizontalLayout {
+                        rename := LineEdit { placeholder-text: "Nombre de la sesión"; }
+                        Button { text: "Renombrar"; clicked => { root.session-action("rename", rename.text); } }
+                        modes := ComboBox { model: root.permission-modes; }
+                        Button { text: "Aplicar modo"; enabled: root.can-permissions && root.permission-modes.length > 0; clicked => { root.session-action("permission", modes.current-value); } }
+                    }
+                    HorizontalLayout {
+                        collab := ComboBox { model: ["default", "plan"]; }
+                        Button { text: "Colaboración"; enabled: root.can-collaboration; clicked => { root.session-action("collaboration", collab.current-value); } }
+                    }
+                }
+                if root.has-session: HorizontalLayout {
+                    search := LineEdit {
+                        placeholder-text: "Buscar en la conversación · hasta 200 resultados";
+                        property <int> focus-request: root.focus-search;
+                        changed focus-request => { self.focus(); }
+                        accepted => { root.search-messages(search.text); }
+                    }
+                    Button { text: "Buscar"; clicked => { root.search-messages(search.text); } }
+                    Button { text: "Ver todo"; clicked => { search.text = ""; root.search-messages(""); } }
+                    Button { text: root.selection-view ? "Markdown" : "Seleccionar texto"; clicked => {
+                        root.selection-view = !root.selection-view; root.selection-changed();
+                    } }
+                }
+                if !root.has-session: Text {
+                    text: "Abre una sesión para conversar con Claude, Codex o Cursor.\nLas sesiones continúan en el servicio al cerrar esta ventana.";
+                    color: root.muted;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if root.has-older: Button {
+                    text: "Cargar 200 mensajes anteriores";
+                    clicked => { root.follow-conversation = false; root.older-messages(); }
+                }
+                if root.selection-view: TextEdit {
+                    text: root.selection-text; read-only: true; wrap: word-wrap;
+                    accessible-label: "Conversación seleccionable";
+                    vertical-stretch: 1;
+                }
+                if !root.selection-view: VerticalLayout {
+                  spacing: 4px;
+                  conversation := ListView {
+                    vertical-stretch: 1;
+                    content-y <=> root.conversation-y;
+                    changed visible-height => { root.conversation-visible-height = self.visible-height; }
+                    changed content-height => {
+                        if !root.restore-conversation && !root.preserve-anchor && root.follow-conversation {
+                            self.content-y = min(0px, self.visible-height - self.content-height);
+                        }
+                        root.conversation-height = self.content-height;
+                    }
+                    scrolled => {
+                        root.follow-conversation = self.content-height + self.content-y - self.visible-height < 40px;
+                    }
+                    for message in root.messages: VerticalLayout {
+                        padding-top: 12px;
+                        padding-bottom: 16px;
+                        spacing: 6px;
+                        if message.role != "": HorizontalLayout {
+                            Text { text: message.role; color: root.accent; font-weight: 600; }
+                            Button { text: "Copiar"; max-width: 80px; clicked => { root.copy-text(message.body); } }
+                        }
+                        StyledText {
+                            text: message.rich;
+                            default-color: root.foreground;
+                            default-font-family: message.code ? "monospace" : root.text-family;
+                            default-font-size: (root.text-size + (message.heading ? 3 : 0)) * 1px;
+                            link-color: root.accent;
+                            link-clicked(url) => { root.open-link(url); }
+                        }
+                    }
+                  }
+                  if !root.follow-conversation: Button {
+                    text: "Ir al último mensaje";
+                    clicked => {
+                        root.follow-conversation = true;
+                        conversation.content-y = min(0px, conversation.visible-height - conversation.content-height);
+                    }
+                  }
+                }
+                // PLUGIN_MAIN_VIEW
+                if root.has-permission: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "El agente necesita tu autorización"; color: root.accent; font-weight: 600; }
+                    Text { text: root.interaction-text; color: root.foreground; wrap: word-wrap; }
+                    LineEdit { text <=> root.permission-reason; placeholder-text: "Motivo de la denegación o cambios al plan"; }
+                    HorizontalLayout {
+                        Button { text: "Denegar"; clicked => { root.answer-permission(false); } }
+                        Button { text: root.permission-label; enabled: root.can-approve; clicked => { root.answer-permission(true); } }
+                    }
+                }
+                if root.question-id != "": ScrollView {
+                    max-height: 300px;
+                    VerticalLayout {
+                        spacing: 12px;
+                        for question in root.questions: VerticalLayout {
+                            spacing: 6px;
+                            Text { text: question.prompt; color: root.foreground; wrap: word-wrap; font-weight: 600; }
+                            if !question.multi && question.options.length > 0: ComboBox {
+                                model: question.options;
+                                current-index: -1;
+                                selected(value) => { root.question-input(question.id, value); }
+                            }
+                            if question.multi: VerticalLayout {
+                                for option in question.options: CheckBox {
+                                    text: option;
+                                    toggled => { root.question-option(question.id, option, self.checked); }
+                                }
+                            }
+                            LineEdit {
+                                placeholder-text: "Escribe una respuesta";
+                                input-type: question.secret ? password : text;
+                                edited(value) => { root.question-input(question.id, value); }
+                            }
+                        }
+                        HorizontalLayout {
+                            Button { text: "Cancelar pregunta"; clicked => { root.submit-questions(false); } }
+                            Button { text: "Enviar respuestas"; enabled: root.questions-complete; clicked => { root.submit-questions(true); } }
+                        }
+                    }
+                }
+                if root.queue-first != "": VerticalLayout {
+                    spacing: 4px;
+                    Text { text: root.queue-paused ? "Mensajes pendientes · cola pausada" : "Mensajes pendientes · se enviarán en orden"; color: root.foreground; font-weight: 600; }
+                    TextEdit { text: root.queue-text; read-only: true; min-height: 50px; max-height: 90px; accessible-label: "Mensajes pendientes de envío"; }
+                    HorizontalLayout {
+                        Button { text: root.queue-paused ? "Continuar cola" : "Pausar cola"; clicked => { root.session-action(root.queue-paused ? "resume-queue" : "pause-queue", ""); } }
+                        Button { text: "Retirar primero"; clicked => { root.session-action("discard-queued", root.queue-first); } }
+                    }
+                }
+                if !root.completion-dismissed && root.completions.length > 0: VerticalLayout {
+                    spacing: 2px;
+                    for suggestion in root.completions: Button {
+                        text: suggestion;
+                        clicked => { root.complete-input(suggestion); }
+                    }
+                }
+                Composer {
+                    min-height: 100px; max-height: 160px;
+                    focus-request: root.composer-focus;
+                    cursor-target: root.cursor-target;
+                    cursor-request: root.cursor-request;
+                    changed cursor-offset => { root.draft-cursor = self.cursor-offset; }
+                    foreground: root.foreground; accent: root.accent; surface: root.surface;
+                    text <=> root.draft; enabled: root.has-session && !root.creating;
+                    key-pressed(event) => {
+                        if event.modifiers.alt && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                            root.input-history(event.text == Key.UpArrow ? -1 : 1);
+                            return accept;
+                        }
+                        if event.text == Key.Escape {
+                            root.completion-dismissed = true;
+                            return accept;
+                        }
+                        if event.text == Key.Tab && !root.completion-dismissed && root.completions.length > 0 {
+                            root.complete-input(root.completions[0]);
+                            return accept;
+                        }
+                        if event.modifiers.control && event.text == Key.Return && root.can-send && !root.sending {
+                            root.send-message(root.draft);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                LineEdit { text <=> root.attachment-path; placeholder-text: "Ruta de imagen o PDF · también puedes arrastrarlo"; }
+                HorizontalLayout {
+                    Button { text: "Pegar imagen"; enabled: root.has-session && root.can-images; clicked => { root.paste-attachment(); } }
+                    Button { text: "Adjuntar"; enabled: root.has-session && root.attachment-path != ""; clicked => { root.attach-path(root.attachment-path); root.attachment-path = ""; } }
+                    Button { text: "Quitar último"; enabled: root.attachment-names != ""; clicked => { root.remove-attachment(); } }
+                }
+                if root.attachment-names != "": Text { text: root.attachment-names; color: root.muted; wrap: word-wrap; }
+                HorizontalLayout {
+                    Button { text: "Recuperar"; enabled: root.has-session && !root.can-send && !root.busy; clicked => { root.recover-session(); } }
+                    Button { text: "Interrumpir"; enabled: root.busy; clicked => { root.interrupt-session(); } }
+                    Button { text: "Finalizar"; enabled: root.has-session; clicked => { root.finish-session(); } }
+                    Button { text: root.sending ? "Enviando…" : root.busy || root.queue-first != "" ? "Enviar / poner en cola" : "Enviar"; primary: true; enabled: root.can-send && !root.sending && (root.draft != "" || root.attachment-names != ""); clicked => { root.send-message(root.draft); } }
+                }
+            }
+            Rectangle {
+                width: 5px; background: panel-drag.has-hover ? root.accent.with-alpha(0.5) : root.muted.with-alpha(0.25);
+                panel-drag := TouchArea {
+                    mouse-cursor: ew-resize;
+                    moved => { if self.pressed { root.panel-size = clamp(root.panel-size - (self.mouse-x - self.pressed-x) / 1px, 180, 400); } }
+                }
+            }
+            VerticalLayout {
+                width: root.panel-size * 1px;
+                spacing: 10px;
+                ComboBox {
+                    model: ["Estado", "Plan", "Agentes", "Worktrees", "Archivos", "Diff", "Código", "Origen", "Preguntado", "Respuesta", "Flujos", "Fases", "Swarm", "Actividad", "Resumen", "Registro", "Documentación"];
+                    current-index <=> root.panel-index;
+                    selected(value) => { root.active-panel = value; root.choose-panel(value); }
+                }
+                if root.active-panel == "Plan" && root.has-session: VerticalLayout {
+                    plan-path := LineEdit { placeholder-text: "Ruta del plan Markdown"; }
+                    Button {
+                        text: "Abrir plan"; enabled: !root.busy && plan-path.text != "";
+                        clicked => { root.session-action("load-plan", plan-path.text); }
+                    }
+                    Button {
+                        text: "Implementar plan"; enabled: !root.busy && root.can-send;
+                        clicked => { root.session-action("implement-plan", ""); }
+                    }
+                }
+                Text { text: root.context-label; color: root.muted; font-size: 12px; wrap: word-wrap; }
+                if root.context-ratio >= 0: Rectangle {
+                    height: 5px; background: root.muted.with-alpha(0.2);
+                    Rectangle {
+                        height: parent.height;
+                        width: parent.width * root.context-ratio;
+                        background: root.context-ratio > 0.9 ? #ed9259 : root.accent;
+                        animate width { duration: root.reduced-motion ? 0ms : root.motion-ms * 1ms; }
+                    }
+                }
+                ScrollView {
+                    VerticalLayout {
+                        spacing: 12px;
+                        if root.active-panel == "Fases": VerticalLayout {
+                            spacing: 14px;
+                            for phase in root.phase-rows: VerticalLayout {
+                                spacing: 4px;
+                                Text { text: phase.title; color: root.foreground; wrap: word-wrap; }
+                                Text { text: phase.detail; color: root.muted; font-size: 12px; }
+                                Rectangle {
+                                    height: 10px; background: root.muted.with-alpha(0.15);
+                                    Rectangle {
+                                        x: parent.width * phase.offset;
+                                        width: max(2px, parent.width * phase.span);
+                                        height: parent.height; background: root.accent;
+                                        animate width { duration: root.reduced-motion ? 0ms : root.motion-ms * 1ms; }
+                                    }
+                                }
+                            }
+                        }
+                        Text { text: root.panel-content; color: root.foreground; wrap: word-wrap; }
+                    }
+                }
+                // PLUGIN_SIDE_PANEL
+            }
+        }
+    }
+    }
+    DropArea {
+        width: parent.width; height: parent.height;
+        can-drop(event) => { root.has-session && root.can-drop-files(event.data) ? DragAction.copy : DragAction.none }
+        dropped(event) => { root.drop-files(event.data); return DragAction.copy; }
+    }
+}

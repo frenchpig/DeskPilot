@@ -1,0 +1,21 @@
+export struct SessionRow { id: string, label: string, detail: string }
+export struct ChatRow { role: string, body: string, rich: styled-text, code: bool, heading: bool }
+export struct PluginRow { id: string, name: string, capabilities: string, enabled: bool }
+export struct QuestionRow { id: string, prompt: string, options: [string], multi: bool, secret: bool }
+export struct SettingRow { id: string, section: string, key: string, value: string, help: string, apply: string }
+export struct MissionRow { id: string, label: string }
+export struct MissionTaskRow { id: string, label: string, detail: string, offset: float, span: float }
+export struct PhaseRow { title: string, detail: string, offset: float, span: float }
+
+// El generador Rust conserva los tipos públicos asociados a un componente exportado.
+// Este componente no se instancia: la ventana real se compone en el intérprete.
+export component TypedRows inherits Rectangle {
+    in property <SessionRow> session;
+    in property <ChatRow> chat;
+    in property <PluginRow> plugin;
+    in property <QuestionRow> question;
+    in property <SettingRow> setting;
+    in property <MissionRow> mission;
+    in property <MissionTaskRow> task;
+    in property <PhaseRow> phase;
+}
