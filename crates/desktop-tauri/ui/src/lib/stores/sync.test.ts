@@ -2,19 +2,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IpcError } from '../ipc/client.ts';
 import { MockIpc } from '../ipc/mock.ts';
 import type { ConnectionStatus, SnapshotDelta, SyncMsg } from '../ipc/types.ts';
+import type { ChatEntry } from '../types.ts';
 import { Actions, PERMISSION_MODES } from './actions.ts';
 import { ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import { ConnectionStore } from './connection.svelte.ts';
 import { PaletteStore } from './palette.svelte.ts';
 import { SessionsStore } from './sessions.svelte.ts';
-import { LEGACY_POLL_MS, SyncController, normalizeSnapshot, type SyncStores } from './sync.ts';
+import { SyncController, type SyncStores } from './sync.ts';
 
 function makeStores(): SyncStores {
   return {
     connection: new ConnectionStore(), sessions: new SessionsStore(), chat: new ChatStore(),
     interactions: new InteractionsStore(), panels: new PanelsStore(), missions: new MissionsStore(),
   };
+}
+
+const note = (sequence: number): ChatEntry => ({ sequence, item: { Note: `n${sequence}` } });
+
+/** Empuje del núcleo (`SyncMsg::Delta`) construido a partir del último resumen conocido de la sesión. */
+function push(stores: SyncStores, session: string, instance: string, rev: number, delta: boolean, entries: ChatEntry[], nextBefore: number | null = null): SyncMsg {
+  const snapshot: SnapshotDelta = {
+    delta, history_rev: rev, history_epoch: 0, history_instance: instance, summary: stores.sessions.list.find((x) => x.id === session) as SnapshotDelta['summary'],
+    history: { entries, next_before: nextBefore }, interactions: [], model: 'm', permission_mode: 'default', collaboration_mode: 'default',
+    streaming: '', thinking: '', panels_rev: '1',
+  };
+  return { type: 'delta', data: { session, snapshot } };
 }
 
 const flush = async (ms = 0) => {
@@ -45,7 +58,7 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.missions.board?.missions.length).toBeGreaterThan(0);
   });
 
-  it('show pide el snapshot si falta, aplica paneles e interacciones y toca el LRU', async () => {
+  it('show deja que el núcleo empuje la sesión: aplica paneles e interacciones y toca el LRU', async () => {
     await sync.show('s1');
     await flush();
     expect(stores.chat.has('s1')).toBe(true);
@@ -56,28 +69,72 @@ describe('SyncController con el servidor simulado', () => {
     expect(ipc.calls.map((c) => c.cmd)).toContain('set_visible_session');
   });
 
-  it('si el núcleo no empuja nada tras set_visible_session, show pide el snapshot', async () => {
-    const quiet = new MockIpc({ stream: 'off', history: 20 });
-    const s = makeStores();
-    const c = new SyncController(quiet, s);
-    await c.start();
-    const original = quiet.call.bind(quiet);
-    vi.spyOn(quiet, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => (cmd === 'set_visible_session' ? null : (original as (...a: unknown[]) => unknown)(cmd, ...args))) as never);
-    await c.show('s1');
-    expect(s.chat.has('s1')).toBe(true);
-    expect(quiet.calls.map((x) => x.cmd)).toContain('sessions_snapshot');
-    c.dispose();
+  it('la UI nunca pide sessions_snapshot: ni en show, ni en resync, ni en fetch', async () => {
+    await sync.show('s1');
+    await sync.fetch('s1');
+    sync.handle({ type: 'resync', data: { session: 's1', reason: 'x' } });
+    sync.handle({ type: 'resync', data: { session: null, reason: 'x' } });
+    await flush();
+    expect(ipc.calls.filter((c) => c.cmd === 'sessions_snapshot')).toHaveLength(0);
+    expect(stores.chat.has('s1')).toBe(true);
   });
 
-  it('con copia local pide solo lo nuevo (after_rev) y los paneles solo si cambian', async () => {
+  it('fetch pide al núcleo reiniciar el seguimiento solo de la sesión visible', async () => {
     await sync.show('s1');
     await flush();
     ipc.calls.length = 0;
+    await sync.fetch('s2');
+    expect(ipc.calls).toHaveLength(0);
     await sync.fetch('s1');
-    const args = ipc.calls.find((c) => c.cmd === 'sessions_snapshot')?.args as Record<string, unknown>;
-    expect(args.after_rev).toBeGreaterThan(0);
-    expect(args.history_instance).toMatch(/^mock-/);
-    expect(args.panels_rev).toBe('1');
+    expect(ipc.calls.map((c) => c.cmd)).toEqual(['sync_reset_follow']);
+  });
+
+  it('un delta sin copia local no crea una rebanada parcial y pide reiniciar el seguimiento una sola vez', async () => {
+    await sync.show('s1');
+    await flush();
+    const { entries, historyInstance, historyRev } = stores.chat.slice('s1');
+    stores.chat.drop('s1');
+    ipc.calls.length = 0;
+    // El servidor simulado respondería a la vez con la copia completa: aquí se retiene para ver el estado intermedio.
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    const resets: unknown[] = [];
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => (cmd === 'sync_reset_follow' ? resets.push(cmd) && null : original(cmd, ...args))) as never);
+    const last = entries.at(-1)?.sequence as number;
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 1, true, [note(last + 1)]));
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 2, true, [note(last + 2)]));
+    expect(stores.chat.has('s1')).toBe(false);
+    expect(resets).toHaveLength(1);
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 2, false, [...entries, note(last + 1), note(last + 2)]));
+    expect(stores.chat.slice('s1').entries.length).toBe(entries.length + 2);
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 3, true, [note(last + 3)]));
+    expect(resets).toHaveLength(1);
+  });
+
+  it('carrera show/empuje con respuestas desordenadas: el completo viejo no pisa el delta nuevo', async () => {
+    await sync.show('s1');
+    await flush();
+    const { entries, historyInstance, historyRev, nextBefore } = stores.chat.slice('s1');
+    const last = entries.at(-1)?.sequence as number;
+    // R2 (delta empujado) llega antes que R1 (respuesta completa a una petición anterior).
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 1, true, [note(last + 1)]));
+    sync.handle(push(stores, 's1', historyInstance, historyRev, false, entries, nextBefore));
+    const slice = stores.chat.slice('s1');
+    expect(slice.entries.map((e) => e.sequence).slice(-2)).toEqual([last, last + 1]);
+    expect(slice.historyRev).toBe(historyRev + 1);
+  });
+
+  it('guarda la huella de los paneles aunque la vista no entienda su contenido', async () => {
+    await sync.show('s1');
+    await flush();
+    sync.handle({ type: 'panels', data: { session: 's1', panels_rev: 'raro-1', panels: 'no es un objeto' } });
+    expect(stores.panels.rev('s1')).toBe('raro-1');
+    expect(stores.panels.raw('s1')).toBe('no es un objeto');
+    expect(stores.panels.panels('s1')).toBeNull();
+    const { historyInstance, historyRev } = stores.chat.slice('s1');
+    const msg = push(stores, 's1', historyInstance, historyRev + 1, true, []);
+    if (msg.type !== 'delta') throw new Error('delta esperado');
+    sync.handle({ type: 'delta', data: { ...msg.data, snapshot: { ...msg.data.snapshot, panels_rev: 'raro-2', panels: 7 } } });
+    expect(stores.panels.rev('s1')).toBe('raro-2');
   });
 
   it('los empujes del canal llegan al chat sin pedir nada', async () => {
@@ -98,17 +155,20 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.chat.has('s1')).toBe(false);
   });
 
-  it('resync total vacía y vuelve a pedir la sesión visible; resync de otra sesión solo la olvida', async () => {
+  it('resync de una sesión solo la olvida; el total vacía y pide al núcleo reiniciar el seguimiento de la visible', async () => {
     await sync.show('s1');
     await sync.show('s2');
     await flush();
+    ipc.calls.length = 0;
     sync.handle({ type: 'resync', data: { session: 's1', reason: 'x' } });
     expect(stores.chat.has('s1')).toBe(false);
     expect(stores.chat.has('s2')).toBe(true);
     await flush();
     expect(stores.chat.has('s1')).toBe(false);
+    expect(ipc.calls).toHaveLength(0);
     sync.handle({ type: 'resync', data: { session: null, reason: 'reinicio' } });
     await flush();
+    expect(ipc.calls.map((c) => c.cmd)).toEqual(['sync_reset_follow']);
     expect(stores.chat.has('s2')).toBe(true);
     expect(stores.interactions.list('s1')).toEqual([]);
   });
@@ -148,16 +208,25 @@ describe('SyncController con el servidor simulado', () => {
 
   it('los errores de las peticiones salen por onError', async () => {
     const errors: Error[] = [];
-    sync.onError = (e) => errors.push(e);
-    await sync.fetch('nada');
-    expect(errors[0]).toMatchObject({ code: 'not_found' });
     const bad = new MockIpc({ stream: 'off', history: 1 });
     vi.spyOn(bad, 'call').mockRejectedValue(new IpcError('unavailable', 'caído'));
     const c = new SyncController(bad, makeStores());
     c.onError = (e) => errors.push(e);
     await c.show('s1');
+    await c.fetch('s1');
+    expect(errors).toHaveLength(2);
+    expect(errors[1]).toMatchObject({ code: 'unavailable' });
     expect(await c.loadOlder('s1')).toBe(0);
-    expect(errors.length).toBeGreaterThanOrEqual(2);
+    const big = new MockIpc({ stream: 'off', history: 500, pageSize: 100 });
+    const loader = new SyncController(big, makeStores());
+    loader.onError = (e) => errors.push(e);
+    await loader.start();
+    await loader.show('s1');
+    await flush();
+    vi.spyOn(big, 'call').mockRejectedValue(new IpcError('not_found', 'sin historia'));
+    expect(await loader.loadOlder('s1')).toBe(0);
+    expect(errors[2]).toMatchObject({ code: 'not_found' });
+    loader.dispose();
   });
 
   it('descarta paneles y sesiones expulsados del LRU', async () => {
@@ -183,6 +252,9 @@ describe('SyncController con el servidor simulado', () => {
   });
 });
 
+/** Intervalo con el que la UI sondeaba antes a un servicio antiguo; ahora no debe hacerlo. */
+const LEGACY_POLL_MS = 500;
+
 describe('modo degradado (servicio sin snapshot_delta_v1)', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -191,7 +263,7 @@ describe('modo degradado (servicio sin snapshot_delta_v1)', () => {
     type: 'status', data: { state, transport: 'mock', features, latency_ms: 5, attempt: 0, message: null },
   });
 
-  it('sondea la sesión visible cada 500 ms con snapshot completo y deja de hacerlo al actualizarse', async () => {
+  it('la UI no sondea por su cuenta: con un servicio antiguo sondea solo el núcleo', async () => {
     const ipc = new MockIpc({ stream: 'off', history: 5 });
     const s = makeStores();
     const sync = new SyncController(ipc, s);
@@ -199,36 +271,10 @@ describe('modo degradado (servicio sin snapshot_delta_v1)', () => {
     sync.handle(status([]));
     await sync.show('s1');
     ipc.calls.length = 0;
-    await flush(LEGACY_POLL_MS * 3 + 10);
-    const polls = ipc.calls.filter((c) => c.cmd === 'sessions_snapshot');
-    expect(polls.length).toBeGreaterThanOrEqual(3);
-    expect(polls[0].args).toEqual({ session: 's1' });
-    expect(s.connection.legacy).toBe(true);
-
-    sync.handle(status([]));
-    sync.handle(status(['snapshot_delta_v1']));
-    ipc.calls.length = 0;
-    await flush(LEGACY_POLL_MS * 2);
-    expect(ipc.calls.filter((c) => c.cmd === 'sessions_snapshot')).toHaveLength(0);
-    sync.dispose();
-  });
-
-  it('sin sesión visible el sondeo no pide nada', async () => {
-    const ipc = new MockIpc({ stream: 'off', history: 5 });
-    const sync = new SyncController(ipc, makeStores());
-    await sync.start();
-    sync.handle(status([]));
-    ipc.calls.length = 0;
-    await flush(LEGACY_POLL_MS * 2);
+    await flush(LEGACY_POLL_MS * 4);
     expect(ipc.calls).toHaveLength(0);
+    expect(s.connection.legacy).toBe(true);
     sync.dispose();
-  });
-
-  it('normalizeSnapshot completa un snapshot antiguo', () => {
-    const raw = { summary: {}, history: { entries: [], next_before: null }, interactions: [], model: 'm', permission_mode: 'p', collaboration_mode: 'c', streaming: '', thinking: '' } as never;
-    expect(normalizeSnapshot(raw)).toMatchObject({ delta: false, history_rev: 0, history_instance: 'legacy', panels_rev: '' });
-    const full: SnapshotDelta = { ...(normalizeSnapshot(raw) as SnapshotDelta), delta: true, history_instance: 'x' };
-    expect(normalizeSnapshot(full)).toMatchObject({ delta: true, history_instance: 'x' });
   });
 });
 

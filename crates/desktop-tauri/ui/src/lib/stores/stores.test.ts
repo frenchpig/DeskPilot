@@ -3,7 +3,7 @@ import { IpcError } from '../ipc/client.ts';
 import type { ConnectionStatus, SnapshotDelta } from '../ipc/types.ts';
 import { DEFAULT_KEYS } from '../keys/config.ts';
 import type { ChatEntry, SessionSummary } from '../types.ts';
-import { MAX_SESSIONS, ChatStore } from './chat.svelte.ts';
+import { LEGACY_INSTANCE, MAX_SESSIONS, ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import { ConnectionStore } from './connection.svelte.ts';
 import { LibraryStore } from './library.svelte.ts';
@@ -100,6 +100,46 @@ describe('ChatStore', () => {
     chat.apply('a', snap({ delta: false, history_rev: 10, entries: [note(1)] }));
     expect(chat.apply('a', snap({ history_rev: 7, entries: [note(2)] }))).toBe('stale');
     expect(seqs(chat.slice('a').entries)).toEqual([1]);
+  });
+
+  it('un completo viejo (delta:false) tras un delta nuevo no pisa la copia', () => {
+    chat.apply('a', snap({ delta: false, history_rev: 4, entries: range(1, 4) }));
+    expect(chat.apply('a', snap({ history_rev: 6, entries: [note(5), note(6)] }))).toBe('merged');
+    expect(chat.apply('a', snap({ delta: false, history_rev: 5, entries: range(1, 5) }))).toBe('stale');
+    expect(seqs(chat.slice('a').entries)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(chat.slice('a').historyRev).toBe(6);
+    // Con un servicio sin delta las revisiones son sintéticas y se reinician con el seguimiento: no cuentan como viejas.
+    chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 9, entries: range(1, 3) }));
+    expect(chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 1, entries: range(1, 4) }))).toBe('merged');
+    expect(seqs(chat.slice('legacy').entries)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('un delta sin copia local no crea una rebanada parcial', () => {
+    expect(chat.apply('a', snap({ history_rev: 8, entries: [note(8), note(9)] }))).toBe('orphan');
+    expect(chat.has('a')).toBe(false);
+    expect(chat.size).toBe(0);
+  });
+
+  it('un completo de la misma ejecución conserva las páginas anteriores y su nextBefore', () => {
+    chat.apply('a', snap({ delta: false, history_rev: 5, entries: range(11, 20), next_before: 11 }));
+    chat.prepend('a', { entries: range(1, 10), next_before: null });
+    expect(seqs(chat.slice('a').entries)).toHaveLength(20);
+    // Reinicio del seguimiento: solo llega la última página, con la última entrada cambiada.
+    expect(chat.apply('a', snap({ delta: false, history_rev: 5, entries: [...range(16, 19), note(20, 'cambiada')], next_before: 16 }))).toBe('merged');
+    const s = chat.slice('a');
+    expect(seqs(s.entries)).toEqual(range(1, 20).map((e) => e.sequence));
+    expect(s.entries[19].item).toEqual({ Note: 'cambiada' });
+    expect(s.nextBefore).toBeNull();
+    // Si no hay nada anterior a la página recibida, manda el nextBefore del servicio.
+    chat.apply('b', snap({ delta: false, entries: range(5, 6), next_before: 5 }));
+    chat.apply('b', snap({ delta: false, entries: range(5, 7), next_before: 3 }));
+    expect(chat.slice('b').nextBefore).toBe(3);
+    // Otra época sigue reemplazando.
+    chat.apply('a', snap({ delta: false, history_epoch: 2, entries: [note(30)] }));
+    expect(seqs(chat.slice('a').entries)).toEqual([30]);
+    // Un completo vacío de la misma ejecución vacía la copia.
+    chat.apply('b', snap({ delta: false, entries: [] }));
+    expect(chat.slice('b').entries).toEqual([]);
   });
 
   it('recorta a 10 000 entradas y marca desde dónde pedir más historia', () => {
