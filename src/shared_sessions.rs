@@ -38,6 +38,51 @@ struct Saved {
     archive_ready: bool,
     #[serde(default)]
     view: Option<Value>,
+    #[serde(skip)]
+    revs: HistoryRevs,
+}
+
+/// Revisión monótona por entrada del historial, para que los snapshots incrementales incluyan también
+/// las entradas modificadas en el sitio (p. ej. el resultado de una herramienta).
+///
+/// Las revisiones no se guardan: al arrancar el servicio todas valen `base` (milisegundos Unix, siempre
+/// mayor que cualquier revisión de una ejecución anterior) y `reset == base`, de modo que un cliente con
+/// una revisión anterior recibe un reemplazo completo.
+struct HistoryRevs {
+    base: u64,
+    current: u64,
+    /// Revisión del último `/clear` (o del arranque): un cliente anterior a ella debe reemplazar su copia.
+    reset: u64,
+    touched: BTreeMap<usize, u64>,
+    /// Identificador único de esta ejecución: un cliente de otra ejecución nunca comparte revisiones con esta.
+    instance: String,
+}
+
+impl Default for HistoryRevs {
+    fn default() -> Self {
+        let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+        let instance = crate::missions::id().unwrap_or_else(|_| format!("{base:x}"));
+        Self { base, current: base, reset: base, touched: BTreeMap::new(), instance }
+    }
+}
+
+impl HistoryRevs {
+    /// Marca la entrada `index` como insertada o reemplazada.
+    fn touch(&mut self, index: usize) {
+        self.current += 1;
+        self.touched.insert(index, self.current);
+    }
+
+    /// Marca que el historial visible se reinició (`/clear`).
+    fn reset(&mut self) {
+        self.current += 1;
+        self.reset = self.current;
+    }
+
+    /// Revisión de la entrada `index`.
+    fn of(&self, index: usize) -> u64 {
+        self.touched.get(&index).copied().unwrap_or(self.base)
+    }
 }
 #[derive(Serialize)]
 struct SessionsOnDisk<'a> {
@@ -242,6 +287,7 @@ impl Sessions {
             }
             "sessions_list" => Ok(json!(self.saved.values().map(|s| &s.snapshot.summary).collect::<Vec<_>>())),
             "sessions_watch" => {
+                watch_wait(params)?;
                 let replay = params.get("cursor").map(|value| serde_json::from_value(value.clone()).map_err(invalid))
                     .transpose()?.map(|cursor| self.journal.replay(&cursor));
                 match replay {
@@ -260,7 +306,10 @@ impl Sessions {
             "sessions_snapshot" => {
                 let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
                 let saved = self.saved.get(&id).ok_or_else(not_found)?;
-                Ok(json!(saved.snapshot))
+                if ["after_rev", "after_sequence", "panels_rev"].iter().all(|key| params.get(key).is_none()) {
+                    return Ok(json!(saved.snapshot));
+                }
+                snapshot_delta(saved, params)
             }
             "sessions_history" => {
                 let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
@@ -303,6 +352,20 @@ impl Sessions {
             _ => Err(invalid("operación de sesión desconocida")),
         }
     }
+
+    /// Indica si un `sessions_watch` con espera larga debe aparcarse: pide espera (`wait_ms > 0`)
+    /// y su cursor ya coincide con el del diario, así que no hay eventos que entregar.
+    ///
+    /// @param params parámetros de la petición `sessions_watch`.
+    /// @returns la espera máxima si procede aparcar; `None` si debe responderse ya.
+    pub fn watch_parkable(&self, params: &Value) -> Option<std::time::Duration> {
+        let wait = watch_wait(params).ok().flatten()?;
+        let cursor: agent_team_protocol::Cursor = serde_json::from_value(params.get("cursor")?.clone()).ok()?;
+        (cursor == self.journal.cursor()).then_some(wait)
+    }
+
+    /// Límites de cuenta conocidos, para las vistas de uso del servicio.
+    pub fn usage(&self) -> &crate::usage::AccountUsage { &self.usage }
 
     /// Conserva deduplicación y límite de delegaciones al independizar MCP de la TUI.
     fn delegate(&mut self, params: &Value) -> Result<Value> {
@@ -382,6 +445,7 @@ impl Sessions {
                                 let saved = self.saved.get_mut(&id).expect("sesión guardada");
                                 saved.visible_after = live.history_base as usize;
                                 saved.resume = None;
+                                saved.revs.reset();
                             }
                             live.state.apply(event);
                             self.usage_dirty |= self.usage.observe_window(self.saved[&id].snapshot.summary.agent, live.state.context_window);
@@ -519,7 +583,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None,
+            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -597,6 +661,7 @@ impl Sessions {
                     let saved = self.saved.get_mut(id).expect("sesión guardada");
                     saved.visible_after = live.history_base as usize;
                     saved.resume = None;
+                    saved.revs.reset();
                     live.state.apply(crate::event::Event::Reset);
                     return Ok(());
                 }
@@ -862,12 +927,106 @@ fn capture_history(saved: &mut Saved, live: &Live) {
         let position = live.history_base as usize + live.state.trimmed + index;
         let entry = ChatEntry { sequence: position as u64 + 1, item: item.clone() };
         if let Some(previous) = saved.transcript.get_mut(position) {
-            if *previous != entry { *previous = entry; saved.dirty_history.insert(position); }
+            if *previous != entry {
+                *previous = entry;
+                saved.dirty_history.insert(position);
+                saved.revs.touch(position);
+            }
         } else {
             saved.transcript.push(entry);
             saved.dirty_history.insert(position);
+            saved.revs.touch(position);
         }
     }
+}
+
+/// Espera máxima de un `sessions_watch` aparcado, en milisegundos.
+pub const MAX_WATCH_WAIT_MS: u64 = 25_000;
+
+/// Lee `wait_ms` de un `sessions_watch`.
+///
+/// @param params parámetros de la petición.
+/// @returns `None` si no pide espera (ausente, nulo o 0); la espera recortada a `MAX_WATCH_WAIT_MS` si la pide.
+/// @throws `InvalidRequest` si `wait_ms` no es un entero no negativo.
+fn watch_wait(params: &Value) -> Result<Option<std::time::Duration>> {
+    let Some(value) = params.get("wait_ms").filter(|v| !v.is_null()) else { return Ok(None) };
+    let ms = value.as_u64().ok_or_else(|| invalid("wait_ms inválido"))?;
+    Ok((ms > 0).then(|| std::time::Duration::from_millis(ms.min(MAX_WATCH_WAIT_MS))))
+}
+
+/// Huella estable de los paneles: permite al cliente omitirlos cuando no cambiaron.
+fn panels_revision(panels: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(serde_json::to_vec(panels).unwrap_or_default());
+    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Entradas visibles nuevas o modificadas desde la revisión `after_rev`; `None` si el cliente debe
+/// reemplazar su copia (revisión de otra ejecución, anterior a un `/clear`, futura o demasiado atrasada).
+fn entries_after_rev(saved: &Saved, after_rev: u64) -> Option<Vec<ChatEntry>> {
+    let revs = &saved.revs;
+    if after_rev < revs.reset || after_rev > revs.current { return None; }
+    let changed: Vec<ChatEntry> = (saved.visible_after..saved.transcript.len())
+        .filter(|index| revs.of(*index) > after_rev).map(|index| saved.transcript[index].clone()).collect();
+    (changed.len() <= agent_team_protocol::MAX_PAGE_SIZE).then_some(changed)
+}
+
+/// Entradas con `sequence > after`; `None` si `after` no cabe en el historial visible o el hueco excede una página.
+/// No ve las entradas modificadas en el sitio: es la vía de compatibilidad; usa `entries_after_rev`.
+fn entries_after_sequence(saved: &Saved, after: u64) -> Option<Vec<ChatEntry>> {
+    let last = saved.transcript.last().map_or(0, |entry| entry.sequence);
+    if after > last || after < saved.visible_after as u64 { return None; }
+    let start = saved.transcript.partition_point(|entry| entry.sequence <= after).max(saved.visible_after);
+    let tail = &saved.transcript[start..];
+    (tail.len() <= agent_team_protocol::MAX_PAGE_SIZE).then(|| tail.to_vec())
+}
+
+/// Snapshot incremental: solo las entradas nuevas o modificadas, más el estado volátil (streaming,
+/// pensamiento, interacciones). Los paneles viajan solo si su huella difiere de `panels_rev`.
+///
+/// El cliente sincroniza con `after_rev` (devuelta como `history_rev`): recibe las entradas con revisión
+/// mayor, que debe insertar o reemplazar por `sequence`. Con `after_rev: 0` obtiene el historial visible
+/// y su `history_rev` inicial. `after_sequence` se mantiene por compatibilidad y no ve modificaciones en el sitio.
+/// Si el cliente es anterior a un `/clear` o a un reinicio, envía un `history_instance` de otra ejecución,
+/// la revisión no cabe, no existe o el hueco excede una página, devuelve el historial visible completo
+/// con `delta:false` para que reemplace su copia.
+///
+/// @param saved sesión guardada.
+/// @param params `after_rev` (u64), `after_sequence` (u64), `history_instance` (cadena devuelta antes) y
+///   `panels_rev` (cadena), todos opcionales.
+/// @throws `InvalidRequest` si algún parámetro tiene tipo incorrecto.
+fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
+    let number = |key: &str| params.get(key).filter(|v| !v.is_null())
+        .map(|v| v.as_u64().ok_or_else(|| invalid(format!("{key} inválido")))).transpose();
+    let (after_rev, after) = (number("after_rev")?, number("after_sequence")?);
+    let known = params.get("panels_rev").filter(|v| !v.is_null())
+        .map(|v| v.as_str().ok_or_else(|| invalid("panels_rev inválido"))).transpose()?;
+    let instance = params.get("history_instance").filter(|v| !v.is_null())
+        .map(|v| v.as_str().ok_or_else(|| invalid("history_instance inválido"))).transpose()?;
+    let snapshot = &saved.snapshot;
+    let same_run = instance.is_none_or(|instance| instance == saved.revs.instance);
+    let tail = match (after_rev, after) {
+        _ if !same_run => None,
+        (Some(rev), _) => entries_after_rev(saved, rev),
+        (None, Some(after)) => entries_after_sequence(saved, after),
+        (None, None) => None,
+    };
+    let delta = tail.is_some();
+    let history = match tail {
+        Some(entries) => HistoryPage { entries, next_before: None },
+        None => snapshot.history.clone(),
+    };
+    let revision = panels_revision(&snapshot.panels);
+    let mut out = json!({
+        "delta": delta, "history_rev": saved.revs.current, "history_epoch": saved.visible_after,
+        "history_instance": saved.revs.instance,
+        "summary": snapshot.summary, "history": history,
+        "interactions": snapshot.interactions, "model": snapshot.model,
+        "permission_mode": snapshot.permission_mode, "collaboration_mode": snapshot.collaboration_mode,
+        "streaming": snapshot.streaming, "thinking": snapshot.thinking, "panels_rev": revision,
+    });
+    if known != Some(revision.as_str()) { out["panels"] = snapshot.panels.clone(); }
+    Ok(out)
 }
 
 /// Proyecta los paneles sin enviar relojes monotónicos ni decisiones visuales.
@@ -1187,5 +1346,124 @@ mod tests {
         let recovered = Sessions::open(&fixture.dir).unwrap();
         assert_eq!(recovered.saved[&id].transcript.len(), 10_000);
         assert!(std::fs::metadata(fixture.dir.join("sessions.json")).unwrap().len() < 100_000);
+    }
+
+    #[test]
+    fn long_watch_parks_only_when_cursor_is_current_and_caps_the_wait() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let cursor = sessions.dispatch("sessions_watch", &json!({}))
+            .unwrap()["cursor"].clone();
+        let wait = |sessions: &Sessions, params: Value| sessions.watch_parkable(&params);
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":100})), Some(Duration::from_millis(100)));
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":10_000_000})), Some(Duration::from_millis(MAX_WATCH_WAIT_MS)));
+        assert_eq!(wait(&sessions, json!({"cursor":cursor})), None, "sin wait_ms responde al instante");
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":0})), None);
+        assert_eq!(wait(&sessions, json!({"wait_ms":100})), None, "sin cursor necesita snapshot");
+        assert_eq!(wait(&sessions, json!({"cursor":{"instance":"otra","sequence":0},"wait_ms":100})), None);
+        assert_eq!(sessions.dispatch("sessions_watch", &json!({"cursor":cursor,"wait_ms":"x"})).unwrap_err().code, ErrorCode::InvalidRequest);
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":100})), None, "un evento nuevo despierta la espera");
+        let woken = sessions.dispatch("sessions_watch", &json!({"cursor":cursor,"wait_ms":100})).unwrap();
+        assert!(woken["events"].as_array().unwrap().iter().any(|event| event["event"].to_string().contains(&id.0)));
+        let current = woken["cursor"].clone();
+        assert!(wait(&sessions, json!({"cursor":current,"wait_ms":100})).is_some());
+    }
+
+    #[test]
+    fn snapshot_delta_sends_only_new_entries_and_changed_panels() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let note = |sequence: u64| ChatEntry { sequence, item: crate::model::ChatItem::Note(sequence.to_string()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript = (1..=10).map(note).collect();
+        saved.snapshot.streaming = "parcial".into();
+        let snapshot = |sessions: &mut Sessions, mut params: Value| {
+            params["session"] = json!(id);
+            sessions.dispatch("sessions_snapshot", &params).unwrap()
+        };
+        let full = snapshot(&mut sessions, json!({}));
+        assert!(full.get("delta").is_none() && full.get("panels_rev").is_none(), "sin parámetros el snapshot no cambia");
+        let delta = snapshot(&mut sessions, json!({"after_sequence":7}));
+        let sequences: Vec<_> = delta["history"]["entries"].as_array().unwrap().iter().map(|entry| entry["sequence"].as_u64().unwrap()).collect();
+        assert_eq!((delta["delta"].clone(), sequences), (json!(true), vec![8, 9, 10]));
+        assert_eq!(delta["streaming"], "parcial");
+        assert!(delta["panels"].is_object());
+        let revision = delta["panels_rev"].clone();
+        let same = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
+        assert!(same["history"]["entries"].as_array().unwrap().is_empty() && same.get("panels").is_none());
+        sessions.saved.get_mut(&id).unwrap().snapshot.panels["queue"] = json!({"items":[1]});
+        let changed = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
+        assert!(changed["panels"].is_object() && changed["panels_rev"] != revision);
+        sessions.saved.get_mut(&id).unwrap().visible_after = 9;
+        let cleared = snapshot(&mut sessions, json!({"after_sequence":2}));
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":9}))["delta"], true);
+        let future = snapshot(&mut sessions, json!({"after_sequence":99}));
+        assert_eq!(future["delta"], false);
+        let only_panels = snapshot(&mut sessions, json!({"panels_rev":"x"}));
+        assert_eq!(only_panels["delta"], false);
+        sessions.saved.get_mut(&id).unwrap().visible_after = 0;
+        sessions.saved.get_mut(&id).unwrap().transcript = (1..=1000).map(note).collect();
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":1}))["delta"], false, "un hueco mayor que una página pide reemplazo");
+        for bad in [json!({"after_sequence":"1"}), json!({"panels_rev":3}), json!({"after_rev":-1})] {
+            let params = json!({"session":id,"after_sequence":bad.get("after_sequence"),"panels_rev":bad.get("panels_rev"),"after_rev":bad.get("after_rev")});
+            assert_eq!(sessions.dispatch("sessions_snapshot", &params).unwrap_err().code, ErrorCode::InvalidRequest);
+        }
+    }
+
+    #[test]
+    fn snapshot_delta_by_revision_sees_in_place_changes_and_clear() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let note = |sequence: u64, text: &str| ChatEntry { sequence, item: crate::model::ChatItem::Note(text.into()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript = (1..=10).map(|n| note(n, "antes")).collect();
+        let snapshot = |sessions: &mut Sessions, mut params: Value| {
+            params["session"] = json!(id);
+            sessions.dispatch("sessions_snapshot", &params).unwrap()
+        };
+        let start = snapshot(&mut sessions, json!({"after_rev":0}));
+        assert_eq!(start["delta"], false, "after_rev 0 entrega el historial y su revisión inicial");
+        let synced = start["history_rev"].as_u64().unwrap();
+        let sequences = |view: &Value| view["history"]["entries"].as_array().unwrap().iter().map(|e| e["sequence"].as_u64().unwrap()).collect::<Vec<_>>();
+        let nothing = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((nothing["delta"].clone(), sequences(&nothing)), (json!(true), vec![]));
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript[3] = note(4, "después");
+        saved.revs.touch(3);
+        saved.transcript.push(note(11, "nueva"));
+        saved.revs.touch(10);
+        let changed = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((changed["delta"].clone(), sequences(&changed)), (json!(true), vec![4, 11]), "ve la entrada reemplazada en el sitio");
+        let legacy = snapshot(&mut sessions, json!({"after_sequence":10}));
+        assert_eq!(sequences(&legacy), vec![11], "after_sequence sigue sin ver cambios en el sitio");
+        let current = changed["history_rev"].as_u64().unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.visible_after = 11;
+        saved.revs.reset();
+        let cleared = snapshot(&mut sessions, json!({"after_rev":current}));
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(cleared["history_epoch"], 11);
+        let resynced = snapshot(&mut sessions, json!({"after_rev":cleared["history_rev"]}));
+        assert_eq!((resynced["delta"].clone(), sequences(&resynced)), (json!(true), vec![]));
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":u64::MAX}))["delta"], false, "revisión futura");
+        let instance = resynced["history_instance"].as_str().unwrap().to_owned();
+        let rev = resynced["history_rev"].clone();
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":instance}))["delta"], true);
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":"otra"}))["delta"], false, "instancia ajena");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":11,"history_instance":"otra"}))["delta"], false);
+        let bad = json!({"session":id,"after_rev":rev,"history_instance":3});
+        assert_eq!(sessions.dispatch("sessions_snapshot", &bad).unwrap_err().code, ErrorCode::InvalidRequest);
+        drop(sessions);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut restarted = Sessions::open(&fixture.dir).unwrap();
+        let renewed = snapshot(&mut restarted, json!({"after_rev":0}));
+        assert_ne!(renewed["history_instance"], json!(instance), "cada arranque tiene su instancia");
+        let forged = json!({"after_rev":renewed["history_rev"],"history_instance":instance});
+        assert_eq!(snapshot(&mut restarted, forged)["delta"], false, "una revisión que coincide por azar de otra ejecución no sirve");
+        assert_eq!(snapshot(&mut restarted, json!({"after_rev":current}))["delta"], false, "otra ejecución pide reemplazo");
     }
 }

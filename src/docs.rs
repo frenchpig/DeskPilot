@@ -18,7 +18,7 @@ const MAX_DOCS: usize = 500;
 /// Bytes que se leen de cada doc para sacar su frontmatter o título.
 const HEAD_PROBE_BYTES: u64 = 4096;
 /// Tamaño máximo de un doc que se abre en el visor.
-const MAX_OPEN_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_OPEN_BYTES: u64 = 1024 * 1024;
 /// Orden de los docs sin `order`: después de los numerados.
 const NO_ORDER: u32 = u32::MAX;
 

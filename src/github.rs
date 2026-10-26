@@ -116,7 +116,7 @@ impl GithubImport {
 
 /// Valida una referencia GitHub y devuelve URL y nombre local sugerido.
 /// Rechaza otros hosts, credenciales embebidas, opciones y rutas adicionales.
-fn repository_url(input: &str) -> Result<(String, String), String> {
+pub(crate) fn repository_url(input: &str) -> Result<(String, String), String> {
     let input = input.trim();
     let ssh = input.starts_with("git@github.com:") || input.starts_with("ssh://git@github.com/");
     let path = input.strip_prefix("https://github.com/")
@@ -134,7 +134,7 @@ fn repository_url(input: &str) -> Result<(String, String), String> {
     Ok((url, parts[1].into()))
 }
 
-struct CloneJob {
+pub(crate) struct CloneJob {
     child: Child,
     destination: PathBuf,
     started: Instant,
@@ -145,7 +145,7 @@ struct CloneJob {
 impl CloneJob {
     /// Reserva un destino nuevo y lanza Git con argumentos separados, sin shell.
     /// Devuelve el trabajo o un error de ruta/proceso; nunca sobrescribe una carpeta.
-    fn start(url: &str, destination: &Path) -> Result<Self, String> {
+    pub(crate) fn start(url: &str, destination: &Path) -> Result<Self, String> {
         let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let parent = parent.canonicalize().map_err(|e| format!("La carpeta contenedora debe existir: {e}"))?;
         let name = destination.file_name().ok_or("Indica una carpeta nueva dentro del destino.")?;
@@ -182,7 +182,7 @@ impl CloneJob {
     }
 
     /// Devuelve None mientras Git trabaja; al finalizar devuelve ruta o diagnóstico.
-    fn poll(&mut self) -> Option<Result<PathBuf, String>> {
+    pub(crate) fn poll(&mut self) -> Option<Result<PathBuf, String>> {
         let result = match self.child.try_wait() {
             Ok(Some(status)) => { self.finished = true; Ok(status.success()) }
             Ok(None) if self.started.elapsed() < CLONE_TIMEOUT => return None,
