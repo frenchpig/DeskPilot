@@ -9,7 +9,7 @@ import { InteractionsStore, MissionsStore, PanelsStore } from './collections.sve
 import { ConnectionStore } from './connection.svelte.ts';
 import { PaletteStore } from './palette.svelte.ts';
 import { SessionsStore } from './sessions.svelte.ts';
-import { SyncController, type SyncStores } from './sync.ts';
+import { RESET_BACKOFF_MS, SyncController, type SyncStores } from './sync.ts';
 
 function makeStores(): SyncStores {
   return {
@@ -73,10 +73,43 @@ describe('SyncController con el servidor simulado', () => {
     await sync.show('s1');
     await sync.fetch('s1');
     sync.handle({ type: 'resync', data: { session: 's1', reason: 'x' } });
-    sync.handle({ type: 'resync', data: { session: null, reason: 'x' } });
     await flush();
     expect(ipc.calls.filter((c) => c.cmd === 'sessions_snapshot')).toHaveLength(0);
-    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('si sync_reset_follow falla, un delta huérfano no lo reintenta en cada empuje sino con espera creciente', async () => {
+    await sync.show('s1');
+    await flush();
+    const { historyInstance, historyRev } = stores.chat.slice('s1');
+    stores.chat.drop('s1');
+    const errors: Error[] = [];
+    sync.onError = (e) => errors.push(e);
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    const failing = vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'sync_reset_follow') throw new IpcError('unavailable', 'caído');
+      return original(cmd, ...args);
+    }) as never);
+    const orphan = (rev: number) => sync.handle(push(stores, 's1', historyInstance, historyRev + rev, true, [note(rev)]));
+    for (let i = 1; i <= 20; i++) {
+      orphan(i);
+      await flush(50);
+    }
+    expect(failing.mock.calls.filter(([cmd]) => cmd === 'sync_reset_follow')).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    await flush(RESET_BACKOFF_MS);
+    orphan(30);
+    await flush();
+    expect(errors).toHaveLength(2);
+    // El siguiente espera el doble.
+    await flush(RESET_BACKOFF_MS);
+    orphan(31);
+    await flush();
+    expect(errors).toHaveLength(2);
+    await flush(RESET_BACKOFF_MS);
+    orphan(32);
+    await flush();
+    expect(errors).toHaveLength(3);
   });
 
   it('fetch pide al núcleo reiniciar el seguimiento solo de la sesión visible', async () => {
@@ -155,7 +188,7 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.chat.has('s1')).toBe(false);
   });
 
-  it('resync de una sesión solo la olvida; el total vacía y pide al núcleo reiniciar el seguimiento de la visible', async () => {
+  it('resync de una sesión solo la olvida y no pide nada: la copia completa llega por el canal', async () => {
     await sync.show('s1');
     await sync.show('s2');
     await flush();
@@ -165,18 +198,6 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.chat.has('s2')).toBe(true);
     await flush();
     expect(stores.chat.has('s1')).toBe(false);
-    expect(ipc.calls).toHaveLength(0);
-    sync.handle({ type: 'resync', data: { session: null, reason: 'reinicio' } });
-    await flush();
-    expect(ipc.calls.map((c) => c.cmd)).toEqual(['sync_reset_follow']);
-    expect(stores.chat.has('s2')).toBe(true);
-    expect(stores.interactions.list('s1')).toEqual([]);
-  });
-
-  it('resync sin sesión visible no pide nada', async () => {
-    const quiet = new SyncController(ipc, makeStores());
-    ipc.calls.length = 0;
-    quiet.handle({ type: 'resync', data: { session: null, reason: 'x' } });
     expect(ipc.calls).toHaveLength(0);
   });
 

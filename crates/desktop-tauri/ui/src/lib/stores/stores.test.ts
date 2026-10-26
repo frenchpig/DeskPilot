@@ -110,8 +110,26 @@ describe('ChatStore', () => {
     expect(chat.slice('a').historyRev).toBe(6);
     // Con un servicio sin delta las revisiones son sintéticas y se reinician con el seguimiento: no cuentan como viejas.
     chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 9, entries: range(1, 3) }));
-    expect(chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 1, entries: range(1, 4) }))).toBe('merged');
+    expect(chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 1, entries: range(1, 4) }))).toBe('replaced');
     expect(seqs(chat.slice('legacy').entries)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('un completo de un servicio antiguo reemplaza: un /clear no deja visible lo anterior', () => {
+    chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 3, entries: range(1, 5) }));
+    chat.apply('legacy', snap({ delta: false, history_instance: LEGACY_INSTANCE, history_rev: 4, entries: [note(6)] }));
+    expect(seqs(chat.slice('legacy').entries)).toEqual([6]);
+  });
+
+  it('un completo que no se solapa con la copia la reemplaza: no deja un hueco sin rellenar', () => {
+    chat.apply('a', snap({ delta: false, history_rev: 5, entries: range(1, 50) }));
+    expect(chat.apply('a', snap({ delta: false, history_rev: 9, entries: range(200, 250), next_before: 200 }))).toBe('replaced');
+    const s = chat.slice('a');
+    expect(seqs(s.entries)).toEqual(range(200, 250).map((e) => e.sequence));
+    expect(s.nextBefore).toBe(200);
+    // Si se toca (la última entrada de la copia es la primera del completo), sí se conserva lo anterior.
+    chat.apply('b', snap({ delta: false, history_rev: 5, entries: range(1, 50) }));
+    expect(chat.apply('b', snap({ delta: false, history_rev: 6, entries: range(50, 80), next_before: 50 }))).toBe('merged');
+    expect(seqs(chat.slice('b').entries)).toHaveLength(80);
   });
 
   it('un delta sin copia local no crea una rebanada parcial', () => {

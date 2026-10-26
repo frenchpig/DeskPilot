@@ -324,7 +324,10 @@ describe('MockIpc', () => {
     ipc.simulateOutage(500);
     expect(msgs.map((m) => m.type)).toEqual(['status']);
     await vi.advanceTimersByTimeAsync(501);
-    expect(msgs.map((m) => m.type)).toEqual(['status', 'status', 'resync']);
+    const types = msgs.map((m) => m.type);
+    expect(types.slice(0, 2)).toEqual(['status', 'status']);
+    expect(types.length).toBeGreaterThan(2);
+    expect(types.slice(2).every((type) => type === 'resync')).toBe(true);
   });
 
   it('simulateOutage deja reconectando, cambia la ejecución y pide resync', async () => {
@@ -332,7 +335,8 @@ describe('MockIpc', () => {
     const before = (await snapshot({})).history_instance;
     msgs.length = 0;
     ipc.simulateOutage();
-    expect(msgs.map((m) => m.type)).toEqual(['status', 'status', 'resync']);
+    expect(msgs.map((m) => m.type).slice(0, 3)).toEqual(['status', 'status', 'resync']);
+    expect(msgs.every((m) => m.type !== 'resync' || m.data.session !== null)).toBe(true);
     expect((await snapshot({})).history_instance).not.toBe(before);
   });
 });

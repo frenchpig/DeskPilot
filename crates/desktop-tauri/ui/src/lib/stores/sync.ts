@@ -6,6 +6,10 @@ import type { ConnectionStore } from './connection.svelte.ts';
 import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import type { SessionsStore } from './sessions.svelte.ts';
 
+/** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
+export const RESET_BACKOFF_MS = 1_000;
+export const RESET_BACKOFF_MAX_MS = 30_000;
+
 export interface SyncStores {
   connection: ConnectionStore;
   sessions: SessionsStore;
@@ -25,6 +29,9 @@ export class SyncController {
   private visible: string | null = null;
   /** Sesiones con un reinicio del seguimiento pedido y aún sin copia nueva (evita repetirlo en cada delta huérfano). */
   private resetting = new Set<string>();
+  /** Fallos seguidos de `sync_reset_follow` y hasta cuándo no se reintenta por un delta huérfano. */
+  private resetFailures = 0;
+  private resetBlockedUntil = 0;
   /** Se llama con los errores de las peticiones que lanza el controlador. */
   onError: (e: Error) => void = () => undefined;
 
@@ -54,24 +61,15 @@ export class SyncController {
    * @param msg mensaje del canal único.
    */
   handle(msg: SyncMsg): void {
-    const { connection, sessions, missions, panels, chat, interactions } = this.s;
+    const { connection, sessions, missions, panels, chat } = this.s;
     switch (msg.type) {
       case 'status': connection.set(msg.data); break;
       case 'sessions': sessions.set(msg.data); break;
       case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
       case 'panels': panels.set(msg.data.session, toPanels(msg.data.panels), msg.data.panels_rev, msg.data.panels); break;
       case 'missions': missions.set(msg.data); break;
-      case 'resync':
-        // Un resync de sesión lo emite el núcleo junto con la copia completa que sigue; el total no trae nada.
-        if (msg.data.session !== null) {
-          chat.drop(msg.data.session);
-          break;
-        }
-        chat.drop(null);
-        interactions.clear();
-        panels.clear();
-        if (this.visible) void this.resetFollow(this.visible);
-        break;
+      // El núcleo emite el resync de una sesión junto con la copia completa que le sigue.
+      case 'resync': if (msg.data.session !== null) chat.drop(msg.data.session); break;
     }
   }
 
@@ -124,8 +122,11 @@ export class SyncController {
     this.resetting.add(session);
     try {
       await this.ipc.call('sync_reset_follow');
+      this.resetFailures = 0;
     } catch (e) {
       this.resetting.delete(session);
+      this.resetFailures += 1;
+      this.resetBlockedUntil = Date.now() + Math.min(RESET_BACKOFF_MS * 2 ** (this.resetFailures - 1), RESET_BACKOFF_MAX_MS);
       this.onError(e as Error);
     }
   }
@@ -135,7 +136,8 @@ export class SyncController {
     const result = chat.apply(session, snapshot, this.visible);
     if (result === 'stale') return;
     if (result === 'orphan') {
-      if (session === this.visible && !this.resetting.has(session)) void this.resetFollow(session);
+      const allowed = session === this.visible && !this.resetting.has(session) && Date.now() >= this.resetBlockedUntil;
+      if (allowed) void this.resetFollow(session);
       return;
     }
     this.resetting.delete(session);

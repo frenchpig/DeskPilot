@@ -78,8 +78,7 @@ export class ChatStore {
     // Un delta de otra época (p. ej. tras `/clear`) ya trae todo lo de la época nueva; sin copia local no hay base.
     if (d.delta && !prev) return 'orphan';
     const base = sameRun ? (prev as ChatSlice) : undefined;
-    const keepOlder = !d.delta && !!base && d.history.entries.length > 0;
-    const merged = base && (d.delta || keepOlder) ? this.combine(base, d) : undefined;
+    const merged = base && (d.delta || keepsOlder(base, d)) ? this.combine(base, d) : undefined;
     const capped = capEntries(merged ? merged.entries : sortBySequence(d.history.entries));
     const nextBefore = capped.trimmedBefore ?? (merged ? merged.nextBefore : d.history.next_before);
     this.put(session, {
@@ -164,6 +163,17 @@ export class ChatStore {
       this.onEvict?.(victim);
     }
   }
+}
+
+/**
+ * Si un completo (solo la última página) de la misma ejecución debe conservar las entradas anteriores de la copia local.
+ * No con un servicio antiguo (su `/clear` no cambia de época) ni si no se solapa con la copia: el hueco quedaría
+ * invisible y `loadOlder` no lo rellenaría.
+ */
+function keepsOlder(prev: ChatSlice, d: SnapshotDelta): boolean {
+  if (d.history_instance === LEGACY_INSTANCE || d.history.entries.length === 0) return false;
+  const first = Math.min(...d.history.entries.map((e) => e.sequence));
+  return (prev.entries.at(-1)?.sequence ?? -1) >= first;
 }
 
 function sortBySequence(entries: readonly ChatEntry[]): ChatEntry[] {
