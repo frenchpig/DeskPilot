@@ -293,5 +293,82 @@ async fn un_corte_del_puente_real_no_duplica_ni_pierde_entradas() {
     assert_eq!(service.pid(), pid_before, "reconectar no reinicia el servicio");
 }
 
+/// Lo que usa la UI de sesiones y chat (Fase 5): renombrar, cola, modos, resolver con revisión obsoleta,
+/// catálogo de proyectos con revisión, búsqueda, índice de archivos para `@`, sesiones anteriores y finalizar.
+#[tokio::test]
+async fn los_flujos_de_sesiones_y_chat_funcionan_contra_el_servicio_real() {
+    use agent_team_desktop::commands::{library, sessions};
+    use agent_team_desktop::error::CallError;
+    use agent_team_protocol::{ErrorCode, SessionId, SessionStatus};
+
+    let _guard = SERIAL.lock().await;
+    let service = TestService::start();
+    let pid_before = service.pid();
+    let mut session = open(&service, service.unix_transport());
+    session.core.link.wait_connected(Duration::from_secs(20)).await.expect("conecta");
+    let id = session.create("flow-create").await;
+    let sid = || SessionId(id.clone());
+    session.core.sync.select_session(Some(id.clone()));
+    session.send(&id, "Busca esto", vec![], "flow-send").await;
+    let mut seen = Vec::new();
+    session.collect_until(&mut seen, Duration::from_secs(20), |m| assistant_count(m) >= 1).await;
+
+    // Renombrar: el resumen lo refleja.
+    session.core.session_command(Command::Rename { session: sid(), label: "sesión renombrada".into() }, Some("flow-rename".into())).await.expect("rename");
+    let snapshot = sessions::sessions_snapshot(&session.core, id.clone(), None, None, None).await.expect("snapshot");
+    assert_eq!(snapshot.summary.label, "sesión renombrada");
+    assert!(snapshot.panels.as_ref().is_some_and(|p| p["queue"]["items"].is_array()), "la cola viaja en los paneles: {:?}", snapshot.panels);
+
+    // Modos de permisos: uno no habilitado en el perfil se rechaza con su motivo.
+    let bad = session.core.session_command(Command::SetPermissionMode { session: sid(), mode: "no-existe".into() }, Some("flow-mode".into())).await.unwrap_err();
+    assert!(matches!(bad, CallError::Protocol { code: ErrorCode::InvalidRequest, .. }), "{bad:?}");
+
+    // Cola: pausar y reanudar; descartar un mensaje que ya no está es un conflicto, no un error silencioso.
+    session.core.session_command(Command::PauseQueue { session: sid() }, Some("flow-pause".into())).await.expect("pausa");
+    let paused = sessions::sessions_snapshot(&session.core, id.clone(), None, None, None).await.unwrap();
+    assert_eq!(paused.panels.as_ref().map(|p| p["queue"]["paused"].clone()), Some(json!(true)));
+    session.core.session_command(Command::ResumeQueue { session: sid() }, Some("flow-resume".into())).await.expect("reanuda");
+    let gone = session.core.session_command(Command::DiscardQueued { session: sid(), entry: "no-esta".into() }, Some("flow-discard".into())).await.unwrap_err();
+    assert!(matches!(gone, CallError::Protocol { code: ErrorCode::Conflict, .. }), "{gone:?}");
+
+    // Resolver una interacción que ya no existe: conflicto (la UI vuelve a pedir el estado real).
+    let stale = Command::Resolve { session: sid(), interaction_id: "ya-resuelta".into(), expected_revision: 1, reply: agent_team_protocol::InteractionReply::Deny { reason: String::new() } };
+    let err = session.core.session_command(stale, Some("flow-resolve".into())).await.unwrap_err();
+    assert!(matches!(err, CallError::Protocol { code: ErrorCode::Conflict, .. }), "{err:?}");
+
+    // Búsqueda en el chat y páginas de historial.
+    let found = sessions::session_search(&session.core, id.clone(), "busca".into()).await.expect("búsqueda");
+    assert!(found.entries.iter().any(|e| matches!(&e.item, ChatItem::User(t) if t.contains("Busca esto"))), "{found:?}");
+    let page = sessions::sessions_history(&session.core, id.clone(), None, Some(50)).await.expect("historial");
+    assert!(page.entries.len() >= 2);
+
+    // Índice de archivos para `@archivo` y sesiones anteriores de la carpeta.
+    std::fs::write(service.root.path().join("LEEME.md"), "x").unwrap();
+    let files = sessions::session_panel(&session.core, id.clone(), "file_index".into()).await.expect("índice");
+    assert!(files.as_array().is_some_and(|f| f.iter().any(|n| n == "LEEME.md")), "{files:?}");
+    let previous = sessions::sessions_previous(&session.core, service.cwd()).await.expect("anteriores");
+    assert!(previous.len() <= 100);
+
+    // Catálogo de proyectos con revisión: la edición obsoleta se rechaza y no pisa lo ajeno.
+    let catalog = library::projects_get(&session.core).await.expect("catálogo");
+    let revision = catalog["revision"].as_str().unwrap().to_owned();
+    let added = library::projects_add(&session.core, revision.clone(), service.cwd(), Some("proyecto de prueba".into())).await.expect("añadir");
+    assert_eq!(added["projects"].as_array().map(Vec::len), Some(1));
+    let stale_add = library::projects_add(&session.core, revision, service.cwd(), None).await.unwrap_err();
+    assert!(stale_add.to_string().contains("el catálogo cambió"), "{stale_add}");
+    let fresh = added["revision"].as_str().unwrap().to_owned();
+    let renamed = library::projects_rename(&session.core, fresh, service.cwd(), "otro nombre".into()).await.expect("renombrar");
+    assert_eq!(renamed["projects"][0]["name"], "otro nombre");
+    let rev = renamed["revision"].as_str().unwrap().to_owned();
+    let removed = library::projects_remove(&session.core, rev, service.cwd()).await.expect("quitar");
+    assert_eq!(removed["projects"].as_array().map(Vec::len), Some(0));
+
+    // Finalizar la sesión la deja terminada sin tocar al servicio.
+    session.core.session_command(Command::Finish { session: sid() }, Some("flow-finish".into())).await.expect("finalizar");
+    let ended = sessions::sessions_snapshot(&session.core, id.clone(), None, None, None).await.unwrap();
+    assert_eq!(ended.summary.status, SessionStatus::Ended);
+    assert_eq!(service.pid(), pid_before, "el escritorio nunca reinicia el servicio");
+}
+
 /// Un solo servicio de prueba a la vez: comparten variables de entorno del proceso de pruebas.
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

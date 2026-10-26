@@ -89,23 +89,23 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 
 | ID | Área | Escenario de aceptación | Tauri |
 |---|---|---|---|
-| P01 | Proyectos | Registrar carpeta, rechazar inválida/duplicada, buscar, renombrar y restaurar | Pendiente (servicio listo) |
-| P02 | Sesiones | Crear Claude/Codex/Cursor, renombrar, agrupar, alternar y retomar | Pendiente (servicio listo) |
-| P03 | Sesiones | Diferenciar ocultar pestaña, desconectar cliente y finalizar sesión | Pendiente |
-| P04 | Concurrencia | Dos clientes ven el mismo turno y responden una petición una sola vez | Pendiente (servicio listo) |
-| P05 | Recuperación | Reconectar desde cursor; snapshot si se perdió la ventana o cambió instancia | Pendiente |
-| P06 | Recuperación | Reiniciar servicio sin reenviar mensajes ni autorizaciones | Pendiente (servicio listo) |
-| C01 | Entrada | Multilínea, historial, Unicode, IME y borrador por cliente/sesión | Pendiente |
-| C02 | Comandos | Autocompletar `/` y `@`, cancelar sugerencia y respetar capacidades | Pendiente |
-| C03 | Chat | Streaming, búsqueda, copia fiel y selección entre bloques | Pendiente |
-| C04 | Chat | Renderizar Markdown parcial, tablas, código, enlaces y errores | Pendiente |
-| C05 | Adjuntos | Pegar, arrastrar, retirar y enviar imágenes/PDF; tratar formatos y rutas inválidos | Pendiente (subida por el puente) |
-| C06 | Historial | Paginar 10.000 mensajes sin montar todas las filas; exportar conversación | Pendiente |
-| A01 | Agentes | Interrumpir, reiniciar y conservar la cola cuando corresponda | Pendiente (servicio listo) |
-| A02 | Agentes | Modelo y catálogo, colaboración, razonamiento, permisos y sandbox reales | Pendiente |
-| A03 | Agentes | Compactar cuando esté disponible, mostrar ausencia de capacidad | Pendiente |
-| A04 | Permisos | Aprobar, reglas de sesión, denegar con motivo y cancelar petición retirada | Pendiente (servicio listo) |
-| A05 | Preguntas | Opción única, múltiple, texto libre, campos secretos y cancelar | Pendiente |
+| P01 | Proyectos | Registrar carpeta, rechazar inválida/duplicada, buscar, renombrar y restaurar | Hecho (Fase 5: selector, carpetas con `fs_dirs`/`wslpath`, GitHub; E2E mock + servicio real) |
+| P02 | Sesiones | Crear Claude/Codex/Cursor, renombrar, agrupar, alternar y retomar | Hecho (lanzador con opciones y `sessions_previous`; E2E mock) |
+| P03 | Sesiones | Diferenciar ocultar pestaña, desconectar cliente y finalizar sesión | Hecho (diálogo de cierre y de salida; salir solo desconecta; E2E mock) |
+| P04 | Concurrencia | Dos clientes ven el mismo turno y responden una petición una sola vez | Hecho en la UI (`Resolve` con `expected_revision`, conflicto → estado real; servicio real) |
+| P05 | Recuperación | Reconectar desde cursor; snapshot si se perdió la ventana o cambió instancia | Hecho (stores de `lib/`; E2E de conexión) |
+| P06 | Recuperación | Reiniciar servicio sin reenviar mensajes ni autorizaciones | Hecho en la UI (`request_id` por orden; no se reenvía nada al reconectar) |
+| C01 | Entrada | Multilínea, historial, Unicode, IME y borrador por cliente/sesión | Hecho (historial de 50, borrador local por sesión, IME; IME solo con pruebas unitarias) |
+| C02 | Comandos | Autocompletar `/` y `@`, cancelar sugerencia y respetar capacidades | Hecho (comandos del agente + locales, `file_index`) |
+| C03 | Chat | Streaming, búsqueda, copia fiel y selección entre bloques | Hecho (Ctrl+F con salto a mensajes antiguos, F9 selección, copiar mensaje) |
+| C04 | Chat | Renderizar Markdown parcial, tablas, código, enlaces y errores | Hecho (Markdown de `lib/`; razonamiento parcial en fila propia) |
+| C05 | Adjuntos | Pegar, arrastrar, retirar y enviar imágenes/PDF; tratar formatos y rutas inválidos | Hecho (Alt+V, clip, arrastrar; en Tauri arrastrar entrega rutas; la lectura de imagen del portapapeles de WebView2 no se ha probado en Windows) |
+| C06 | Historial | Paginar 10.000 mensajes sin montar todas las filas; exportar conversación | Hecho (exportar descarga un `.md`; sin diálogo nativo de guardado) |
+| A01 | Agentes | Interrumpir, reiniciar y conservar la cola cuando corresponda | Hecho (cola con pausar, reanudar y descartar; entrega dudosa bloquea reanudar) |
+| A02 | Agentes | Modelo y catálogo, colaboración, razonamiento, permisos y sandbox reales | Hecho (menús de modelo/modo/colaboración; razonamiento y sandbox en el lanzador) |
+| A03 | Agentes | Compactar cuando esté disponible, mostrar ausencia de capacidad | Hecho |
+| A04 | Permisos | Aprobar, reglas de sesión, denegar con motivo y cancelar petición retirada | Hecho (diff de ediciones, reglas de sesión/proyecto, aprobación de plan por modo) |
+| A05 | Preguntas | Opción única, múltiple, texto libre, campos secretos y cancelar | Hecho (respuesta por `id` o texto de la pregunta, como la TUI) |
 | A06 | Planes | Ver, aceptar, pedir cambios y reabrir planes de los tres agentes (`i`/`y` solo en la sesión propia) | Pendiente (`library_v1`) |
 | V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Pendiente |
 | V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Pendiente |
