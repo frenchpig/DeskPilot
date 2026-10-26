@@ -1,9 +1,19 @@
 <script lang="ts">
+  import Plus from 'phosphor-svelte/lib/Plus';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
   import { sessions, settings } from '../../lib/stores/index.ts';
+  import { dialogs } from './dialogs.svelte.ts';
+  import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
+
+  /** La pestaña nueva se abre en el proyecto vigente; sin sesiones, se elige uno. */
+  function newTab(): void {
+    const active = sessions.active;
+    if (active) dialogs.open('launcher', { project: { path: active.cwd, name: active.project } });
+    else dialogs.open('projects');
+  }
 </script>
 
 <div class="tabs">
@@ -14,17 +24,22 @@
           class="tab__main hv"
           type="button"
           aria-current={sessions.activeId === s.id ? 'true' : undefined}
-          onclick={() => sessions.open(s.id)}
+          title="Doble clic para renombrar"
+          onclick={() => { sessions.open(s.id); void navigate('chat'); }}
+          ondblclick={() => dialogs.open('rename', { session: s.id })}
         >
           <StatusMark status={s.status} compact />
           <span class="tab__label">{s.label}</span>
         </button>
-        <button class="tab__close hv" type="button" aria-label="Cerrar {s.label}" onclick={() => sessions.close(s.id)}>
+        <button class="tab__close hv" type="button" aria-label="Ocultar la pestaña {s.label}" title="Ocultar pestaña (la sesión sigue en el servicio)" onclick={() => sessions.close(s.id)}>
           <X size={12} weight="bold" aria-hidden="true" />
         </button>
       </li>
     {/each}
   </ul>
+  <button class="btn btn--icon" type="button" aria-label="Nueva sesión" title="Nueva sesión" onclick={newTab}>
+    <Plus size={16} aria-hidden="true" />
+  </button>
   <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={settings.sideOpen} onclick={() => (settings.sideOpen = !settings.sideOpen)}>
     <SidebarSimple size={16} aria-hidden="true" />
   </button>
