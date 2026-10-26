@@ -196,6 +196,43 @@ def long_watch_and_delta(service, ident):
     assert all(result["reply"]["ok"]["events"] == [] for result in results.values())
 
 
+def panel_data_and_models(service, ident):
+    """Campos aditivos de los paneles, `items` de worktrees/flows y el catálogo de modelos."""
+    features = service.call("status")["features"]
+    for feature in ("panel_data_v2", "panel_items_v1", "models_v1"):
+        assert feature in features, feature
+    panels = service.snapshot(ident)["panels"]
+    assert panels["recap"], "la sesión ya tuvo turnos"
+    for turn in panels["recap"]:
+        assert {"n", "asked", "said", "tools", "ms", "failed"} <= turn.keys(), "los campos anteriores siguen"
+        assert all(isinstance(turn[key], (int, float)) for key in ("tokens_in", "tokens_out", "cost_usd")), turn
+    for entry in panels["log"]:
+        assert isinstance(entry["age_ms"], int) and {"kind", "label", "sub"} <= entry.keys(), entry
+    for agent in panels["agents"]:
+        assert {"started_ms", "ended_ms", "last_tool", "elapsed_ms"} <= agent.keys(), agent
+    assert "team" not in panels, "sin misión no hay panel de equipo"
+
+    def panel(name):
+        reply = {}
+
+        def ready():
+            nonlocal reply
+            reply = service.call("sessions_panel", {"session": ident, "panel": name})["ok"]
+            return reply["ready"]
+        service.wait(ready)
+        return reply
+
+    for name in ("worktrees", "flows"):
+        reply = panel(name)
+        assert isinstance(reply["content"], str) and isinstance(reply["items"], list), reply
+    assert "items" not in panel("documentation"), "los paneles de texto no cambian"
+    listed = service.call("models_list", {"agent": "claude", "config": str(service.profile)})["ok"]
+    assert listed["agent"] == "claude" and "test" in listed["models"] + listed["current"] and listed["models"] == sorted(set(listed["models"])), listed
+    assert service.call("models_list", {"agent": "codex", "config": str(service.profile)})["ok"]["detected"] is False
+    rejected = service.call("models_list", {"agent": "gemini"})
+    assert rejected["error"]["code"] == "invalid_request" and "agent" in rejected["error"]["message"], rejected
+
+
 def library_methods(service):
     """Planes, documentación, uso, carpetas, GitHub y verificación de la instalación."""
     root = service.root
@@ -305,6 +342,7 @@ def run(binary):
             assert all(view["summary"]["id"] == ident for view in views)
             assert service.call("sessions_watch", {"cursor": before})["ok"]["events"]
             long_watch_and_delta(service, ident)
+            panel_data_and_models(service, ident)
             library_methods(service)
             tui_pair(service, ident)
             assert (service.root / "starts.log").read_text().count("start") == 1
