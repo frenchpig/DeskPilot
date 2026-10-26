@@ -17,7 +17,7 @@ const glass: ThemeManifest = {
     assistant: 'Orquestador',
     user: '›',
     live: 'Trabajando',
-    idle: 'En espera',
+    idle: 'Inactiva',
     waiting: 'Esperando respuesta',
   },
   swatch: ['#0f1c22', '#eef4f6', '#ff8f70'],

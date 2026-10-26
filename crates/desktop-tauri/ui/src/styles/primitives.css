@@ -83,6 +83,12 @@
   .status[data-s='idle'] { color: var(--ok); }
   .status[data-s='interrupted'] { color: var(--danger); }
   .status[data-s='ended'], .status[data-s='starting'] { color: var(--fg-subtle); }
+  /* Cada estado tiene su forma además de su color. */
+  .status[data-s='idle'] .status__mark, .status[data-s='starting'] .status__mark { clip-path: circle(50%); }
+  .status[data-s='busy'] .status__mark { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  .status[data-s='waiting'] .status__mark { clip-path: polygon(50% 5%, 100% 95%, 0 95%); }
+  .status[data-s='interrupted'] .status__mark { clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%); }
+  .status[data-s='ended'] .status__mark { transform: scale(0.65); }
   .status[data-s='busy'] .status__mark { animation: status-pulse 1.6s ease-in-out infinite; }
   @keyframes status-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
 

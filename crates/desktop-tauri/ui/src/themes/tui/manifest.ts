@@ -15,9 +15,9 @@ const tui: ThemeManifest = {
     prompt: 'root@orquestador:~$ ',
     assistant: '◀ orquestador ::',
     user: '❯',
-    live: '[ACTIVE]',
-    idle: '[STANDBY]',
-    waiting: '[WAITING]',
+    live: '[ACTIVO]',
+    idle: '[REPOSO]',
+    waiting: '[ESPERA]',
   },
   swatch: ['#070b09', '#d3efe2', '#00ff9c'],
 };

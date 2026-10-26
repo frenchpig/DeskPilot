@@ -34,8 +34,7 @@ test.describe('lista virtualizada', () => {
   test('se ancla al fondo durante el streaming y suelta el ancla si el usuario sube', async ({ page }) => {
     await openApp(page, { stream: 'live', motion: 'none' });
     const gap = () => page.locator('.vlist').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-    await page.waitForTimeout(1500);
-    expect(await gap()).toBeLessThan(8);
+    await expect.poll(gap, { timeout: 8000 }).toBeLessThan(8);
 
     await page.locator('.vlist').hover();
     await page.mouse.wheel(0, -1200);
@@ -157,6 +156,25 @@ test.describe('anti-destello', () => {
 });
 
 test.describe('interacciones del chat', () => {
+  test('los atajos Y y N resuelven el permiso, y no actúan al escribir en el composer', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await page.getByLabel('Mensaje para el agente').fill('y');
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
+    await page.getByLabel('Mensaje para el agente').fill('');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('y');
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeHidden();
+    await expect(page.locator('.vlist').getByText('Permiso concedido.')).toBeVisible();
+  });
+
+  test('la paleta mantiene visible la opción activa al navegar con teclado', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none', palette: '1' });
+    await page.keyboard.press('End');
+    const active = page.locator('.cmd[data-active="true"]');
+    await expect(active).toBeInViewport();
+    await expect(page.locator('.palette__search')).toBeVisible();
+  });
+
   test('resolver el permiso muestra la pregunta; enviar un mensaje lo añade a la lista', async ({ page }) => {
     await openApp(page, { stream: 'off', motion: 'none' });
     await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();

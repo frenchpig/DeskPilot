@@ -16,7 +16,7 @@ for (const skin of SKINS) {
         const html = page.locator('html');
         await expect(html).toHaveAttribute('data-skin', skin);
         await expect(html).toHaveAttribute('data-motion', motion);
-        await page.screenshot({ path: `${DIR}/${skin}-${motion}-${vp.width}x${vp.height}.png` });
+        await page.screenshot({ path: `${DIR}/${skin}-${motion}-${vp.width}x${vp.height}.png`, animations: 'disabled' });
       });
     }
   }
@@ -31,7 +31,7 @@ for (const skin of SKINS) {
     test(`extra ${skin} ${name}`, async ({ page }) => {
       await page.setViewportSize(VIEWPORTS[0]);
       await openApp(page, { skin, motion: 'full', ...params });
-      await page.screenshot({ path: `${DIR}/extras/${skin}-${name}-1280x800.png` });
+      await page.screenshot({ path: `${DIR}/extras/${skin}-${name}-1280x800.png`, animations: 'disabled' });
     });
   }
 }

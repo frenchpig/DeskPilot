@@ -6,6 +6,7 @@ import { SKINS, openApp } from './helpers.ts';
 const SCENES: [string, Record<string, string>][] = [
   ['chat con permiso', {}],
   ['chat con pregunta', { q: '1' }],
+  ['chat con movimiento completo', { motion: 'full' }],
   ['uso', { view: 'usage' }],
   ['apariencia', { view: 'appearance' }],
   ['paleta', { palette: '1' }],

@@ -17,7 +17,7 @@
   );
 </script>
 
-<span class="status" data-s={status} data-compact={compact}>
+<span class="status" data-s={status} data-compact={compact} title={compact ? text : undefined}>
   <span class="status__mark" aria-hidden="true"></span>
   <span class="status__text" class:sr-only={compact}>{text}</span>
 </span>

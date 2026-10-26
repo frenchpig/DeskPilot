@@ -11,9 +11,11 @@
 
 <style>
   @layer components {
-    .mascot { position: relative; display: inline-block; width: 7ch; height: 3lh; margin: 0; font-size: var(--fs-2); line-height: 1.2; color: var(--accent-text); text-shadow: var(--glow, none); user-select: none; }
+    .mascot { position: relative; display: inline-block; width: 7ch; height: 3lh; margin: 0; font-size: var(--fs-2); line-height: 1; color: var(--accent-text); text-shadow: var(--glow, none); user-select: none; }
     .mascot__f { position: absolute; inset: 0; white-space: pre; animation: mascot-a 1.2s steps(1) infinite; }
     .mascot__f--b { animation-name: mascot-b; }
+    :global(:root[data-motion='subtle']) .mascot__f, :global(:root[data-motion='subtle']) .mascot__f--b { animation: none; }
+    :global(:root[data-motion='subtle']) .mascot__f--b { display: none; }
     @keyframes mascot-a { 50% { opacity: 0; } }
     @keyframes mascot-b { 0% { opacity: 0; } 50% { opacity: 1; } }
   }

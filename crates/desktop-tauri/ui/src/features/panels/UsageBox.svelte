@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { app } from '../../lib/app.svelte.ts';
   import { formatReset, formatTokens } from '../../lib/format.ts';
   import type { UsagePanel } from '../../lib/types.ts';
-  import { MOCK_NOW } from '../../mocks/fixtures.ts';
   import Gauge from './Gauge.svelte';
 
   let { usage }: { usage: UsagePanel } = $props();
@@ -14,12 +14,12 @@
     variant="arc"
     value={usage.five_hour.utilization}
     label="Ventana de 5 horas"
-    detail="Se renueva en {formatReset(usage.five_hour.resets_at - MOCK_NOW)}"
+    detail="Se renueva en {formatReset(usage.five_hour.resets_at - app.now)}"
   />
   <Gauge
     value={usage.seven_day.utilization}
     label="Semana"
-    detail="Se renueva en {formatReset(usage.seven_day.resets_at - MOCK_NOW)}"
+    detail="Se renueva en {formatReset(usage.seven_day.resets_at - app.now)}"
   />
   <Gauge
     value={ctx}

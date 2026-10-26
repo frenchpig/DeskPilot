@@ -19,14 +19,14 @@
   :root[data-skin='crt'] .caret { box-shadow: var(--glow); }
 
   /* Títulos de caja sobre el borde, como en la TUI. */
-  :root[data-skin='crt'] :is(.tree, .center, .side) { overflow: visible; }
-  :root[data-skin='crt'] :is(.tree, .center, .side)::before {
+  :root[data-skin='crt'] :is(.tree, .center) { overflow: visible; }
+  :root[data-skin='crt'] :is(.tree, .center)::before {
     position: absolute; top: -0.8em; left: var(--space-3); z-index: 1; padding: 0 4px;
     font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em; text-shadow: var(--glow);
   }
   :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
   :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
-  :root[data-skin='crt'] .side::before { content: var(--title-pre) 'Panel' var(--title-post); }
+  :root[data-skin='crt'] .tabs { padding-top: 0.5em; }
   :root[data-skin='crt'] .shell { padding-top: 0.8em; }
   :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
 

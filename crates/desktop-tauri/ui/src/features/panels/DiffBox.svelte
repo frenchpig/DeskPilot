@@ -4,6 +4,7 @@
   let { diff }: { diff: DiffPanel } = $props();
 </script>
 
+{#if diff.files.length === 0}<p class="diff__empty">Sin cambios en esta sesión todavía.</p>{/if}
 {#each diff.files as file}
   <div class="diff">
     <p class="diff__file">
@@ -30,9 +31,10 @@
 
 <style>
   @layer components {
-    .diff__file { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--fs-1); margin-bottom: var(--space-2); }
-    .diff__path { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-    .diff__stat { flex: none; white-space: nowrap; }
+    .diff__empty { font-size: var(--fs-2); color: var(--fg-muted); }
+    .diff__file { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); font-size: var(--fs-1); margin-bottom: var(--space-2); }
+    .diff__path { flex: 1; min-width: 0; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .diff__stat { display: inline-flex; gap: 6px; flex: none; white-space: nowrap; }
     .diff__add { color: var(--ok); }
     .diff__del { color: var(--danger); }
     .diff__scroll { overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line); border-radius: calc(var(--btn-radius) / 1.5); }

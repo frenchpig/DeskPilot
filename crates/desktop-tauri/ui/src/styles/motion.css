@@ -54,8 +54,8 @@
     animation-iteration-count: 1 !important;
   }
 
-  /* Sin foco no hay animaciones infinitas: la ventana en segundo plano no gasta CPU. */
-  :root[data-focus='false'] *, :root[data-focus='false'] *::before, :root[data-focus='false'] *::after {
+  /* Sin foco se pausan solo las animaciones infinitas. Las de entrada (.enter, .pop) deben terminar siempre. */
+  :root[data-focus='false'] :is(.caret, .status__mark, .tool__spin, .mascot__f, .fx-crt-flicker) {
     animation-play-state: paused !important;
   }
 

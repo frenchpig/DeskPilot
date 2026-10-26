@@ -57,21 +57,22 @@
 
 <style>
   @layer components {
-    .qform { margin: 0 var(--space-4) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: var(--pane-shadow); max-height: 46vh; overflow: auto; }
+    .qform { margin: 0 var(--space-4) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: var(--pane-shadow); display: flex; flex-direction: column; max-height: min(46vh, 420px); overflow: hidden; }
     .qform__head { display: flex; align-items: center; gap: var(--space-2); color: var(--info); }
     .qform__title { flex: 1; font-size: var(--fs-3); color: var(--fg); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
-    .qform__body { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+    .qform__head { flex: none; }
+    .qform__body { display: grid; gap: var(--space-3); margin-top: var(--space-3); overflow-y: auto; min-height: 0; padding-right: var(--space-1); }
     .q { border: 0; padding: 0; min-width: 0; }
     .q__legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--fs-2); font-weight: 600; }
     .q__legend .chip { margin-right: 4px; }
     .q__opts { display: grid; gap: 4px; }
     .opt { display: flex; gap: var(--space-2); align-items: flex-start; padding: 6px var(--space-3); border: 1px solid var(--line); border-radius: var(--btn-radius); cursor: pointer; background: var(--surface-1); }
     .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-    .opt input { margin-top: 3px; accent-color: var(--accent); flex: none; }
+    .opt input { margin-top: 3px; accent-color: var(--accent); color-scheme: inherit; flex: none; }
     .opt__text { display: grid; gap: 1px; min-width: 0; }
     .opt__label { font-size: var(--fs-2); font-weight: 600; }
     .opt__desc { font-size: var(--fs-1); color: var(--fg-muted); }
-    .qform__actions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+    .qform__actions { flex: none; display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
     .qform__hint { font-size: var(--fs-1); color: var(--fg-muted); }
   }
 </style>

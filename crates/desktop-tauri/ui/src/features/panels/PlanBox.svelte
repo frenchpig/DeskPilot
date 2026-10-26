@@ -12,6 +12,7 @@
 
 <div class="plan">
   <p class="plan__title">{plan.title} <span class="plan__count num">{doneCount} de {plan.steps.length}</span></p>
+  {#if plan.steps.length === 0}<p class="plan__empty">Todavía no hay un plan. El agente lo propondrá en modo plan.</p>{/if}
   <ol class="plan__steps">
     {#each plan.steps as step}
       <li class="step" data-status={step.status}>
@@ -29,6 +30,7 @@
 <style>
   @layer components {
     .plan__title { font-size: var(--fs-2); font-weight: 600; display: flex; justify-content: space-between; gap: var(--space-2); }
+    .plan__empty { margin-top: var(--space-2); font-size: var(--fs-2); color: var(--fg-muted); }
     .plan__count { font-weight: 400; color: var(--fg-muted); }
     .plan__steps { display: grid; gap: 2px; margin-top: var(--space-2); }
     .step { display: flex; gap: var(--space-2); align-items: flex-start; padding: 3px 0; font-size: var(--fs-2); color: var(--fg-muted); }

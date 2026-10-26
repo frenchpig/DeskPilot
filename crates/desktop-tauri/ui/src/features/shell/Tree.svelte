@@ -44,6 +44,7 @@
   </ul>
 
   <div class="tree__scroll">
+    {#if app.projects.length === 0}<p class="tree__empty">Sin proyectos. Abre la paleta con Ctrl K para añadir uno.</p>{/if}
     {#each app.projects as project}
       <section class="proj">
         <button
@@ -95,6 +96,7 @@
     .navbtn { font-size: var(--fs-2); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .navbtn[aria-current='page'], .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tree__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+    .tree__empty { padding: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
     .proj + .proj { margin-top: var(--space-3); }
     .proj__head { font-size: var(--fs-1); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .proj__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

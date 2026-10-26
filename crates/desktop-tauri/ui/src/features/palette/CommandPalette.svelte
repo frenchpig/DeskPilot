@@ -21,6 +21,11 @@
     }
   });
 
+  $effect(() => {
+    const id = results[active]?.id;
+    if (id) document.getElementById(`cmd-${id}`)?.scrollIntoView({ block: 'nearest' });
+  });
+
   function run(index: number): void {
     const cmd = results[index];
     if (!cmd) return;
@@ -31,6 +36,8 @@
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); }
+    else if (e.key === 'Home') { e.preventDefault(); active = 0; }
+    else if (e.key === 'End') { e.preventDefault(); active = Math.max(results.length - 1, 0); }
     else if (e.key === 'Enter') { e.preventDefault(); run(active); }
   }
 </script>
@@ -67,7 +74,7 @@
         data-active={i === active}
         onclick={() => run(i)}
         onkeydown={(e) => { if (e.key === 'Enter') run(i); }}
-        onpointermove={() => (active = i)}
+        onpointermove={() => { if (active !== i) active = i; }}
       >
         <span class="cmd__title">{cmd.title}</span>
         <span class="cmd__group">{cmd.group}</span>
@@ -83,6 +90,7 @@
     .palette { position: fixed; top: 14vh; margin: 0 auto; width: min(560px, calc(100vw - 32px)); padding: 0; color: var(--fg); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); overflow: hidden; }
     .palette::backdrop { background: var(--scrim, rgba(0, 0, 0, 0.5)); }
     .palette__search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); color: var(--fg-muted); }
+    .palette__search:focus-within { box-shadow: inset 0 -2px 0 var(--focus); }
     .palette__input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--fg); font-size: var(--fs-4); }
     .palette__input::placeholder { color: var(--fg-subtle); opacity: 1; }
     .palette__list { max-height: 50vh; overflow-y: auto; padding: var(--space-2); }

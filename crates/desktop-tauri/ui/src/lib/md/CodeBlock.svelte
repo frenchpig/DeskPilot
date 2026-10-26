@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Copy from 'phosphor-svelte/lib/Copy';
   import { highlightCode } from './highlight.ts';
 
@@ -6,21 +7,30 @@
 
   /** Solo se resaltan bloques cerrados: mientras llegan por streaming se muestran planos. */
   const lines = $derived(closed ? highlightCode(text, lang) : text.split('\n').map((v) => [{ c: 'plain' as const, v }]));
-  let copied = $state(false);
+
+  let status = $state<'idle' | 'copied' | 'failed'>('idle');
+  let reset: ReturnType<typeof setTimeout> | undefined;
 
   async function copy(): Promise<void> {
-    await navigator.clipboard?.writeText(text);
-    copied = true;
-    setTimeout(() => (copied = false), 1400);
+    try {
+      await navigator.clipboard.writeText(text);
+      status = 'copied';
+    } catch {
+      status = 'failed';
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => (status = 'idle'), 1400);
   }
+
+  onDestroy(() => clearTimeout(reset));
 </script>
 
 <figure class="code">
   <figcaption class="code__bar">
     <span class="code__lang">{lang || 'texto'}</span>
-    <button class="code__copy hv" type="button" onclick={copy} aria-label="Copiar código">
+    <button class="code__copy hv" type="button" onclick={copy}>
       <Copy size={14} weight="regular" aria-hidden="true" />
-      <span>{copied ? 'Copiado' : 'Copiar'}</span>
+      <span>{status === 'copied' ? 'Copiado' : status === 'failed' ? 'No se pudo copiar' : 'Copiar código'}</span>
     </button>
   </figcaption>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

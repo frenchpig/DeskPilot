@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BUBBLES, makeBubbles, rng, shouldDegrade } from './effects.ts';
+import { MAX_BUBBLES, makeBubbles, rng, shouldDegrade, tooManyLongFrames } from './effects.ts';
 
 describe('burbujas de Aero', () => {
   it('nunca supera el presupuesto de 24 partículas', () => {
@@ -33,13 +33,23 @@ describe('degradación automática (low-gpu)', () => {
     expect(shouldDegrade(Array(10).fill(100))).toBe(false);
   });
 
-  it('degrada cuando la mayoría de los cuadros supera 40 ms', () => {
-    expect(shouldDegrade(Array(30).fill(50))).toBe(true);
-    expect(shouldDegrade([...Array(12).fill(16.7), ...Array(18).fill(60)])).toBe(true);
+  it('degrada cuando al menos el 40 % de los cuadros pierde el vsync (más de 26 ms)', () => {
+    expect(shouldDegrade(Array(45).fill(50))).toBe(true);
+    expect(shouldDegrade([...Array(26).fill(16.7), ...Array(19).fill(33.4)])).toBe(true);
   });
 
-  it('no degrada con cuadros sanos o con picos aislados', () => {
-    expect(shouldDegrade(Array(30).fill(16.7))).toBe(false);
-    expect(shouldDegrade([...Array(27).fill(16.7), 90, 90, 90])).toBe(false);
+  it('no degrada con cuadros sanos ni con picos aislados', () => {
+    expect(shouldDegrade(Array(45).fill(16.7))).toBe(false);
+    expect(shouldDegrade([...Array(40).fill(16.7), 90, 90, 90, 33.4, 33.4])).toBe(false);
+    expect(shouldDegrade(Array(45).fill(20.8))).toBe(false);
+  });
+});
+
+describe('cuadros largos', () => {
+  it('degrada con 3 cuadros largos en 4 s y no con picos antiguos o aislados', () => {
+    expect(tooManyLongFrames([1000, 2000, 3000], 3500)).toBe(true);
+    expect(tooManyLongFrames([1000, 2000], 3500)).toBe(false);
+    expect(tooManyLongFrames([100, 200, 300], 9000)).toBe(false);
+    expect(tooManyLongFrames([], 0)).toBe(false);
   });
 });

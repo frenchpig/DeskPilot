@@ -2,15 +2,33 @@
   import ShieldWarning from 'phosphor-svelte/lib/ShieldWarning';
   import type { Interaction, PermissionPayload } from '../../lib/types.ts';
 
-  interface Props { interaction: Interaction; pending: number; onresolve: (id: string, allow: boolean) => void }
+  export type Decision = 'allow' | 'always' | 'deny';
+
+  interface Props { interaction: Interaction; pending: number; onresolve: (id: string, decision: Decision) => void }
   let { interaction, pending, onresolve }: Props = $props();
+
+  const KEYS: Record<string, Decision> = { y: 'allow', a: 'always', n: 'deny' };
 
   const req = $derived(interaction.payload as PermissionPayload);
   const command = $derived(typeof req.input.command === 'string' ? req.input.command : JSON.stringify(req.input));
   const titleId = $derived(`perm-${interaction.id}`);
+
+  /** Atajos Y/A/N: no actúan al escribir en un campo, con modificadores ni con un diálogo abierto. */
+  function onkeydown(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement | null;
+    if (e.ctrlKey || e.metaKey || e.altKey || target?.closest('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    const decision = KEYS[e.key.toLowerCase()];
+    if (!decision) return;
+    e.preventDefault();
+    onresolve(interaction.id, decision);
+  }
 </script>
 
+<svelte:window {onkeydown} />
+
 <section class="card pop" role="group" aria-labelledby={titleId} data-kind="permission">
+  <p class="sr-only" role="alert">Claude pide permiso para usar {req.tool}. Y permite, A permite siempre, N deniega.</p>
   <header class="card__head">
     <ShieldWarning size={18} weight="fill" aria-hidden="true" />
     <h3 id={titleId} class="card__title">Permiso para usar <span class="card__tool">{req.tool}</span></h3>
@@ -19,9 +37,9 @@
   <p class="card__desc">{req.description}</p>
   <pre class="card__cmd"><code>{command}</code></pre>
   <div class="card__actions">
-    <button class="btn btn--primary" type="button" onclick={() => onresolve(interaction.id, true)}>Permitir <span class="kbd">Y</span></button>
-    <button class="btn" type="button" onclick={() => onresolve(interaction.id, true)}>Permitir siempre <span class="kbd">A</span></button>
-    <button class="btn btn--danger" type="button" onclick={() => onresolve(interaction.id, false)}>Denegar <span class="kbd">N</span></button>
+    <button class="btn btn--primary" type="button" onclick={() => onresolve(interaction.id, 'allow')}>Permitir <span class="kbd">Y</span></button>
+    <button class="btn" type="button" onclick={() => onresolve(interaction.id, 'always')}>Permitir siempre <span class="kbd">A</span></button>
+    <button class="btn btn--danger" type="button" onclick={() => onresolve(interaction.id, 'deny')}>Denegar <span class="kbd">N</span></button>
   </div>
 </section>
 

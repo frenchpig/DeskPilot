@@ -8,9 +8,12 @@ const LEVEL_FPS = [30, 15] as const;
 const LEVEL_BUBBLES = [MAX_BUBBLES, 12] as const;
 const LAST_LEVEL = 2;
 /** Ventana de cuadros y umbral para decidir que la máquina no sostiene el efecto. */
-const GAP_WINDOW = 30;
-const SLOW_GAP_MS = 40;
-const SLOW_SHARE = 0.6;
+const GAP_WINDOW = 45;
+const SLOW_GAP_MS = 26;
+const SLOW_SHARE = 0.4;
+/** Long Animation Frames (> 50 ms) tolerados en la ventana antes de degradar. */
+const LOAF_LIMIT = 3;
+const LOAF_WINDOW_MS = 4000;
 /** Sin interacción durante este tiempo, el canvas se detiene. */
 const IDLE_MS = 10_000;
 /** El canvas se dibuja a media resolución: las burbujas son suaves y cuesta 4 veces menos. */
@@ -63,11 +66,22 @@ export function makeBubbles(count: number, w: number, h: number): Bubble[] {
  * Decide si los últimos cuadros indican que la máquina no sostiene el efecto.
  *
  * @param gaps intervalos recientes entre cuadros de `requestAnimationFrame` (ms).
- * @returns `true` si, con la ventana llena, la mayoría supera `SLOW_GAP_MS` (menos de ~25 fps).
+ * @returns `true` si, con la ventana llena, al menos el 40 % supera `SLOW_GAP_MS` (se pierden cuadros a 60 Hz).
  */
 export function shouldDegrade(gaps: readonly number[]): boolean {
   if (gaps.length < GAP_WINDOW) return false;
   return gaps.filter((g) => g > SLOW_GAP_MS).length / gaps.length >= SLOW_SHARE;
+}
+
+/**
+ * Decide si hubo demasiados Long Animation Frames recientes.
+ *
+ * @param times instantes (ms) de los cuadros largos observados.
+ * @param now instante actual (ms).
+ * @returns `true` si en los últimos `LOAF_WINDOW_MS` hubo al menos `LOAF_LIMIT`.
+ */
+export function tooManyLongFrames(times: readonly number[], now: number): boolean {
+  return times.filter((t) => now - t <= LOAF_WINDOW_MS).length >= LOAF_LIMIT;
 }
 
 /** Sprite de burbuja pintado una sola vez; después solo se escala con `drawImage`. */
@@ -115,6 +129,8 @@ export function mount(ctx: EffectContext): () => void {
   let lastActivity = performance.now();
   let prevRaf = 0;
   let gaps: number[] = [];
+  let longFrames: number[] = [];
+  let observer: PerformanceObserver | undefined;
   const frameMs = (): number => 1000 / LEVEL_FPS[Math.min(level, 1)];
 
   const resize = (): void => {
@@ -147,7 +163,8 @@ export function mount(ctx: EffectContext): () => void {
   const degradeIfSlow = (now: number): boolean => {
     if (prevRaf) gaps = [...gaps.slice(-(GAP_WINDOW - 1)), now - prevRaf];
     prevRaf = now;
-    if (!shouldDegrade(gaps)) return false;
+    if (!shouldDegrade(gaps) && !tooManyLongFrames(longFrames, now)) return false;
+    longFrames = [];
     level = Math.min(level + 1, LAST_LEVEL);
     gaps = [];
     bubbles = bubbles.slice(0, LEVEL_BUBBLES[Math.min(level, 1)]);
@@ -181,6 +198,15 @@ export function mount(ctx: EffectContext): () => void {
     }
   };
 
+  try {
+    observer = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (e.duration > 50) longFrames.push(performance.now());
+    });
+    observer.observe({ type: 'long-animation-frame', buffered: false });
+  } catch {
+    // Sin Long Animation Frames en este motor: solo se usa la medición de intervalos.
+  }
+
   resize();
   if (level < LAST_LEVEL) draw(0);
   wake();
@@ -191,6 +217,7 @@ export function mount(ctx: EffectContext): () => void {
 
   return () => {
     cancelAnimationFrame(raf);
+    observer?.disconnect();
     unsubscribe();
     window.removeEventListener('resize', resize);
     window.removeEventListener('pointermove', wake);

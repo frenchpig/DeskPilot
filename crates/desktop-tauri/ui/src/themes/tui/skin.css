@@ -16,14 +16,14 @@
   :root[data-skin='tui'] textarea, :root[data-skin='tui'] input { caret-shape: block; }
 
   /* Títulos de caja sobre el borde: ┤ Proyectos ├ */
-  :root[data-skin='tui'] :is(.tree, .center, .side) { overflow: visible; }
-  :root[data-skin='tui'] :is(.tree, .center, .side)::before {
+  :root[data-skin='tui'] :is(.tree, .center) { overflow: visible; }
+  :root[data-skin='tui'] :is(.tree, .center)::before {
     position: absolute; top: -0.8em; left: 2ch; z-index: 1; padding: 0 1px;
     font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg);
   }
   :root[data-skin='tui'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
   :root[data-skin='tui'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
-  :root[data-skin='tui'] .side::before { content: var(--title-pre) 'Panel' var(--title-post); }
+  :root[data-skin='tui'] .tabs { padding-top: 0.5em; }
   :root[data-skin='tui'] .shell { padding-top: 0.8em; }
 
   :root[data-skin='tui'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }

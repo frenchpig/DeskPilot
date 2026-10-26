@@ -29,7 +29,7 @@
   {/if}
   <div class="gauge__row">
     <span class="gauge__label">{label}</span>
-    <span class="gauge__num num">{pct}%</span>
+    <span class="gauge__num num">{pct}%{#if tone !== 'ok'}<span class="gauge__alert">{tone === 'danger' ? 'CRÍTICO' : 'ALTO'}</span>{/if}</span>
   </div>
   <div class="gauge__bar" aria-hidden="true">
     <div class="gauge__bar-fill"></div>
@@ -65,6 +65,7 @@
     .gauge__row .gauge__num { color: var(--fg); font-weight: 600; font-size: var(--fs-2); }
     .gauge__bar { position: relative; height: var(--gauge-bar-h, 8px); overflow: hidden; background: var(--gauge-track, var(--surface-3)); border-radius: var(--gauge-bar-radius, 99px); }
     .gauge__bar-fill { position: absolute; inset: 0; background: var(--gauge-color); border-radius: inherit; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform var(--dur-slow) var(--ease-move); }
+    .gauge__alert { margin-left: 6px; color: var(--gauge-color); font-size: var(--fs-1); font-weight: 700; letter-spacing: 0.04em; }
     .gauge__detail { font-size: var(--fs-1); color: var(--fg-muted); }
   }
 </style>

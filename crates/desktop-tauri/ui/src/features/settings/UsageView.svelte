@@ -1,22 +1,22 @@
 <script lang="ts">
   import { formatReset } from '../../lib/format.ts';
-  import { AGENT_USAGE, MOCK_NOW } from '../../mocks/fixtures.ts';
+  import { app } from '../../lib/app.svelte.ts';
   import Gauge from '../panels/Gauge.svelte';
 </script>
 
 <div class="usage">
   <h2 class="usage__title">Uso de la cuenta</h2>
   <div class="usage__grid">
-    {#each AGENT_USAGE as a}
+    {#each app.agentUsage as a}
       <section class="agent" aria-labelledby="u-{a.id}">
         <h3 id="u-{a.id}" class="agent__name">{a.name}</h3>
         {#if a.five_hour}
-          <Gauge value={a.five_hour.utilization} label="Ventana de 5 horas" detail="Se renueva en {formatReset(a.five_hour.resets_at - MOCK_NOW)}" />
+          <Gauge value={a.five_hour.utilization} label="Ventana de 5 horas" detail="Se renueva en {formatReset(a.five_hour.resets_at - app.now)}" />
         {:else}
           <p class="agent__none">Sin datos de ventana en el CLI de {a.name}.</p>
         {/if}
         {#if a.seven_day}
-          <Gauge value={a.seven_day.utilization} label="Semana" detail="Se renueva en {formatReset(a.seven_day.resets_at - MOCK_NOW)}" />
+          <Gauge value={a.seven_day.utilization} label="Semana" detail="Se renueva en {formatReset(a.seven_day.resets_at - app.now)}" />
         {/if}
         {#if a.context}
           <Gauge value={a.context.used / a.context.window} label="Contexto" detail="{a.context.used.toLocaleString('es')} de {a.context.window.toLocaleString('es')} tokens" />

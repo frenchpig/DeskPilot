@@ -1,4 +1,4 @@
-import { makeSnapshot, PROJECTS, STREAM_SCRIPT } from '../mocks/fixtures.ts';
+import { AGENT_USAGE, makeSnapshot, MOCK_NOW, PROJECTS, STREAM_SCRIPT } from '../mocks/fixtures.ts';
 import { startStream } from '../mocks/stream.ts';
 import type { ChatEntry, ChatItem, Interaction, ProjectNode, SessionSnapshot } from './types.ts';
 
@@ -44,6 +44,9 @@ export function parseDemo(search: string): DemoOptions {
 /** Estado de la maqueta: sesión visible, streaming simulado, vista y paleta. */
 class AppState {
   projects: ProjectNode[] = PROJECTS;
+  /** Uso por agente y «ahora» de la maqueta; en producción llegan del servicio (`usage_get`). */
+  agentUsage = AGENT_USAGE;
+  now = MOCK_NOW;
   snapshot = $state.raw<SessionSnapshot>(makeSnapshot());
   entries = $state.raw<ChatEntry[]>([]);
   interactions = $state.raw<Interaction[]>([]);
@@ -117,9 +120,15 @@ class AppState {
     this.streaming = '';
   }
 
-  /** Resuelve (descarta) la interacción pendiente por id. */
-  resolve(id: string): void {
+  /**
+   * Resuelve (descarta) la interacción pendiente por id y deja constancia en el chat.
+   *
+   * @param id identificador de la interacción.
+   * @param note texto de la nota que se añade a la conversación (opcional).
+   */
+  resolve(id: string, note?: string): void {
     this.interactions = this.interactions.filter((i) => i.id !== id);
+    if (note) this.append({ Note: note });
   }
 
   private append(item: ChatItem): void {

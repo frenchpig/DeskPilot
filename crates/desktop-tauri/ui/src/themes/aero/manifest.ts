@@ -17,7 +17,7 @@ const aero: ThemeManifest = {
     assistant: 'Orquestador',
     user: '›',
     live: 'Trabajando',
-    idle: 'En espera',
+    idle: 'Inactiva',
     waiting: 'Esperando respuesta',
   },
   swatch: ['#a9dcf5', '#082640', '#4fc3f0'],
