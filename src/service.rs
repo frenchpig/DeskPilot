@@ -22,7 +22,7 @@ pub const FEATURES: &[&str] = &[
     "block", "resolve", "board_rev", agent_team_protocol::FEATURE,
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
-    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1",
+    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -648,6 +648,14 @@ fn mutate_mission(
     Ok(result)
 }
 
+/// Rechaza una orden si llegó por MCP (`origin=mcp`).
+fn human_only(p: &Value, why: &str) -> Result<()> {
+    if p["origin"] == "mcp" {
+        return Err(why.into());
+    }
+    Ok(())
+}
+
 /// Aplica una orden validada a la misión. Pausar y reanudar son idempotentes.
 ///
 /// @param busy si la misión tiene turnos en marcha.
@@ -668,6 +676,16 @@ fn apply(mission: &mut Mission, method: &str, p: &Value, busy: bool, task_active
         "mission_message" => {
             mission_action(mission, Action::Message, busy).check()?;
             crate::mission_flow::revise(mission, string(p, "text")?)
+        }
+        "mission_accept" => {
+            human_only(p, "el cierre del informe lo confirma una persona")?;
+            mission_action(mission, Action::AcceptReview, busy).check()?;
+            crate::mission_flow::accept_review(mission)
+        }
+        "mission_followup" => {
+            human_only(p, "la indicación al coordinador la envía una persona")?;
+            mission_action(mission, Action::Followup, busy).check()?;
+            crate::mission_flow::followup(mission, string(p, "text")?)
         }
         "mission_retry" => retry(mission, p, task_active),
         "mission_resolve" => resolve(mission, p, task_active),
@@ -835,6 +853,8 @@ fn cli(args: &[String]) -> Result<Value> {
             call("mission_approve", json!({"mission_id":arg(2)?,"version":m["version"],"fingerprint":code}))
         }
         "pause" | "resume" | "cancel" => call(&format!("mission_{verb}"), json!({"mission_id":arg(2)?})),
+        "accept" => call("mission_accept", json!({"mission_id":arg(2)?})),
+        "followup" => call("mission_followup", json!({"mission_id":arg(2)?,"text":args.get(3..).ok_or("falta indicación")?.join(" ")})),
         "revise" => call("mission_message", json!({"mission_id":arg(2)?,"text":args.get(3..).ok_or("falta revisión")?.join(" ")})),
         "retry" => {
             confirm("¿Revisaste los efectos del intento anterior y es seguro reintentar?", "reintentar")?;
@@ -858,7 +878,7 @@ fn cli(args: &[String]) -> Result<Value> {
             confirm(&format!("Solicitud: {pending}\nRespuesta: {answer}"), "responder")?;
             call("mission_answer", json!({"mission_id":arg(2)?,"task_id":arg(3)?,"request_id":pending["request_id"],"allow":answer["allow"],"answer":answer}))
         }
-        _ => Err("uso: mission teams|team-put ARCHIVO|start EQUIPO PROVEEDOR MODELO OBJETIVO|list|get ID|approve ID|pause ID|resume ID|cancel ID|revise ID TEXTO|retry ID TAREA [INDICACIONES]|resolve ID TAREA completed|skipped RESUMEN|answer ID TAREA JSON".into()),
+        _ => Err("uso: mission teams|team-put ARCHIVO|start EQUIPO PROVEEDOR MODELO OBJETIVO|list|get ID|approve ID|pause ID|resume ID|cancel ID|accept ID|followup ID TEXTO|revise ID TEXTO|retry ID TAREA [INDICACIONES]|resolve ID TAREA completed|skipped RESUMEN|answer ID TAREA JSON".into()),
     }
 }
 
@@ -952,6 +972,17 @@ mod tests {
         fn member_task(&self, mid: &str, member: &str) -> Task {
             self.store.data.missions[mid].tasks.iter().find(|t| t.stage == Stage::Executing && t.member_id == member).unwrap().clone()
         }
+        /// Inserta una misión ya construida (para órdenes de revisión sin simular todo el runtime).
+        fn plant(&mut self, mission: Mission) -> String {
+            let mid = mission.id.clone();
+            self.store
+                .transaction(|db| {
+                    db.missions.insert(mid.clone(), mission);
+                    Ok(())
+                })
+                .unwrap();
+            mid
+        }
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
@@ -1044,6 +1075,8 @@ mod tests {
     fn schemas_never_expose_human_approval_or_permission_answers() {
         assert!(!MCP_OPERATIONS.contains(&"mission_approve"));
         assert!(!MCP_OPERATIONS.contains(&"mission_answer"));
+        assert!(!MCP_OPERATIONS.contains(&"mission_accept"));
+        assert!(!MCP_OPERATIONS.contains(&"mission_followup"));
         assert!(!MCP_OPERATIONS.contains(&"mission_board"), "el tablero lleva conversaciones y eventos");
         for name in MCP_OPERATIONS {
             assert_eq!(operation_schema(name)["type"], "object");
@@ -1235,6 +1268,8 @@ mod tests {
         empty["summary"] = json!("  ");
         assert!(f.call("mission_resolve", empty).is_err(), "sin resumen no se cierra");
         assert!(mcp_call("mission_resolve", json!({})).unwrap_err().contains("no disponible"));
+        assert!(mcp_call("mission_accept", json!({})).unwrap_err().contains("no disponible"));
+        assert!(mcp_call("mission_followup", json!({})).unwrap_err().contains("no disponible"));
         f.call("mission_resolve", params).unwrap();
         let task = f.member_task(&mid, "a");
         assert!(task.satisfied() && task.resolution.as_ref().is_some_and(|r| r.outcome == Outcome::Skipped));
@@ -1243,6 +1278,43 @@ mod tests {
         assert!(f.dir.join("b/result.txt").exists(), "el dependiente arrancó");
         let review = f.store.data.missions[&mid].tasks.iter().find(|t| t.stage == Stage::Reviewing).unwrap();
         assert!(review.instruction.contains("resolved_manually"), "la revisión sabe que se cerró a mano");
+    }
+
+    #[test]
+    fn accept_y_followup_solo_humanos_y_siguen_las_reglas_de_revision() {
+        let mut f = Fixture::new();
+        let mid = f.plant(crate::mission_flow::tests::reviewing_incomplete());
+        let mut via_mcp = json!({"mission_id": mid, "origin": "mcp"});
+        assert!(f.call("mission_accept", via_mcp.clone()).unwrap_err().contains("persona"));
+        via_mcp["text"] = json!("sigue con el contrato");
+        assert!(f.call("mission_followup", via_mcp).unwrap_err().contains("persona"));
+        assert!(mcp_call("mission_accept", json!({"mission_id": mid})).unwrap_err().contains("no disponible"));
+        assert!(mcp_call("mission_followup", json!({"mission_id": mid, "text": "x"})).unwrap_err().contains("no disponible"));
+
+        let mut m = crate::mission_flow::tests::reviewing_incomplete();
+        assert_eq!(apply(&mut m, "mission_accept", &json!({}), true, false).unwrap_err(), "espera que terminen sus turnos");
+        m.report = None;
+        assert_eq!(apply(&mut m, "mission_accept", &json!({}), false, false).unwrap_err(), "no hay informe que aceptar");
+        m.report = Some("falta contrato".into());
+        m.stage = Stage::Executing;
+        assert_eq!(apply(&mut m, "mission_accept", &json!({}), false, false).unwrap_err(), "la misión no está en revisión");
+        assert_eq!(apply(&mut m, "mission_followup", &json!({"text": "sigue"}), false, false).unwrap_err(), "la misión no está en revisión");
+
+        let mut m = crate::mission_flow::tests::reviewing_incomplete();
+        let sessions: Vec<_> = m.tasks.iter().map(|t| (t.id.clone(), t.provider_session.clone(), t.status.state.clone())).collect();
+        apply(&mut m, "mission_followup", &json!({"text": "completa el contrato"}), true, false).unwrap();
+        assert_eq!(m.stage, Stage::Reviewing);
+        assert!(!m.paused);
+        assert!(m.tasks.iter().all(|t| t.status.state != State::Canceled), "followup no llama revise");
+        for (id, session, state) in &sessions {
+            let t = m.tasks.iter().find(|t| t.id == *id).unwrap();
+            assert_eq!(&t.provider_session, session);
+            assert_eq!(&t.status.state, state);
+        }
+        apply(&mut crate::mission_flow::tests::reviewing_incomplete(), "mission_accept", &json!({}), false, false).unwrap();
+        f.call("mission_accept", json!({"mission_id": mid})).unwrap();
+        assert_eq!(f.store.data.missions[&mid].stage, Stage::Done);
+        assert!(f.store.data.missions[&mid].events.iter().any(|e| matches!(e.kind, EventKind::AcceptedManually { .. })));
     }
 
     #[test]

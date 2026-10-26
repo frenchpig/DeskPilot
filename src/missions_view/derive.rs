@@ -329,6 +329,7 @@ fn describe(index: &TaskIndex, e: &MissionEvent) -> (String, Tone) {
         EventKind::Permission { tool, question: false } => (format!("⚠ pide permiso: {tool}"), Tone::Warn),
         EventKind::Error { text } => (format!("✖ {text}"), Tone::Bad),
         EventKind::Note { text } => (text.clone(), Tone::Info),
+        EventKind::AcceptedManually { report } => (format!("informe aceptado: {report}"), Tone::Info),
         EventKind::Resolved { outcome: Outcome::Completed, summary } => (format!("✋ {label}: hecha a mano · {summary}"), Tone::Warn),
         EventKind::Resolved { outcome: Outcome::Skipped, summary } => (format!("✋ {label}: saltada · {summary}"), Tone::Warn),
     }

@@ -314,6 +314,8 @@ pub enum EventKind {
     Note { text: String },
     /// Una persona cerró la tarea a mano.
     Resolved { outcome: Outcome, summary: String },
+    /// Una persona aceptó el informe de revisión y cerró la misión.
+    AcceptedManually { report: String },
 }
 
 /// Un hito de la misión con su hora (epoch en segundos) y la tarea a la que pertenece.

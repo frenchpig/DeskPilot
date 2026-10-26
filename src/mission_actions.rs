@@ -14,6 +14,10 @@ pub enum Action {
     Cancel,
     /// Replanificar la misión con un mensaje (`mission_message`).
     Message,
+    /// Aceptar el informe de revisión y cerrar la misión (`mission_accept`).
+    AcceptReview,
+    /// Indicar al coordinador en revisión, sin replanificar (`mission_followup`).
+    Followup,
     /// Reintentar la tarea en la misma sesión del agente.
     Retry,
     /// Reintentar con indicaciones escritas por la persona.
@@ -70,6 +74,8 @@ impl Action {
             Action::Resume => "mission_resume",
             Action::Cancel => "mission_cancel",
             Action::Message => "mission_message",
+            Action::AcceptReview => "mission_accept",
+            Action::Followup => "mission_followup",
             Action::Retry | Action::RetryWith | Action::RetryFresh | Action::SwitchAgent => "mission_retry",
             Action::Resolve | Action::Skip => "mission_resolve",
             Action::Open => return None,
@@ -84,6 +90,8 @@ impl Action {
             Action::Resume => "reanudar",
             Action::Cancel => "cancelar misión",
             Action::Message => "replanificar",
+            Action::AcceptReview => "aceptar y cerrar",
+            Action::Followup => "indicar al coordinador",
             Action::Retry => "reintentar",
             Action::RetryWith => "reintentar con indicaciones",
             Action::RetryFresh => "reintentar en sesión nueva",
@@ -102,6 +110,8 @@ impl Action {
             Action::Resume => "vuelve a despachar encargos listos",
             Action::Cancel => "interrumpe a los agentes; los cambios hechos se conservan",
             Action::Message => "cancela lo pendiente y el coordinador replanifica con tu mensaje",
+            Action::AcceptReview => "das el informe por bueno y la misión queda lista",
+            Action::Followup => "el coordinador recibe tu indicación y sigue en revisión; no cancela pendientes",
             Action::Retry => "nuevo turno en la misma sesión; conserva cambios y contexto",
             Action::RetryWith => "nuevo turno con lo que escribas como indicación",
             Action::RetryFresh => "nuevo turno sin el contexto anterior del agente",
@@ -111,6 +121,28 @@ impl Action {
             Action::Open => "ves la conversación del agente en una pestaña",
         }
     }
+
+    /// Etiqueta de la línea de entrada mientras se escribe el texto de la acción.
+    pub fn input_label(self) -> Option<&'static str> {
+        match self {
+            Action::Followup => Some("indicación al coordinador (no replanifica)"),
+            Action::Message => Some("replanificar (cancela pendientes)"),
+            _ => None,
+        }
+    }
+}
+
+/// Revisión pausada con informe: la persona puede aceptar o indicar.
+pub fn review_paused(m: &Mission) -> bool {
+    m.stage == Stage::Reviewing
+        && m.paused
+        && m.report.as_ref().is_some_and(|r| !r.trim().is_empty())
+        && !m.canceled
+}
+
+/// Tareas que `revise()` cancelaría (todas las que no están completadas).
+pub fn replan_pending_count(m: &Mission) -> usize {
+    m.tasks.iter().filter(|t| t.status.state != crate::missions::State::Completed).count()
 }
 
 /// Disponibilidad de una acción de misión.
@@ -129,7 +161,20 @@ pub fn mission_action(m: &Mission, action: Action, busy: bool) -> Availability {
         Action::Pause | Action::Cancel if m.stage == Stage::Done => Availability::no("la misión ya terminó"),
         Action::Resume if !m.paused => Availability::no("no está en pausa"),
         Action::Message if busy => Availability::no("pausa la misión y espera que terminen sus turnos"),
-        Action::Approve | Action::Pause | Action::Resume | Action::Cancel | Action::Message => Availability::OK,
+        Action::AcceptReview if m.stage != Stage::Reviewing => Availability::no("la misión no está en revisión"),
+        Action::AcceptReview if !m.paused => Availability::no("la revisión no está en pausa"),
+        Action::AcceptReview if !m.report.as_ref().is_some_and(|r| !r.trim().is_empty()) => {
+            Availability::no("no hay informe que aceptar")
+        }
+        Action::AcceptReview if busy => Availability::no("espera que terminen sus turnos"),
+        Action::Followup if m.stage != Stage::Reviewing => Availability::no("la misión no está en revisión"),
+        Action::Approve
+        | Action::Pause
+        | Action::Resume
+        | Action::Cancel
+        | Action::Message
+        | Action::AcceptReview
+        | Action::Followup => Availability::OK,
         _ => Availability::no("no es una acción de misión"),
     }
 }
@@ -233,5 +278,27 @@ mod tests {
         assert!(!mission_action(&m, Action::Resume, false).allowed);
         assert_eq!(Action::Skip.method(), Some("mission_resolve"));
         assert_eq!(Action::Open.method(), None);
+        assert_eq!(Action::AcceptReview.method(), Some("mission_accept"));
+        assert_eq!(Action::Followup.method(), Some("mission_followup"));
+        assert_eq!(Action::Followup.input_label(), Some("indicación al coordinador (no replanifica)"));
+        assert_eq!(Action::Message.input_label(), Some("replanificar (cancela pendientes)"));
+    }
+
+    #[test]
+    fn accept_review_exige_revision_pausada_con_informe_y_sin_turnos() {
+        let mut m = crate::mission_flow::tests::reviewing_incomplete();
+        assert!(review_paused(&m));
+        assert!(mission_action(&m, Action::AcceptReview, false).allowed);
+        assert_eq!(mission_action(&m, Action::AcceptReview, true).why, "espera que terminen sus turnos");
+        assert!(mission_action(&m, Action::Followup, true).allowed, "followup admite turnos de miembros");
+        m.report = None;
+        assert_eq!(mission_action(&m, Action::AcceptReview, false).why, "no hay informe que aceptar");
+        assert!(mission_action(&m, Action::Followup, false).allowed);
+        m.report = Some("falta comprobar contrato".into());
+        m.paused = false;
+        assert_eq!(mission_action(&m, Action::AcceptReview, false).why, "la revisión no está en pausa");
+        m.stage = Stage::Executing;
+        assert_eq!(mission_action(&m, Action::AcceptReview, false).why, "la misión no está en revisión");
+        assert_eq!(mission_action(&m, Action::Followup, false).why, "la misión no está en revisión");
     }
 }
