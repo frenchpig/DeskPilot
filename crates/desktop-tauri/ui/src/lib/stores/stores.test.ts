@@ -313,10 +313,10 @@ describe('InteractionsStore, PanelsStore, MissionsStore', () => {
 
   it('misiones: ignora tableros con revisión anterior', () => {
     const s = new MissionsStore();
-    s.set({ revision: 5, missions: [] });
-    s.set({ revision: 3, missions: [{ id: 'x', title: 'x', state: 'done', updated_at: 1 }] });
+    s.set({ revision: 5, missions: [], activity: 0 });
+    s.set({ revision: 3, missions: [{ id: 'x', title: 'x', state: 'done', updated_at: 1 }], activity: 0 });
     expect(s.board?.revision).toBe(5);
-    s.set({ revision: 6, missions: [] });
+    s.set({ revision: 6, missions: [], activity: 0 });
     expect(s.board?.revision).toBe(6);
   });
 });

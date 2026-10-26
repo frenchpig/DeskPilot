@@ -18,44 +18,15 @@
  * - Límite: el núcleo trunca documentos de más de 1 MiB antes de convertirlos.
  *
  * Versionado: `MD_AST_VERSION` sube si cambia la forma; el núcleo lo envía en `MarkdownDoc.v`.
+ * Fuente de verdad de los tipos: `ipc/gen/` (generado desde Rust). Este archivo conserva el contrato en prosa y los helpers.
  */
 
 export const MD_AST_VERSION = 1;
 
-export type Inline =
-  | { t: 'text'; v: string }
-  | { t: 'code'; v: string }
-  | { t: 'strong'; c: Inline[] }
-  | { t: 'em'; c: Inline[] }
-  | { t: 'del'; c: Inline[] }
-  | { t: 'link'; href: string; title?: string; c: Inline[] }
-  | { t: 'img'; alt: string; src: string }
-  | { t: 'br' };
+import type { Block, Inline } from '../ipc/gen/index.ts';
 
-/** Elemento de lista: contenido en línea más bloques anidados (sublistas, código). */
-export interface ListItem {
-  c: Inline[];
-  /** `true`/`false` si es una casilla de tarea (`- [x]`); omitido si no lo es. */
-  task?: boolean;
-  sub?: Block[];
-}
-
-export type Align = 'left' | 'right' | 'center';
-
-export type Block =
-  | { t: 'p'; c: Inline[] }
-  | { t: 'h'; level: 1 | 2 | 3 | 4 | 5 | 6; c: Inline[] }
-  | { t: 'code'; lang: string; text: string; closed?: boolean }
-  | { t: 'list'; ordered: boolean; start?: number; items: ListItem[] }
-  | { t: 'table'; head: Inline[][]; align: Align[]; rows: Inline[][][] }
-  | { t: 'quote'; c: Block[] }
-  | { t: 'hr' };
-
-/** Documento tal como viaja por IPC. */
-export interface MarkdownDoc {
-  v: typeof MD_AST_VERSION;
-  blocks: Block[];
-}
+/** Los tipos del AST los genera `ts-rs` desde `src-tauri/src/markdown.rs` (`ipc/gen/`); aquí solo se reexportan. */
+export type { Align, Block, Inline, ListItem, MarkdownDoc } from '../ipc/gen/index.ts';
 
 const SAFE_HREF = /^(https?:\/\/|\/|#|mailto:)/i;
 

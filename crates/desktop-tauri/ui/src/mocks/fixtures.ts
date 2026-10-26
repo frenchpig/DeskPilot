@@ -1,6 +1,7 @@
 import type {
-  ChatEntry, ChatItem, Interaction, ProjectNode, SessionSnapshot, SessionSummary, ToolKind,
+  ChatEntry, ChatItem, Interaction, MockSnapshot, PermissionPayload, ProjectNode, QuestionPayload, SessionSummary, ToolKind,
 } from '../lib/types.ts';
+import { asJson } from '../lib/types.ts';
 
 const CAPS = { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true };
 
@@ -137,20 +138,20 @@ const PERMISSION: Interaction = {
   id: 'i1',
   revision: 3,
   kind: 'permission',
-  payload: {
+  payload: asJson({
     request_id: 'req-7f3a',
     tool: 'Bash',
     input: { command: 'cargo test -p desktop-tauri supervisor -- --nocapture', description: 'Ejecuta las pruebas del supervisor con cortes simulados' },
     suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'cargo test:*' }] }],
     description: 'Claude quiere ejecutar las pruebas del supervisor. Escribe en target/ y abre un socket local.',
-  },
+  } satisfies PermissionPayload),
 };
 
 const QUESTION: Interaction = {
   id: 'i2',
   revision: 3,
   kind: 'question',
-  payload: {
+  payload: asJson({
     questions: [
       {
         header: 'Backoff',
@@ -173,7 +174,7 @@ const QUESTION: Interaction = {
         ],
       },
     ],
-  },
+  } satisfies QuestionPayload),
 };
 
 /** Texto que el stream simulado emite despacio, con un bloque cerrado y una tabla. */
@@ -207,9 +208,9 @@ Los tres comparten el mismo contador de intentos, así que el tope de cinco se r
  * Snapshot completo de la sesión visible.
  *
  * @param opts `history`: entradas sintéticas previas; `streaming`: texto parcial; `questionFirst`: la pregunta pasa por delante del permiso.
- * @returns una instantánea con la forma de `SessionSnapshot`.
+ * @returns una instantánea con la forma de `SessionSnapshot` y los paneles ya en forma de vista.
  */
-export function makeSnapshot(opts: { history?: number; streaming?: string; questionFirst?: boolean } = {}): SessionSnapshot {
+export function makeSnapshot(opts: { history?: number; streaming?: string; questionFirst?: boolean } = {}): MockSnapshot {
   const filler = makeHistory(opts.history ?? 120);
   const tail = HAND_WRITTEN.map((item, i) => ({ sequence: filler.length + 1 + i, item }));
   return {

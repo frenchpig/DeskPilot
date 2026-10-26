@@ -1,6 +1,6 @@
 import { newRequestId, toIpcError, type IpcClient } from '../ipc/client.ts';
 import type { InteractionReply, SessionCommand } from '../ipc/types.ts';
-import type { PermissionPayload } from '../types.ts';
+import { permissionPayload, type AgentKind, type JsonValue } from '../types.ts';
 import type { PaletteStore } from './palette.svelte.ts';
 import type { SyncStores } from './sync.ts';
 import type { SyncController } from './sync.ts';
@@ -68,8 +68,8 @@ export class Actions {
     return this.run({ type: 'set_permission_mode', data: { session, mode: next } });
   }
 
-  async createSession(agent: string, cwd: string): Promise<boolean> {
-    return this.run({ type: 'create', data: { agent, cwd, config: null, resume: null } });
+  async createSession(agent: AgentKind, cwd: string): Promise<boolean> {
+    return this.run({ type: 'create', data: { agent, cwd, config: null, resume: null, options: null } });
   }
 
   /**
@@ -81,11 +81,11 @@ export class Actions {
   async resolvePermission(decision: PermissionDecision): Promise<boolean> {
     const head = this.pending('permission');
     if (!head) return false;
-    const payload = head.payload as PermissionPayload;
+    const payload = permissionPayload(head);
     const reply: InteractionReply =
       decision === 'deny'
         ? { type: 'deny', data: { reason: 'Denegado desde el escritorio' } }
-        : { type: 'allow', data: { updates: decision === 'always' ? payload.suggestions : [] } };
+        : { type: 'allow', data: { updates: (decision === 'always' ? payload.suggestions : []) as JsonValue[] } };
     return this.resolve(head.id, head.revision, reply);
   }
 

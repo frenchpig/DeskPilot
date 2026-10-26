@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import MarkdownViewer from '../../lib/md/MarkdownViewer.svelte';
-  import { library, rt } from '../../lib/stores/index.ts';
+  import { library, rt, sessions } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
 
   const KINDS = [
@@ -14,7 +14,11 @@
   /** Las cargas escriben en los mismos stores que leen: se hacen sin seguirlos para no entrar en bucle. */
   $effect(() => {
     const kind = library.openKind;
-    untrack(() => void (kind === 'docs' ? library.loadDocs(rt().ipc) : library.loadPlans(rt().ipc)));
+    const cwd = sessions.active?.cwd ?? null;
+    untrack(() => {
+      library.setScope(cwd);
+      void (kind === 'docs' ? library.loadDocs(rt().ipc) : library.loadPlans(rt().ipc));
+    });
   });
 
   /** Abre el primer archivo de la lista cuando no hay ninguno abierto. */

@@ -35,7 +35,8 @@ export class SettingsStore {
   /** Lee los ajustes del servicio; si falla, rigen los de por defecto. */
   async load(ipc: IpcClient): Promise<void> {
     try {
-      this.setKeys((await ipc.call('settings_get', {})).keys);
+      const doc = await ipc.call('settings_get', {});
+      this.setKeys({ ...DEFAULT_KEYS, ...doc.keys });
     } catch {
       this.setKeys({ ...DEFAULT_KEYS });
     }

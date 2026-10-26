@@ -54,14 +54,14 @@ describe('createTauriIpc', () => {
     stop();
     await Promise.resolve();
     expect(calls.map((c) => c.cmd)).toEqual(['sync_start', 'sync_stop']);
-    await ipc.call('usage_get', {});
+    await ipc.call('usage_get');
     expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('llama con invoke tipado y normaliza errores', async () => {
     const { core } = fakeCore();
     const ipc = createTauriIpc(async () => core);
-    await expect(ipc.call('usage_get', {})).resolves.toEqual({ cmd: 'usage_get' });
+    await expect(ipc.call('usage_get')).resolves.toEqual({ cmd: 'usage_get' });
     (core.invoke as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ code: 'conflict', message: 'choque' });
     await expect(ipc.call('mission_board', {})).rejects.toMatchObject({ code: 'conflict', message: 'choque' });
     (core.invoke as ReturnType<typeof vi.fn>).mockRejectedValueOnce('no arranca');
@@ -292,7 +292,7 @@ describe('MockIpc', () => {
     expect(await ipc.call('docs_read', { path: 'docs/index.md' })).toContain('# Agent Team');
     expect(await ipc.call('plans_read', { path: 'plans/transporte-y-supervisor.md' })).toContain('Plan');
     await expect(ipc.call('docs_read', { path: 'no/existe.md' })).rejects.toMatchObject({ code: 'not_found' });
-    expect((await ipc.call('usage_get', {})).agents).toHaveLength(3);
+    expect((await ipc.call('usage_get')).agents).toHaveLength(3);
     expect((await ipc.call('settings_get', {})).keys.quit).toBe('f10');
     expect((await ipc.call('mission_board', {})).missions.length).toBeGreaterThan(0);
     expect(ipc.calls.length).toBeGreaterThan(5);

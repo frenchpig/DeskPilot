@@ -4,14 +4,14 @@
 
 <script lang="ts">
   import ShieldWarning from 'phosphor-svelte/lib/ShieldWarning';
-  import type { Interaction, PermissionPayload } from '../../lib/types.ts';
+  import { permissionPayload, type Interaction } from '../../lib/types.ts';
 
   interface Props { interaction: Interaction; pending: number; onresolve: (id: string, decision: Decision) => void }
   let { interaction, pending, onresolve }: Props = $props();
 
   const KEYS: Record<string, Decision> = { y: 'allow', a: 'always', n: 'deny' };
 
-  const req = $derived(interaction.payload as PermissionPayload);
+  const req = $derived(permissionPayload(interaction));
   const command = $derived(typeof req.input.command === 'string' ? req.input.command : JSON.stringify(req.input));
   const titleId = $derived(`perm-${interaction.id}`);
 

@@ -110,6 +110,7 @@ export const PLAN_ENTRIES: LibraryEntry[] = entries(PLAN_FILES);
 
 export const MISSION_BOARD: MissionBoard = {
   revision: 7,
+  activity: 3,
   missions: [
     { id: 'm1', title: 'Escritorio Tauri', state: 'executing', updated_at: 1_791_990_000 },
     { id: 'm2', title: 'Servicio ampliado', state: 'done', updated_at: 1_791_800_000 },

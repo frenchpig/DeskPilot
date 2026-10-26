@@ -62,7 +62,7 @@ describe('SyncController con el servidor simulado', () => {
     const c = new SyncController(quiet, s);
     await c.start();
     const original = quiet.call.bind(quiet);
-    vi.spyOn(quiet, 'call').mockImplementation(async (cmd, args) => (cmd === 'set_visible_session' ? null : original(cmd, args as never)) as never);
+    vi.spyOn(quiet, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => (cmd === 'set_visible_session' ? null : (original as (...a: unknown[]) => unknown)(cmd, ...args))) as never);
     await c.show('s1');
     expect(s.chat.has('s1')).toBe(true);
     expect(quiet.calls.map((x) => x.cmd)).toContain('sessions_snapshot');
@@ -164,7 +164,7 @@ describe('SyncController con el servidor simulado', () => {
     for (const id of ['s1', 's2', 's3', 's4', 's5', 's6']) await sync.show(id);
     await flush();
     for (let i = 0; i < 3; i++) {
-      await ipc.call('session_command', { request_id: `c${i}`, command: { type: 'create', data: { agent: 'claude', cwd: `/w/p${i}`, config: null, resume: null } } });
+      await ipc.call('session_command', { request_id: `c${i}`, command: { type: 'create', data: { agent: 'claude', cwd: `/w/p${i}`, config: null, resume: null, options: null } } });
     }
     for (const id of ['s7', 's8', 's9']) await sync.show(id);
     await flush();
@@ -339,10 +339,11 @@ describe('Actions', () => {
 
   it('si el servicio rechaza la orden avisa y restablece el estado real', async () => {
     const head = stores.interactions.head('s1');
-    vi.spyOn(ipc, 'call').mockImplementation(async (cmd: string) => {
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
       if (cmd === 'session_command') throw new IpcError('conflict', 'la interacción cambió');
-      return (await MockIpc.prototype.call.call(ipc, cmd as never, { session: 's1', after_rev: 0 } as never)) as never;
-    });
+      return original(cmd, ...args);
+    }) as never);
     expect(await actions.resolvePermission('allow')).toBe(false);
     expect(palette.notice).toBe('la interacción cambió');
     expect(head).not.toBeNull();

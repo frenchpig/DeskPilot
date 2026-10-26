@@ -9,6 +9,7 @@ import { PaletteStore } from './palette.svelte.ts';
 import { prefs } from './prefs.svelte.ts';
 import { SessionsStore } from './sessions.svelte.ts';
 import { SettingsStore } from './settings.svelte.ts';
+import { setRemoteMarkdown } from '../md/provider.ts';
 import { SyncController } from './sync.ts';
 
 export const connection = new ConnectionStore();
@@ -40,6 +41,7 @@ export async function startRuntime(ipc: IpcClient): Promise<Runtime> {
   const stores = { connection, sessions, chat, interactions, panels, missions };
   const sync = new SyncController(ipc, stores);
   sync.onError = (e) => palette.say(e.message);
+  setRemoteMarkdown(ipc.kind === 'tauri' ? async (text) => (await ipc.call('markdown_render', { text })).blocks : null);
   runtime = { ipc, sync, actions: new Actions(ipc, stores, sync, palette) };
   await sync.start();
   await settings.load(ipc);

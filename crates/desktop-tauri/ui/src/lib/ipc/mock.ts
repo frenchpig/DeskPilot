@@ -6,9 +6,13 @@
 import { DEFAULT_KEYS } from '../keys/config.ts';
 import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot } from '../../mocks/fixtures.ts';
 import { DOC_ENTRIES, DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
-import type { ChatEntry, Interaction, Panels, SessionSummary } from '../types.ts';
+import { parseMarkdown } from '../md/parse.ts';
+import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
-import type { HistoryRequest, InteractionReply, IpcCommandName, IpcCommands, SessionCommand, SnapshotDelta, SnapshotRequest, SyncMsg } from './types.ts';
+import type { CallArgs, CallResult, CallableName, InteractionReply, SessionCommand, SnapshotDelta, SyncMsg } from './types.ts';
+
+interface SnapshotRequest { session: string; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }
+interface HistoryRequest { session: string; before?: number | null; limit?: number | null }
 
 /** Tamaño máximo de página del servicio (`protocol::MAX_PAGE_SIZE`). */
 export const MAX_PAGE_SIZE = 200;
@@ -111,11 +115,10 @@ export class MockIpc implements IpcClient {
     };
   }
 
-  async call<K extends IpcCommandName>(cmd: K, args: IpcCommands[K]['args']): Promise<IpcCommands[K]['result']> {
-    this.calls.push({ cmd, args });
+  async call<K extends CallableName>(cmd: K, ...args: CallArgs<K>): Promise<CallResult<K>> {
+    this.calls.push({ cmd, args: args[0] });
     if (this.opts.latencyMs > 0) await new Promise((r) => setTimeout(r, this.opts.latencyMs));
-    const result = this.dispatch(cmd, args as never);
-    return result as IpcCommands[K]['result'];
+    return this.dispatch(cmd, (args[0] ?? {}) as Record<string, unknown>) as CallResult<K>;
   }
 
   /**
@@ -156,7 +159,7 @@ export class MockIpc implements IpcClient {
     if (s.id === MAIN_SESSION) {
       const snap = makeSnapshot({ history: this.opts.history, questionFirst: this.opts.questionFirst });
       return {
-        transcript: snap.history.entries.map((entry) => ({ entry, rev: entry.sequence })),
+        transcript: snap.history.entries.map((entry: ChatEntry) => ({ entry, rev: entry.sequence })),
         rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: snap.interactions,
         panels: snap.panels, panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
       };
@@ -168,19 +171,23 @@ export class MockIpc implements IpcClient {
     };
   }
 
-  private dispatch(cmd: IpcCommandName, args: Record<string, unknown>): unknown {
+  private dispatch(cmd: CallableName, args: Record<string, unknown>): unknown {
     switch (cmd) {
       case 'set_visible_session': return this.setVisible(args.session as string | null);
+      case 'sessions_list': return this.sessions;
       case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
       case 'sessions_history': return this.history(args as unknown as HistoryRequest);
-      case 'session_command': return this.command(args.request_id as string, args.command as SessionCommand);
-      case 'settings_get': return { keys: { ...DEFAULT_KEYS } };
+      case 'session_command': return this.command(args.request_id as string | null | undefined, args.command as SessionCommand);
+      case 'settings_get': return { keys: { ...DEFAULT_KEYS }, fields: [] };
       case 'plans_list': return PLAN_ENTRIES;
       case 'docs_list': return DOC_ENTRIES;
       case 'plans_read': return this.read(PLAN_FILES, args.path as string);
       case 'docs_read': return this.read(DOC_FILES, args.path as string);
       case 'usage_get': return { now: MOCK_NOW, agents: AGENT_USAGE };
       case 'mission_board': return MISSION_BOARD;
+      case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
+      case 'link_status': return this.status('connected');
+      default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
     }
   }
 
@@ -212,8 +219,8 @@ export class MockIpc implements IpcClient {
   private snapshot(req: SnapshotRequest): SnapshotDelta {
     const d = this.session(req.session);
     const summary = this.sessions.find((s) => s.id === req.session) as SessionSummary;
-    const sameRun = req.history_instance === undefined || req.history_instance === d.instance;
-    const tail = !this.opts.legacy && sameRun && req.after_rev !== undefined ? this.entriesAfterRev(d, req.after_rev) : null;
+    const sameRun = req.history_instance == null || req.history_instance === d.instance;
+    const tail = !this.opts.legacy && sameRun && req.after_rev != null ? this.entriesAfterRev(d, req.after_rev) : null;
     const visible = d.transcript.slice(d.epoch).map((s) => s.entry);
     const page = visible.slice(-this.opts.pageSize);
     const hasOlder = visible.length > page.length;
@@ -224,14 +231,15 @@ export class MockIpc implements IpcClient {
       interactions: d.interactions, model: d.model, permission_mode: d.permissionMode, collaboration_mode: 'default',
       streaming: d.streaming, thinking: '', panels_rev: panelsRev,
     };
-    if (req.panels_rev !== panelsRev) out.panels = d.panels;
+    if (req.panels_rev !== panelsRev) out.panels = asJson(d.panels);
     return out;
   }
 
   private history(req: HistoryRequest) {
     const d = this.session(req.session);
     const limit = Math.min(req.limit ?? this.opts.pageSize, this.opts.pageSize);
-    const older = d.transcript.slice(d.epoch).map((s) => s.entry).filter((e) => e.sequence < req.before);
+    const before = req.before ?? Number.POSITIVE_INFINITY;
+    const older = d.transcript.slice(d.epoch).map((s) => s.entry).filter((e) => e.sequence < before);
     const entries = older.slice(-limit);
     return { entries, next_before: older.length > entries.length ? entries[0].sequence : null };
   }
@@ -256,11 +264,11 @@ export class MockIpc implements IpcClient {
     return before;
   }
 
-  private command(requestId: string, command: SessionCommand): { ok: boolean } {
-    const known = this.seen.get(requestId);
+  private command(requestId: string | null | undefined, command: SessionCommand): { ok: boolean } {
+    const known = requestId ? this.seen.get(requestId) : undefined;
     if (known) return known;
     const result = this.execute(command);
-    this.seen.set(requestId, result);
+    if (requestId) this.seen.set(requestId, result);
     return result;
   }
 

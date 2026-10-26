@@ -3,7 +3,7 @@
   import CodeBlock from './CodeBlock.svelte';
   import Inline from './Inline.svelte';
   import { inlineText, outline, slugify, type Block } from './ast.ts';
-  import { toBlocks } from './provider.ts';
+  import { renderMarkdown, toBlocks } from './provider.ts';
 
   interface Props {
     /** AST ya convertido (contrato `ast.ts`). Tiene prioridad sobre `source`. */
@@ -18,7 +18,25 @@
 
   let { blocks, source = '', caret = false, anchors = false }: Props = $props();
 
-  const nodes = $derived(blocks ?? toBlocks(source));
+  /** Respuesta del núcleo para el texto actual; mientras llega (o sin núcleo) se usa el parser local. */
+  let remote = $state.raw<Block[] | null>(null);
+  const nodes = $derived(blocks ?? remote ?? toBlocks(source));
+
+  /** Durante el streaming el texto cambia a 20 Hz: no se envía al núcleo hasta que el mensaje termina. */
+  $effect(() => {
+    const text = source;
+    if (blocks || caret || !text) {
+      remote = null;
+      return;
+    }
+    let live = true;
+    void renderMarkdown(text).then((result) => {
+      if (live) remote = result;
+    });
+    return () => {
+      live = false;
+    };
+  });
   const lastIndex = $derived(nodes.length - 1);
   const ids = $derived(anchors ? outline(nodes).map((h) => h.id) : []);
 

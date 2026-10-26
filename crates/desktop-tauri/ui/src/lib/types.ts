@@ -1,47 +1,15 @@
 /**
- * Tipos espejo de `crates/protocol` y `crates/core` (serde por defecto: enums
- * con etiqueta externa). En producción los genera `ts-rs`; aquí se escriben a mano
- * para que las maquetas usen la forma real de `SessionSnapshot` y `ChatItem`.
+ * Tipos de dominio de la UI. Los del protocolo salen de `ipc/gen/` (ts-rs, generados por la Fase 3);
+ * aquí se reexportan y se añaden los modelos de vista que no existen en Rust (paneles, formularios).
  */
+import type { ChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
 
-export type AgentKind = 'claude' | 'codex' | 'cursor';
-export type SessionStatus = 'starting' | 'idle' | 'busy' | 'waiting' | 'interrupted' | 'ended';
-export type ToolKind = 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other';
-export type ToolStatus = 'Running' | 'Done' | 'Failed';
+export type {
+  AgentCapabilities, AgentKind, ChatEntry, ChatItem, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
+  SessionSummary, ToolKind, ToolStatus,
+} from './ipc/gen/index.ts';
 
-export type ChatItem =
-  | { User: string }
-  | { Assistant: string }
-  | { Tool: { id: string; name: string; label: string; kind: ToolKind; status: ToolStatus; detail: string } }
-  | { Note: string }
-  | { Error: string };
-
-export interface ChatEntry { sequence: number; item: ChatItem }
-export interface HistoryPage { entries: ChatEntry[]; next_before: number | null }
-
-export interface AgentCapabilities {
-  compact: boolean;
-  permissions: boolean;
-  questions: boolean;
-  images: boolean;
-  model_selection: boolean;
-  collaboration_mode: boolean;
-  accepts_while_busy: boolean;
-}
-
-export interface SessionSummary {
-  id: string;
-  label: string;
-  project: string;
-  cwd: string;
-  agent: AgentKind;
-  status: SessionStatus;
-  revision: number;
-  capabilities: AgentCapabilities;
-}
-
-export type InteractionKind = 'permission' | 'question' | 'plan';
-
+/** Carga de un `Interaction` de tipo `permission` (`protocol` la deja como JSON libre). */
 export interface PermissionPayload {
   request_id: string;
   tool: string;
@@ -52,30 +20,48 @@ export interface PermissionPayload {
 
 export interface QuestionOption { label: string; description: string }
 export interface Question { header: string; question: string; multiSelect: boolean; options: QuestionOption[] }
+/** Carga de un `Interaction` de tipo `question`. */
 export interface QuestionPayload { questions: Question[] }
 
-export interface Interaction {
-  id: string;
-  revision: number;
-  kind: InteractionKind;
-  payload: PermissionPayload | QuestionPayload;
+/**
+ * Lee la carga de un permiso.
+ *
+ * @param i interacción de tipo `permission`.
+ */
+export function permissionPayload(i: Interaction): PermissionPayload {
+  return i.payload as unknown as PermissionPayload;
 }
+
+/**
+ * Lee la carga de una pregunta.
+ *
+ * @param i interacción de tipo `question`.
+ */
+export function questionPayload(i: Interaction): QuestionPayload {
+  return i.payload as unknown as QuestionPayload;
+}
+
+/** Convierte un valor tipado en `JsonValue` (los espejos de Rust usan JSON libre en `payload` y `panels`). */
+export const asJson = (value: unknown): JsonValue => value as JsonValue;
 
 export type PlanStepStatus = 'done' | 'active' | 'pending';
 export interface PlanPanel { title: string; steps: { text: string; status: PlanStepStatus }[] }
 export interface DiffLine { kind: 'add' | 'del' | 'ctx' | 'hunk'; text: string; old?: number; new?: number }
 export interface DiffPanel { files: { path: string; add: number; del: number; lines: DiffLine[] }[] }
 export interface UsageWindow { utilization: number; resets_at: number }
+/** Uso de la sesión: el contexto viene en los paneles; las ventanas de 5 h y semanal, de `usage_get`. */
 export interface UsagePanel {
-  five_hour: UsageWindow;
-  seven_day: UsageWindow;
+  five_hour?: UsageWindow;
+  seven_day?: UsageWindow;
   context: { used: number; window: number };
 }
+/** Modelo de vista de los paneles laterales (ver `ipc/panels.ts` para su origen). */
 export interface Panels { plan: PlanPanel; diff: DiffPanel; usage: UsagePanel }
 
-export interface SessionSnapshot {
+/** Snapshot con los paneles ya en forma de vista (lo que construyen las fixtures de las maquetas). */
+export interface MockSnapshot {
   summary: SessionSummary;
-  history: HistoryPage;
+  history: { entries: { sequence: number; item: ChatItem }[]; next_before: number | null };
   interactions: Interaction[];
   model: string;
   permission_mode: string;

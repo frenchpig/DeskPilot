@@ -24,9 +24,9 @@ describe('fixtures con la forma de SessionSnapshot', () => {
   it('interacciones: permiso y pregunta con la carga esperada', () => {
     const [perm, q] = snap.interactions;
     expect(perm.kind).toBe('permission');
-    expect((perm.payload as PermissionPayload).request_id).toBeTruthy();
+    expect((perm.payload as unknown as PermissionPayload).request_id).toBeTruthy();
     expect(q.kind).toBe('question');
-    expect((q.payload as QuestionPayload).questions.every((x) => x.options.length >= 2)).toBe(true);
+    expect((q.payload as unknown as QuestionPayload).questions.every((x) => x.options.length >= 2)).toBe(true);
     expect(makeSnapshot({ questionFirst: true }).interactions[0].kind).toBe('question');
   });
 
@@ -34,7 +34,7 @@ describe('fixtures con la forma de SessionSnapshot', () => {
     const { plan, diff, usage } = snap.panels;
     expect(plan.steps.some((s) => s.status === 'active')).toBe(true);
     expect(diff.files[0].lines.some((l) => l.kind === 'add')).toBe(true);
-    expect(usage.five_hour.utilization).toBeGreaterThan(0);
+    expect(usage.five_hour?.utilization).toBeGreaterThan(0);
     expect(usage.context.used).toBeLessThan(usage.context.window);
   });
 

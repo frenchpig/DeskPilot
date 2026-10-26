@@ -1,12 +1,17 @@
 <script lang="ts">
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
-  import { panels, sessions } from '../../lib/stores/index.ts';
+  import { untrack } from 'svelte';
+  import { library, panels, rt, sessions } from '../../lib/stores/index.ts';
   import DiffBox from './DiffBox.svelte';
   import PlanBox from './PlanBox.svelte';
   import UsageBox from './UsageBox.svelte';
 
   const data = $derived(panels.panels(sessions.activeId));
+  /** Las ventanas de 5 h y semanal salen de `usage_get`, no de los paneles de la sesión. */
+  $effect(() => {
+    untrack(() => void library.loadUsage(rt().ipc));
+  });
   let open = $state({ plan: true, diff: true, usage: true });
 
   const BOXES = [
@@ -30,7 +35,7 @@
           {#if !data}<Skeleton lines={3} label="Cargando el panel" />
           {:else if box.id === 'plan'}<PlanBox plan={data.plan} />
           {:else if box.id === 'diff'}<DiffBox diff={data.diff} />
-          {:else}<UsageBox usage={data.usage} />{/if}
+          {:else}<UsageBox usage={data.usage} agent={sessions.active?.agent} />{/if}
         </div>
       {/if}
     </section>

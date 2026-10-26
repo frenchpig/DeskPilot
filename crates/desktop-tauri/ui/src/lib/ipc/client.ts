@@ -1,6 +1,6 @@
-import type { IpcCommandName, IpcCommands, IpcErrorShape, SyncMsg } from './types.ts';
+import type { CallArgs, CallResult, CallableName, SyncMsg } from './types.ts';
 
-/** Error de IPC con el código del servicio (`invalid_request`, `unavailable`, `outcome_unknown`...). */
+/** Error de IPC con el código del servicio (`conflict`, `not_found`, `unavailable`, `outcome_unknown`...). */
 export class IpcError extends Error {
   constructor(
     readonly code: string,
@@ -12,21 +12,25 @@ export class IpcError extends Error {
 }
 
 /**
- * Normaliza lo que lanza `invoke` (cadena, `{code, message}` o `Error`) a `IpcError`.
+ * Normaliza lo que lanza `invoke` a `IpcError`. El núcleo serializa `CallError` con `kind`
+ * (`protocol` añade el `code` del servicio); también se aceptan cadenas y objetos `{code, message}`.
  *
  * @param e valor lanzado.
  */
 export function toIpcError(e: unknown): IpcError {
   if (e instanceof IpcError) return e;
   if (typeof e === 'string') return new IpcError('unavailable', e);
-  if (e && typeof e === 'object' && 'message' in e) {
-    const shape = e as Partial<IpcErrorShape>;
-    return new IpcError(shape.code ?? 'unavailable', String(shape.message));
+  if (e && typeof e === 'object') {
+    const shape = e as { kind?: string; code?: string; message?: string };
+    const code = shape.kind === 'protocol' ? shape.code : (shape.kind ?? shape.code);
+    if (shape.message !== undefined || code !== undefined) {
+      return new IpcError(code ?? 'unavailable', shape.message ?? (code === 'incompatible_version' ? 'versión de protocolo incompatible' : 'error desconocido'));
+    }
   }
   return new IpcError('unavailable', 'error desconocido');
 }
 
-/** Cliente del núcleo: un canal de sincronización y llamadas tipadas. */
+/** Cliente del núcleo: un canal de sincronización y llamadas tipadas por los comandos de `ipc/gen`. */
 export interface IpcClient {
   readonly kind: 'tauri' | 'mock';
   /**
@@ -37,11 +41,11 @@ export interface IpcClient {
    */
   start(onMessage: (msg: SyncMsg) => void): Promise<() => void>;
   /**
-   * Llama a un comando del núcleo.
+   * Llama a un comando del núcleo con la firma exacta de `gen/commands.ts`.
    *
    * @throws IpcError si el núcleo o el servicio rechazan la llamada.
    */
-  call<K extends IpcCommandName>(cmd: K, args: IpcCommands[K]['args']): Promise<IpcCommands[K]['result']>;
+  call<K extends CallableName>(cmd: K, ...args: CallArgs<K>): Promise<CallResult<K>>;
 }
 
 let counter = 0;

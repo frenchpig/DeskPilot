@@ -1,11 +1,11 @@
 <script lang="ts">
   import Question from 'phosphor-svelte/lib/Question';
-  import type { Interaction, QuestionPayload } from '../../lib/types.ts';
+  import { questionPayload, type Interaction } from '../../lib/types.ts';
 
   interface Props { interaction: Interaction; pending: number; onresolve: (id: string, answers: Record<string, string[]>) => void }
   let { interaction, pending, onresolve }: Props = $props();
 
-  const form = $derived(interaction.payload as QuestionPayload);
+  const form = $derived(questionPayload(interaction));
   /** Respuestas por pregunta: etiquetas elegidas. */
   let picked = $state<Record<number, string[]>>({});
   const complete = $derived(form.questions.every((_, i) => (picked[i]?.length ?? 0) > 0));

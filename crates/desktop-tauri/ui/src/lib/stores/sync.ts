@@ -1,5 +1,6 @@
 import type { IpcClient } from '../ipc/client.ts';
 import type { SnapshotDelta, SyncMsg } from '../ipc/types.ts';
+import { toPanels } from '../ipc/panels.ts';
 import type { ChatStore } from './chat.svelte.ts';
 import type { ConnectionStore } from './connection.svelte.ts';
 import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
@@ -76,7 +77,11 @@ export class SyncController {
         break;
       case 'sessions': sessions.set(msg.data); break;
       case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
-      case 'panels': panels.set(msg.data.session, msg.data.panels, msg.data.panels_rev); break;
+      case 'panels': {
+        const view = toPanels(msg.data.panels);
+        if (view) panels.set(msg.data.session, view, msg.data.panels_rev);
+        break;
+      }
       case 'missions': missions.set(msg.data); break;
       case 'resync':
         if (msg.data.session === null) {
@@ -144,7 +149,8 @@ export class SyncController {
     interactions.set(session, snapshot.interactions);
     sessions.upsert(snapshot.summary);
     sessions.setMeta(session, { model: snapshot.model, permissionMode: snapshot.permission_mode, collaborationMode: snapshot.collaboration_mode });
-    if (snapshot.panels) panels.set(session, snapshot.panels, snapshot.panels_rev);
+    const view = snapshot.panels === undefined ? null : toPanels(snapshot.panels);
+    if (view) panels.set(session, view, snapshot.panels_rev);
   }
 
   private syncPolling(): void {
