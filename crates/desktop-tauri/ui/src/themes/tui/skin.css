@@ -1,0 +1,53 @@
+@layer skin {
+  :root[data-skin='tui'] {
+    --sel-row-bg: var(--accent);
+    --sel-row-fg: var(--accent-fg);
+    --gauge-track: #0f1813;
+    --gauge-bar-h: 1.2ch;
+    --gauge-bar-radius: 0;
+    --shell-pad: 0px;
+    --popover-bg: var(--bg);
+    --scrim: rgba(0, 0, 0, 0.65);
+    --control-h: 28px;
+    --lh-body: 1.5;
+  }
+
+  :root[data-skin='tui'] body { font-size: 14px; line-height: 1.5; letter-spacing: 0; font-variant-ligatures: none; }
+  :root[data-skin='tui'] textarea, :root[data-skin='tui'] input { caret-shape: block; }
+
+  /* Títulos de caja sobre el borde: ┤ Proyectos ├ */
+  :root[data-skin='tui'] :is(.tree, .center, .side) { overflow: visible; }
+  :root[data-skin='tui'] :is(.tree, .center, .side)::before {
+    position: absolute; top: -0.8em; left: 2ch; z-index: 1; padding: 0 1px;
+    font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg);
+  }
+  :root[data-skin='tui'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
+  :root[data-skin='tui'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
+  :root[data-skin='tui'] .side::before { content: var(--title-pre) 'Panel' var(--title-post); }
+  :root[data-skin='tui'] .shell { padding-top: 0.8em; }
+
+  :root[data-skin='tui'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+  :root[data-skin='tui'] .tab[data-active='true'] .tab__label::before { content: '['; }
+  :root[data-skin='tui'] .tab[data-active='true'] .tab__label::after { content: ']'; }
+  :root[data-skin='tui'] .tab[data-active='true'] { background: transparent; color: var(--accent-text); }
+  :root[data-skin='tui'] .tab[data-active='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--accent); }
+  :root[data-skin='tui'] .sess[aria-current='true']::before { content: '▸'; }
+  :root[data-skin='tui'] .status__mark { width: 1ch; height: 1ch; }
+  :root[data-skin='tui'] .tree__brand { font-weight: 400; }
+
+  :root[data-skin='tui'] .btn { padding: 0 1ch; }
+  :root[data-skin='tui'] .btn--primary { font-weight: 700; }
+  :root[data-skin='tui'] .msg--assistant { padding-left: 1ch; border-left: 1px solid var(--line-strong); }
+  :root[data-skin='tui'] .msg--user .msg__text::before { content: '❯ '; color: var(--accent-text); }
+  :root[data-skin='tui'] .msg__head { color: var(--fg-subtle); }
+  :root[data-skin='tui'] .code, :root[data-skin='tui'] .tool, :root[data-skin='tui'] .md__table-wrap { border-style: solid; }
+
+  :root[data-skin='tui'] .gauge[data-variant='arc'] :is(.gauge__arc, .gauge__readout) { display: none; }
+  :root[data-skin='tui'] .gauge[data-variant='arc'] .gauge__row { display: flex; }
+  :root[data-skin='tui'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
+  :root[data-skin='tui'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
+  :root[data-skin='tui'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 1ch, transparent 1ch calc(1ch + 2px)); }
+
+  :root[data-skin='tui'] .palette { border-color: var(--accent); }
+  :root[data-skin='tui'] .card, :root[data-skin='tui'] .qform { border-color: var(--accent); }
+}

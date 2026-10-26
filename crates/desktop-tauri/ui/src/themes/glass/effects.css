@@ -1,0 +1,7 @@
+@layer effects {
+  .fx-glass-noise {
+    position: fixed; inset: 0; pointer-events: none; z-index: var(--z-fx);
+    background: url('./noise.png') 0 0 / 64px 64px repeat;
+    opacity: 0.035;
+  }
+}

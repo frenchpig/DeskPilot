@@ -1,0 +1,35 @@
+@layer base {
+  html, body, #app { height: 100%; }
+  html { background: var(--bg); }
+  body {
+    background: var(--page-bg, var(--bg));
+    background-attachment: fixed;
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: var(--fs-3);
+    line-height: var(--lh-body);
+    overflow: hidden;
+  }
+
+  h1, h2, h3, h4 { font-weight: 600; line-height: var(--lh-tight); text-wrap: balance; }
+  p { text-wrap: pretty; }
+  code, kbd, samp, pre { font-family: var(--font-mono); }
+  a { color: var(--accent-text); text-underline-offset: 0.2em; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  ::selection { background: var(--sel-bg); color: var(--sel-fg); }
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  :focus:not(:focus-visible) { outline: none; }
+  input, textarea { caret-color: var(--caret-color); }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root { --pane-bg: var(--surface-1); }
+    dialog { backdrop-filter: none !important; }
+  }
+}

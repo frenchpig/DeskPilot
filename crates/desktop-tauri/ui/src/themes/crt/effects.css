@@ -1,0 +1,20 @@
+@layer effects {
+  .fx-crt-scan, .fx-crt-flicker { position: fixed; inset: 0; pointer-events: none; }
+  .fx-crt-scan {
+    z-index: var(--z-fx);
+    background:
+      radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.5) 100%),
+      repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.16) 3px);
+  }
+  .fx-crt-flicker { z-index: calc(var(--z-fx) + 1); background: rgba(255, 176, 0, 0.04); opacity: 0; animation: crt-flicker 2.8s steps(1) infinite; }
+  .fx-crt-flicker[data-on='false'] { display: none; }
+
+  /* 0,36 Hz: por debajo del límite de 0,5 Hz. Solo opacity. */
+  @keyframes crt-flicker {
+    0% { opacity: 0; }
+    6% { opacity: 1; }
+    9% { opacity: 0.25; }
+    55% { opacity: 0.7; }
+    58% { opacity: 0; }
+  }
+}

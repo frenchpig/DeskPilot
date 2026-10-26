@@ -1,0 +1,95 @@
+<script lang="ts">
+  import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
+  import { app } from '../../lib/app.svelte.ts';
+  import { buildCommands, filterCommands } from './commands.ts';
+
+  let dialog = $state<HTMLDialogElement>();
+  let query = $state('');
+  let active = $state(0);
+
+  const commands = buildCommands();
+  const results = $derived(filterCommands(commands, query));
+
+  $effect(() => {
+    if (!dialog) return;
+    if (app.paletteOpen && !dialog.open) {
+      query = '';
+      active = 0;
+      dialog.showModal();
+    } else if (!app.paletteOpen && dialog.open) {
+      dialog.close();
+    }
+  });
+
+  function run(index: number): void {
+    const cmd = results[index];
+    if (!cmd) return;
+    app.paletteOpen = false;
+    cmd.run();
+  }
+
+  function onkeydown(e: KeyboardEvent): void {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); }
+    else if (e.key === 'Enter') { e.preventDefault(); run(active); }
+  }
+</script>
+
+<dialog class="palette pop" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (app.paletteOpen = false)} onclick={(e) => { if (e.target === dialog) app.paletteOpen = false; }}>
+  <div class="palette__search">
+    <MagnifyingGlass size={16} aria-hidden="true" />
+    <input
+      class="palette__input"
+      type="text"
+      role="combobox"
+      aria-label="Buscar comando"
+      aria-expanded="true"
+      aria-controls="palette-list"
+      aria-activedescendant={results[active] ? `cmd-${results[active].id}` : undefined}
+      placeholder="Escribe un comando"
+      autocomplete="off"
+      spellcheck="false"
+      bind:value={query}
+      oninput={() => (active = 0)}
+      {onkeydown}
+    />
+    <span class="kbd">Esc</span>
+  </div>
+  <ul class="palette__list" id="palette-list" role="listbox" aria-label="Comandos">
+    {#each results as cmd, i (cmd.id)}
+      <!-- El teclado lo gestiona el combobox (flechas y Enter); la opción solo atiende al puntero. -->
+      <li
+        id="cmd-{cmd.id}"
+        class="cmd"
+        role="option"
+        tabindex="-1"
+        aria-selected={i === active}
+        data-active={i === active}
+        onclick={() => run(i)}
+        onkeydown={(e) => { if (e.key === 'Enter') run(i); }}
+        onpointermove={() => (active = i)}
+      >
+        <span class="cmd__title">{cmd.title}</span>
+        <span class="cmd__group">{cmd.group}</span>
+      </li>
+    {:else}
+      <li class="palette__empty" role="presentation">Sin resultados para esa búsqueda.</li>
+    {/each}
+  </ul>
+</dialog>
+
+<style>
+  @layer components {
+    .palette { position: fixed; top: 14vh; margin: 0 auto; width: min(560px, calc(100vw - 32px)); padding: 0; color: var(--fg); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); overflow: hidden; }
+    .palette::backdrop { background: var(--scrim, rgba(0, 0, 0, 0.5)); }
+    .palette__search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); color: var(--fg-muted); }
+    .palette__input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--fg); font-size: var(--fs-4); }
+    .palette__input::placeholder { color: var(--fg-subtle); opacity: 1; }
+    .palette__list { max-height: 50vh; overflow-y: auto; padding: var(--space-2); }
+    .cmd { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); cursor: pointer; padding: 8px var(--space-3); border-radius: var(--btn-radius); font-size: var(--fs-3); }
+    .cmd[data-active='true'] { background: var(--sel-row-bg, var(--accent-soft)); color: var(--sel-row-fg, var(--fg)); }
+    .cmd__group { font-size: var(--fs-1); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .cmd[data-active='true'] .cmd__group { color: inherit; }
+    .palette__empty { padding: var(--space-4); text-align: center; color: var(--fg-muted); font-size: var(--fs-2); }
+  }
+</style>

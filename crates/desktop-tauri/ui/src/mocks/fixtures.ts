@@ -1,0 +1,262 @@
+import type {
+  ChatEntry, ChatItem, Interaction, ProjectNode, SessionSnapshot, SessionSummary, ToolKind,
+} from '../lib/types.ts';
+
+const CAPS = { plan: true, compact: true, queue: true };
+
+/** "Ahora" fijo de la maqueta (epoch en segundos) para que los reinicios de ventana sean deterministas. */
+export const MOCK_NOW = 1_791_991_960;
+
+function session(id: string, label: string, project: string, agent: SessionSummary['agent'], status: SessionSummary['status']): SessionSummary {
+  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, revision: 12, capabilities: CAPS };
+}
+
+/** Uso por agente para la vista de uso. Cursor no tiene fuente de ventanas en el CLI. */
+export const AGENT_USAGE: {
+  id: string;
+  name: string;
+  five_hour?: { utilization: number; resets_at: number };
+  seven_day?: { utilization: number; resets_at: number };
+  context?: { used: number; window: number };
+}[] = [
+  {
+    id: 'claude',
+    name: 'Claude',
+    five_hour: { utilization: 0.472, resets_at: MOCK_NOW + 8_040 },
+    seven_day: { utilization: 0.813, resets_at: MOCK_NOW + 408_040 },
+    context: { used: 138_240, window: 200_000 },
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    five_hour: { utilization: 0.231, resets_at: MOCK_NOW + 12_600 },
+    seven_day: { utilization: 0.964, resets_at: MOCK_NOW + 95_400 },
+    context: { used: 61_330, window: 258_400 },
+  },
+  { id: 'cursor', name: 'Cursor', context: { used: 22_870, window: 200_000 } },
+];
+
+/** Árbol de proyectos y sesiones de la maqueta. */
+export const PROJECTS: ProjectNode[] = [
+  {
+    name: 'agent-team-claude',
+    path: '/home/wiwo/vacio/agent-team-claude',
+    sessions: [
+      session('s1', 'escritorio tauri', 'agent-team-claude', 'claude', 'busy'),
+      session('s2', 'puente stdio', 'agent-team-claude', 'codex', 'waiting'),
+      session('s3', 'revisión del servicio', 'agent-team-claude', 'cursor', 'idle'),
+    ],
+  },
+  {
+    name: 'primeros-pueblos',
+    path: '/home/wiwo/vacio/primeros-pueblos',
+    sessions: [
+      session('s4', 'bloque de directorio', 'primeros-pueblos', 'claude', 'idle'),
+      session('s5', 'migración de medios', 'primeros-pueblos', 'codex', 'ended'),
+    ],
+  },
+  {
+    name: 'portal-wiwo',
+    path: '/home/wiwo/vacio/portal-wiwo',
+    sessions: [session('s6', 'formulario de contacto', 'portal-wiwo', 'cursor', 'interrupted')],
+  },
+];
+
+const tool = (id: string, name: string, label: string, kind: ToolKind, status: 'Running' | 'Done' | 'Failed', detail = ''): ChatItem =>
+  ({ Tool: { id, name, label, kind, status, detail } });
+
+const ASSISTANT_TABLE = `Leí el protocolo y esto es lo que la interfaz necesita del servicio:
+
+| Método | Hoy | Hace falta |
+|:--|:--|--:|
+| \`sessions_watch\` | responde al instante | espera de 25 s |
+| \`sessions_snapshot\` | snapshot completo | delta por \`after_sequence\` |
+| \`plans_list\` | solo en disco | método nuevo |
+| \`usage_get\` | solo en disco | método nuevo |
+
+El cambio más urgente es la **espera larga**: sin ella la app sondea cada 250 ms y la CPU en reposo no baja del 1 %.`;
+
+const ASSISTANT_CODE = `Dejé el esqueleto del transporte. El trait queda así:
+
+\`\`\`rust
+/// Canal bidireccional hacia el servicio, sin importar si es un socket o \`wsl.exe\`.
+#[async_trait]
+pub trait Transport: Send + Sync {
+    async fn request(&self, method: &str, params: Value) -> Result<Value, TransportError>;
+    fn close(&self);
+}
+
+// El supervisor reintenta con backoff de 250 ms a 5 s
+const BACKOFF_MS: [u64; 5] = [250, 500, 1_000, 2_500, 5_000];
+\`\`\`
+
+Solo \`session_command\` se reintenta, siempre con el mismo \`request_id\`, porque el servicio deduplica por él.`;
+
+const TEMPLATES: ((n: number) => ChatItem)[] = [
+  (n) => ({ User: `Revisa el módulo ${n} y dime si el reintento es idempotente.` }),
+  (n) => tool(`t${n}a`, 'Grep', `rg "request_id" src/ (${n % 9 + 3} coincidencias)`, 'Search', 'Done'),
+  (n) => tool(`t${n}b`, 'Read', `src/service.rs:${200 + n}-${260 + n}`, 'Search', 'Done'),
+  (n) => ({ Assistant: `El reintento es idempotente: el servicio guarda el \`request_id\` durante la sesión y devuelve la respuesta anterior sin volver a ejecutar la orden. Lo comprobé en la línea ${200 + n}.` }),
+  (n) => ({ Note: `Contexto compactado (${40 + (n % 20)} mensajes).` }),
+];
+
+/**
+ * Historial sintético anterior a los mensajes escritos a mano.
+ *
+ * @param count número de entradas.
+ * @param firstSequence secuencia de la primera entrada.
+ * @returns entradas con secuencias consecutivas.
+ */
+export function makeHistory(count: number, firstSequence = 1): ChatEntry[] {
+  return Array.from({ length: count }, (_, i) => ({
+    sequence: firstSequence + i,
+    item: TEMPLATES[i % TEMPLATES.length](i),
+  }));
+}
+
+const HAND_WRITTEN: ChatItem[] = [
+  { User: 'Necesito que el escritorio nuevo hable con el servicio sin reiniciarlo. ¿Cuál es el camino más corto?' },
+  tool('h1', 'Grep', 'rg "sessions_watch" src/ crates/ (6 coincidencias)', 'Search', 'Done'),
+  tool('h2', 'Read', 'src/shared_sessions.rs:244-251', 'Search', 'Done'),
+  { Assistant: ASSISTANT_TABLE },
+  { User: 'Perfecto. Empieza por el transporte y deja los tipos de Rust listos.' },
+  tool('h3', 'Edit', 'crates/desktop-tauri/src-tauri/src/transport/mod.rs', 'Edit', 'Done'),
+  tool('h4', 'Bash', 'cargo check -p desktop-tauri', 'Shell', 'Failed', 'error[E0433]: failed to resolve: use of undeclared crate or module `async_trait`\n  --> src/transport/mod.rs:3:3'),
+  { Error: 'La compilación falló: falta la dependencia async-trait. Agrégala a Cargo.toml del crate.' },
+  tool('h5', 'Edit', 'crates/desktop-tauri/src-tauri/Cargo.toml', 'Edit', 'Done'),
+  tool('h6', 'Bash', 'cargo check -p desktop-tauri', 'Shell', 'Done'),
+  { Assistant: ASSISTANT_CODE },
+  tool('h7', 'Agent', 'Revisar la lista de rechazo del puente (stop, service, run)', 'Spawn', 'Done'),
+  tool('h8', 'WebFetch', 'v2.tauri.app/reference/config', 'Web', 'Done'),
+  { Note: 'Rama feat/desktop-tauri, 3 commits por delante de master.' },
+  { User: 'Ahora prepara la prueba del supervisor con cortes a mitad de respuesta.' },
+  tool('h9', 'Bash', 'cargo test -p desktop-tauri supervisor', 'Shell', 'Running'),
+];
+
+const PERMISSION: Interaction = {
+  id: 'i1',
+  revision: 3,
+  kind: 'permission',
+  payload: {
+    request_id: 'req-7f3a',
+    tool: 'Bash',
+    input: { command: 'cargo test -p desktop-tauri supervisor -- --nocapture', description: 'Ejecuta las pruebas del supervisor con cortes simulados' },
+    suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'cargo test:*' }] }],
+    description: 'Claude quiere ejecutar las pruebas del supervisor. Escribe en target/ y abre un socket local.',
+  },
+};
+
+const QUESTION: Interaction = {
+  id: 'i2',
+  revision: 3,
+  kind: 'question',
+  payload: {
+    questions: [
+      {
+        header: 'Backoff',
+        question: '¿Qué política de reintento usa el supervisor del transporte?',
+        multiSelect: false,
+        options: [
+          { label: 'Exponencial 250 ms a 5 s', description: 'Duplica la espera en cada fallo y se detiene en el tope.' },
+          { label: 'Fija de 1 s', description: 'Más simple, pero satura el servicio si cae por mucho tiempo.' },
+          { label: 'Con jitter', description: 'Exponencial más variación aleatoria para evitar sincronía entre clientes.' },
+        ],
+      },
+      {
+        header: 'Alcance',
+        question: '¿Qué comandos reintenta automáticamente?',
+        multiSelect: true,
+        options: [
+          { label: 'session_command', description: 'Con el mismo request_id; el servicio deduplica.' },
+          { label: 'sessions_watch', description: 'Es una lectura y se puede repetir sin efectos.' },
+          { label: 'bridge_put_file', description: 'Sube por trozos; reintentar duplicaría datos.' },
+        ],
+      },
+    ],
+  },
+};
+
+/** Texto que el stream simulado emite despacio, con un bloque cerrado y una tabla. */
+export const STREAM_SCRIPT = `Voy a cubrir tres casos de corte en el supervisor:
+
+1. **Corte antes de enviar**: la petición se reintenta tal cual.
+2. **Corte a mitad de respuesta**: se descarta el trozo parcial y se repite con el mismo \`request_id\`.
+3. **Corte con el servicio caído**: el supervisor espera el backoff y reabre el puente.
+
+\`\`\`rust
+#[tokio::test]
+async fn corte_a_mitad_de_respuesta_reintenta_con_el_mismo_id() {
+    let (bridge, seen) = FakeBridge::cutting_after(12);
+    let supervisor = Supervisor::new(bridge, BACKOFF_MS);
+    let reply = supervisor.session_command("s1", "hola").await.unwrap();
+    assert_eq!(seen.request_ids().len(), 2);
+    assert_eq!(seen.request_ids()[0], seen.request_ids()[1]);
+    assert!(reply.ok);
+}
+\`\`\`
+
+| Caso | Intentos | Espera total |
+|:--|--:|--:|
+| Antes de enviar | 2 | 250 ms |
+| A mitad de respuesta | 2 | 250 ms |
+| Servicio caído | 5 | 4,5 s |
+
+Los tres comparten el mismo contador de intentos, así que el tope de cinco se respeta en cualquier combinación. Si te parece bien, sigo con la prueba de integración contra el servicio real en Linux.`;
+
+/**
+ * Snapshot completo de la sesión visible.
+ *
+ * @param opts `history`: entradas sintéticas previas; `streaming`: texto parcial; `questionFirst`: la pregunta pasa por delante del permiso.
+ * @returns una instantánea con la forma de `SessionSnapshot`.
+ */
+export function makeSnapshot(opts: { history?: number; streaming?: string; questionFirst?: boolean } = {}): SessionSnapshot {
+  const filler = makeHistory(opts.history ?? 120);
+  const tail = HAND_WRITTEN.map((item, i) => ({ sequence: filler.length + 1 + i, item }));
+  return {
+    summary: PROJECTS[0].sessions[0],
+    history: { entries: [...filler, ...tail], next_before: null },
+    interactions: opts.questionFirst ? [QUESTION, PERMISSION] : [PERMISSION, QUESTION],
+    model: 'claude-opus-5-5',
+    permission_mode: 'plan',
+    collaboration_mode: 'default',
+    streaming: opts.streaming ?? '',
+    thinking: '',
+    panels: {
+      plan: {
+        title: 'Transporte y supervisor',
+        steps: [
+          { text: 'Trait Transport y tipos de error', status: 'done' },
+          { text: 'UnixTransport para Linux', status: 'done' },
+          { text: 'Supervisor con backoff y request_id', status: 'active' },
+          { text: 'WslStdioTransport para Windows', status: 'pending' },
+          { text: 'Prueba con puente falso y cortes', status: 'pending' },
+        ],
+      },
+      diff: {
+        files: [
+          {
+            path: 'src-tauri/src/transport/supervisor.rs',
+            add: 18,
+            del: 3,
+            lines: [
+              { kind: 'hunk', text: '@@ -41,7 +41,22 @@ impl Supervisor' },
+              { kind: 'ctx', text: '    pub async fn request(&self, m: &str, p: Value) -> Result<Value> {', old: 41, new: 41 },
+              { kind: 'del', text: '        self.inner.request(m, p).await', old: 42 },
+              { kind: 'add', text: '        let id = RequestId::new();', new: 42 },
+              { kind: 'add', text: '        for wait in BACKOFF_MS {', new: 43 },
+              { kind: 'add', text: '            match self.inner.request_with(id, m, &p).await {', new: 44 },
+              { kind: 'add', text: '                Err(e) if e.is_cut() && m == "session_command" => sleep_ms(wait).await,', new: 45 },
+              { kind: 'add', text: '                other => return other,', new: 46 },
+              { kind: 'ctx', text: '    }', old: 43, new: 47 },
+            ],
+          },
+        ],
+      },
+      usage: {
+        five_hour: { utilization: 0.472, resets_at: 1_792_000_000 },
+        seven_day: { utilization: 0.813, resets_at: 1_792_400_000 },
+        context: { used: 138_240, window: 200_000 },
+      },
+    },
+  };
+}

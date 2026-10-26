@@ -1,0 +1,86 @@
+/* TUI simulada: preset `v1.0` (verde #00ff9c). Rejilla de celdas, líneas sin radios. */
+@layer tokens {
+  :root[data-skin='tui'] {
+    --bg: #070b09;
+    --surface-1: #0a100d;
+    --surface-2: #0f1813;
+    --surface-3: #16241d;
+    --line: #1c5a43;
+    --line-strong: #1f8f63;
+    --fg: #d3efe2;
+    --fg-muted: #93bfa9;
+    --fg-subtle: #74a58d;
+    --accent: #00ff9c;
+    --accent-text: #00ff9c;
+    --accent-fg: #03100a;
+    --accent-soft: #0b2a1e;
+    --ok: #00ff9c;
+    --warn: #ffb000;
+    --danger: #ff5577;
+    --info: #00d4ff;
+
+    --font-ui: 'Cascadia Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+    --fs-1: 12px;
+    --fs-2: 13px;
+    --fs-3: 14px;
+
+    --pane-bg: var(--surface-1);
+    --pane-border: 1px solid var(--line-strong);
+    --pane-radius: 0;
+    --pane-shadow: none;
+    --collapse: -1px;
+    --gap: 0px;
+    --title-pre: '┤ ';
+    --title-post: ' ├';
+    --label-transform: none;
+    --label-tracking: 0;
+    --title-fg: var(--accent-text);
+    --title-border: 0;
+
+    --btn-bg: transparent;
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid var(--line-strong);
+    --btn-radius: 0;
+    --btn-shadow: none;
+    --btn-primary-bg: var(--accent);
+    --btn-primary-fg: var(--accent-fg);
+    --btn-primary-border: 1px solid var(--accent);
+    --chip-bg: transparent;
+    --chip-border: 0;
+    --chip-radius: 0;
+    --field-bg: var(--bg);
+    --field-border: 1px solid var(--line-strong);
+    --hover-overlay: rgba(0, 255, 156, 0.12);
+    --press-overlay: rgba(0, 255, 156, 0.26);
+    --sel-bg: #00ff9c;
+    --sel-fg: #03100a;
+    --focus: #00d4ff;
+    --scroll-thumb: #1f8f63;
+    --badge-bg: transparent;
+    --badge-fg: var(--accent-text);
+    --badge-border: 1px solid var(--line-strong);
+    --status-radius: 0;
+
+    --caret-w: 0.62em;
+    --caret-h: 1.15em;
+    --caret-color: var(--accent);
+    --caret-period: 1.06s;
+
+    --bubble-user-bg: transparent;
+    --bubble-user-border: 0;
+    --tool-bg: transparent;
+    --code-bg: #060a08;
+
+    --dur-fast-ms: 80;
+    --dur-base-ms: 140;
+    --dur-slow-ms: 200;
+    --dur-view-ms: 160;
+    --ease-enter: steps(3, end);
+    --ease-move: steps(4, end);
+    --anim-enter: enter-fade;
+    --anim-pop: enter-fade;
+    --view-in: vt-fade-in;
+    --view-out: vt-fade-out;
+  }
+}

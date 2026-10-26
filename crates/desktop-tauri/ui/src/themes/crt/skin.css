@@ -1,0 +1,51 @@
+@layer skin {
+  @keyframes crt-on { 0% { opacity: 0; } 25% { opacity: 0.9; } 45% { opacity: 0.35; } 100% { opacity: 1; } }
+  @keyframes crt-vt-in { 0% { opacity: 0; } 40% { opacity: 0.85; } 60% { opacity: 0.25; } 100% { opacity: 1; } }
+  @keyframes crt-vt-out { to { opacity: 0; } }
+
+  :root[data-skin='crt'] {
+    --sel-row-bg: var(--accent);
+    --sel-row-fg: var(--accent-fg);
+    --gauge-track: #2a1e07;
+    --gauge-bar-h: 12px;
+    --gauge-bar-radius: 0;
+    --shell-pad: 0px;
+    --popover-bg: var(--bg);
+    --scrim: rgba(0, 0, 0, 0.7);
+  }
+
+  /* Glow solo en acentos. */
+  :root[data-skin='crt'] :is(.tree__brand, .pane__label, .msg--assistant .msg__who, .tab[data-active='true'] .tab__label, .caret, .card__tool, .gauge__big) { text-shadow: var(--glow); }
+  :root[data-skin='crt'] .caret { box-shadow: var(--glow); }
+
+  /* Títulos de caja sobre el borde, como en la TUI. */
+  :root[data-skin='crt'] :is(.tree, .center, .side) { overflow: visible; }
+  :root[data-skin='crt'] :is(.tree, .center, .side)::before {
+    position: absolute; top: -0.8em; left: var(--space-3); z-index: 1; padding: 0 4px;
+    font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em; text-shadow: var(--glow);
+  }
+  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
+  :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
+  :root[data-skin='crt'] .side::before { content: var(--title-pre) 'Panel' var(--title-post); }
+  :root[data-skin='crt'] .shell { padding-top: 0.8em; }
+  :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
+
+  :root[data-skin='crt'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+  :root[data-skin='crt'] .btn { box-shadow: none; }
+  :root[data-skin='crt'] .btn--primary { text-shadow: none; }
+  :root[data-skin='crt'] .btn:focus-visible { outline-offset: 1px; }
+  :root[data-skin='crt'] .msg--assistant { padding-left: var(--space-3); border-left: 1px solid var(--line-strong); }
+  :root[data-skin='crt'] .msg--user .msg__text::before { content: '> '; color: var(--accent-text); }
+  :root[data-skin='crt'] .row { border-bottom: 1px dashed var(--line); }
+  :root[data-skin='crt'] .row[data-kind='Tool'] { border-bottom: 0; }
+
+  /* Medidores de texto: bloques en lugar de arco. */
+  :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__arc, .gauge__readout) { display: none; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__row, .gauge__bar) { display: flex; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
+  :root[data-skin='crt'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
+
+  :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
+  :root[data-skin='crt'] .palette { border-width: 2px; border-color: var(--accent); box-shadow: var(--glow); }
+}

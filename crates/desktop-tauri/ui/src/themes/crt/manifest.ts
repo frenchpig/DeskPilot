@@ -1,0 +1,28 @@
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource/ibm-plex-mono/700.css';
+import type { ThemeManifest } from '../../lib/theme/types.ts';
+
+const crt: ThemeManifest = {
+  id: 'crt',
+  name: 'CRT naranja',
+  tagline: 'Fósforo ámbar, scanlines y glow solo en acentos.',
+  scheme: 'dark',
+  window: 'opaque',
+  motionProfile: 'phosphor',
+  fonts: ['IBM Plex Mono'],
+  ramBudgetMiB: 130,
+  voice: {
+    brand: '[ AGENT-TEAM ]',
+    prompt: '> ',
+    assistant: '> AGENT',
+    user: '>',
+    live: '[RUN]',
+    idle: '[IDLE]',
+    waiting: '[WAIT]',
+  },
+  swatch: ['#0d0900', '#ffcc66', '#ffb000'],
+  effects: () => import('./effects.ts'),
+};
+
+export default crt;

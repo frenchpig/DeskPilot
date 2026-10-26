@@ -1,0 +1,65 @@
+/*
+ * Motor de movimiento. `data-motion` (full | subtle | none) ya viene resuelto contra
+ * prefers-reduced-motion por el motor TS. Regla del proyecto: solo transform y opacity.
+ */
+@layer tokens {
+  :root {
+    --ms: 1;
+    --dur-fast-ms: 120;
+    --dur-base-ms: 200;
+    --dur-slow-ms: 320;
+    --dur-view-ms: 260;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-enter: var(--ease-out);
+    --ease-move: var(--ease-out);
+  }
+
+  /* [data-skin] sube la especificidad para ganar a los tokens de cada piel. */
+  :root[data-motion='subtle'][data-skin] {
+    --ms: 0.6;
+    --ease-enter: var(--ease-out);
+    --ease-move: var(--ease-out);
+    --anim-enter: enter-fade;
+    --anim-pop: enter-fade;
+    --view-in: vt-fade-in;
+    --view-out: vt-fade-out;
+  }
+  :root[data-motion='none'][data-skin] { --ms: 0; }
+
+  :root {
+    --dur-fast: calc(var(--dur-fast-ms) * var(--ms) * 1ms);
+    --dur-base: calc(var(--dur-base-ms) * var(--ms) * 1ms);
+    --dur-slow: calc(var(--dur-slow-ms) * var(--ms) * 1ms);
+    --dur-view: calc(var(--dur-view-ms) * var(--ms) * 1ms);
+  }
+}
+
+@layer base {
+  @keyframes enter-fade { from { opacity: 0; } }
+  @keyframes enter-rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes enter-pop { from { opacity: 0; transform: scale(0.94) translateY(6px); } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes vt-fade-in { from { opacity: 0; } }
+  @keyframes vt-fade-out { to { opacity: 0; } }
+  @keyframes vt-rise-in { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes vt-rise-out { to { opacity: 0; transform: translateY(-8px); } }
+
+  .enter { animation: var(--anim-enter) var(--dur-enter, var(--dur-base)) var(--ease-enter) both; }
+  .pop { animation: var(--anim-pop) var(--dur-enter, var(--dur-base)) var(--ease-enter) both; }
+
+  :root[data-motion='none'] *, :root[data-motion='none'] *::before, :root[data-motion='none'] *::after {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  /* Sin foco no hay animaciones infinitas: la ventana en segundo plano no gasta CPU. */
+  :root[data-focus='false'] *, :root[data-focus='false'] *::before, :root[data-focus='false'] *::after {
+    animation-play-state: paused !important;
+  }
+
+  /* View Transitions entre vistas: solo opacity y transform. */
+  ::view-transition-old(root) { animation: var(--view-out) var(--dur-view) var(--ease-move) both; }
+  ::view-transition-new(root) { animation: var(--view-in) var(--dur-view) var(--ease-move) both; }
+}

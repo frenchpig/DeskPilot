@@ -1,0 +1,89 @@
+/* Frutiger Aero: cielo y agua, superficies vítreas brillantes, burbujas. Piel clara. */
+@layer tokens {
+  :root[data-skin='aero'] {
+    --bg: #dff2fc;
+    --page-bg:
+      radial-gradient(900px 520px at 80% -10%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 60%),
+      linear-gradient(180deg, #a9dcf5 0%, #d3eefb 34%, #e6f7ee 72%, #c5e8c0 100%);
+    --surface-1: rgba(255, 255, 255, 0.66);
+    --surface-2: rgba(255, 255, 255, 0.88);
+    --surface-3: rgba(214, 238, 250, 0.9);
+    --line: rgba(10, 80, 125, 0.22);
+    --line-strong: rgba(10, 80, 125, 0.4);
+    --fg: #082640;
+    --fg-muted: #2d4f6b;
+    --fg-subtle: #44667f;
+    --accent: #4fc3f0;
+    --accent-text: #066496;
+    --accent-fg: #04233a;
+    --accent-soft: rgba(79, 195, 240, 0.22);
+    --ok: #17703a;
+    --warn: #86540a;
+    --danger: #b0102c;
+    --info: #1b58a0;
+
+    --font-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Open Sans Variable', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', ui-monospace, monospace;
+    --r-1: 8px;
+    --r-2: 12px;
+    --r-3: 18px;
+
+    --pane-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(222, 243, 252, 0.6));
+    --pane-border: 1px solid rgba(255, 255, 255, 0.85);
+    --pane-radius: var(--r-3);
+    --pane-shadow: 0 0 0 1px rgba(10, 80, 125, 0.28), 0 14px 30px -14px rgba(8, 60, 100, 0.45);
+    --gap: 10px;
+    --collapse: 0px;
+    --label-transform: none;
+    --label-tracking: 0;
+    --title-fg: var(--fg);
+    --title-border: 1px solid var(--line);
+
+    --btn-bg: linear-gradient(180deg, #ffffff 0%, #e4f3fb 49%, #cfe7f5 50%, #e2f2fb 100%);
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid rgba(10, 80, 125, 0.5);
+    --btn-radius: var(--r-2);
+    --btn-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(8, 60, 100, 0.2);
+    --btn-primary-bg: linear-gradient(180deg, #a8e4fa 0%, #5cc9f2 49%, #2fb2e6 50%, #6fd6f6 100%);
+    --btn-primary-fg: var(--accent-fg);
+    --btn-primary-border: 1px solid rgba(6, 100, 150, 0.7);
+    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 8px rgba(6, 100, 150, 0.35);
+    --chip-bg: rgba(255, 255, 255, 0.7);
+    --chip-border: 1px solid var(--line);
+    --chip-radius: 999px;
+    --field-bg: #ffffff;
+    --field-border: 1px solid rgba(10, 80, 125, 0.45);
+    --hover-overlay: rgba(79, 195, 240, 0.22);
+    --press-overlay: rgba(6, 100, 150, 0.2);
+    --sel-bg: #4fc3f0;
+    --sel-fg: #04233a;
+    --focus: #066496;
+    --scroll-thumb: rgba(6, 100, 150, 0.45);
+    --badge-bg: linear-gradient(180deg, #ffffff, #cfe7f5);
+    --badge-fg: var(--accent-text);
+    --badge-border: 1px solid var(--line-strong);
+
+    --caret-w: 2px;
+    --caret-h: 1.15em;
+    --caret-color: #066496;
+    --caret-ease: ease-in-out;
+    --caret-period: 1.2s;
+
+    --bubble-user-bg: linear-gradient(180deg, #ffffff 0%, #dcf0fb 100%);
+    --bubble-user-border: 1px solid var(--line-strong);
+    --tool-bg: rgba(255, 255, 255, 0.5);
+    --code-bg: #f3faff;
+    --popover-bg: rgba(255, 255, 255, 0.9);
+
+    --dur-fast-ms: 140;
+    --dur-base-ms: 260;
+    --dur-slow-ms: 380;
+    --dur-view-ms: 340;
+    --ease-enter: var(--spring-bounce);
+    --ease-move: var(--spring-bounce);
+    --anim-enter: enter-rise;
+    --anim-pop: enter-pop;
+    --view-in: vt-rise-in;
+    --view-out: vt-rise-out;
+  }
+}

@@ -1,0 +1,63 @@
+<script lang="ts">
+  import CodeBlock from './CodeBlock.svelte';
+  import Inline from './Inline.svelte';
+  import { parseMarkdown } from './parse.ts';
+
+  /** `caret` muestra el cursor de escritura al final del último párrafo (streaming). */
+  let { source, caret = false }: { source: string; caret?: boolean } = $props();
+
+  const blocks = $derived(parseMarkdown(source));
+  const lastIndex = $derived(blocks.length - 1);
+</script>
+
+<div class="md">
+  {#each blocks as b, i}
+    {#if b.t === 'p'}
+      <p><Inline nodes={b.c} />{#if caret && i === lastIndex}<span class="caret" aria-hidden="true"></span>{/if}</p>
+    {:else if b.t === 'h'}
+      <svelte:element this={`h${Math.min(b.level + 2, 6)}`} class="md__h"><Inline nodes={b.c} /></svelte:element>
+    {:else if b.t === 'code'}
+      <CodeBlock text={b.text} lang={b.lang} closed={b.closed} />
+    {:else if b.t === 'list'}
+      <svelte:element this={b.ordered ? 'ol' : 'ul'} class="md__list" class:md__list--ol={b.ordered}>
+        {#each b.items as item}<li><Inline nodes={item} /></li>{/each}
+      </svelte:element>
+    {:else if b.t === 'table'}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="md__table-wrap" role="region" aria-label="Tabla" tabindex="0">
+        <table class="md__table">
+          <thead><tr>{#each b.head as h, c}<th style:text-align={b.align[c]}><Inline nodes={h} /></th>{/each}</tr></thead>
+          <tbody>
+            {#each b.rows as r}<tr>{#each r as cell, c}<td style:text-align={b.align[c]}><Inline nodes={cell} /></td>{/each}</tr>{/each}
+          </tbody>
+        </table>
+      </div>
+    {:else if b.t === 'quote'}
+      <blockquote class="md__quote"><Inline nodes={b.c} /></blockquote>
+    {:else}
+      <hr class="md__hr" />
+    {/if}
+  {/each}
+  {#if caret && (lastIndex < 0 || blocks[lastIndex].t !== 'p')}<span class="caret" aria-hidden="true"></span>{/if}
+</div>
+
+<style>
+  @layer components {
+    .md { max-width: 78ch; }
+    .md > :global(* + *) { margin-top: var(--space-2); }
+    .md p { line-height: 1.6; }
+    .md__h { font-size: var(--fs-3); margin-top: var(--space-4); }
+    .md__list { padding-left: 1.4em; }
+    .md__list { list-style: disc; }
+    .md__list--ol { list-style: decimal; }
+    .md__list li + li { margin-top: 2px; }
+    .md__list li::marker { color: var(--accent-text); }
+    .md__table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--btn-radius); }
+    .md__table { width: 100%; font-size: var(--fs-2); }
+    .md__table th { padding: 6px var(--space-3); font-weight: 600; color: var(--fg-muted); background: var(--surface-2); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .md__table td { padding: 6px var(--space-3); border-top: 1px solid var(--line); }
+    .md__table td, .md__table th { vertical-align: top; }
+    .md__quote { padding-left: var(--space-3); color: var(--fg-muted); border-left: 1px solid var(--line-strong); }
+    .md__hr { border: 0; border-top: 1px solid var(--line); }
+  }
+</style>

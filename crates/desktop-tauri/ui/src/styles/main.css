@@ -1,0 +1,8 @@
+/* El orden de capas se declara aquí una sola vez; las pieles y los efectos lazy solo rellenan su capa. */
+@layer reset, tokens, base, components, skin, effects;
+
+@import './reset.css';
+@import './tokens.css';
+@import './motion.css';
+@import './base.css';
+@import './primitives.css';
