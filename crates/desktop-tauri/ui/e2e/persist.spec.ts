@@ -39,9 +39,11 @@ test.describe('recargar la interfaz', () => {
   test('Ctrl+Shift+R conserva la pestaña activa, su orden, el borrador y el panel lateral', async ({ page }) => {
     const tabs = page.locator('.tabs__list .tab');
     expect(await tabs.count()).toBeGreaterThan(1);
-    const order = await tabs.allInnerTexts();
+    // Se comparan las etiquetas: el estado y el contador de una pestaña oculta solo se conocen mientras se mira esa sesión.
+    const labels = (): Promise<string[]> => page.locator('.tabs__list .tab__label').allInnerTexts();
+    const order = await labels();
     await tabs.nth(1).click();
-    const active = await activeTab(page).innerText();
+    const active = await activeTab(page).locator('.tab__label').innerText();
     await composer(page).fill('borrador que no debe perderse');
     await page.getByRole('button', { name: 'Mostrar u ocultar el panel lateral' }).click();
     await expect(page.getByRole('button', { name: 'Mostrar u ocultar el panel lateral' })).toHaveAttribute('aria-pressed', 'false');
@@ -50,8 +52,8 @@ test.describe('recargar la interfaz', () => {
     await page.keyboard.press('Control+Shift+R');
     await reloaded(page);
 
-    expect(await page.locator('.tabs__list .tab').allInnerTexts()).toEqual(order);
-    expect(await activeTab(page).innerText()).toBe(active);
+    expect(await labels()).toEqual(order);
+    expect(await activeTab(page).locator('.tab__label').innerText()).toBe(active);
     await expect(composer(page)).toHaveValue('borrador que no debe perderse');
     await expect(page.getByRole('button', { name: 'Mostrar u ocultar el panel lateral' })).toHaveAttribute('aria-pressed', 'false');
   });
