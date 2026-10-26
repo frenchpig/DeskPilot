@@ -119,6 +119,31 @@ python3 tests/sessions_e2e.py target/debug/agent-team-claude
 python3 tests/missions_e2e.py target/debug/agent-team-claude
 ```
 
+## Desarrollo con hot reload
+
+`scripts/desktop/dev-windows.sh` evita cerrar y abrir la app en Windows con cada cambio de UI.
+
+```sh
+scripts/desktop/dev-windows.sh            # Vite + exe dev + lanzamiento
+scripts/desktop/dev-windows.sh --watch    # además recompila y relanza solo si cambia el Rust
+scripts/desktop/dev-windows.sh --stop     # detiene solo el Vite y la ventana dev de este script
+```
+
+- **Qué es el perfil dev.** Un build de Tauri sin `custom-protocol`: la ventana carga `devUrl` (Vite en WSL, con HMR de
+  Svelte) en lugar de la UI embebida. El puerto de Vite es uno libre (o `--port`), la URL y el CSP de desarrollo se
+  inyectan con `TAURI_CONFIG` solo en este build, y el identificador es `me.wiwo.agent-team-desktop.dev`, así que convive
+  con la app instalada (su `desktop.json` se copia la primera vez para reutilizar la distro y el binario WSL).
+- **Qué se recarga.** Un cambio en `crates/desktop-tauri/ui/` se ve al instante en la ventana dev. El núcleo Rust sigue
+  vivo, así que el enlace con el puente no se reinicia. Un cambio de Rust (`src-tauri`, `core`, `protocol`, `client`)
+  recompila con `cargo xwin` solo si cambió su huella, reemplaza `agent-team-desktop-dev.exe` en
+  `C:\Users\auspo\Desktop\agent-desktop\` y lo relanza (con `--watch`, automáticamente).
+- **Qué no toca.** Nunca para ni reinicia el servicio habitual: lo único que cierra es el proceso `agent-team-desktop-dev`.
+  Si WSL no deja lanzar procesos de Windows desde el script, copia el exe igualmente y avisa para abrirlo a mano.
+- **Seguridad.** El origen de desarrollo existe solo en `build.devUrl` y `app.security.devCsp`. El CSP de producción y las
+  capacidades no lo mencionan: `src-tauri/tests/release_csp.rs` lo comprueba (`cargo test -p agent-team-desktop --test release_csp`).
+- **Si `localhost` no llega desde Windows.** WSL2 reenvía los puertos en 127.0.0.1; si el reenvío estuviera desactivado,
+  arranca Vite con `--host 0.0.0.0` y usa la IP de `hostname -I` en `devUrl`.
+
 ## Matriz de paridad
 
 Heredada de la matriz P01…L01 del escritorio Slint. Cada escenario debe cumplirse
