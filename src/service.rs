@@ -158,13 +158,41 @@ pub fn offline_board() -> Result<Value> {
     Ok(json!({"overview": db.missions.values().map(Mission::overview).collect::<Vec<_>>()}))
 }
 
+/// Directorio del servicio acompañante del escritorio, hermano del habitual (`service-desktop`).
+///
+/// Lo arranca el puente cuando el servicio habitual es anterior a las sesiones compartidas y no
+/// puede alojar chats; el habitual no se toca.
+///
+/// @throws si no hay directorio de estado.
+pub fn companion_directory() -> Result<PathBuf> {
+    let dir = directory()?;
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "service".into());
+    Ok(dir.with_file_name(format!("{name}-desktop")))
+}
+
+fn call_at(dir: &std::path::Path, method: &str, params: Value) -> Result<Value> {
+    agent_team_client::Client::new(dir.join("service.sock"))
+        .call(method, params)
+        .map_err(|e| e.to_string())
+}
+
 pub fn ensure() -> Result<()> {
+    ensure_at(&directory()?)
+}
+
+/// Como `ensure`, para el servicio acompañante (nunca para el habitual).
+pub fn ensure_companion() -> Result<()> {
+    ensure_at(&companion_directory()?)
+}
+
+/// Arranca el servicio que vive en `dir` si no responde; nunca lo detiene ni lo reinicia.
+fn ensure_at(dir: &std::path::Path) -> Result<()> {
+    let call = |method: &str, params: Value| call_at(dir, method, params);
     if call("status", json!({})).is_ok() {
         return Ok(());
     }
-    let dir = directory()?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -174,6 +202,7 @@ pub fn ensure() -> Result<()> {
     let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     command
         .args(["service", "run"])
+        .env("AGENT_TEAM_SERVICE_DIR", dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);

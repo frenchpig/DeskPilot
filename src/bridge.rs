@@ -54,8 +54,15 @@ const UPLOADS_QUOTA_ENTRIES: usize = 64;
 const ID_PREFIX_BYTES: usize = 256;
 const UPLOADS_SUBDIR: &str = "uploads";
 
-type Recover = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
+pub type Recover = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
 type Failure = (ErrorCode, String);
+
+/// Servicio acompañante: aloja sesiones, proyectos, ajustes y biblioteca cuando el servicio
+/// habitual es anterior a las sesiones compartidas. El habitual conserva las misiones.
+pub struct Companion {
+    pub transport: Arc<dyn Transport>,
+    pub recover: Recover,
+}
 
 /// Ajustes del puente, separados de la lógica para poder probarla con valores propios.
 pub struct Settings {
@@ -64,6 +71,7 @@ pub struct Settings {
     pub ping_interval: Duration,
     pub upload_ttl: Duration,
     pub drain_grace: Duration,
+    pub companion: Option<Companion>,
 }
 
 impl Settings {
@@ -75,8 +83,14 @@ impl Settings {
             ping_interval: Duration::from_secs(PING_INTERVAL_SECS),
             upload_ttl: UPLOAD_TTL,
             drain_grace: DRAIN_GRACE,
+            companion: None,
         }
     }
+}
+
+/// `true` si el método lo atiende el servicio habitual aunque exista acompañante: misiones y equipos.
+fn stays_on_primary(method: &str) -> bool {
+    method.starts_with("mission_") || method.starts_with("team_")
 }
 
 /// Cola de salida acotada por bytes, consumida por el escritor único de stdout.
@@ -225,6 +239,7 @@ impl Drop for Slot {
 struct Shared {
     transport: Arc<dyn Transport>,
     recover: Recover,
+    companion: Option<Companion>,
     recover_lock: Mutex<()>,
     uploads: Uploads,
     wslpath_bin: PathBuf,
@@ -311,10 +326,51 @@ fn run() -> Result<(), String> {
         }
     };
     log("servicio listo; sirviendo por stdio");
+    let mut settings = Settings::new(uploads_dir);
+    let mut features = features;
+    if needs_companion(&features) {
+        match open_companion() {
+            Ok((companion, extra)) => {
+                log("el servicio habitual es anterior a las sesiones compartidas: las sesiones usan el servicio acompañante");
+                features = merge_features(extra, features);
+                settings.companion = Some(companion);
+            }
+            Err(e) => log(&format!("no se pudo arrancar el servicio acompañante: {e}")),
+        }
+    }
     let recover: Recover = Box::new(|| service::ensure());
-    let result = serve(io::stdin().lock(), io::stdout(), transport, recover, hello(features, started), Settings::new(uploads_dir));
+    let result = serve(io::stdin().lock(), io::stdout(), transport, recover, hello(features, started), settings);
     log("stdin cerrado; el servicio no se toca");
     result
+}
+
+/// El servicio habitual no anuncia las sesiones compartidas, así que no puede alojar chats.
+fn needs_companion(features: &[String]) -> bool {
+    !features.iter().any(|f| f == agent_team_protocol::FEATURE)
+}
+
+/// Capacidades del puente: las del acompañante (que atiende sesiones y biblioteca) más las del habitual
+/// que aquel no tiene (misiones).
+fn merge_features(companion: Vec<String>, primary: Vec<String>) -> Vec<String> {
+    let mut merged = companion;
+    for feature in primary {
+        if !merged.contains(&feature) {
+            merged.push(feature);
+        }
+    }
+    merged
+}
+
+/// Arranca el servicio acompañante si hace falta y lee sus capacidades.
+///
+/// @throws error si no arranca o su `status` no responde.
+fn open_companion() -> Result<(Companion, Vec<String>), String> {
+    service::ensure_companion()?;
+    let transport: Arc<dyn Transport> = Arc::new(UnixTransport::new(service::companion_directory()?.join("service.sock")));
+    let status = transport.call("status", json!({})).map_err(|e| e.to_string())?;
+    let features = status.get("features").and_then(Value::as_array).map(|list| list.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
+    let recover: Recover = Box::new(|| service::ensure_companion());
+    Ok((Companion { transport, recover }, features))
 }
 
 /// Comprueba el servicio y, solo si `status` falla, pide arrancarlo.
@@ -377,6 +433,7 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
     let shared = Arc::new(Shared {
         transport,
         recover,
+        companion: settings.companion,
         recover_lock: Mutex::new(()),
         uploads,
         wslpath_bin: settings.wslpath_bin,
@@ -564,7 +621,27 @@ fn execute(shared: &Shared, req: &Req) -> Result<Vec<u8>, Failure> {
         Some(params) => params.clone(),
         None => RawValue::from_string("{}".into()).map_err(|e| (ErrorCode::Internal, e.to_string()))?,
     };
+    if req.method == "status" && shared.companion.is_some() {
+        return merged_status(shared, &params);
+    }
     relay(shared, &req.method, &params)
+}
+
+/// `status` con acompañante: las capacidades de ambos servicios, con los datos del acompañante (sesiones).
+///
+/// @throws fallo del acompañante; si el habitual no responde se devuelve solo el del acompañante.
+fn merged_status(shared: &Shared, params: &RawValue) -> Result<Vec<u8>, Failure> {
+    let companion = relay_to(shared, true, "status", params)?;
+    let Ok(primary) = relay_to(shared, false, "status", params) else { return Ok(companion) };
+    let (Ok(mut body), Ok(other)) = (serde_json::from_slice::<Value>(&companion), serde_json::from_slice::<Value>(&primary)) else {
+        return Ok(companion);
+    };
+    let features = |value: &Value| -> Vec<String> {
+        value["result"]["features"].as_array().map(|l| l.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default()
+    };
+    let merged = merge_features(features(&body), features(&other));
+    body["result"]["features"] = json!(merged);
+    serde_json::to_vec(&body).map_err(|e| (ErrorCode::Internal, e.to_string()))
 }
 
 /// Reenvía la petición al servicio por una conexión nueva y devuelve su respuesta cruda.
@@ -573,12 +650,21 @@ fn execute(shared: &Shared, req: &Req) -> Result<Vec<u8>, Failure> {
 /// `recover`, que solo arranca y nunca reinicia, y repite. Un corte posterior a la escritura
 /// no se reintenta.
 fn relay(shared: &Shared, method: &str, params: &RawValue) -> Result<Vec<u8>, Failure> {
+    relay_to(shared, shared.companion.is_some() && !stays_on_primary(method), method, params)
+}
+
+/// `relay` hacia el servicio acompañante (`companion`) o el habitual.
+fn relay_to(shared: &Shared, companion: bool, method: &str, params: &RawValue) -> Result<Vec<u8>, Failure> {
     let line = encode_raw(method, params).map_err(|e| (ErrorCode::TooLarge, e.to_string()))?;
-    let mut response = shared.transport.exchange(&line);
+    let (transport, recover) = match &shared.companion {
+        Some(c) if companion => (&c.transport, &c.recover),
+        _ => (&shared.transport, &shared.recover),
+    };
+    let mut response = transport.exchange(&line);
     if matches!(response, Err(ClientError::Unavailable(_))) {
         let _guard = shared.recover_lock.lock().unwrap_or_else(|e| e.into_inner());
-        (shared.recover)().map_err(|e| (ErrorCode::Unavailable, e))?;
-        response = shared.transport.exchange(&line);
+        recover().map_err(|e| (ErrorCode::Unavailable, e))?;
+        response = transport.exchange(&line);
     }
     let mut bytes = response.map_err(client_failure)?;
     if bytes.last() != Some(&b'\n') {

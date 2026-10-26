@@ -721,3 +721,61 @@ fn nombres_reservados_de_windows_y_puntos_finales() {
     let long = format!("{}.", "a".repeat(MAX_UPLOAD_NAME_BYTES - 1));
     assert!(!safe_name(&format!("{long}b")).ends_with('.'));
 }
+
+#[test]
+fn el_acompanante_solo_se_pide_sin_sesiones_compartidas() {
+    assert!(needs_companion(&["block".into(), "resolve".into(), "board_rev".into()]));
+    assert!(needs_companion(&[]));
+    assert!(!needs_companion(&["block".into(), agent_team_protocol::FEATURE.into()]));
+}
+
+#[test]
+fn las_capacidades_del_acompanante_mandan_y_se_completan_con_las_del_habitual() {
+    let merged = merge_features(vec!["shared_sessions_v1".into(), "library_v1".into(), "block".into()], vec!["block".into(), "board_rev".into()]);
+    assert_eq!(merged, ["shared_sessions_v1", "library_v1", "block", "board_rev"]);
+}
+
+#[test]
+fn misiones_y_equipos_siguen_en_el_habitual_y_lo_demas_va_al_acompanante() {
+    let dir = temp_dir("companion");
+    let primary = FakeService::start(dir.join("primary.sock"));
+    let companion = FakeService::start(dir.join("companion.sock"));
+    let mut settings = settings(&dir);
+    settings.companion = Some(Companion {
+        transport: Arc::new(UnixTransport::new(companion.socket.clone())),
+        recover: Box::new(|| Err("no se debe recuperar".into())),
+    });
+    let mut bridge = Harness::start(Arc::new(UnixTransport::new(primary.socket.clone())), Box::new(|| Err("no se debe recuperar".into())), settings);
+    bridge.recv();
+    for (id, method) in [(1, "mission_board"), (2, "team_list"), (3, "sessions_list"), (4, "fs_dirs"), (5, "settings_get"), (6, "mission_start")] {
+        bridge.req(id, method, "{}");
+        assert_eq!(reply_of(bridge.recv_data()).id, id);
+    }
+    bridge.close().unwrap();
+    let mut seen_primary = primary.methods.lock().unwrap().clone();
+    let mut seen_companion = companion.methods.lock().unwrap().clone();
+    seen_primary.sort();
+    seen_companion.sort();
+    assert_eq!(seen_primary, ["mission_board", "mission_start", "team_list"]);
+    assert_eq!(seen_companion, ["fs_dirs", "sessions_list", "settings_get"]);
+}
+
+#[test]
+fn status_con_acompanante_junta_las_capacidades_de_ambos() {
+    let dir = temp_dir("status");
+    let primary = FakeService::start(dir.join("primary.sock"));
+    let companion = FakeService::start(dir.join("companion.sock"));
+    let mut settings = settings(&dir);
+    settings.companion = Some(Companion {
+        transport: Arc::new(UnixTransport::new(companion.socket.clone())),
+        recover: Box::new(|| Err("no se debe recuperar".into())),
+    });
+    let mut bridge = Harness::start(Arc::new(UnixTransport::new(primary.socket.clone())), Box::new(|| Err("no se debe recuperar".into())), settings);
+    bridge.recv();
+    bridge.req(1, "status", "{}");
+    let reply = reply_of(bridge.recv_data());
+    assert!(reply.body.get().contains("\"features\":[]"), "{}", reply.body.get());
+    bridge.close().unwrap();
+    assert_eq!(primary.methods.lock().unwrap().as_slice(), ["status"]);
+    assert_eq!(companion.methods.lock().unwrap().as_slice(), ["status"]);
+}
