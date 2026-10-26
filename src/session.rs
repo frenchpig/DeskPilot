@@ -142,10 +142,7 @@ fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String
         || (kind == BackendKind::Cursor && cfg.cursor().plan_prompt) {
         hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
     }
-    if cfg.sessions.orchestrator {
-        let orchestrator = crate::orchestration::prompt(crate::store::home_dir().as_deref())?;
-        hc.system_prompt = format!("{orchestrator}\n\n{}", hc.system_prompt);
-    }
+    crate::orchestration::configure(&mut hc, cfg.sessions.orchestrator, crate::store::home_dir().as_deref())?;
     Ok(hc)
 }
 

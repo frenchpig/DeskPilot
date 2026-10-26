@@ -636,7 +636,7 @@ impl State {
     }
 
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
-        let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id) else { return };
+        let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id && a.done.is_none()) else { return };
         let tool_use_id = agent.tool_use_id.clone();
         agent.done = Some(status);
         agent.summary = summary.chars().take(SUMMARY_MAX_CHARS).collect();
@@ -650,29 +650,17 @@ impl State {
         self.archive_idle_round();
     }
 
-    /// Cierra un segmento de texto: si ya se mostró por deltas, no duplica en el chat.
+    /// Cierra un segmento de texto y conserva una sola copia duradera en el chat.
     fn assistant_text_after_stream(&mut self, text: String) {
         self.thinking.clear();
         if text.trim().is_empty() {
-            self.streaming.clear();
-            return;
-        }
-        if !self.streaming.is_empty() {
-            let streamed = self.streaming.clone();
-            self.streaming.clear();
-            if text == streamed || (!streamed.is_empty() && text.starts_with(&streamed)) {
-                if let Some(plan) = parse_plan(&text) {
-                    self.sync_phases(plan);
-                }
-                let stripped = strip_plan_block(&text);
-                if !stripped.is_empty() {
-                    self.last_text = stripped.clone();
-                    if self.busy {
-                        self.thought = stripped;
-                    }
-                }
-                return;
+            if !self.streaming.trim().is_empty() {
+                let streamed = std::mem::take(&mut self.streaming);
+                self.assistant_text(streamed);
+            } else {
+                self.streaming.clear();
             }
+            return;
         }
         self.assistant_text(text);
     }
@@ -704,11 +692,9 @@ impl State {
             self.window_report = Some(context_window);
         }
         self.thinking.clear();
-        if self.last_text.trim().is_empty() && !self.streaming.trim().is_empty() {
-            let stripped = strip_plan_block(&self.streaming);
-            if !stripped.is_empty() {
-                self.last_text = stripped;
-            }
+        if !self.streaming.trim().is_empty() {
+            let streamed = std::mem::take(&mut self.streaming);
+            self.assistant_text(streamed);
         }
         // El `usage` del resultado suma todas las llamadas del turno: solo sirve de respaldo si no llegó uso por llamada.
         let per_call = std::mem::take(&mut self.usage_this_turn);
@@ -889,7 +875,7 @@ impl State {
                 ended: None,
             }),
             Event::TaskProgress { task_id, tokens, tool_uses, last_tool } => {
-                if let Some(a) = self.agents.iter_mut().find(|a| a.task_id == task_id) {
+                if let Some(a) = self.agents.iter_mut().find(|a| a.task_id == task_id && a.done.is_none()) {
                     a.tokens = tokens;
                     a.tools = a.tools.max(tool_uses);
                     if !last_tool.is_empty() {
@@ -1190,7 +1176,7 @@ mod tests {
     }
 
     #[test]
-    fn text_delta_y_turn_result_llenan_said_sin_duplicar_el_chat() {
+    fn text_delta_y_turn_result_persisten_el_chat_sin_duplicarlo() {
         let mut s = State::default();
         s.user_sent("hola");
         s.apply(Event::TextDelta { parent: None, text: "```plan\n- [ ] A\n```\nrespuesta por stream".into() });
@@ -1200,8 +1186,55 @@ mod tests {
         s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "success".into(), duration_ms: 10, context_window: 0, usage: Default::default() });
         assert_eq!(s.said, "respuesta por stream");
         assert!(s.streaming.is_empty());
-        assert!(!s.chat.iter().any(|c| matches!(c, ChatItem::Assistant(_))), "el stream no se copia otra vez al chat");
+        assert_eq!(s.chat.iter().filter(|c| matches!(c, ChatItem::Assistant(_))).count(), 1);
+        assert!(s.chat.iter().any(|c| matches!(c, ChatItem::Assistant(text) if text == "respuesta por stream")));
         assert!(!s.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("sin texto"))));
+    }
+
+    #[test]
+    fn varios_mensajes_con_delta_y_final_quedan_una_vez_en_el_historial() {
+        let mut s = State::default();
+        s.user_sent("hola");
+        for text in ["avance", "respuesta final"] {
+            s.apply(Event::TextDelta { parent: None, text: text.into() });
+            s.apply(text_event(text));
+        }
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "completed".into(), duration_ms: 1, context_window: 0, usage: Default::default() });
+        let answers: Vec<_> = s.chat.iter().filter_map(|c| match c { ChatItem::Assistant(text) => Some(text.as_str()), _ => None }).collect();
+        assert_eq!(answers, ["avance", "respuesta final"]);
+    }
+
+    #[test]
+    fn final_vacio_y_turno_interrumpido_o_fallido_conservan_texto_parcial() {
+        for reason in ["interrupted", "failed"] {
+            let mut s = State::default();
+            s.user_sent("hola");
+            s.apply(Event::TextDelta { parent: None, text: "avance".into() });
+            s.apply(text_event(""));
+            s.apply(Event::TextDelta { parent: None, text: "respuesta parcial".into() });
+            s.apply(Event::TurnResult { cost_usd: 0.0, is_error: true, stop_reason: reason.into(), duration_ms: 1, context_window: 0, usage: Default::default() });
+            let answers: Vec<_> = s.chat.iter().filter_map(|c| match c { ChatItem::Assistant(text) => Some(text.as_str()), _ => None }).collect();
+            assert_eq!(answers, ["avance", "respuesta parcial"]);
+        }
+    }
+
+    #[test]
+    fn reanudacion_de_un_hijo_con_hermano_activo_cierra_la_instancia_correcta() {
+        let start = |id: &str, tool: &str| Event::TaskStarted { task_id: id.into(), tool_use_id: tool.into(), description: id.into(), agent_type: "Codex".into() };
+        let done = |id: &str| Event::TaskDone { task_id: id.into(), status: "completed".into(), summary: "listo".into() };
+        let mut s = State::default();
+        s.apply(start("A", "first-A"));
+        s.apply(start("B", "first-B"));
+        s.apply(done("A"));
+        s.apply(start("A", "second-A"));
+        s.apply(Event::TaskProgress { task_id: "A".into(), tokens: 4, tool_uses: 1, last_tool: "Read".into() });
+        assert_eq!(s.agents.iter().find(|agent| agent.tool_use_id == "second-A").unwrap().tools, 1);
+        s.apply(done("A"));
+        assert_eq!(s.working_agents(), 1);
+        assert!(s.agents.iter().filter(|agent| agent.task_id == "A").all(|agent| agent.done.is_some()));
+        s.apply(done("B"));
+        assert_eq!(s.working_agents(), 0);
+        assert_eq!(s.past_rounds.len(), 1);
     }
 
     #[test]

@@ -967,7 +967,6 @@ fn launch(agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<St
     let approve_mode = cfg.claude.approve_mode();
     let mut settings = options.unwrap_or_default().or(cfg.agent(agent));
     settings.permission_mode = crate::config::start_mode(&settings.permission_mode, &settings.mode_cycle);
-    let plan_prompt = settings.plan_prompt;
     let permission_modes = settings.mode_cycle.clone();
     let mut state = State::new(cwd);
     state.model.clone_from(&settings.model);
@@ -987,12 +986,27 @@ fn launch(agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<St
         let bin = settings.bin.clone();
         crate::task::Task::spawn(move || crate::cursor::list_models(&bin).unwrap_or_default())
     });
+    let host_config = service_host_config(agent, cwd, resume, settings, &cfg)?;
+    let (host, events) = backend::spawn(agent, &host_config).map_err(unavailable)?;
+    Ok(Live { state, host, events, history_base: 0, model_before: None, approve_mode, permission_modes, models_task })
+}
+
+/// Construye el perfil compartido de un proveedor con plan y modo de sesión configurados.
+///
+/// @param agent proveedor de la sesión.
+/// @param cwd directorio del proyecto.
+/// @param resume thread previo, si se retoma.
+/// @param settings opciones efectivas del agente.
+/// @param cfg configuración de la sesión.
+/// @returns perfil o error al leer la skill del usuario.
+fn service_host_config(agent: BackendKind, cwd: &str, resume: Option<String>, settings: agent_team_core::agent::AgentCfg, cfg: &Config) -> Result<HostConfig> {
+    let plan_prompt = settings.plan_prompt;
     let mut host_config = HostConfig::from_agent(settings, Some(cwd.into()), resume);
     host_config.service_owned = true;
     if plan_prompt { host_config.system_prompt = crate::plans::PLAN_PROMPT.into(); }
+    crate::orchestration::configure(&mut host_config, cfg.sessions.orchestrator, crate::store::home_dir().as_deref()).map_err(invalid)?;
     if agent == BackendKind::Claude { host_config.plugin_dirs = cfg.claude.plugin_dirs.clone(); }
-    let (host, events) = backend::spawn(agent, &host_config).map_err(unavailable)?;
-    Ok(Live { state, host, events, history_base: 0, model_before: None, approve_mode, permission_modes, models_task })
+    Ok(host_config)
 }
 
 /// Conserva IDs estables aunque la ventana del modelo descarte mensajes antiguos.
@@ -1263,6 +1277,20 @@ mod tests {
     }
 
     #[test]
+    fn servicio_inyecta_orquestador_en_codex_nuevo_y_retomado_solo_si_esta_habilitado() {
+        for resume in [None, Some("thread-previo".to_string())] {
+            let cfg = Config::default();
+            let host = service_host_config(BackendKind::Codex, "/tmp", resume.clone(), cfg.codex().clone(), &cfg).unwrap();
+            assert!(host.system_prompt.contains("ORQUESTADOR DE SESIÓN"));
+            assert!(host.system_prompt.contains("no lo reactives"));
+            assert_eq!(host.resume, resume);
+            let disabled = Config::parse("[sessions]\norchestrator=false\n").unwrap();
+            let host = service_host_config(BackendKind::Codex, "/tmp", resume, disabled.codex().clone(), &disabled).unwrap();
+            assert!(!host.system_prompt.contains("ORQUESTADOR DE SESIÓN"));
+        }
+    }
+
+    #[test]
     fn profile_context_and_service_capacity_match_terminal_configuration() {
         let fixture = Fixture::new();
         let profile = std::fs::read_to_string(&fixture.config).unwrap()
@@ -1420,6 +1448,30 @@ mod tests {
             assert_eq!(recovered.saved[&id].transcript, before);
             assert!(recovered.saved[&id].snapshot.interactions.is_empty());
         }
+    }
+
+    #[test]
+    fn respuesta_codex_por_stream_persiste_y_se_recupera() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        let (sender, events) = std::sync::mpsc::channel();
+        let live = sessions.live.get_mut(&id).unwrap();
+        live.events = events;
+        live.state.user_sent("consulta");
+        sender.send(HostMsg::Events(vec![
+            crate::event::Event::TextDelta { parent: None, text: "avance".into() },
+            crate::event::Event::AssistantText { parent: None, text: "avance".into() },
+            crate::event::Event::TextDelta { parent: None, text: "respuesta final".into() },
+            crate::event::Event::AssistantText { parent: None, text: "respuesta final".into() },
+            crate::event::Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "completed".into(), duration_ms: 1, context_window: 0, usage: Default::default() },
+        ])).unwrap();
+        sessions.tick().unwrap();
+        let answers: Vec<_> = sessions.saved[&id].transcript.iter().filter_map(|entry| match &entry.item { crate::model::ChatItem::Assistant(text) => Some(text.as_str()), _ => None }).collect();
+        assert_eq!(answers, ["avance", "respuesta final"]);
+        drop(sessions);
+        let recovered = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(recovered.saved[&id].transcript.iter().filter(|entry| matches!(entry.item, crate::model::ChatItem::Assistant(_))).count(), 2);
     }
 
     #[test]
