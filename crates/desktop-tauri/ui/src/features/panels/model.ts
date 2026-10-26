@@ -38,6 +38,13 @@ export interface DiffLine { op: DiffOp; text: string }
 /** `null` es un salto entre tramos. */
 export interface DiffPreview { file: string; lines: (DiffLine | null)[]; added: number; removed: number; hidden: number }
 export interface Typing { file: string; text: string }
+export interface AgentStep {
+  kind: 'tool' | 'text';
+  label: string;
+  status: 'running' | 'done' | 'failed' | null;
+  detail: string;
+}
+
 export interface SwarmAgent {
   id: string;
   label: string;
@@ -48,6 +55,8 @@ export interface SwarmAgent {
   tokens: number;
   summary: string;
   lastTool: string;
+  streaming: string;
+  trace: AgentStep[];
   /** Duración en ms hasta la lectura. */
   elapsedMs: number;
   /** Edades (ms) de inicio y fin respecto a la lectura; permiten situar la barra en el Gantt. */
@@ -76,6 +85,8 @@ export interface PanelData {
   said: string;
   thought: string;
   plan: PlanItem[];
+  planMarkdown: string;
+  planReview: boolean;
   phases: Phase[];
   diff: DiffPreview | null;
   typing: Typing | null;
@@ -181,6 +192,15 @@ function diffOf(raw: unknown): DiffPreview | null {
   return { file: raw.file, lines: list(raw.lines).map(diffLine), added: num(raw.added), removed: num(raw.removed), hidden: num(raw.hidden) };
 }
 
+function stepsOf(raw: unknown): AgentStep[] {
+  return list(raw).filter(isObj).map((s) => {
+    const kind = s.type === 'text' || s.kind === 'text' ? 'text' : 'tool';
+    const statusRaw = str(s.status).toLowerCase();
+    const status = statusRaw.includes('fail') ? 'failed' : statusRaw.includes('run') ? 'running' : statusRaw ? 'done' : null;
+    return { kind, label: str(s.label ?? s.text), status: kind === 'text' ? null : status, detail: str(s.detail) };
+  });
+}
+
 function agentOf(a: Obj, now: number): SwarmAgent {
   const startedAgo = ageAt(a.started_at_ms, now) ?? optNum(a.started);
   const endedAgo = 'ended_at_ms' in a ? ageAt(a.ended_at_ms, now) : optNum(a.ended);
@@ -196,6 +216,8 @@ function agentOf(a: Obj, now: number): SwarmAgent {
     tokens: num(a.tokens),
     summary: str(a.summary),
     lastTool: str(a.last_tool),
+    streaming: str(a.streaming),
+    trace: stepsOf(a.trace),
     elapsedMs: reported !== null && (reported > 0 || span === 0) ? reported : span,
     startedAgo,
     endedAgo,
@@ -230,6 +252,8 @@ export function parsePanelData(raw: unknown, now: number = Date.now()): PanelDat
     said: str(p.said),
     thought: str(p.thought),
     plan: planOf(p.plan),
+    planMarkdown: str(p.plan_markdown),
+    planReview: p.plan_review === true,
     phases: list(p.phases).filter(isObj).map((ph) => phaseOf(ph, now)),
     diff: diffOf(p.diff),
     typing,

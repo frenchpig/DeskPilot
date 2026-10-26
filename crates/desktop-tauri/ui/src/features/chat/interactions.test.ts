@@ -31,6 +31,7 @@ describe('permisos y planes', () => {
 
   it('el plan y los modos con que se aprueba', () => {
     expect(planText(permissionView(interaction('plan', { tool: 'ExitPlanMode', input: { plan: '# Plan' } })))).toBe('# Plan');
+    expect(planText(permissionView(interaction('plan', { tool: 'CreatePlan', input: { plan: '## Borrador' } })))).toBe('## Borrador');
     expect(planText(permissionView(interaction('plan', {})))).toBe('');
     expect(offeredModes([])).toEqual(['default', 'acceptEdits', 'auto']);
     expect(offeredModes(['plan', 'acceptEdits'])).toEqual(['acceptEdits']);

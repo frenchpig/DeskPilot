@@ -39,7 +39,12 @@
       {#each working.slice(0, ACTIVE_MAX) as a (a.id || a.label)}
         <li class="active__item">
           <p class="active__head"><span aria-hidden="true">◐</span> <span class="active__kind">{a.kind}</span> <span class="active__label">{a.label}</span></p>
-          <p class="active__tool">{a.lastTool || 'arrancando…'}</p>
+          {#each a.trace.slice(-3) as step, i (i)}
+            <p class="active__tool" data-kind={step.kind}>{step.kind === 'tool' ? step.label : step.label}{step.detail ? ` · ${step.detail}` : ''}</p>
+          {/each}
+          {#if a.streaming}<p class="active__tool" data-kind="text">{a.streaming}</p>{/if}
+          {#if a.trace.length === 0 && !a.streaming}<p class="active__tool">{a.lastTool || 'arrancando…'}</p>{/if}
+          <button class="btn swarm__ver" type="button" onclick={() => (dialogs.agent = a.id || a.label)}>Ver</button>
         </li>
       {/each}
     </ul>
@@ -57,6 +62,8 @@
     .active__kind { font-weight: 600; }
     .active__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
     .active__tool { padding-left: 2ch; font-family: var(--font-mono); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .active__tool[data-kind='text'] { font-family: var(--font-sans); }
+    .swarm__ver { height: 26px; justify-self: start; font-size: var(--fs-1); }
     .swarm__note { font-size: var(--fs-1); color: var(--fg-muted); }
   }
 </style>

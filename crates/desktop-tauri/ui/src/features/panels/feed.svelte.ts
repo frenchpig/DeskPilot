@@ -135,6 +135,8 @@ export class BoxState {
 export class PanelDialogs {
   swarm = $state(false);
   worktrees = $state(false);
+  /** `task_id` del subagente cuyo detalle está abierto. */
+  agent = $state<string | null>(null);
 }
 
 /** Series de uso de la sesión de la app: una muestra por lectura de `usage_get`, para las sparklines. */
