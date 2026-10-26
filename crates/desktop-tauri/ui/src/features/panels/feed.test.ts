@@ -32,7 +32,7 @@ describe('DiskFeed', () => {
   it('carga una vez, comparte la lectura en curso y conserva el último dato ante un fallo', async () => {
     let fail = false;
     let release: () => void = () => {};
-    const ipc = client(() => (fail ? Promise.reject(new IpcError('unavailable', 'roto')) : new Promise((r) => { release = () => r('texto'); })));
+    const ipc = client(() => (fail ? Promise.reject(new IpcError('unavailable', 'roto')) : new Promise((r) => { release = () => r({ content: 'texto', items: [{ run_id: 'r1' }] }); })));
     const disk = new DiskFeed();
     const first = disk.load(ipc, 's1', 'flows');
     void disk.load(ipc, 's1', 'flows');
@@ -40,10 +40,10 @@ describe('DiskFeed', () => {
     expect(ipc.calls).toHaveLength(1);
     release();
     await first;
-    expect(disk.entry('s1', 'flows')).toMatchObject({ status: 'ready', text: 'texto', error: null });
+    expect(disk.entry('s1', 'flows')).toMatchObject({ status: 'ready', text: 'texto', items: [{ run_id: 'r1' }], error: null });
     fail = true;
     await disk.load(ipc, 's1', 'flows');
-    expect(disk.entry('s1', 'flows')).toMatchObject({ status: 'error', text: 'texto', error: 'roto' });
+    expect(disk.entry('s1', 'flows')).toMatchObject({ status: 'error', text: 'texto', items: [{ run_id: 'r1' }], error: 'roto' });
     expect(disk.entry('s1', 'worktrees')).toBeNull();
     expect(disk.entry(null, 'flows')).toBeNull();
     disk.clear();

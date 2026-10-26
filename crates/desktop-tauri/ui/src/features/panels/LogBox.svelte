@@ -2,7 +2,8 @@
   import Box from './Box.svelte';
   import { FRESH_MS } from './calc.ts';
   import KindMark from './KindMark.svelte';
-  import type { PanelData } from './model.ts';
+  import { clock } from './feed.svelte.ts';
+  import type { LogEntry, PanelData } from './model.ts';
 
   let { data }: { data: PanelData } = $props();
 
@@ -10,7 +11,15 @@
   const ROWS = 8;
   const total = $derived(Object.values(data.stats).reduce((a, b) => a + b, 0));
   const recent = $derived(data.log.slice(-ROWS).reverse());
-  const fresh = (age: number | null): boolean => age !== null && age < FRESH_MS;
+  /** Con marcas absolutas la edad es `ahora − at_ms`; sin ellas, la edad que trajo el servicio al leer. */
+  const fresh = (e: LogEntry): boolean => {
+    const age = e.atMs !== null ? clock.now - e.atMs : e.ageMs;
+    return age !== null && age < FRESH_MS;
+  };
+  const timed = $derived(recent.some((e) => e.atMs !== null));
+
+  /** El reloj de un segundo solo corre mientras la caja está montada y hay marcas que envejecer. */
+  $effect(() => (timed ? clock.watch() : undefined));
 </script>
 
 <Box id="log" title="Log" meta="{total} {total === 1 ? 'evento' : 'eventos'}">
@@ -19,7 +28,7 @@
   {:else}
     <ul class="log">
       {#each recent as e}
-        <li class="log__row" data-fresh={fresh(e.ageMs)}>
+        <li class="log__row" data-fresh={fresh(e)}>
           <KindMark kind={e.kind} tag />
           <span class="log__scope">{e.sub ? 'sub' : 'root'}</span>
           <span class="log__label" title={e.label}>{e.label}</span>

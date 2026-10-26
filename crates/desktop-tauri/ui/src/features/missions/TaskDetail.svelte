@@ -4,7 +4,7 @@
   import { formatTokens } from '../../lib/format.ts';
   import type { MissionsController } from './controller.svelte.ts';
   import {
-    agentMessages, blockedBy, clip, dependenciesOf, dependentsOf, laneName, longElapsed, needsReconcile, since, stateClass, stateTone, taskCause, taskGlyph,
+    agentMessages, blockedBy, clip, describeBlocker, dependenciesOf, dependentsOf, laneName, longElapsed, needsReconcile, since, stateClass, stateTone, taskCause, taskGlyph,
     taskHint, taskLabel, taskOutput, taskStateLabel, waitingOn,
   } from './derive.ts';
   import type { LiveTool, Mission, Task } from './model.ts';
@@ -63,7 +63,7 @@
     </section>
   {/if}
   {#if blocker}
-    <p class="td__note" data-tone="warn">Bloqueada: depende de «{taskLabel(blocker.task, 30)}» ({taskStateLabel(mission, blocker.task)}). Resuélvela primero.</p>
+    <p class="td__note" data-tone="warn" data-blocker={blocker.kind}>Bloqueada: {describeBlocker(mission, blocker)}. Resuélvela primero.</p>
   {/if}
   {#if task.resolution}
     <p class="td__note" data-tone="warn">Cerrada a mano · {clip(task.resolution.summary, 200)}</p>

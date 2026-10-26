@@ -138,6 +138,50 @@ export const PANELS_EXTENDED = {
   },
 };
 
+/** Reloj fijo de las pruebas con `panel_data_v2` (epoch ms): las marcas absolutas se construyen respecto a él. */
+export const FIXTURE_NOW_MS = 1_792_000_000_000;
+
+const markOf = (age: unknown, now: number): number | null => (typeof age === 'number' ? now - age : null);
+
+/**
+ * `PANELS_FULL` con la forma de `panel_data_v2`: marcas absolutas en epoch ms (`started_at_ms`, `ended_at_ms`, `at_ms`),
+ * `elapsed_ms` en 0 mientras corre un agente, tokens y costo en el recap y `team` con miembros, etapa y log con marca.
+ * Se construye respecto a `now` para que las edades que ve la UI no dependan del reloj real.
+ *
+ * @param now epoch ms en que se «lee» el panel.
+ */
+export function panelsV2(now: number = FIXTURE_NOW_MS) {
+  const round = (agent: Record<string, unknown>) => {
+    const { started, ended, ...rest } = agent;
+    return { ...rest, started_at_ms: markOf(started, now), ended_at_ms: markOf(ended, now) };
+  };
+  return {
+    ...PANELS_FULL,
+    phases: PANELS_FULL.phases.map(({ started, ended, ...p }) => ({ ...p, started_at_ms: markOf(started, now), ended_at_ms: markOf(ended, now) })),
+    past_rounds: PANELS_FULL.past_rounds.map((r) => r.map(round)),
+    agents: PANELS_FULL.agents.map((a, i) => ({
+      ...a, started_at_ms: now - (a.elapsed_ms || 38_000), ended_at_ms: a.done ? now : null, elapsed_ms: a.done ? a.elapsed_ms : 0,
+      last_tool: a.done ? '' : i === 0 ? 'Bash cargo test' : 'Read supervisor.rs',
+    })),
+    log: PANELS_FULL.log.map((e, i) => ({ ...e, at_ms: now - (4_000 + i * 6_000) })),
+    recap: PANELS_FULL.recap.map((r, i) => ({ ...r, tokens_in: 12_000 + i * 3_000, tokens_out: 1_800 + i * 700, cost_usd: 0.03 + i * 0.012 })),
+    team: {
+      team_id: 'tauri', team_name: 'Escritorio Tauri', mission_id: 'm-42', stage: 'executing',
+      members: [
+        { id: 'agent-team-claude', label: 'agent-team-claude', path: '/home/wiwo/vacio/agent-team-claude', backend: 'claude', model: 'opus', busy: true, task_state: 'running', phase: 'Supervisor', session: 's1' },
+        { id: 'docs', label: 'docs', path: '/home/wiwo/vacio/docs', backend: 'codex', model: 'gpt-5', busy: false, task_state: 'done', phase: null, session: null },
+      ],
+      log: [
+        { kind: 'task_started', text: 'agent-team-claude empezó «Supervisor con backoff»', task_id: 't2', at_ms: now - 30_000 },
+        { kind: 'task_done', text: 'docs terminó «Actualizar el README»', task_id: 't1', at_ms: now - 600_000 },
+      ],
+    },
+  };
+}
+
+/** `panelsV2` con el reloj fijo de las pruebas. */
+export const PANELS_V2 = panelsV2(FIXTURE_NOW_MS);
+
 /** Sesión recién abierta: sin plan, sin swarm, sin actividad. */
 export const PANELS_EMPTY = {
   origin: '', asked: '', said: '', thought: '', slash_commands: [], files: {}, added: 0, removed: 0, stats: {}, turns: 0, cost_usd: 0,

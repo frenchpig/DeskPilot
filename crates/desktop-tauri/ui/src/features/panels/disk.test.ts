@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dirtyCount, dirtyLabel, distanceLabel, flowPhases, isCurrent, isRunLive, parseFlows, parseWorktrees } from './disk.ts';
+import { dirtyCount, dirtyLabel, distanceLabel, flowPhases, flowsFromItems, flowsOf, isCurrent, isRunLive, parseFlows, parseWorktrees, worktreesFromItems, worktreesOf } from './disk.ts';
 import { FLOWS_TEXT, WORKTREES_TEXT } from './fixtures.ts';
 import { PANELS_FULL } from './fixtures.ts';
 import { parsePanelData } from './model.ts';
@@ -56,6 +56,37 @@ describe('parseFlows', () => {
   it('un agente con · en la etiqueta conserva el texto', () => {
     const r = parseFlows('run · running\n1 herramientas · 5 tokens\n  a · b · progress · Fase\n  hace algo').runs[0];
     expect(r.agents[0]).toMatchObject({ label: 'a · b', state: 'progress', phase: 'Fase' });
+  });
+});
+
+describe('items estructurados (panel_items_v1)', () => {
+  const wt = { label: 'feat/x', path: '/p/x', branch: 'feat/x', main: false, staged: 1, modified: 2, untracked: 0, conflicts: 0, ahead: 3, behind: 0, subject: 'asunto' };
+  const run = { run_id: 'r1', name: 'auditoría', status: 'running', total_tool_calls: 14, total_tokens: 5200, agents: [
+    { index: 0, label: 'explorar', phase_title: 'Reconocimiento', state: 'progress', last_tool: 'Grep', last_summary: '' },
+    { index: 1, label: 'revisar', phase_title: 'Reconocimiento', state: 'done', last_tool: 'Read', last_summary: 'Sin hallazgos.' },
+  ] };
+
+  it('worktreesOf prefiere los items y usa el texto si no hay o están vacíos', () => {
+    const v = worktreesOf({ text: WORKTREES_TEXT, items: [{ ...wt, label: 'master', main: true }, wt] });
+    expect(v.error).toBeNull();
+    expect(v.items.map((w) => [w.branch, w.main, w.ahead])).toEqual([['master', true, 3], ['feat/x', false, 3]]);
+    expect(dirtyLabel(v.items[1])).toBe('+1 ~2');
+    expect(worktreesOf({ text: WORKTREES_TEXT }).items).toHaveLength(4);
+    expect(worktreesOf({ text: 'fatal: not a git repository', items: [] }).error).toBe('fatal: not a git repository');
+    expect(worktreesOf(null)).toEqual({ items: [], error: null });
+    expect(worktreesFromItems('x')).toBeNull();
+    expect(worktreesFromItems([{ path: 5 }, null])?.[0]).toMatchObject({ branch: '', path: '', staged: 0 });
+  });
+
+  it('flowsOf toma las ejecuciones de los items y el resumen cae al último herramienta', () => {
+    const v = flowsOf({ text: '', items: [run] });
+    expect(v.runs[0]).toMatchObject({ name: 'auditoría', status: 'running', tools: 14, tokens: 5200 });
+    expect(v.runs[0].agents.map((a) => [a.label, a.state, a.phase, a.summary])).toEqual([['explorar', 'progress', 'Reconocimiento', 'Grep'], ['revisar', 'done', 'Reconocimiento', 'Sin hallazgos.']]);
+    expect(isRunLive(v.runs[0])).toBe(true);
+    expect(flowsOf({ text: FLOWS_TEXT }).runs).toHaveLength(2);
+    expect(flowsOf({ text: 'Sin workflows todavía', items: [] }).notice).toBe('Sin workflows todavía');
+    expect(flowsFromItems(undefined)).toBeNull();
+    expect(flowsFromItems([{ agents: 'x' }])?.[0].agents).toEqual([]);
   });
 });
 

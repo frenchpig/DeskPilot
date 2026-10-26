@@ -4,14 +4,14 @@
   import { rt, sessions } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import { shortPath } from './calc.ts';
-  import { dirtyLabel, distanceLabel, isCurrent, parseWorktrees } from './disk.ts';
+  import { dirtyLabel, distanceLabel, isCurrent, worktreesOf } from './disk.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs, disk } from './feed.svelte.ts';
 
   const id = $derived(sessions.activeId);
   const cwd = $derived(sessions.active?.cwd ?? '');
   const entry = $derived(disk.entry(id, 'worktrees'));
-  const view = $derived(parseWorktrees(entry?.text ?? ''));
+  const view = $derived(worktreesOf(entry));
   const base = $derived(view.items[0]?.branch ?? '');
 
   /** Relee al momento (la tecla `r` del visor). */

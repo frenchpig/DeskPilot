@@ -34,7 +34,7 @@ export class PanelFeed {
    * @param at reloj local de la lectura.
    */
   set(session: string, raw: unknown, at = Date.now()): void {
-    this.map = new Map(this.map).set(session, { data: parsePanelData(raw), at });
+    this.map = new Map(this.map).set(session, { data: parsePanelData(raw, at), at });
   }
 
   /** Olvida una sesión (se cerró o se reinició el servicio). */
@@ -47,7 +47,7 @@ export class PanelFeed {
 }
 
 export type DiskPanel = 'worktrees' | 'flows';
-export interface DiskEntry { status: 'loading' | 'ready' | 'error'; text: string; error: string | null; at: number }
+export interface DiskEntry { status: 'loading' | 'ready' | 'error'; text: string; /** `items` estructurados (`panel_items_v1`). */ items?: unknown; error: string | null; at: number }
 
 /** Paneles que el servicio lee de disco (`session_panel`), con la última lectura buena conservada ante un fallo. */
 export class DiskFeed {
@@ -72,10 +72,10 @@ export class DiskFeed {
     const prev = this.map.get(key);
     if (!prev) this.put(key, { status: 'loading', text: '', error: null, at: 0 });
     try {
-      const content = await ipc.call('session_panel', { session, panel });
-      this.put(key, { status: 'ready', text: typeof content === 'string' ? content : '', error: null, at: Date.now() });
+      const reply = await ipc.call('session_panel', { session, panel });
+      this.put(key, { status: 'ready', text: typeof reply?.content === 'string' ? reply.content : '', items: reply?.items, error: null, at: Date.now() });
     } catch (e) {
-      this.put(key, { status: 'error', text: prev?.text ?? '', error: toIpcError(e).message, at: prev?.at ?? 0 });
+      this.put(key, { status: 'error', text: prev?.text ?? '', items: prev?.items, error: toIpcError(e).message, at: prev?.at ?? 0 });
     } finally {
       this.inflight.delete(key);
     }

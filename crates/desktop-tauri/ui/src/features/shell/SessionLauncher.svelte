@@ -1,7 +1,7 @@
 <script lang="ts">
   import ClockCounterClockwise from 'phosphor-svelte/lib/ClockCounterClockwise';
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { toIpcError } from '../../lib/ipc/client.ts';
   import type { AgentCfg } from '../../lib/ipc/gen/AgentCfg.ts';
   import type { PreviousSession } from '../../lib/ipc/types.ts';
@@ -12,6 +12,7 @@
   import Dialog from './Dialog.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import { filterBy } from './fuzzy.ts';
+  import { mergeModels, models as catalog } from './models.svelte.ts';
   import { createSession } from './session-actions.ts';
 
   let { project }: { project: { path: string; name: string } } = $props();
@@ -23,7 +24,13 @@
   let busy = $state(false);
   let opts = $state({ model: '', permission_mode: '', sandbox: '', collaboration_mode: '', reasoning_effort: '', plan_prompt: false });
 
-  const hints = $derived(AGENT_OPTION_HINTS[agent]);
+  /** Los modelos salen del catálogo del servicio (`models_list`); sin `models_v1` valen las sugerencias fijas. */
+  const hints = $derived({ ...AGENT_OPTION_HINTS[agent], models: mergeModels(catalog.of(agent)?.models ?? [], AGENT_OPTION_HINTS[agent].models) });
+
+  $effect(() => {
+    const kind = agent;
+    untrack(() => void catalog.load(rt().ipc, kind));
+  });
   const shown = $derived(filterBy(query, previous ?? [], (p) => p.label));
 
   onMount(async () => {

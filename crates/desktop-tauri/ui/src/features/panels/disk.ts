@@ -1,7 +1,13 @@
 /**
  * Paneles que el servicio lee de disco bajo demanda (`session_panel`): worktrees y workflows.
- * Llegan como texto (`read_panel` en `src/shared_sessions.rs`); aquí se interpretan a estructuras.
+ * Con `panel_items_v1` llegan como `items` estructurados; sin él, como texto (`read_panel` en
+ * `src/shared_sessions.rs`) que se interpreta aquí. `worktreesOf` y `flowsOf` prefieren los `items` si los hay.
  */
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 export interface FlowAgent { label: string; state: string; phase: string; summary: string }
 export interface FlowRun { name: string; status: string; tools: number; tokens: number; agents: FlowAgent[] }
@@ -105,6 +111,60 @@ export function parseWorktrees(text: string): WorktreesView {
   const blocks = text.split('\n\n').map((b) => b.split('\n')).filter((b) => b.length >= 3 && b[1].startsWith('/'));
   if (blocks.length === 0) return { items: [], error: text.trim() || null };
   return { items: blocks.map((b, i) => parseWorktree(b, i === 0)), error: null };
+}
+
+/**
+ * Worktrees a partir de los `items` estructurados (`panel_items_v1`).
+ *
+ * @param items `items` de `session_panel{worktrees}`.
+ * @returns la lista (el primero es el principal), o `null` si no hay `items` utilizables.
+ */
+export function worktreesFromItems(items: unknown): Worktree[] | null {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return items.filter(isObj).map((w) => ({
+    branch: text(w.label) || text(w.branch), path: text(w.path), main: w.main === true,
+    staged: count(w.staged), modified: count(w.modified), untracked: count(w.untracked), conflicts: count(w.conflicts),
+    ahead: count(w.ahead), behind: count(w.behind), subject: text(w.subject),
+  }));
+}
+
+/**
+ * Ejecuciones de workflows a partir de los `items` estructurados (`panel_items_v1`).
+ *
+ * @param items `items` de `session_panel{flows}`.
+ * @returns las ejecuciones, o `null` si no hay `items` utilizables.
+ */
+export function flowsFromItems(items: unknown): FlowRun[] | null {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return items.filter(isObj).map((r) => ({
+    name: text(r.name), status: text(r.status), tools: count(r.total_tool_calls), tokens: count(r.total_tokens),
+    agents: (Array.isArray(r.agents) ? r.agents : []).filter(isObj).map((a) => ({
+      label: text(a.label), state: text(a.state), phase: text(a.phase_title), summary: text(a.last_summary) || text(a.last_tool),
+    })),
+  }));
+}
+
+/** Lectura de un panel de disco: el texto y, si el servicio los trae, los `items` estructurados. */
+export interface DiskContent { text: string; items?: unknown }
+
+/**
+ * Worktrees de una lectura: los `items` si existen y, si no, el texto interpretado (que también trae el mensaje de error).
+ *
+ * @param content lectura del panel `worktrees`.
+ */
+export function worktreesOf(content: DiskContent | null): WorktreesView {
+  const items = worktreesFromItems(content?.items);
+  return items ? { items, error: null } : parseWorktrees(content?.text ?? '');
+}
+
+/**
+ * Ejecuciones de una lectura: los `items` si existen y, si no, el texto interpretado.
+ *
+ * @param content lectura del panel `flows`.
+ */
+export function flowsOf(content: DiskContent | null): FlowsView {
+  const runs = flowsFromItems(content?.items);
+  return runs ? { runs, notice: null } : parseFlows(content?.text ?? '');
 }
 
 /** Archivos con cualquier cambio pendiente. */

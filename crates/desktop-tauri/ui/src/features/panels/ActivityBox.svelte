@@ -1,6 +1,7 @@
 <script lang="ts">
   import Box from './Box.svelte';
   import { LEVELS, TIMELINE_SECS, baseName, timeline, topFiles } from './calc.ts';
+  import { clock } from './feed.svelte.ts';
   import KindMark from './KindMark.svelte';
   import { KINDS, type PanelData } from './model.ts';
 
@@ -13,7 +14,11 @@
 
   const kinds = $derived(KINDS.filter((k) => (data.stats[k] ?? 0) > 0));
   const max = $derived(Math.max(1, ...kinds.map((k) => data.stats[k] ?? 0)));
-  const line = $derived(timeline(data.log, CELLS));
+  const stamped = $derived(data.log.some((e) => e.atMs !== null));
+  const line = $derived(timeline(data.log, CELLS, undefined, stamped ? clock.now : undefined));
+
+  /** El reloj de un segundo solo corre mientras la caja está montada y hay marcas absolutas que envejecer. */
+  $effect(() => (stamped ? clock.watch() : undefined));
   const files = $derived(topFiles(data.files, FILES_SHOWN));
 </script>
 

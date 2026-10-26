@@ -11,6 +11,12 @@ import { localSearch } from './search.svelte.ts';
 const FILES = ['README.md', 'Cargo.toml', 'docs/', 'docs/desktop.md', 'docs/mi plan.md', 'src/', 'src/main.rs', 'src/lib.rs', 'src/transport/', 'src/transport/unix.rs'];
 const ALLOWED = /\.(png|jpe?g|gif|webp|pdf)$/i;
 const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' };
+/** Catálogo de modelos que anuncia el servicio simulado por agente (`models_list`). */
+const CATALOG: Record<string, string[]> = {
+  claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5'],
+  codex: ['gpt-5', 'gpt-5-codex'],
+  cursor: ['auto', 'sonnet-4.5'],
+};
 const PAGE = 200;
 const MAX_PAGES = 60;
 
@@ -66,12 +72,17 @@ export function mockHandlers(): Record<string, MockHandler> {
       if (out.panels) out.panels = { ...out.panels, ...rawExtras(out.summary.id) };
       return out;
     },
+    models_list: (a) => {
+      const models = CATALOG[String(a.agent)];
+      if (!models) throw new IpcError('invalid_request', 'agent debe ser claude, codex o cursor');
+      return { agent: a.agent, models, detected: true, default: models[0], current: [models[0]] };
+    },
     session_search: async (a, ctx) => {
       const found = localSearch(await allEntries(a.session, ctx), String(a.query));
       return { entries: found, next_before: null };
     },
     // Solo el índice de archivos es de esta feature; worktrees y flujos los simula quien los pinta (panels).
-    session_panel: (a, _ctx, next) => (a.panel === 'file_index' ? FILES : next()),
+    session_panel: (a, _ctx, next) => (a.panel === 'file_index' ? { content: FILES } : next()),
     attachment_add_path: (a) => {
       const path = String(a.path);
       if (!ALLOWED.test(path)) throw new IpcError('invalid_request', `${path}: no es una imagen (PNG, JPEG, GIF, WebP) ni un PDF`);

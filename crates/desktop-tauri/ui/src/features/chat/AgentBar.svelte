@@ -8,13 +8,15 @@
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import ShieldCheck from 'phosphor-svelte/lib/ShieldCheck';
   import Stop from 'phosphor-svelte/lib/Stop';
-  import { settings } from '../../lib/stores/index.ts';
+  import { untrack } from 'svelte';
+  import { rt, settings } from '../../lib/stores/index.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
   import { extras } from './extras.svelte.ts';
   import Menu, { type MenuItem } from './Menu.svelte';
+  import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
   import { search } from './search.svelte.ts';
   import { chatView, COLLAB_LABELS, LAYOUT_LABELS, modeLabel } from './view.svelte.ts';
 
@@ -22,7 +24,15 @@
   let { summary, model, mode, collaboration, busy }: Props = $props();
 
   const info = $derived(extras.of(summary.id));
-  const models = $derived<MenuItem[]>([...new Set([...(model ? [model] : []), ...info.models])].map((m) => ({ id: m, label: m })));
+  const models = $derived<MenuItem[]>(
+    mergeModels(model ? [model] : [], info.models, catalog.of(summary.agent)?.models ?? []).map((m) => ({ id: m, label: m, detail: catalog.of(summary.agent)?.current.includes(m) ? 'en uso' : undefined })),
+  );
+
+  /** El catálogo del agente (`models_list`) se lee al mostrar la sesión; sin `models_v1` queda con los modelos de los paneles. */
+  $effect(() => {
+    const agent = summary.agent;
+    untrack(() => void catalog.load(rt().ipc, agent));
+  });
   const modes = $derived<MenuItem[]>((info.permissionModes.length > 0 ? info.permissionModes : [...FALLBACK_MODES]).map((m) => ({ id: m, label: modeLabel(m) })));
   const collabs = $derived<MenuItem[]>(Object.entries(COLLAB_LABELS).map(([id, label]) => ({ id, label })));
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted');

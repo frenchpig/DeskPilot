@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ago, attentionMark, attentionOf, blockedBy, clip, countsOf, dependenciesOf, dependentsOf, describeBlock, feedOf, lanesOf, laneName, longElapsed, progress,
+  ago, attentionMark, attentionOf, blockedBy, blockedTasks, clip, describeBlocker, countsOf, dependenciesOf, dependentsOf, describeBlock, feedOf, lanesOf, laneName, longElapsed, progress,
   planMarkdown, segment, since, stuckTasks, summaryOrder, taskCause, taskGlyph, taskHint, taskLabel, taskStateLabel, urgent, waitingOn, windowOf,
 } from './derive.ts';
 import type { Mission, Row, Task } from './model.ts';
@@ -52,7 +52,7 @@ describe('carriles y tareas', () => {
   it('una tarea en cola tras una dependencia detenida queda bloqueada, no en cola', () => {
     const stuck = task('api', 'a', { status: { state: 'input-required' }, block: { kind: 'empty_output', stop_reason: null, last_tool: null } });
     const mm = mission([stuck, web]);
-    expect(blockedBy(mm, web)?.task.id).toBe('api');
+    expect(blockedBy(mm, web)?.task?.id).toBe('api');
     expect([taskStateLabel(mm, web), taskGlyph(mm, web)]).toEqual(['bloqueada', '◌']);
     expect(taskStateLabel(mm, stuck)).toBe('detenida · revisa y decide');
     expect(waitingOn(mm, 'api')).toBe(1);
@@ -60,6 +60,21 @@ describe('carriles y tareas', () => {
     const lanes = lanesOf(mm);
     expect([countsOf(lanes[1], mm).stuck, countsOf(lanes[2], mm).blocked, countsOf(lanes[2], mm).queued]).toEqual([1, 1, 0]);
     expect(attentionOf(mm)).toBe('reconcile');
+  });
+
+  it('con task_blocker_v1 manda blocked_by: dependencia o carpeta compartida sin conciliar', () => {
+    const stuck = task('api', 'a', { status: { state: 'input-required' }, block: { kind: 'empty_output', stop_reason: null, last_tool: null } });
+    const byDep = task('web', 'b', { dependencies: ['api'], blocked_by: { kind: 'dependency', task_id: 'api', member_id: 'a', label: 'api', state: 'input-required' } });
+    const byFolder = task('docs', 'b', { blocked_by: { kind: 'folder', task_id: 'api', member_id: 'a', label: 'api', state: 'input-required', folder: '/home/x/shared' } });
+    const ghost = task('ghost', 'b', { blocked_by: { kind: 'folder', task_id: 'otra', label: 'miembro lejano', state: 'failed', folder: '/f' } });
+    const mm = mission([stuck, byDep, byFolder, ghost]);
+    expect(blockedBy(mm, byDep)).toMatchObject({ kind: 'dependency', task: { id: 'api' }, folder: null });
+    expect(blockedBy(mm, byFolder)).toMatchObject({ kind: 'folder', folder: '/home/x/shared' });
+    expect(describeBlocker(mm, blockedBy(mm, byDep) as never)).toBe('depende de «hacer api» (detenida · revisa y decide)');
+    expect(describeBlocker(mm, blockedBy(mm, byFolder) as never)).toBe('comparte la carpeta /home/x/shared con «hacer api» (detenida · revisa y decide), que está sin conciliar');
+    expect(describeBlocker(mm, blockedBy(mm, ghost) as never)).toBe('comparte la carpeta /f con «miembro lejano» (falló), que está sin conciliar');
+    expect(blockedTasks(mm).map((b) => [b.task.id, b.blocker.kind])).toEqual([['web', 'dependency'], ['docs', 'folder'], ['ghost', 'folder']]);
+    expect(blockedBy(mm, task('libre', 'b'))).toBeNull();
   });
 
   it('esperar a una tarea en cola es normal', () => {

@@ -4,6 +4,7 @@ import type { Interaction } from '../../lib/types.ts';
 import { attachments } from './attachments.svelte.ts';
 import { extras } from './extras.svelte.ts';
 import { allow, deny, answers, setModeUpdate } from './interactions.ts';
+import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
 import type { InteractionReply } from '../../lib/ipc/types.ts';
 
 /** Modos de permisos por los que cicla `perm_mode` si el servicio no informa los suyos. */
@@ -81,8 +82,11 @@ export async function setModel(model: string): Promise<boolean> {
 /** Pasa al siguiente modelo del catálogo (F7). Sin catálogo avisa en lugar de adivinar. */
 export async function cycleModel(): Promise<boolean> {
   const s = active();
-  if (!s) return false;
-  const models = extras.of(s.id).models;
+  const agent = sessions.active?.agent;
+  if (!s || !agent) return false;
+  // Catálogo de `panels.available_models` y, con `models_v1`, el de `models_list` (se lee si aún no se hizo).
+  await catalog.load(rt().ipc, agent);
+  const models = mergeModels(extras.of(s.id).models, catalog.of(agent)?.models ?? []);
   const next = nextIn(models, sessions.meta[s.id]?.model ?? '');
   if (!next) {
     palette.say('El catálogo de modelos aún no está disponible: elige uno en el menú del modelo cuando cargue.');

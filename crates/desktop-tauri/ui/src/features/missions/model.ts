@@ -102,6 +102,18 @@ export interface Task {
   block?: BlockReason | null;
   blocked_at?: number | null;
   resolution?: Resolution | null;
+  /** `task_blocker_v1`: la tarea detenida que bloquea a esta (dependencia, o carpeta compartida sin conciliar). */
+  blocked_by?: TaskBlocker | null;
+}
+
+export interface TaskBlocker {
+  kind: 'dependency' | 'folder';
+  task_id: string;
+  member_id?: string;
+  label?: string;
+  state?: string;
+  /** Carpeta compartida; solo en `folder`. */
+  folder?: string | null;
 }
 
 export type EventKind =

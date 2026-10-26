@@ -4,7 +4,7 @@
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import ActivityBox from './ActivityBox.svelte';
   import CodeBox from './CodeBox.svelte';
-  import { parseFlows, parseWorktrees } from './disk.ts';
+  import { flowsOf, worktreesOf } from './disk.ts';
   import DiffBox from './DiffBox.svelte';
   import { disk, feed } from './feed.svelte.ts';
   import FlowsBox from './FlowsBox.svelte';
@@ -28,8 +28,8 @@
   const data = $derived(entry?.data ?? null);
   const session = $derived(sessions.active);
   const slice = $derived(id ? chat.slice(id) : null);
-  const worktrees = $derived(parseWorktrees(disk.entry(id, 'worktrees')?.text ?? ''));
-  const flows = $derived(parseFlows(disk.entry(id, 'flows')?.text ?? ''));
+  const worktrees = $derived(worktreesOf(disk.entry(id, 'worktrees')));
+  const flows = $derived(flowsOf(disk.entry(id, 'flows')));
   const hasWorktrees = $derived(disk.entry(id, 'worktrees')?.status === 'ready');
   const visible = $derived(
     data

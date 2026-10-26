@@ -122,11 +122,15 @@ y `ctx.emit(msg)` empuja por el canal. `composeIpc` (en `main.ts`) modifica el c
 
 **Diálogos.** `features/shell/dialogs.svelte.ts`: `dialogs.open(id, props)`, `push`, `pop`, `replace`, `close` (proyectos, carpeta, GitHub, lanzador, renombrar,
 cerrar, salir). Con un `<dialog>` modal abierto el teclado global no ejecuta atajos (sí cancela los reservados del navegador) y el foco vuelve a su origen al cerrar el flujo.
-F10 (`quit`) sigue declarado por `settings/commands.ts`; para confirmar la salida debe ejecutar `dialogs.open('quit')` (el comando `shell.quit` de la paleta ya lo hace).
+F10 (`quit`) lo declara `settings/commands.ts` (comando `app.quit`) y ejecuta `dialogs.open('quit')`. `View` es `string`: el registro valida los ids.
 
 **Capas CSS.** `index.html` declara el orden `@layer reset, tokens, base, components, skin, effects` antes de cualquier hoja. Sin eso, el CSS de una vista cargada bajo
 demanda llegaba antes que `main.css`, `components` quedaba por debajo de `reset` y reglas como `margin: 0 auto` perdían.
 
 **Chat.** `features/chat/tap.ts` guarda en `extras` (cola, comandos `/`, catálogo de modelos, modos de permisos) lo que el servicio manda dentro de `panels` y `toPanels` descarta.
-`@` pide `session_panel{file_index}`; los adjuntos suben por `attachment_add_bytes` (pegar, elegir, arrastrar en navegador) o `attachment_add_path` (arrastrar en la app: `onDragDropEvent`).
-Exportar descarga un `.md` (sin diálogo nativo de guardado: `fs` no está habilitado). `Ctrl+C` copia si hay texto seleccionado y, si no, interrumpe (como la TUI).
+`@` pide `session_panel{file_index}`; los adjuntos suben por `ipc.uploadBytes(name, bytes)` (cuerpo binario crudo a `attachment_add_bytes`; pegar, elegir, arrastrar en navegador) o `attachment_add_path` (arrastrar en la app: `onDragDropEvent`).
+`session_panel` responde `{ content, items? }`: `content` es el texto/JSON del panel y `items` (con `panel_items_v1`) la lista estructurada de worktrees y flujos, que se usa en lugar de interpretar el texto de `disk.ts`.
+Exportar usa `saveExport`: en la app, el comando `export_save` abre el diálogo nativo de guardado y escribe solo en la ruta elegida (sin capability de `fs`); en el navegador descarga un `.md`.
+El catálogo de modelos sale de `models_list` (`features/shell/models.svelte.ts`, TTL de 60 s) y se une a `available_models` de los paneles en el menú del modelo, F7 y el lanzador; sin `models_v1` vale lo anterior.
+Los paneles con `panel_data_v2` traen marcas absolutas (`started_at_ms`, `ended_at_ms`, `at_ms`) y la UI calcula la edad con `Date.now()` (un tick de 1 s solo mientras la caja es visible); sin ellas conserva el cálculo antiguo.
+`mission_board` con `task_blocker_v1` trae `blocked_by` por tarea (dependencia o carpeta), que muestran `StuckBand` y `TaskChip`. `Ctrl+C` copia si hay texto seleccionado y, si no, interrumpe (como la TUI).

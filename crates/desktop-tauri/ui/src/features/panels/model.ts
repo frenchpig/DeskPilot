@@ -3,8 +3,9 @@
  *
  * La forma real es la de `panel_data` en `src/shared_sessions.rs` (`origin`, `asked`, `said`, `diff`,
  * `phases`, `agents`, `past_rounds`, `recap`, `log`, `stats`, `rate_limit`...). Los campos que el servicio
- * aún no proyecta (`age_ms` del log, `tokens_in/out` y `cost_usd` del recap, `started`/`ended` de los agentes,
- * `team`) son opcionales: la UI los usa cuando llegan y se degrada sin ellos.
+ * aún no proyecta son opcionales: con `panel_data_v2` llegan marcas absolutas (`started_at_ms`, `ended_at_ms`, `at_ms`),
+ * los tokens y el costo del recap y `team`; un servicio anterior trae edades (`started`, `ended`, `age_ms`) o nada,
+ * y la UI se degrada sin ellos. Las edades se calculan contra el reloj de la lectura.
  * El adaptador es tolerante: lo que no tiene la forma esperada queda con su valor vacío, nunca lanza.
  */
 
@@ -64,11 +65,28 @@ export interface Recap {
   tokensOut: number;
   costUsd: number;
 }
-export interface LogEntry { kind: ActionKind; label: string; sub: boolean; ageMs: number | null }
+/** `atMs` (epoch ms) es la marca de `panel_data_v2`; `ageMs` es la edad al leer (de `atMs` o del `age_ms` antiguo). */
+export interface LogEntry { kind: ActionKind; label: string; sub: boolean; ageMs: number | null; atMs: number | null }
 export interface LimitWindow { utilization: number; resets_at: number }
 export interface RateLimit { five_hour: LimitWindow | null; seven_day: LimitWindow | null }
-export interface TeamMember { label: string; tab_key: string; busy: boolean; phase: string | null }
-export interface TeamPanel { team_id: string; team_name: string; mission_id: string | null; members: TeamMember[]; log: string[] }
+export interface TeamMember {
+  id: string;
+  label: string;
+  path: string;
+  backend: string;
+  model: string;
+  /** Atajo de pestaña de un servicio anterior; con `panel_data_v2` va vacío. */
+  tab_key: string;
+  busy: boolean;
+  /** Estado de su tarea en la misión (`running`, `done`...). */
+  taskState: string | null;
+  phase: string | null;
+  /** Id de la sesión del servicio en la carpeta del miembro; `null` si no hay. */
+  session: string | null;
+}
+/** Hito de la misión: `atMs` es epoch ms (la edad se calcula con el reloj local). */
+export interface TeamLogEntry { kind: string; text: string; taskId: string | null; atMs: number | null }
+export interface TeamPanel { team_id: string; team_name: string; mission_id: string | null; stage: string | null; members: TeamMember[]; log: TeamLogEntry[] }
 
 export interface PanelData {
   origin: string;
@@ -139,12 +157,19 @@ function planOf(raw: unknown): PlanItem[] {
   return list(raw).filter(isObj).map((p) => ({ title: str(p.title ?? p.text), status: stepStatus(p.status) }));
 }
 
-function phaseOf(p: Obj): Phase {
+/** Edad (ms) respecto a `now` de una marca absoluta (epoch ms); `null` si no hay marca. Nunca negativa. */
+function ageAt(mark: unknown, now: number): number | null {
+  const at = optNum(mark);
+  return at === null ? null : Math.max(0, now - at);
+}
+
+function phaseOf(p: Obj, now: number): Phase {
   return {
     title: str(p.title),
     status: stepStatus(p.status),
-    startedAgo: optNum(p.started),
-    endedAgo: optNum(p.ended),
+    // `panel_data_v2` trae marcas absolutas (`*_at_ms`); un servicio anterior, edades (`started`, `ended`).
+    startedAgo: ageAt(p.started_at_ms, now) ?? optNum(p.started),
+    endedAgo: ageAt(p.ended_at_ms, now) ?? optNum(p.ended),
     tools: num(p.tools),
     kinds: counts(p.kinds, isKind),
     files: fileCounts(p.files),
@@ -175,10 +200,12 @@ function diffOf(raw: unknown): DiffPreview | null {
   return { file: raw.file, lines: list(raw.lines).map(diffLine), added: num(raw.added), removed: num(raw.removed), hidden: num(raw.hidden) };
 }
 
-function agentOf(a: Obj): SwarmAgent {
-  const startedAgo = optNum(a.started);
-  const endedAgo = optNum(a.ended);
+function agentOf(a: Obj, now: number): SwarmAgent {
+  const startedAgo = ageAt(a.started_at_ms, now) ?? optNum(a.started);
+  const endedAgo = 'ended_at_ms' in a ? ageAt(a.ended_at_ms, now) : optNum(a.ended);
   const span = startedAgo !== null ? Math.max(0, startedAgo - (endedAgo ?? 0)) : 0;
+  // `panel_data_v2` informa `elapsed_ms` solo al terminar (0 mientras corre): entonces manda el tramo desde el inicio.
+  const reported = optNum(a.elapsed_ms);
   return {
     id: str(a.id ?? a.task_id),
     label: str(a.label),
@@ -188,7 +215,7 @@ function agentOf(a: Obj): SwarmAgent {
     tokens: num(a.tokens),
     summary: str(a.summary),
     lastTool: str(a.last_tool),
-    elapsedMs: optNum(a.elapsed_ms) ?? span,
+    elapsedMs: reported !== null && (reported > 0 || span === 0) ? reported : span,
     startedAgo,
     endedAgo,
   };
@@ -204,14 +231,27 @@ function rateLimitOf(raw: unknown): RateLimit | null {
   return limit.five_hour || limit.seven_day ? limit : null;
 }
 
+/** Hito del log del equipo: la forma de `panel_data_v2` (`{kind, text, task_id, at_ms}`) o una línea de texto antigua. */
+function teamLogOf(raw: unknown): TeamLogEntry | null {
+  if (typeof raw === 'string') return { kind: '', text: raw, taskId: null, atMs: null };
+  if (!isObj(raw) || typeof raw.text !== 'string') return null;
+  return { kind: str(raw.kind), text: raw.text, taskId: typeof raw.task_id === 'string' ? raw.task_id : null, atMs: optNum(raw.at_ms) };
+}
+
+const optStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
 function teamOf(raw: unknown): TeamPanel | null {
   if (!isObj(raw) || typeof raw.team_name !== 'string') return null;
   return {
     team_id: str(raw.team_id),
     team_name: raw.team_name,
-    mission_id: typeof raw.mission_id === 'string' ? raw.mission_id : null,
-    members: list(raw.members).filter(isObj).map((m) => ({ label: str(m.label), tab_key: str(m.tab_key), busy: m.busy === true, phase: typeof m.phase === 'string' ? m.phase : null })),
-    log: list(raw.log).filter((l): l is string => typeof l === 'string'),
+    mission_id: optStr(raw.mission_id),
+    stage: optStr(raw.stage),
+    members: list(raw.members).filter(isObj).map((m) => ({
+      id: str(m.id), label: str(m.label), path: str(m.path), backend: str(m.backend), model: str(m.model), tab_key: str(m.tab_key),
+      busy: m.busy === true, taskState: optStr(m.task_state), phase: optStr(m.phase), session: optStr(m.session),
+    })),
+    log: list(raw.log).map(teamLogOf).filter((l): l is TeamLogEntry => l !== null),
   };
 }
 
@@ -219,9 +259,10 @@ function teamOf(raw: unknown): TeamPanel | null {
  * Convierte `snapshot.panels` (JSON libre del servicio) en el modelo de las cajas.
  *
  * @param raw `panels` de `SnapshotDelta` o de `PanelsMsg`.
+ * @param now reloj (epoch ms) al que se refieren las edades derivadas de las marcas absolutas de `panel_data_v2`.
  * @returns datos listos para dibujar; todo en vacío si `raw` no es un objeto.
  */
-export function parsePanelData(raw: unknown): PanelData {
+export function parsePanelData(raw: unknown, now: number = Date.now()): PanelData {
   const p = isObj(raw) ? raw : {};
   const typing = isObj(p.code) && typeof p.code.file === 'string' ? { file: p.code.file, text: str(p.code.text) } : null;
   const usage = isObj(p.usage) ? p.usage : {};
@@ -232,16 +273,18 @@ export function parsePanelData(raw: unknown): PanelData {
     said: str(p.said),
     thought: str(p.thought),
     plan: planOf(p.plan),
-    phases: list(p.phases).filter(isObj).map(phaseOf),
+    phases: list(p.phases).filter(isObj).map((ph) => phaseOf(ph, now)),
     diff: diffOf(p.diff),
     typing,
-    agents: list(p.agents).filter(isObj).map(agentOf),
-    pastRounds: list(p.past_rounds).map((r) => list(r).filter(isObj).map(agentOf)),
+    agents: list(p.agents).filter(isObj).map((a) => agentOf(a, now)),
+    pastRounds: list(p.past_rounds).map((r) => list(r).filter(isObj).map((a) => agentOf(a, now))),
     stats: counts(p.stats, isKind),
     files: fileCounts(p.files),
     added: num(p.added),
     removed: num(p.removed),
-    log: list(p.log).filter(isObj).map((l) => ({ kind: kindOf(l.kind), label: str(l.label), sub: l.sub === true, ageMs: optNum(l.age_ms) })),
+    log: list(p.log).filter(isObj).map((l) => ({
+      kind: kindOf(l.kind), label: str(l.label), sub: l.sub === true, atMs: optNum(l.at_ms), ageMs: ageAt(l.at_ms, now) ?? optNum(l.age_ms),
+    })),
     recap: list(p.recap).filter(isObj).map((r) => ({
       n: num(r.n), asked: str(r.asked), said: str(r.said), tools: num(r.tools), ms: num(r.ms), failed: r.failed === true,
       tokensIn: num(r.tokens_in), tokensOut: num(r.tokens_out), costUsd: num(r.cost_usd),

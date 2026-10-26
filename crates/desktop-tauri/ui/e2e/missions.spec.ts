@@ -219,9 +219,11 @@ test.describe('detalle de tarea y artefactos', () => {
     const web = lanes.getByRole('button', { name: /Adaptar el cliente/ });
     await web.click();
     await expect(web).toHaveAttribute('aria-pressed', 'true');
-    await expect(lanes.getByRole('button', { name: /Implementar el endpoint/ })).toHaveAttribute('data-relation', 'dependency');
+    // El chip bloqueado nombra a su dependencia en el texto accesible: se ancla el nombre al inicio.
+    const endpoint = lanes.getByRole('button', { name: /^Implementar el endpoint/ });
+    await expect(endpoint).toHaveAttribute('data-relation', 'dependency');
     await page.keyboard.press('ArrowUp');
-    await expect(lanes.getByRole('button', { name: /Implementar el endpoint/ })).toBeFocused();
+    await expect(endpoint).toBeFocused();
   });
 });
 

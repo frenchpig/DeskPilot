@@ -45,7 +45,7 @@ async function seed(page: Page, scenario: Scenario): Promise<void> {
         if (s1) s1.panels = panels;
         const original = m.dispatch.bind(m);
         m.dispatch = (cmd, args) => {
-          if (cmd === 'session_panel') return texts[args.panel as 'worktrees' | 'flows'];
+          if (cmd === 'session_panel') return { content: texts[args.panel as 'worktrees' | 'flows'] };
           return cmd === 'usage_get' ? usage : original(cmd, args);
         };
       },

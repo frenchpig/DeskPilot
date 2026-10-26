@@ -79,7 +79,15 @@ describe('sparklines y franja', () => {
     expect(sparkLevels([1, 2, 4])).toEqual([2, 4, 7]);
   });
 
-  const entry = (kind: LogEntry['kind'], ageMs: number | null): LogEntry => ({ kind, label: '', sub: false, ageMs });
+  const entry = (kind: LogEntry['kind'], ageMs: number | null, atMs: number | null = null): LogEntry => ({ kind, label: '', sub: false, ageMs, atMs });
+
+  it('con marcas absolutas la franja envejece con el reloj que se le pasa', () => {
+    const log = [entry('Edit', 0, 100_000), entry('Edit', 0, 100_000)];
+    expect(timeline(log, 6, 60_000, 105_000).cells.map((c) => c.count)).toEqual([0, 0, 0, 0, 0, 2]);
+    expect(timeline(log, 6, 60_000, 135_000).cells.map((c) => c.count)).toEqual([0, 0, 2, 0, 0, 0]);
+    expect(timeline(log, 6, 60_000, 400_000).cells.every((c) => c.count === 0)).toBe(true);
+    expect(timeline(log, 6, 60_000, 50_000).cells[5].count).toBe(2);
+  });
 
   it('timeline con edades reparte el último minuto y descarta lo antiguo', () => {
     const t = timeline([entry('Search', 200_000), entry('Edit', 50_000), entry('Shell', 5000), entry('Shell', 4000)], 6);

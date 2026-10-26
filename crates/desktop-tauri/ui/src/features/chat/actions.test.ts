@@ -9,6 +9,7 @@ import {
 } from './actions.ts';
 import { attachments } from './attachments.svelte.ts';
 import { extras } from './extras.svelte.ts';
+import { models as catalog } from '../shell/models.svelte.ts';
 import { tap } from './tap.ts';
 import { allow } from './interactions.ts';
 
@@ -79,9 +80,14 @@ describe('modelo, permisos y colaboración', () => {
     const current = sessions.meta.s1?.model ?? '';
     expect(await cycleModel()).toBe(true);
     expect(sent().at(-1)).toEqual({ type: 'set_model', data: { session: 's1', model: models[(models.indexOf(current) + 1) % models.length] } });
+    // Sin modelos en los paneles el catálogo de `models_list` basta; sin ninguno de los dos, avisa.
     extras.ingest('s1', { available_models: [] });
+    expect(await cycleModel()).toBe(true);
+    catalog.clear();
+    const call = vi.spyOn(rt().ipc, 'call').mockRejectedValueOnce(new Error('sin models_v1'));
     expect(await cycleModel()).toBe(false);
     expect(palette.notice).toMatch(/catálogo de modelos/);
+    call.mockRestore();
     extras.ingest('s1', { available_models: models });
     expect(await setModel('')).toBe(false);
   });

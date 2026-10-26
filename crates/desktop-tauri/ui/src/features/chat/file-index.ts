@@ -30,8 +30,8 @@ export class FileIndexCache {
     if (running) return running;
     const task = ipc
       .call('session_panel', { session, panel: 'file_index' })
-      .then((raw) => {
-        const files = Array.isArray(raw) ? raw.filter((f): f is string => typeof f === 'string') : [];
+      .then((reply) => {
+        const files = Array.isArray(reply.content) ? reply.content.filter((f): f is string => typeof f === 'string') : [];
         this.cache.delete(cwd);
         this.cache.set(cwd, { at: now, files });
         while (this.cache.size > MAX_PROJECTS) this.cache.delete(this.cache.keys().next().value as string);

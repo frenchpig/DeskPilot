@@ -206,23 +206,58 @@ export type Relation = 'selected' | 'dependency' | 'dependent' | 'none';
 
 /** Tarea que bloquea a otra en cola sin que vaya a resolverse sola. */
 export interface Blocker {
-  kind: 'dependency';
-  task: Task;
+  /** `dependency`: una dependencia detenida; `folder`: la carpeta compartida con una tarea sin conciliar. */
+  kind: 'dependency' | 'folder';
+  /** La tarea detenida, si está en la misión que se muestra. */
+  task: Task | null;
+  /** Nombre del miembro o de la tarea detenida. */
+  label: string;
+  /** Estado de la tarea detenida. */
+  state: string;
+  /** Carpeta compartida (solo `folder`). */
+  folder: string | null;
 }
 
 /**
- * Tarea que bloquea a `t`: una dependencia detenida, fallida o cancelada. Esperar a las que siguen en
- * marcha o en cola es lo normal. El bloqueo por carpeta sin conciliar (`Blocker::Folder` de la TUI)
- * solo lo conoce el servicio y no llega en el tablero.
+ * Tarea que bloquea a `t`. Con `task_blocker_v1` el servicio informa `blocked_by` (dependencia detenida o carpeta
+ * compartida sin conciliar). Sin él se deduce solo la dependencia detenida, fallida o cancelada: esperar a las que
+ * siguen en marcha o en cola es lo normal.
  *
  * @param m misión.
  * @param t tarea a comprobar.
  */
 export function blockedBy(m: Mission, t: Task): Blocker | null {
+  const given = t.blocked_by;
+  if (given && (given.kind === 'dependency' || given.kind === 'folder')) {
+    return {
+      kind: given.kind, task: m.tasks.find((x) => x.id === given.task_id) ?? null, label: given.label ?? '', state: given.state ?? '',
+      folder: given.kind === 'folder' ? (given.folder ?? null) : null,
+    };
+  }
   if (t.status.state !== 'submitted' || t.stage !== m.stage) return null;
   const stuck = (d: Task): boolean => !satisfied(d) && ['needs-human', 'failed', 'off'].includes(stateClass(d.status.state));
   const dep = t.dependencies.map((id) => m.tasks.find((x) => x.id === id)).find((d): d is Task => d !== undefined && stuck(d));
-  return dep ? { kind: 'dependency', task: dep } : null;
+  return dep ? { kind: 'dependency', task: dep, label: taskLabel(dep, 30), state: dep.status.state, folder: null } : null;
+}
+
+/**
+ * Frase del bloqueo para el detalle y las bandas.
+ *
+ * @param m misión.
+ * @param b bloqueo.
+ */
+export function describeBlocker(m: Mission, b: Blocker): string {
+  const state = (LABEL as Record<string, string>)[b.state] ?? b.state;
+  const what = b.task ? `«${taskLabel(b.task, 30)}» (${taskStateLabel(m, b.task)})` : `«${b.label}»${state ? ` (${state})` : ''}`;
+  return b.kind === 'folder' ? `comparte la carpeta${b.folder ? ` ${b.folder}` : ''} con ${what}, que está sin conciliar` : `depende de ${what}`;
+}
+
+/** Tareas de la ronda vigente bloqueadas por otra (dependencia o carpeta), con su bloqueo. */
+export function blockedTasks(m: Mission): { task: Task; blocker: Blocker }[] {
+  return currentTasks(m).flatMap((task) => {
+    const blocker = blockedBy(m, task);
+    return blocker ? [{ task, blocker }] : [];
+  });
 }
 
 /**

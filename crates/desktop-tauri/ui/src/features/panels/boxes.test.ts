@@ -7,7 +7,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockIpc } from '../../lib/ipc/mock.ts';
 import { rt, sessions, settings, startRuntime } from '../../lib/stores/index.ts';
-import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, WORKTREES_TEXT } from './fixtures.ts';
+import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, PANELS_V2, WORKTREES_TEXT } from './fixtures.ts';
 import { boxState, dialogs, disk, feed } from './feed.svelte.ts';
 import SidePanel from './SidePanel.svelte';
 import UsageView from './UsageView.svelte';
@@ -26,7 +26,7 @@ function feedMock(mock: MockIpc, panels: unknown, disk: { worktrees: string; flo
   s1.panels = panels;
   s1.panelsRev += 1;
   const dispatch = m.dispatch.bind(m);
-  m.dispatch = (cmd, args) => (cmd === 'session_panel' ? disk[args.panel as 'worktrees' | 'flows'] : dispatch(cmd, args));
+  m.dispatch = (cmd, args) => (cmd === 'session_panel' ? { content: disk[args.panel as 'worktrees' | 'flows'] } : dispatch(cmd, args));
 }
 
 const text = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -162,6 +162,18 @@ describe('SidePanel en otros estados', () => {
     expect({ team: b.team, activity: b.activity, recap: b.recap, swarm: b.swarm }).toMatchSnapshot();
     expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
     expect(side.querySelectorAll('[data-box="recap"] .trend')).toHaveLength(4);
+  });
+
+  it('con panel_data_v2: las edades salen de las marcas absolutas y el equipo trae etapa, miembros y log con edad', async () => {
+    feedMock(mock, PANELS_V2);
+    await rt().sync.fetch('s1');
+    const side = render(SidePanel);
+    await settle(side, 14);
+    const b = boxes(side);
+    expect({ team: b.team, activity: b.activity, recap: b.recap, swarm: b.swarm, log: b.log }).toMatchSnapshot();
+    expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
+    expect(b.team).toContain('etapa executing');
+    expect(b.team).toMatch(/empezó «Supervisor con backoff».*ahora/);
   });
 
   it('sin sesión activa', () => {

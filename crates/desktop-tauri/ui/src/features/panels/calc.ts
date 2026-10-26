@@ -168,20 +168,22 @@ export interface TimelineCell { level: number; kind: ActionKind | null; count: n
 /**
  * Franja temporal de acciones recientes: una celda por tramo, altura por cantidad y clase más frecuente.
  *
- * Con `age_ms` en cada evento se reparte el último minuto; sin él (el servicio aún no lo envía) cada celda
- * es un evento, los más recientes a la derecha.
+ * Con edad en cada evento (`at_ms` de `panel_data_v2` o el `age_ms` antiguo) se reparte el último minuto; sin ella
+ * cada celda es un evento, los más recientes a la derecha.
  *
  * @param log eventos, el más reciente al final.
  * @param width celdas.
  * @param spanMs tiempo que cubre la franja.
+ * @param now reloj (epoch ms) para envejecer los eventos con marca absoluta (`atMs`).
  */
-export function timeline(log: readonly LogEntry[], width: number, spanMs = TIMELINE_SECS * 1000): { cells: TimelineCell[]; timed: boolean } {
+export function timeline(log: readonly LogEntry[], width: number, spanMs = TIMELINE_SECS * 1000, now?: number): { cells: TimelineCell[]; timed: boolean } {
   const cells = Array.from({ length: width }, () => new Map<ActionKind, number>());
   const timed = log.length > 0 && log.every((e) => e.ageMs !== null);
   if (timed) {
     const bucket = spanMs / width;
     for (const e of log) {
-      const age = e.ageMs as number;
+      // Con marca absoluta y reloj la edad es la de ahora; si no, la que se calculó al leer.
+      const age = e.atMs !== null && now !== undefined ? Math.max(0, now - e.atMs) : (e.ageMs as number);
       if (age >= spanMs) continue;
       const i = width - 1 - Math.min(width - 1, Math.floor(age / bucket));
       cells[i].set(e.kind, (cells[i].get(e.kind) ?? 0) + 1);

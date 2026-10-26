@@ -84,7 +84,7 @@ describe('parsePanelData tolerante', () => {
     });
     expect(d.stats).toEqual({ Shell: 2 });
     expect(d.files).toEqual({ b: 2 });
-    expect(d.log).toEqual([{ kind: 'Other', label: '', sub: false, ageMs: null }]);
+    expect(d.log).toEqual([{ kind: 'Other', label: '', sub: false, ageMs: null, atMs: null }]);
     expect(d.recap).toHaveLength(1);
     expect(d.diff).toBeNull();
     expect(d.typing).toBeNull();
@@ -114,7 +114,52 @@ describe('parsePanelData tolerante', () => {
   it('el agente con done:true se toma como completado y el equipo sin miembros válidos', () => {
     expect(parsePanelData({ agents: [{ done: true }] }).agents[0].done).toBe('completed');
     const t = parsePanelData({ team: { team_name: 'x', members: [null, { label: 'a', busy: true }], log: ['l', 4] } }).team;
-    expect(t).toMatchObject({ team_name: 'x', mission_id: null, members: [{ label: 'a', busy: true, phase: null }], log: ['l'] });
+    expect(t).toMatchObject({ team_name: 'x', mission_id: null, stage: null, members: [{ label: 'a', busy: true, phase: null, session: null }], log: [{ text: 'l', atMs: null }] });
+  });
+
+  it('panel_data_v2: las marcas absolutas se convierten en edades respecto al reloj de la lectura', () => {
+    const now = 1_000_000;
+    const d = parsePanelData({
+      phases: [
+        { title: 'a', started_at_ms: now - 60_000, ended_at_ms: now - 20_000 },
+        { title: 'b', started_at_ms: now - 20_000, ended_at_ms: null },
+        { title: 'c', started_at_ms: null, ended_at_ms: null },
+        { title: 'viejo', started: 7_000, ended: 3_000 },
+      ],
+      agents: [
+        { id: 'run', started_at_ms: now - 30_000, ended_at_ms: null, elapsed_ms: 0, last_tool: 'Bash' },
+        { id: 'fin', started_at_ms: now - 50_000, ended_at_ms: now - 10_000, elapsed_ms: 40_000 },
+        { id: 'futuro', started_at_ms: now + 5_000, ended_at_ms: null, elapsed_ms: 0 },
+        { id: 'antiguo', started: 90_000, ended: 30_000, elapsed_ms: 60_000 },
+      ],
+      past_rounds: [[{ id: 'r', started_at_ms: now - 90_000, ended_at_ms: now - 40_000, elapsed_ms: 50_000 }]],
+      log: [{ kind: 'Edit', label: 'x', at_ms: now - 4_000 }, { kind: 'Edit', label: 'y', age_ms: 9_000 }],
+    }, now);
+    expect(d.phases.map((p) => [p.startedAgo, p.endedAgo])).toEqual([[60_000, 20_000], [20_000, null], [null, null], [7_000, 3_000]]);
+    expect(d.agents[0]).toMatchObject({ startedAgo: 30_000, endedAgo: null, elapsedMs: 30_000, lastTool: 'Bash' });
+    expect(d.agents[1]).toMatchObject({ startedAgo: 50_000, endedAgo: 10_000, elapsedMs: 40_000 });
+    expect(d.agents[2]).toMatchObject({ startedAgo: 0, elapsedMs: 0 });
+    expect(d.agents[3]).toMatchObject({ startedAgo: 90_000, endedAgo: 30_000, elapsedMs: 60_000 });
+    expect(d.pastRounds[0][0]).toMatchObject({ startedAgo: 90_000, endedAgo: 40_000, elapsedMs: 50_000 });
+    expect(d.log).toEqual([
+      { kind: 'Edit', label: 'x', sub: false, atMs: now - 4_000, ageMs: 4_000 },
+      { kind: 'Edit', label: 'y', sub: false, atMs: null, ageMs: 9_000 },
+    ]);
+  });
+
+  it('panel_data_v2: el equipo con etapa, miembros completos y log con marca', () => {
+    const t = parsePanelData({
+      team: {
+        team_id: 't', team_name: 'Equipo', mission_id: 'm1', stage: 'executing',
+        members: [{ id: 'a', label: 'A', path: '/a', backend: 'claude', model: 'opus', busy: true, task_state: 'running', phase: 'F', session: 's1' }],
+        log: [{ kind: 'task_done', text: 'listo', task_id: 't1', at_ms: 5 }, { text: 3 }],
+      },
+    }).team;
+    expect(t).toEqual({
+      team_id: 't', team_name: 'Equipo', mission_id: 'm1', stage: 'executing',
+      members: [{ id: 'a', label: 'A', path: '/a', backend: 'claude', model: 'opus', tab_key: '', busy: true, taskState: 'running', phase: 'F', session: 's1' }],
+      log: [{ kind: 'task_done', text: 'listo', taskId: 't1', atMs: 5 }],
+    });
   });
 
   it('stepStatus', () => {
