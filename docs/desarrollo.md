@@ -2,7 +2,7 @@
 title: Desarrollo
 description: Build, pruebas y vista previa
 order: 30
-updated: 2026-10-17
+updated: 2026-10-20
 ---
 
 # Desarrollo
@@ -18,12 +18,16 @@ El perfil release usa LTO, una unidad de código y binario sin símbolos. No hay
 ## Pruebas
 
 ```bash
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 ATC_SIZE=120x40 cargo test vista_previa -- --ignored --nocapture   # vista previa en texto de la pantalla
 ```
 
-Las pruebas viven en módulos `#[cfg(test)]` dentro de cada archivo de `src/`. `tests/fixtures` contiene salidas reales de `claude -p` y JSON de workflows (mismo formato, sin contenido).
+Las pruebas viven en módulos `#[cfg(test)]` dentro de `src/` y `crates/`.
+`agent-team-core` contiene estado y parsers sin dependencias gráficas;
+`agent-team-protocol` define el contrato de clientes. `tests/fixtures` contiene
+salidas reales de `claude -p` y JSON de workflows (mismo formato, sin contenido).
+El [avance de escritorio](desktop-parity.md) registra la paridad y sus pendientes.
 
 ## Convenciones
 
