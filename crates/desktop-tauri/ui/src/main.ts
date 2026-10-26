@@ -7,11 +7,10 @@ import { composeIpc } from './features/shell/boot.ts';
 import { parseViewId } from './features/shell/registry.ts';
 import { createIpc } from './lib/ipc/index.ts';
 import { palette, prefs, settings, startRuntime } from './lib/stores/index.ts';
-import type { View } from './lib/stores/settings.svelte.ts';
 
 prefs.init(location.search);
 const params = new URLSearchParams(location.search);
-settings.view = parseViewId(params.get('view')) as View;
+settings.view = parseViewId(params.get('view'));
 palette.open = params.get('palette') === '1';
 
 const ipc = await composeIpc(createIpc(location.search));

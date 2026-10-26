@@ -1,10 +1,8 @@
 /**
  * Datos vivos del panel lateral: paneles completos de la sesión, paneles de disco, reloj y diálogos.
  *
- * `lib/stores` solo conserva en `PanelsStore` el recorte `{plan, diff, usage}` de `toPanels`; las 14 cajas
- * necesitan el JSON completo de `snapshot.panels`. Mientras `toPanels` no lo conserve, esta capa lo pide con
- * `sessions_snapshot` (con el `after_rev` ya conocido, así la respuesta no repite el historial) cada vez que
- * cambia la huella de los paneles.
+ * Los paneles completos (`snapshot.panels`) los conserva `PanelsStore.raw`; `SidePanel` los pasa por
+ * `parsePanelData` cuando cambia su huella y esta capa guarda el resultado por sesión.
  */
 import { toIpcError, type IpcClient } from '../../lib/ipc/client.ts';
 import type { UsageSnapshot } from '../../lib/ipc/types.ts';
@@ -12,20 +10,12 @@ import { parsePanelData, type PanelData } from './model.ts';
 
 export interface FeedEntry { data: PanelData; /** Reloj local (ms) de la lectura. */ at: number }
 
-/** Retardo mínimo entre dos lecturas de paneles de la misma sesión. */
-export const REFRESH_MS = 400;
 /** Muestras de uso que se conservan por serie. */
 export const SAMPLES_MAX = 60;
-
-/** Parámetros de `sessions_snapshot` que acotan la respuesta al delta del historial. */
-export interface SnapshotParams { after_rev?: number; history_instance?: string }
 
 /** Paneles completos por sesión. */
 export class PanelFeed {
   private map = $state.raw(new Map<string, FeedEntry>());
-  private tokens = new Map<string, number>();
-  private last = new Map<string, number>();
-  private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   /**
    * Lectura más reciente de una sesión.
@@ -37,7 +27,7 @@ export class PanelFeed {
   }
 
   /**
-   * Fija los paneles de una sesión (también lo usan las pruebas y un futuro `toPanels` que conserve el JSON).
+   * Fija los paneles de una sesión.
    *
    * @param session sesión.
    * @param raw `snapshot.panels`.
@@ -47,40 +37,8 @@ export class PanelFeed {
     this.map = new Map(this.map).set(session, { data: parsePanelData(raw), at });
   }
 
-  /**
-   * Pide los paneles de la sesión; las lecturas seguidas se agrupan y una respuesta vieja no pisa a una nueva.
-   *
-   * @param ipc cliente.
-   * @param session sesión.
-   * @param params parámetros de `sessions_snapshot` que no repiten el historial.
-   * @param onError recibe los fallos (la barra de estado).
-   */
-  refresh(ipc: IpcClient, session: string, params: () => SnapshotParams, onError: (message: string) => void): void {
-    if (this.timers.has(session)) return;
-    const wait = Math.max(0, REFRESH_MS - (Date.now() - (this.last.get(session) ?? 0)));
-    this.timers.set(session, setTimeout(() => {
-      this.timers.delete(session);
-      this.last.set(session, Date.now());
-      void this.read(ipc, session, params(), onError);
-    }, wait));
-  }
-
-  private async read(ipc: IpcClient, session: string, params: SnapshotParams, onError: (message: string) => void): Promise<void> {
-    const token = (this.tokens.get(session) ?? 0) + 1;
-    this.tokens.set(session, token);
-    try {
-      const snapshot = await ipc.call('sessions_snapshot', { session, ...params, panels_rev: null });
-      if (this.tokens.get(session) === token && snapshot.panels !== undefined) this.set(session, snapshot.panels);
-    } catch (e) {
-      onError(toIpcError(e).message);
-    }
-  }
-
-  /** Cancela lecturas pendientes y olvida una sesión (se cerró o se reinició el servicio). */
+  /** Olvida una sesión (se cerró o se reinició el servicio). */
   drop(session: string): void {
-    clearTimeout(this.timers.get(session));
-    this.timers.delete(session);
-    this.tokens.delete(session);
     if (!this.map.has(session)) return;
     const next = new Map(this.map);
     next.delete(session);

@@ -124,7 +124,8 @@ describe('flip', () => {
   }
 
   it('anima con transform solo los elementos que se movieron', () => {
-    document.documentElement.style.setProperty('--dur-base', '200ms');
+    document.documentElement.style.setProperty('--dur-base-ms', '200');
+    document.documentElement.style.setProperty('--ms', '1');
     document.documentElement.style.setProperty('--ease-move', 'ease-out');
     const { node, els } = list({ a: [0, 0], b: [100, 0], c: [200, 0] });
     const action = flip(node, 'v1');
@@ -138,14 +139,15 @@ describe('flip', () => {
   });
 
   it('sin movimiento (duración 0) o con elementos nuevos no anima', () => {
-    document.documentElement.style.setProperty('--dur-base', '0ms');
+    document.documentElement.style.setProperty('--ms', '0');
     const { node, els } = list({ a: [0, 0] });
     const action = flip(node, 1);
     els[0].el.getBoundingClientRect = () => ({ left: 50, top: 0 }) as DOMRect;
     action.update(2);
     expect(els[0].animate).not.toHaveBeenCalled();
 
-    document.documentElement.style.setProperty('--dur-base', '0.3s');
+    document.documentElement.style.setProperty('--dur-base-ms', '300');
+    document.documentElement.style.setProperty('--ms', '1');
     document.documentElement.style.removeProperty('--ease-move');
     const fresh = list({ a: [0, 0] });
     const act2 = flip(fresh.node, 1);
@@ -159,7 +161,7 @@ describe('flip', () => {
     act2.update(2);
     expect(animate).not.toHaveBeenCalled();
     expect(fresh.els[0].animate).toHaveBeenCalledWith(expect.any(Array), { duration: 300, easing: 'ease-out' });
-    document.documentElement.style.setProperty('--dur-base', 'raro');
+    document.documentElement.style.setProperty('--dur-base-ms', 'raro');
     act2.update(3);
   });
 });

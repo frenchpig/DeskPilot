@@ -5,7 +5,8 @@
  */
 import { DEFAULT_KEYS } from '../keys/config.ts';
 import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot } from '../../mocks/fixtures.ts';
-import { DOC_ENTRIES, DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
+import { DEFAULT_STUB_SEED, createServiceStub, type StubService } from '../../mocks/service-stub.ts';
+import { DOC_ENTRIES,DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
 import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
@@ -79,6 +80,8 @@ export class MockIpc implements IpcClient {
   private loopTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly seen = new Map<string, { ok: boolean }>();
   private instanceCounter = 0;
+  /** Ajustes del servicio e instalación (revisión, riesgo, avance por sondeo), como `src/desktop_settings.rs`. */
+  private service: StubService = createServiceStub(DEFAULT_STUB_SEED);
   /** Contador de llamadas por comando; lo usan las pruebas para comprobar qué viajó por IPC. */
   readonly calls: { cmd: string; args: unknown }[] = [];
 
@@ -91,6 +94,7 @@ export class MockIpc implements IpcClient {
   reset(): void {
     this.stopStream();
     this.seen.clear();
+    this.service = createServiceStub(DEFAULT_STUB_SEED);
     this.sessions = PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s })));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
@@ -178,7 +182,13 @@ export class MockIpc implements IpcClient {
       case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
       case 'sessions_history': return this.history(args as unknown as HistoryRequest);
       case 'session_command': return this.command(args.request_id as string | null | undefined, args.command as SessionCommand);
-      case 'settings_get': return { keys: { ...DEFAULT_KEYS }, fields: [] };
+      case 'settings_get': {
+        const doc = this.stub('settings_get', args) as { keys: Record<string, string> };
+        return { ...doc, keys: { ...DEFAULT_KEYS, ...doc.keys } };
+      }
+      case 'settings_preview':
+      case 'settings_save':
+      case 'startup_check': return this.stub(cmd, args);
       case 'plans_list': return PLAN_ENTRIES;
       case 'docs_list': return DOC_ENTRIES;
       case 'plans_read': return this.read(PLAN_FILES, args.path as string);
@@ -188,6 +198,17 @@ export class MockIpc implements IpcClient {
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
       case 'link_status': return this.status('connected');
       default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
+    }
+  }
+
+  /** Atiende un comando de ajustes o instalación; los rechazos del servicio llegan como `IpcError`. */
+  private stub(cmd: string, args: Record<string, unknown>): unknown {
+    try {
+      return this.service.handlers[cmd](args);
+    } catch (e) {
+      const failure = e as { code?: string; message?: string };
+      if (typeof failure.code === 'string' && typeof failure.message === 'string') throw new IpcError(failure.code, failure.message);
+      throw e;
     }
   }
 

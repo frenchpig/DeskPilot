@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { chat, connection, library, palette, panels, rt, sessions } from '../../lib/stores/index.ts';
+  import { chat, connection, library, panels, rt, sessions } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import ActivityBox from './ActivityBox.svelte';
   import CodeBox from './CodeBox.svelte';
@@ -40,12 +40,11 @@
       : [],
   );
 
-  /** Los paneles completos se piden cada vez que cambia su huella (`panels_rev`), que es cuando `PanelsStore` se renueva. */
+  /** Los paneles completos llegan con el snapshot (`PanelsStore.raw`) cada vez que cambia su huella (`panels_rev`). */
   $effect(() => {
     const sid = sessions.activeId;
-    void panels.panels(sid);
-    if (!sid) return;
-    untrack(() => feed.refresh(rt().ipc, sid, () => (connection.legacy ? {} : chat.syncParams(sid)), (m) => palette.say(m)));
+    const raw = panels.raw(sid);
+    if (sid && raw) untrack(() => feed.set(sid, raw));
   });
 
   /** Worktrees y workflows viven en disco: se leen al abrir la sesión y luego con calma. */

@@ -79,7 +79,7 @@ export class SyncController {
       case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
       case 'panels': {
         const view = toPanels(msg.data.panels);
-        if (view) panels.set(msg.data.session, view, msg.data.panels_rev);
+        if (view) panels.set(msg.data.session, view, msg.data.panels_rev, msg.data.panels);
         break;
       }
       case 'missions': missions.set(msg.data); break;
@@ -150,7 +150,7 @@ export class SyncController {
     sessions.upsert(snapshot.summary);
     sessions.setMeta(session, { model: snapshot.model, permissionMode: snapshot.permission_mode, collaborationMode: snapshot.collaboration_mode });
     const view = snapshot.panels === undefined ? null : toPanels(snapshot.panels);
-    if (view) panels.set(session, view, snapshot.panels_rev);
+    if (view && snapshot.panels !== undefined) panels.set(session, view, snapshot.panels_rev, snapshot.panels);
   }
 
   private syncPolling(): void {

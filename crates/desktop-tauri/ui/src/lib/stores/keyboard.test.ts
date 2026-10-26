@@ -194,7 +194,8 @@ describe('comandos de las features', () => {
     find('team.send').run();
     expect(palette.notice).toMatch(/Enviar al equipo/);
     find('app.quit').run();
-    expect(palette.notice).toMatch(/Salir/);
+    expect(dialogs.current?.id).toBe('quit');
+    dialogs.close();
   });
 
   it('copiar la última respuesta: sin respuestas, con portapapeles y con fallo', async () => {

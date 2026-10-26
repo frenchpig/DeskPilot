@@ -6,7 +6,9 @@ const stub = (id: string, extra: Partial<ViewDef> = {}): ViewDef => ({ id, title
 
 describe('registro de vistas', () => {
   it('incluye las de serie ordenadas', () => {
-    expect(allViews().map((v) => v.id)).toEqual(['chat', 'usage', 'docs', 'appearance']);
+    // Las de serie más las que aportan las features (misiones, ajustes, instalación), en el orden conocido de la navegación.
+    expect(allViews().map((v) => v.id)).toEqual(['chat', 'usage', 'missions', 'docs', 'settings', 'appearance', 'startup']);
+    expect(allViews().filter((v) => v.nav === false).map((v) => v.id)).toEqual(['startup']);
     expect(findView('chat')?.sideLoad).toBeTypeOf('function');
     expect(findView('nada')).toBeUndefined();
   });
@@ -14,8 +16,8 @@ describe('registro de vistas', () => {
   it('las features añaden vistas y sustituyen las de serie con el mismo id', () => {
     const feature = { views: () => [stub('misiones', { order: 25 }), stub('usage', { title: 'Mi uso' })] };
     const out = collectViews({ '/src/features/missions/views.ts': feature }, [stub('chat', { order: 10 }), stub('usage', { order: 20 })]);
-    // La definición de la feature sustituye entera a la de serie, también su orden (por defecto 100).
-    expect(out.map((v) => v.id)).toEqual(['chat', 'misiones', 'usage']);
+    // La definición de la feature sustituye entera a la de serie; sin `order` propio rige el orden conocido (usage: 20).
+    expect(out.map((v) => v.id)).toEqual(['chat', 'usage', 'misiones']);
     expect(out.find((v) => v.id === 'usage')?.title).toBe('Mi uso');
   });
 

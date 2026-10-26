@@ -2,7 +2,7 @@
   import {
     countsOf, dependenciesOf, dependentsOf, laneCost, lanesOf, progress, segment, since, stateTone, windowOf, type Counts, type Relation,
   } from './derive.ts';
-  import { flip } from './flip.ts';
+  import { flip } from '../../lib/motion/flip.ts';
   import type { Mission, Task } from './model.ts';
   import StateIcon from './StateIcon.svelte';
   import TaskChip from './TaskChip.svelte';

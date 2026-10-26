@@ -6,7 +6,6 @@
  */
 import type { Component } from 'svelte';
 import { goToView } from '../../lib/stores/nav.ts';
-import type { View } from '../../lib/stores/settings.svelte.ts';
 import { BUILTIN_VIEWS } from './builtin-views.ts';
 
 export type AnyComponent = Component<any>;
@@ -45,6 +44,11 @@ export type ViewEntry = Omit<ViewDef, 'title'> & { label: string; key?: string }
 export type ViewModule = { views?: (ViewDef | ViewEntry)[] | (() => (ViewDef | ViewEntry)[]) };
 
 const DEFAULT_ORDER = 100;
+
+/** Posición en la navegación de las vistas conocidas cuando su feature no declara `order`. */
+const KNOWN_ORDER: Readonly<Record<string, number>> = { chat: 10, usage: 20, missions: 25, docs: 30, settings: 35, appearance: 40, startup: 90 };
+
+const orderOf = (v: ViewDef): number => v.order ?? KNOWN_ORDER[v.id] ?? DEFAULT_ORDER;
 
 /**
  * Normaliza una entrada de una feature a `ViewDef`.
@@ -101,7 +105,7 @@ export function collectViews(source: Record<string, ViewModule> = modules, built
     }
   }
   for (const def of byId.values()) assertView(def);
-  return [...byId.values()].sort((a, b) => (a.order ?? DEFAULT_ORDER) - (b.order ?? DEFAULT_ORDER) || a.id.localeCompare(b.id));
+  return [...byId.values()].sort((a, b) => orderOf(a) - orderOf(b) || a.id.localeCompare(b.id));
 }
 
 let cached: ViewDef[] | null = null;
@@ -140,5 +144,5 @@ export function parseViewId(value: unknown, fallback = 'chat', views: ViewDef[] 
  * @returns promesa que se resuelve cuando el DOM ya cambió.
  */
 export function navigate(id: string): Promise<void> {
-  return goToView(id as View);
+  return goToView(id);
 }

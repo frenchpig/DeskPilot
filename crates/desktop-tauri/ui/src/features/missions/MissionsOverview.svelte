@@ -4,7 +4,7 @@
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import type { MissionsController } from './controller.svelte.ts';
   import { ago, attentionMark, summaryOrder } from './derive.ts';
-  import { flip } from './flip.ts';
+  import { flip } from '../../lib/motion/flip.ts';
   import StateIcon from './StateIcon.svelte';
   import { STAGE_LABEL } from './model.ts';
 

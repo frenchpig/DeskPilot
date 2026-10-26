@@ -2,7 +2,12 @@ import type { IpcClient } from '../ipc/client.ts';
 import { DEFAULT_KEYS, type KeysCfg } from '../keys/config.ts';
 import { Keymap } from '../keys/keymap.ts';
 
-export type View = 'chat' | 'usage' | 'appearance' | 'docs';
+/**
+ * Identificador de una vista. Las registra cada feature (`features/<x>/views.ts`, ver `features/shell/registry.ts`),
+ * así que el conjunto no es cerrado: chat, usage, docs, appearance, settings, startup, missions...
+ */
+export type View = string;
+/** Vistas de serie del shell; `parseView` solo valida contra estas (el registro completo vive en `features/shell`). */
 export const VIEWS: readonly View[] = ['chat', 'usage', 'appearance', 'docs'];
 
 /** Ajustes de la interfaz y atajos vigentes. */

@@ -145,6 +145,7 @@ describe('SidePanel en otros estados', () => {
 
   it('sesión vacía: solo las cajas que siempre están, con sus mensajes vacíos', async () => {
     feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
+    await rt().sync.fetch('s1');
     const side = render(SidePanel);
     await settle(side, 6);
     const b = boxes(side);
@@ -154,6 +155,7 @@ describe('SidePanel en otros estados', () => {
 
   it('con los campos extendidos: equipo, franja con tiempos, tokens y costo en el recap', async () => {
     feedMock(mock, PANELS_EXTENDED);
+    await rt().sync.fetch('s1');
     const side = render(SidePanel);
     await settle(side, 14);
     const b = boxes(side);

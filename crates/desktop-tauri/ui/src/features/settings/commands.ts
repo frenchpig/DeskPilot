@@ -2,9 +2,8 @@ import type { Command } from '../../lib/keys/registry.ts';
 import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
 import { prefs } from '../../lib/stores/index.ts';
 import { goToView } from '../../lib/stores/nav.ts';
-import type { View } from '../../lib/stores/settings.svelte.ts';
 import { SKIN_ORDER, THEMES, type SkinId } from '../../lib/theme/registry.ts';
-import { soon } from '../../lib/stores/soon.ts';
+import { dialogs } from '../shell/dialogs.svelte.ts';
 import { SIZES, SIZE_COPY } from './appearance.ts';
 import { sizePref } from './appearance.svelte.ts';
 import { SETTINGS_VIEW } from './ids.ts';
@@ -34,14 +33,14 @@ export function commands(): Command[] {
     ...sizes,
     { id: 'skin.next', title: 'Siguiente piel', group: 'Piel', run: () => prefs.setSkin(SKIN_ORDER[(SKIN_ORDER.indexOf(prefs.skin) + 1) % SKIN_ORDER.length]) },
     { id: 'settings.open', title: 'Abrir la apariencia', group: 'Vista', key: 'theme', run: () => void goToView('appearance') },
-    { id: 'config.open', title: 'Abrir los ajustes', group: 'Vista', key: 'settings', run: () => void goToView(SETTINGS_VIEW as View) },
+    { id: 'config.open', title: 'Abrir los ajustes', group: 'Vista', key: 'settings', run: () => void goToView(SETTINGS_VIEW) },
     {
       id: 'config.install', title: 'Verificar la instalación', group: 'Vista',
       run: () => {
         settingsUi.section = INSTALL_SECTION;
-        void goToView(SETTINGS_VIEW as View);
+        void goToView(SETTINGS_VIEW);
       },
     },
-    { id: 'app.quit', title: 'Salir', group: 'Sesión', key: 'quit', run: soon('Salir de la aplicación', '3') },
+    { id: 'app.quit', title: 'Salir', group: 'Sesión', key: 'quit', run: () => dialogs.open('quit') },
   ];
 }

@@ -1,5 +1,5 @@
 import type { MissionBoard } from '../ipc/types.ts';
-import type { Interaction, Panels } from '../types.ts';
+import type { Interaction, JsonValue, Panels } from '../types.ts';
 
 /** Interacciones pendientes (permisos, preguntas, planes) por sesión. */
 export class InteractionsStore {
@@ -34,7 +34,7 @@ export class InteractionsStore {
 
 const NONE: Interaction[] = [];
 
-interface PanelsEntry { panels: Panels; rev: string }
+interface PanelsEntry { panels: Panels; rev: string; raw: JsonValue | null }
 
 /** Paneles laterales por sesión; solo se reemplazan si cambia su huella (`panels_rev`). */
 export class PanelsStore {
@@ -49,9 +49,22 @@ export class PanelsStore {
     return this.map.get(session)?.rev;
   }
 
-  set(session: string, panels: Panels, rev: string): void {
+  /** `snapshot.panels` completo tal como lo envió el servicio (las 14 cajas, cola, comandos `/`...), o `null`. */
+  raw(session: string | null): JsonValue | null {
+    return (session && this.map.get(session)?.raw) || null;
+  }
+
+  /**
+   * Guarda los paneles de una sesión si cambió su huella.
+   *
+   * @param session sesión.
+   * @param panels recorte para la vista (`toPanels`).
+   * @param rev huella (`panels_rev`).
+   * @param raw JSON completo de `snapshot.panels`.
+   */
+  set(session: string, panels: Panels, rev: string, raw: JsonValue | null = null): void {
     if (this.map.get(session)?.rev === rev) return;
-    this.map = new Map(this.map).set(session, { panels, rev });
+    this.map = new Map(this.map).set(session, { panels, rev, raw });
   }
 
   drop(session: string): void {
