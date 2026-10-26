@@ -140,11 +140,6 @@ pub fn review_paused(m: &Mission) -> bool {
         && !m.canceled
 }
 
-/// Tareas que `revise()` cancelaría (todas las que no están completadas).
-pub fn replan_pending_count(m: &Mission) -> usize {
-    m.tasks.iter().filter(|t| t.status.state != crate::missions::State::Completed).count()
-}
-
 /// Disponibilidad de una acción de misión.
 ///
 /// @param m la misión.
