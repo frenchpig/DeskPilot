@@ -22,6 +22,11 @@
     :root[data-skin='crt'] { --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 3px, rgba(0, 0, 0, 0.16) 4px); }
   }
 
+  /* 200 %: líneas de 1 píxel físico (periodo de 2 px CSS = 4 físicos). */
+  @media (min-resolution: 1.9dppx) {
+    :root[data-skin='crt'] { --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 1.5px, rgba(0, 0, 0, 0.16) 2px); }
+  }
+
   /* Glow solo en acentos y cabeceras; el texto corriente no brilla. */
   :root[data-skin='crt'] :is(.tree__brand, .pane__label, .msg--assistant .msg__who, .tab[data-active='true'] .tab__label, .caret, .card__tool, .gauge__big) { text-shadow: var(--glow); }
   :root[data-skin='crt'] h2[class$='__title'] { text-shadow: var(--glow-soft); }
@@ -35,6 +40,12 @@
   }
   :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
   :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
+  /* El rótulo sigue a la vista: cada una trae su propio encabezado. */
+  :root[data-skin='crt'] .center:has(.library__title)::before { content: var(--title-pre) 'Biblioteca' var(--title-post); }
+  :root[data-skin='crt'] .center:has(.usage__title)::before { content: var(--title-pre) 'Uso' var(--title-post); }
+  :root[data-skin='crt'] .center:has(.appearance__title)::before { content: var(--title-pre) 'Apariencia' var(--title-post); }
+  :root[data-skin='crt'] .center:has(.settings__title, .startup-view__title)::before { content: var(--title-pre) 'Ajustes' var(--title-post); }
+  :root[data-skin='crt'] .center:has(.ov__title, .mhead__objective, .tl__title, .te__title, .nm__title)::before { content: var(--title-pre) 'Misiones' var(--title-post); }
   :root[data-skin='crt'] .tabs { padding-top: 0.9em; }
   :root[data-skin='crt'] .shell { padding-top: 0.8em; }
   :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
@@ -53,7 +64,7 @@
   :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__row, .gauge__bar) { display: flex; }
   :root[data-skin='crt'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
   :root[data-skin='crt'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
-  :root[data-skin='crt'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
+  :root[data-skin='crt'] .gauge__fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
 
   :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
 

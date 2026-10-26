@@ -130,7 +130,7 @@ for (const scene of SCENES) {
 }
 
 test.describe('escalas de pantalla', () => {
-  for (const [scale, period] of [[1, '3px'], [1.5, '4px'], [2, '3px']] as const) {
+  for (const [scale, period] of [[1, '3px'], [1.5, '4px'], [2, '2px']] as const) {
     test(`el barrido a ${scale * 100} % usa un periodo de ${period} y no rompe el axe`, async ({ browser }) => {
       const context = await browser.newContext({ deviceScaleFactor: scale, viewport: { width: 1280, height: 800 } });
       const page = await context.newPage();
@@ -209,6 +209,16 @@ test.describe('capas de efecto', () => {
     await openApp(page, { skin: 'crt', motion: 'full' });
     await expect(page.locator('.fx-crt-scan')).toHaveCount(1);
     expect(requests.some((u) => /\.js(\?|$)/.test(u) && u.includes('/assets/'))).toBe(true);
+  });
+
+  test('el rótulo de la caja central sigue a la vista y las barras llevan bloques', async ({ page }) => {
+    const label = () => page.locator('.center').evaluate((el) => getComputedStyle(el, '::before').content);
+    await boot(page, 'none', { view: 'usage' });
+    expect(await label()).toContain('Uso');
+    const fill = await page.locator('.gauge__fill').first().evaluate((el) => getComputedStyle(el).backgroundImage);
+    expect(fill).toContain('repeating-linear-gradient');
+    await boot(page, 'none');
+    expect(await label()).toContain('Sesión');
   });
 
   test('la mascota ASCII del terminal VT100 aparece en el árbol', async ({ page }) => {
