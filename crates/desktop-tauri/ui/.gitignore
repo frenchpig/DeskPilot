@@ -3,3 +3,4 @@ dist/
 test-results/
 playwright-report/
 .vite/
+e2e/__screenshots__/
