@@ -12,6 +12,7 @@
   import { rt, settings } from '../../lib/stores/index.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
+  import { phaseOf, sessionPending } from '../shell/phase.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
   import ActionMenu, { type ActionItem } from './ActionMenu.svelte';
@@ -36,6 +37,8 @@
   });
   const modes = $derived<MenuItem[]>((info.permissionModes.length > 0 ? info.permissionModes : [...FALLBACK_MODES]).map((m) => ({ id: m, label: modeLabel(m) })));
   const collabs = $derived<MenuItem[]>(Object.entries(COLLAB_LABELS).map(([id, label]) => ({ id, label })));
+  /** Con un permiso o una pregunta pendientes la barra dice «esperando», no «trabajando». */
+  const phase = $derived(phaseOf(busy ? 'busy' : summary.status, sessionPending(summary.id, summary.status)));
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted');
   const hint = (cmd: 'model' | 'perm_mode' | 'search' | 'chat_mode' | 'restart' | 'interrupt'): string => settings.keymap.label(cmd);
   const interrupting = $derived(chatView.interrupting.has(summary.id));
@@ -56,7 +59,7 @@
   <div class="abar__id">
     <div class="abar__line">
       <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}>{summary.label}</button></h2>
-      <StatusMark status={busy ? 'busy' : summary.status} />
+      <StatusMark status={phase} />
     </div>
     <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
   </div>

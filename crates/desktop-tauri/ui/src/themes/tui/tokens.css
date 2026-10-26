@@ -61,6 +61,10 @@
     --badge-bg: transparent;
     --badge-fg: var(--accent-text);
     --badge-border: 1px solid var(--line-strong);
+    --pending-bg: var(--warn);
+    --pending-fg: #070b09;
+    /* Diálogos modales (panels/Dialog.svelte). */
+    --dlg-border: 1px solid var(--accent);
     --status-radius: 0;
 
     --caret-w: 0.62em;

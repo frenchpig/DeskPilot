@@ -239,7 +239,7 @@
       id="composer-input"
       class="composer__input"
       rows="1"
-      placeholder="Escribe una orden o pregunta · / comandos · @ archivos"
+      placeholder="Escribe una orden · / comandos · @ archivos"
       aria-autocomplete="list"
       aria-controls={listOpen ? 'composer-suggest' : undefined}
       aria-activedescendant={listOpen ? `sug-${active}` : undefined}
@@ -271,7 +271,8 @@
     .composer__box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
     .composer__prompt { flex: none; color: var(--accent-text); font-family: var(--font-mono); font-size: var(--fs-2); line-height: 1.6; white-space: pre; }
     .composer__input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; line-height: 1.6; max-height: 180px; resize: none; }
-    .composer__input::placeholder { color: var(--fg-subtle); opacity: 1; }
+    /* El texto de ayuda va en una sola línea (con elipsis si el campo es estrecho), también en la TUI monoespaciada. */
+    .composer__input::placeholder { color: var(--fg-subtle); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .composer__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
     .composer__note { font-size: var(--fs-1); color: var(--fg-muted); }
     .composer__note[data-tone='warn'] { color: var(--warn); }

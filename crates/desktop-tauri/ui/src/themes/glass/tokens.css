@@ -79,6 +79,11 @@
     --badge-bg: var(--surface-3);
     --badge-fg: var(--fg);
     --badge-border: 1px solid var(--line);
+    --pending-bg: var(--warn);
+    --pending-fg: #1a1100;
+    /* Diálogos modales (panels/Dialog.svelte): el desenfoque solo va en modales, no en las superficies grandes. */
+    --dlg-filter: blur(24px) saturate(1.4);
+    --dlg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 30px 80px -20px rgba(0, 0, 0, 0.6);
 
     --caret-w: 2px;
     --caret-h: 1.15em;

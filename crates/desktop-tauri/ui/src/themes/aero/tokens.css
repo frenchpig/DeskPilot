@@ -67,6 +67,12 @@
     --badge-bg: linear-gradient(180deg, #ffffff, #cfe7f5);
     --badge-fg: var(--accent-text);
     --badge-border: 1px solid var(--line-strong);
+    /* Contador de pendientes: ámbar claro con texto casi negro (≈10:1); --warn es un marrón de texto y no sirve de fondo. */
+    --pending-bg: #f7c35a;
+    --pending-fg: #2b1a00;
+    /* Diálogos modales (panels/Dialog.svelte). */
+    --dlg-bg: rgba(255, 255, 255, 0.94);
+    --dlg-shadow: 0 0 0 1px rgba(10, 80, 125, 0.3), 0 30px 70px -20px rgba(8, 60, 100, 0.55);
 
     --caret-w: 2px;
     --caret-h: 1.15em;

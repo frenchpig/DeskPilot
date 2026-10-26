@@ -3,21 +3,16 @@
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
-  import { interactions, sessions, settings } from '../../lib/stores/index.ts';
-  import type { SessionStatus } from '../../lib/types.ts';
+  import { sessions, settings } from '../../lib/stores/index.ts';
   import { dialogs } from './dialogs.svelte.ts';
+  import PendingBadge from './PendingBadge.svelte';
+  import { sessionPending, sessionPhase } from './phase.ts';
   import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
 
   let list = $state<HTMLUListElement>();
   /** La pestaña activa solo se resalta en el chat: en Misiones, Ajustes o Uso la sesión no es lo que se está mirando. */
   const inChat = $derived(settings.view === 'chat');
-
-  /** Permisos y preguntas pendientes de una sesión; una que espera sin datos cargados cuenta como una. */
-  function pendingCount(id: string, status: SessionStatus): number {
-    const known = interactions.list(id).length;
-    return known > 0 ? known : status === 'waiting' ? 1 : 0;
-  }
 
   /** La pestaña activa siempre queda a la vista cuando la tira desborda. */
   $effect(() => {
@@ -37,8 +32,8 @@
 <div class="tabs">
   <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
-      {@const pending = pendingCount(s.id, s.status)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat}>
+      {@const pending = sessionPending(s.id, s.status)}
+      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0}>
         <button
           class="tab__main hv"
           type="button"
@@ -47,9 +42,9 @@
           onclick={() => { sessions.open(s.id); void navigate('chat'); }}
           ondblclick={() => dialogs.open('rename', { session: s.id })}
         >
-          <StatusMark status={s.status} compact />
+          <StatusMark status={sessionPhase(s.id, s.status)} compact />
           <span class="tab__label" title={s.label}>{s.label}</span>
-          {#if pending > 0}<span class="badge num" aria-label="{pending} {pending === 1 ? 'pendiente' : 'pendientes'}">{pending}</span>{/if}
+          <PendingBadge count={pending} />
         </button>
         <button class="tab__close hv" type="button" aria-label="Ocultar la pestaña {s.label}" title="Ocultar pestaña (la sesión sigue en el servicio)" onclick={() => sessions.close(s.id)}>
           <X size={12} weight="bold" aria-hidden="true" />
@@ -69,13 +64,18 @@
   @layer components {
     .tabs { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--tabs-h); padding: 0 var(--space-2); border-bottom: 1px solid var(--line); }
     .tabs__list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-    /* Las pestañas se comprimen (con elipsis) hasta un mínimo legible y solo entonces desbordan: nunca queda una cortada a media palabra. */
+    /*
+     * Las pestañas se comprimen (con elipsis) hasta un mínimo legible y solo entonces la tira desborda. La activa y las que
+     * llevan contador no se comprimen por debajo de unos 12 caracteres de etiqueta (marca + etiqueta + contador + cierre).
+     */
     .tab { position: relative; display: inline-flex; align-items: center; flex: 0 1 220px; min-width: 112px; border-radius: var(--btn-radius); color: var(--fg-muted); }
+    .tab[data-active='true'], .tab[data-pending='true'] { min-width: 184px; }
+    .tab[data-active='true'] { flex-shrink: 0; }
     .tab[data-active='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tab__main { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; height: 32px; padding: 0 4px 0 var(--space-3); border-radius: inherit; font-size: var(--fs-2); }
-    .tab[data-dim='true'] { box-shadow: inset 0 -2px 0 var(--line-strong, var(--line)); }
+    /* Subrayado de la pestaña de la sesión cuando se mira otra vista; una línea, no una sombra (la TUI no tiene sombras). */
+    .tab[data-dim='true']::after { content: ''; position: absolute; inset: auto 0 0 0; height: 2px; background: var(--line-strong, var(--line)); pointer-events: none; }
     .tab__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .badge { flex: none; min-width: 1.6em; padding: 0 5px; font-size: var(--fs-1); line-height: 1.5; text-align: center; color: #111; background: var(--warn); border-radius: 999px; font-weight: 700; }
     .tab__close { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; border-radius: var(--chip-radius); color: inherit; opacity: 0.75; }
     .tab__close:hover { opacity: 1; }
   }

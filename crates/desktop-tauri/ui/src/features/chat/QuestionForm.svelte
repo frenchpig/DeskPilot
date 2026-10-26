@@ -90,30 +90,33 @@
   <div class="qform__actions">
     <button class="btn btn--primary" type="submit" disabled={!complete || busy}>Enviar respuestas</button>
     <button class="btn" type="button" onclick={cancel}>Cancelar <span class="kbd">Esc</span></button>
-    <p class="qform__hint" aria-live="polite">{complete ? 'Listo para enviar.' : 'Responde cada pregunta con una opción o con tu propio texto.'}</p>
+    <p class="qform__hint" aria-live="polite">{complete ? 'Listo para enviar.' : 'Responde todas las preguntas.'}</p>
   </div>
 </form>
 
 <style>
   @layer components {
-    .qform { margin: 0 var(--space-4) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: var(--pane-shadow); display: flex; flex-direction: column; max-height: min(40vh, 420px); overflow: hidden; }
-    .qform__head { flex: none; display: flex; align-items: center; gap: var(--space-2); color: var(--info); }
+    .qform { margin: 0 var(--space-4) var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: var(--pane-shadow); }
+    .qform__head { display: flex; align-items: center; gap: var(--space-2); color: var(--info); }
     .qform__title { flex: 1; font-size: var(--fs-3); color: var(--fg); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
-    .qform__body { display: grid; gap: var(--space-3); margin-top: var(--space-3); overflow-y: auto; min-height: 0; padding-right: var(--space-1); }
+    /* Una sola región con scroll: la del dock del chat. Las acciones quedan fijas abajo (ver ChatView) y nada se recorta dentro de la tarjeta. */
+    .qform__body { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
     .q { border: 0; padding: 0; min-width: 0; }
     .q__legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--fs-2); font-weight: 600; }
     .q__legend .chip { margin-right: 4px; }
     .q__multi { font-weight: 400; color: var(--fg-muted); }
     .q__opts { display: grid; gap: 4px; }
-    .opt { display: flex; gap: var(--space-2); align-items: flex-start; padding: 6px var(--space-3); border: 1px solid var(--line); border-radius: var(--btn-radius); cursor: pointer; background: var(--surface-1); }
+    .opt { display: flex; gap: var(--space-2); align-items: flex-start; padding: 4px var(--space-3); border: 1px solid var(--line); border-radius: var(--btn-radius); cursor: pointer; background: var(--surface-1); }
     .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
     .opt input { margin-top: 3px; accent-color: var(--accent); color-scheme: inherit; flex: none; }
-    .opt__text { display: grid; gap: 1px; min-width: 0; }
+    /* Etiqueta y descripción en la misma línea mientras quepan: cada opción ocupa una sola fila en la mayoría de los casos. */
+    .opt__text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-width: 0; }
     .opt__label { font-size: var(--fs-2); font-weight: 600; }
     .opt__desc { font-size: var(--fs-1); color: var(--fg-muted); }
-    .other { display: grid; gap: 4px; padding: 0 var(--space-1); }
-    .other__label { font-size: var(--fs-1); color: var(--fg-muted); }
+    .other { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1); }
+    .other__input { flex: 1; min-width: 0; }
+    .other__label { flex: none; font-size: var(--fs-1); color: var(--fg-muted); }
     .qform__actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
-    .qform__hint { font-size: var(--fs-1); color: var(--fg-muted); }
+    .qform__hint { flex: 1 1 12ch; min-width: 0; font-size: var(--fs-1); color: var(--fg-muted); }
   }
 </style>
