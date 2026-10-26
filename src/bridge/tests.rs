@@ -235,7 +235,11 @@ fn rechazos_y_tramas_malas_nunca_llegan_al_servicio() {
     // Una trama de 3 MiB se descarta entera y la siguiente sigue alineada.
     let huge = format!("{{\"t\":\"req\",\"id\":8,\"method\":\"x\",\"params\":\"{}\"}}", "a".repeat(3 * 1024 * 1024));
     bridge.send(&huge);
-    assert_eq!(error_of(bridge.recv_data()).code, ErrorCode::TooLarge);
+    let error = error_of(bridge.recv_data());
+    assert_eq!((error.id, error.code), (Some(8), ErrorCode::TooLarge), "se atribuye el id del prefijo");
+    bridge.send(r#"{ "t" : "req", "id" : 12, "params": {} }"#);
+    let error = error_of(bridge.recv_data());
+    assert_eq!((error.id, error.code), (Some(12), ErrorCode::BadFrame));
     bridge.req(9, "status", "{}");
     assert_eq!(reply_of(bridge.recv_data()).id, 9);
     bridge.close().unwrap();
@@ -570,4 +574,150 @@ fn arranque_solo_pide_ensure_si_status_falla() {
 
     let broken = Scripted(Mutex::new(vec![Err(ClientError::Unavailable("no".into()))]));
     assert_eq!(handshake(&broken, &|| Err("sin binario".into())), Err("sin binario".into()));
+}
+
+#[test]
+fn id_del_prefijo_de_una_trama_mala() {
+    assert_eq!(extract_id(br#"{"t":"req","id":42,"method":"x"}"#), Some(42));
+    assert_eq!(extract_id(br#"{"id" :  7 ,"t":"req"}"#), Some(7));
+    assert_eq!(extract_id(br#"{"t":"req","method":"x"}"#), None);
+    assert_eq!(extract_id(br#"{"id":"texto"}"#), None);
+    assert_eq!(extract_id(br#"{"id":-3}"#), None);
+    assert_eq!(extract_id(br#"{"id":99999999999999999999999}"#), None);
+    let late = format!("{{\"method\":\"{}\",\"id\":5}}", "m".repeat(ID_PREFIX_BYTES));
+    assert_eq!(extract_id(late.as_bytes()), None, "solo se mira el prefijo");
+}
+
+#[test]
+fn trama_demasiado_larga_conserva_solo_el_prefijo() {
+    let mut buf = Vec::new();
+    let mut input = BufReader::with_capacity(7, Cursor::new(format!("{{\"id\":3,\"x\":\"{}\"}}\nok\n", "y".repeat(5000)).into_bytes()));
+    assert_eq!(read_line_bounded(&mut input, &mut buf, 100).unwrap(), Line::TooLong);
+    assert!(buf.len() <= ID_PREFIX_BYTES && buf.starts_with(b"{\"id\":3"), "{}", buf.len());
+    assert_eq!(extract_id(&buf), Some(3));
+    assert_eq!(read_line_bounded(&mut input, &mut buf, 100).unwrap(), Line::Complete);
+    assert_eq!(buf, b"ok");
+}
+
+#[test]
+fn la_salida_se_frena_por_bytes_y_el_id_se_libera_al_encolar() {
+    let outbox = Arc::new(Outbox::new(100));
+    let released = Arc::new(AtomicBool::new(false));
+    outbox.push(vec![1; 60], || {});
+    let second = {
+        let (outbox, released) = (outbox.clone(), released.clone());
+        thread::spawn(move || outbox.push(vec![2; 60], move || released.store(true, Ordering::SeqCst)))
+    };
+    thread::sleep(Duration::from_millis(150));
+    assert!(!released.load(Ordering::SeqCst), "el segundo push debe esperar espacio y no soltar el id");
+    assert_eq!(outbox.pop().unwrap(), vec![1; 60]);
+    second.join().unwrap();
+    assert!(released.load(Ordering::SeqCst));
+    assert_eq!(outbox.pop().unwrap(), vec![2; 60]);
+    // Una trama mayor que el presupuesto entra si la cola está vacía; los latidos no esperan.
+    outbox.push(vec![3; 500], || {});
+    assert!(!outbox.try_push(vec![4; 1]));
+    assert_eq!(outbox.pop().unwrap().len(), 500);
+    assert!(outbox.try_push(vec![4; 1]));
+    outbox.close();
+    assert_eq!(outbox.pop().unwrap(), vec![4]);
+    assert!(outbox.pop().is_none());
+}
+
+#[test]
+fn escritor_muerto_libera_a_los_workers_que_esperan() {
+    let outbox = Arc::new(Outbox::new(10));
+    outbox.push(vec![0; 10], || {});
+    let waiting = {
+        let outbox = outbox.clone();
+        thread::spawn(move || outbox.push(vec![0; 10], || {}))
+    };
+    thread::sleep(Duration::from_millis(100));
+    outbox.abandon();
+    waiting.join().unwrap();
+    assert!(outbox.pop().is_none());
+}
+
+#[test]
+fn reutilizar_el_id_justo_tras_el_reply_nunca_da_duplicate_id() {
+    let dir = temp_dir("reuso");
+    let service = FakeService::start(dir.join("service.sock"));
+    let mut bridge = Harness::with_service(&service, &dir);
+    bridge.recv();
+    for round in 0..300 {
+        bridge.req(1, "echo", &format!("{{\"n\":{round}}}"));
+        assert_eq!(reply_of(bridge.recv_data()).id, 1, "ronda {round}");
+    }
+    bridge.close().unwrap();
+}
+
+/// Transporte que entra en pánico: simula un fallo interno del worker.
+struct Panicky;
+
+impl Transport for Panicky {
+    fn call(&self, _: &str, _: Value) -> Result<Value, ClientError> {
+        panic!("fallo simulado");
+    }
+
+    fn exchange(&self, _: &[u8]) -> Result<Vec<u8>, ClientError> {
+        panic!("fallo simulado");
+    }
+}
+
+#[test]
+fn un_panico_del_worker_responde_internal_y_libera_el_id() {
+    let dir = temp_dir("panico");
+    let mut bridge = Harness::start(Arc::new(Panicky), Box::new(|| Ok(())), settings(&dir));
+    bridge.recv();
+    for _ in 0..3 {
+        bridge.req(4, "status", "{}");
+        let error = error_of(bridge.recv_data());
+        assert_eq!((error.id, error.code), (Some(4), ErrorCode::Internal));
+    }
+    bridge.close().unwrap();
+}
+
+#[test]
+fn cuota_global_de_subidas() {
+    let dir = temp_dir("cuota");
+    let mut uploads = Uploads::new(dir.join("uploads"), UPLOAD_TTL);
+    uploads.max_entries = 2;
+    uploads.put(chunk(None, 0, b"a", true)).unwrap();
+    uploads.put(chunk(None, 0, b"b", true)).unwrap();
+    let error = uploads.put(chunk(None, 0, b"c", true)).unwrap_err();
+    assert!(error.contains("cuota"), "{error}");
+
+    let mut uploads = Uploads::new(dir.join("otras"), UPLOAD_TTL);
+    uploads.max_bytes = 10;
+    let (id, _) = uploaded(&uploads.put(chunk(None, 0, b"123456", false)).unwrap());
+    let error = uploads.put(chunk(Some(&id), 1, b"7890123", false)).unwrap_err();
+    assert!(error.contains("cuota"), "{error}");
+    assert!(!dir.join("otras").join(&id).exists(), "la subida que excede la cuota se aborta");
+    // Otra subida cabe de nuevo; y con los bytes ya llenos no se admite empezar otra.
+    let (_, path) = uploaded(&uploads.put(chunk(None, 0, b"1234567890", true)).unwrap());
+    assert!(path.exists());
+    assert!(uploads.put(chunk(None, 0, b"x", true)).unwrap_err().contains("cuota"));
+}
+
+#[test]
+fn nombres_reservados_de_windows_y_puntos_finales() {
+    for (input, expected) in [
+        ("CON", "_CON"),
+        ("con.txt", "_con.txt"),
+        ("Nul.tar.gz", "_Nul.tar.gz"),
+        ("aux", "_aux"),
+        ("COM1.png", "_COM1.png"),
+        ("lpt9", "_lpt9"),
+        ("COM0", "COM0"),
+        ("COM10", "COM10"),
+        ("console.png", "console.png"),
+        ("foto.png.", "foto.png"),
+        ("foto...", "foto"),
+        ("...", "file"),
+        (".. ..", "_"),
+    ] {
+        assert_eq!(safe_name(input), expected, "{input:?}");
+    }
+    let long = format!("{}.", "a".repeat(MAX_UPLOAD_NAME_BYTES - 1));
+    assert!(!safe_name(&format!("{long}b")).ends_with('.'));
 }

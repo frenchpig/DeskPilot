@@ -4,6 +4,10 @@
 //! responde `hello` una vez, `reply`/`transport_error` por petición (multiplexadas por
 //! `id`) y `ping` periódico. El cuerpo de `reply` son los bytes JSON del servicio sin
 //! reserializar.
+//!
+//! Un `transport_error` con `id: null` no se puede atribuir a una petición (trama ilegible
+//! o sobredimensionada sin `id` localizable): el cliente debe aplicar su propio timeout por
+//! petición y no confiar en que el puente siempre conteste a cada id.
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -16,6 +20,10 @@ pub const PING_INTERVAL_SECS: u64 = 10;
 pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 /// Tamaño máximo de un `reply` de bajada.
 pub const MAX_REPLY_BYTES: usize = 64 * 1024 * 1024;
+/// Margen del envoltorio `{"t":"reply","id":N,"body":..}\n` sobre el cuerpo.
+pub const REPLY_ENVELOPE_BYTES: usize = 256;
+/// Tamaño máximo de la línea de un `reply`: el límite de lectura del cliente debe ser al menos este.
+pub const MAX_REPLY_FRAME_BYTES: usize = MAX_REPLY_BYTES + REPLY_ENVELOPE_BYTES;
 pub const MAX_METHOD_BYTES: usize = 128;
 /// Métodos que el puente nunca reenvía: gestionan el ciclo de vida del servicio.
 pub const REJECTED_METHODS: &[&str] = &["stop", "service", "run"];
@@ -61,7 +69,10 @@ pub struct Hello {
     pub bridge: String,
     pub max_inflight: usize,
     pub max_request: usize,
+    /// Máximo del cuerpo de un `reply` (línea del servicio con su salto de línea).
     pub max_reply: usize,
+    /// Máximo de la línea completa de un `reply`: `max_reply` más el envoltorio.
+    pub max_reply_frame: usize,
     pub ping_secs: u64,
     pub local: Vec<String>,
     /// `FEATURES` anunciadas por el servicio.
@@ -174,6 +185,7 @@ mod tests {
             max_inflight: MAX_INFLIGHT,
             max_request: MAX_FRAME_BYTES,
             max_reply: MAX_REPLY_BYTES,
+            max_reply_frame: MAX_REPLY_FRAME_BYTES,
             ping_secs: PING_INTERVAL_SECS,
             local: LOCAL_METHODS.iter().map(|s| s.to_string()).collect(),
             features: vec!["board_rev".into()],
@@ -181,6 +193,7 @@ mod tests {
         };
         let BridgeFrame::Hello(back) = roundtrip(&BridgeFrame::Hello(hello)) else { panic!("no es hello") };
         assert_eq!((back.v, back.max_inflight, back.started), (1, 16, true));
+        assert!(back.max_reply_frame >= back.max_reply + 64, "el límite de línea debe dejar margen al envoltorio");
         assert_eq!(back.features, ["board_rev"]);
         assert_eq!(back.local, ["bridge_put_file", "bridge_wslpath"]);
     }

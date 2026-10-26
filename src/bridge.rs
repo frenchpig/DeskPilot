@@ -6,13 +6,14 @@
 //! escucha en red, nunca detiene ni reinicia el servicio (solo lo arranca si `status` falla)
 //! y en los logs (stderr) solo escribe metadatos, nunca parámetros ni respuestas.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,7 +22,7 @@ use agent_team_client::transport::{Transport, UnixTransport};
 use agent_team_client::{Error as ClientError, encode_raw};
 use agent_team_protocol::bridge::{
     BRIDGE_VERSION, BridgeFrame, ErrorCode, Hello, LOCAL_METHODS, MAX_FRAME_BYTES, MAX_INFLIGHT, MAX_METHOD_BYTES, MAX_REPLY_BYTES,
-    METHOD_PUT_FILE, METHOD_WSLPATH, PING_INTERVAL_SECS, REJECTED_METHODS, Reply, Req, TransportError,
+    MAX_REPLY_FRAME_BYTES, METHOD_PUT_FILE, METHOD_WSLPATH, PING_INTERVAL_SECS, REJECTED_METHODS, Reply, Req, TransportError,
 };
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -43,7 +44,14 @@ const WSLPATH_TIMEOUT: Duration = Duration::from_secs(5);
 const WSLPATH_BIN: &str = "wslpath";
 /// Espera máxima, tras EOF de stdin, a que terminen las peticiones ya enviadas al servicio.
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
-const OUTBOX_FRAMES: usize = 256;
+/// Bytes que puede acumular la cola de salida antes de frenar a los workers. Una trama
+/// mayor que el presupuesto entra igualmente cuando la cola está vacía.
+const OUTBOX_BYTES: usize = MAX_REPLY_BYTES;
+/// Cuota global del directorio de subidas (todas las subidas vivas, de cualquier puente).
+const UPLOADS_QUOTA_BYTES: u64 = 128 * 1024 * 1024;
+const UPLOADS_QUOTA_ENTRIES: usize = 64;
+/// Bytes iniciales de una trama descartada de los que se intenta extraer el `id`.
+const ID_PREFIX_BYTES: usize = 256;
 const UPLOADS_SUBDIR: &str = "uploads";
 
 type Recover = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
@@ -71,10 +79,96 @@ impl Settings {
     }
 }
 
-/// Mensaje hacia el escritor único de stdout.
-enum Outbound {
-    Line(Vec<u8>),
-    Close,
+/// Cola de salida acotada por bytes, consumida por el escritor único de stdout.
+///
+/// Los workers se frenan en `push` cuando la cola supera su presupuesto, de modo que las
+/// respuestas grandes no se acumulan sin límite. Una trama mayor que el presupuesto se
+/// admite cuando la cola está vacía.
+struct Outbox {
+    state: Mutex<OutboxState>,
+    changed: Condvar,
+    budget: usize,
+}
+
+#[derive(Default)]
+struct OutboxState {
+    lines: VecDeque<Vec<u8>>,
+    bytes: usize,
+    /// No se aceptarán más tramas; el escritor termina al vaciar la cola.
+    closing: bool,
+    /// El escritor murió: se descarta todo y nadie espera.
+    dead: bool,
+}
+
+impl Outbox {
+    fn new(budget: usize) -> Self {
+        Self { state: Mutex::new(OutboxState::default()), changed: Condvar::new(), budget }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, OutboxState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Encola `line` esperando espacio y, mientras sigue dentro de la sección crítica de la
+    /// cola, ejecuta `release`. Así el escritor no puede entregar la trama (y el cliente no
+    /// puede reutilizar el id) antes de que `release` haya liberado la reserva.
+    ///
+    /// Si el escritor murió o la cola se cerró, descarta la trama pero ejecuta `release`.
+    fn push(&self, line: Vec<u8>, release: impl FnOnce()) {
+        let mut state = self.lock();
+        while !state.dead && !state.closing && state.bytes > 0 && state.bytes + line.len() > self.budget {
+            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        if !state.dead && !state.closing {
+            state.bytes += line.len();
+            state.lines.push_back(line);
+            self.changed.notify_all();
+        }
+        release();
+    }
+
+    /// Encola `line` solo si cabe sin esperar; devuelve `false` si se descartó.
+    fn try_push(&self, line: Vec<u8>) -> bool {
+        let mut state = self.lock();
+        if state.dead || state.closing || (state.bytes > 0 && state.bytes + line.len() > self.budget) {
+            return false;
+        }
+        state.bytes += line.len();
+        state.lines.push_back(line);
+        self.changed.notify_all();
+        true
+    }
+
+    /// Siguiente trama para escribir; `None` cuando la cola se cerró y quedó vacía.
+    fn pop(&self) -> Option<Vec<u8>> {
+        let mut state = self.lock();
+        loop {
+            if let Some(line) = state.lines.pop_front() {
+                state.bytes -= line.len();
+                self.changed.notify_all();
+                return Some(line);
+            }
+            if state.closing || state.dead {
+                return None;
+            }
+            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Deja de aceptar tramas; el escritor vacía lo pendiente y termina.
+    fn close(&self) {
+        self.lock().closing = true;
+        self.changed.notify_all();
+    }
+
+    /// El escritor no puede seguir: descarta lo pendiente y libera a quienes esperan.
+    fn abandon(&self) {
+        let mut state = self.lock();
+        state.dead = true;
+        state.lines.clear();
+        state.bytes = 0;
+        self.changed.notify_all();
+    }
 }
 
 /// Registro de peticiones en curso: tope de `MAX_INFLIGHT` e ids sin repetir.
@@ -134,18 +228,32 @@ struct Shared {
     recover_lock: Mutex<()>,
     uploads: Uploads,
     wslpath_bin: PathBuf,
-    out: SyncSender<Outbound>,
+    outbox: Arc<Outbox>,
     inflight: Arc<Inflight>,
 }
 
 impl Shared {
-    /// Encola una trama para el escritor; si el escritor murió, la trama se descarta.
+    /// Encola una trama para el escritor, esperando espacio; si el escritor murió, se descarta.
     fn send(&self, frame: &BridgeFrame) {
+        self.send_releasing(frame, || {});
+    }
+
+    /// Como `send`, pero ejecuta `release` (p. ej. soltar la reserva del id) en el mismo
+    /// instante en que la trama queda encolada, antes de que el cliente pueda verla.
+    fn send_releasing(&self, frame: &BridgeFrame, release: impl FnOnce()) {
         match frame.encode() {
-            Ok(line) => {
-                let _ = self.out.send(Outbound::Line(line));
+            Ok(line) => self.outbox.push(line, release),
+            Err(e) => {
+                release();
+                log(&format!("no se pudo codificar una trama: {e}"));
             }
-            Err(e) => log(&format!("no se pudo codificar una trama: {e}")),
+        }
+    }
+
+    /// Encola una trama prescindible (latido) sin esperar; se descarta si la cola está llena.
+    fn send_best_effort(&self, frame: &BridgeFrame) {
+        if let Ok(line) = frame.encode() {
+            self.outbox.try_push(line);
         }
     }
 
@@ -160,8 +268,11 @@ fn short(method: &str) -> String {
 }
 
 /// Escribe un metadato de diagnóstico en stderr. Nunca recibe parámetros ni cuerpos.
+///
+/// Ignora los errores de escritura (p. ej. EPIPE si el cliente cerró stderr): un log
+/// perdido no debe tumbar el puente.
 fn log(message: &str) {
-    eprintln!("bridge: {message}");
+    let _ = writeln!(io::stderr().lock(), "bridge: {message}");
 }
 
 /// Punto de entrada de `agent-team-claude bridge`.
@@ -170,7 +281,7 @@ fn log(message: &str) {
 /// @returns 0 al terminar por EOF de stdin; 1 si el servicio no pudo quedar disponible; 2 por uso.
 pub fn run_cli(args: &[String]) -> ExitCode {
     if !args.is_empty() {
-        eprintln!("uso: agent-team-claude bridge  (habla NDJSON por stdin/stdout)");
+        let _ = writeln!(io::stderr().lock(), "uso: agent-team-claude bridge  (habla NDJSON por stdin/stdout)");
         return ExitCode::from(2);
     }
     match run() {
@@ -233,6 +344,7 @@ fn hello(features: Vec<String>, started: bool) -> Hello {
         max_inflight: MAX_INFLIGHT,
         max_request: MAX_FRAME_BYTES,
         max_reply: MAX_REPLY_BYTES,
+        max_reply_frame: MAX_REPLY_FRAME_BYTES,
         ping_secs: PING_INTERVAL_SECS,
         local: LOCAL_METHODS.iter().map(|m| (*m).into()).collect(),
         features,
@@ -255,8 +367,11 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
     hello: Hello,
     settings: Settings,
 ) -> Result<(), String> {
-    let (out, outbox) = mpsc::sync_channel(OUTBOX_FRAMES);
-    let writer = thread::Builder::new().name("bridge-out".into()).spawn(move || write_loop(output, outbox)).map_err(|e| e.to_string())?;
+    let outbox = Arc::new(Outbox::new(OUTBOX_BYTES));
+    let writer = {
+        let outbox = Arc::clone(&outbox);
+        thread::Builder::new().name("bridge-out".into()).spawn(move || write_loop(output, &outbox)).map_err(|e| e.to_string())?
+    };
     let uploads = Uploads::new(settings.uploads_dir.clone(), settings.upload_ttl);
     uploads.sweep();
     let shared = Arc::new(Shared {
@@ -265,7 +380,7 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
         recover_lock: Mutex::new(()),
         uploads,
         wslpath_bin: settings.wslpath_bin,
-        out,
+        outbox,
         inflight: Inflight::new(),
     });
     shared.send(&BridgeFrame::Hello(hello));
@@ -279,18 +394,20 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
     shared.inflight.wait_idle(settings.drain_grace);
     drop(stop_housekeeping);
     let _ = housekeeping.join();
-    let _ = shared.out.send(Outbound::Close);
+    shared.outbox.close();
     let _ = writer.join();
     result
 }
 
 /// Escritor único de la salida: serializa todas las tramas y vacía el búfer en cada una.
 ///
-/// Termina con `Close`, al cerrarse el canal o ante el primer error de escritura.
-fn write_loop<W: Write>(mut output: W, outbox: mpsc::Receiver<Outbound>) {
-    while let Ok(Outbound::Line(line)) = outbox.recv() {
+/// Termina al cerrarse la cola y vaciarse, o ante el primer error de escritura (entonces
+/// descarta lo pendiente y libera a los workers que esperaban espacio).
+fn write_loop<W: Write>(mut output: W, outbox: &Outbox) {
+    while let Some(line) = outbox.pop() {
         if output.write_all(&line).and_then(|()| output.flush()).is_err() {
             log("salida cerrada; descartando tramas");
+            outbox.abandon();
             return;
         }
     }
@@ -300,7 +417,7 @@ fn write_loop<W: Write>(mut output: W, outbox: mpsc::Receiver<Outbound>) {
 fn housekeeping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<()>) {
     while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(interval) {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        shared.send(&BridgeFrame::Ping { ts });
+        shared.send_best_effort(&BridgeFrame::Ping { ts });
         shared.uploads.sweep();
     }
 }
@@ -311,16 +428,31 @@ fn read_loop<R: BufRead>(input: &mut R, shared: &Arc<Shared>) -> Result<(), Stri
     loop {
         match read_line_bounded(input, &mut line, MAX_FRAME_BYTES).map_err(|e| e.to_string())? {
             Line::Eof => return Ok(()),
-            Line::TooLong => shared.send_error(None, ErrorCode::TooLarge, "trama mayor que el límite de subida"),
+            Line::TooLong => shared.send_error(extract_id(&line), ErrorCode::TooLarge, "trama mayor que el límite de subida"),
             Line::Complete if line.iter().all(u8::is_ascii_whitespace) => {}
             Line::Complete => match BridgeFrame::decode(&line) {
                 Ok(BridgeFrame::Req(req)) => dispatch(shared, req),
                 Ok(BridgeFrame::Ping { .. }) => {}
-                Ok(_) => shared.send_error(None, ErrorCode::BadFrame, "el cliente solo envía req y ping"),
-                Err(e) => shared.send_error(None, ErrorCode::BadFrame, &e),
+                Ok(_) => shared.send_error(extract_id(&line), ErrorCode::BadFrame, "el cliente solo envía req y ping"),
+                Err(e) => shared.send_error(extract_id(&line), ErrorCode::BadFrame, &e),
             },
         }
     }
+}
+
+/// Mejor esfuerzo para atribuir un error de trama a una petición: busca `"id": <número>`
+/// en los primeros `ID_PREFIX_BYTES` bytes de la trama.
+///
+/// Si no se encuentra, el error se emite con `id` nulo y el cliente depende de su propio
+/// timeout por petición; el puente no puede garantizar la atribución.
+fn extract_id(frame: &[u8]) -> Option<u64> {
+    let prefix = &frame[..frame.len().min(ID_PREFIX_BYTES)];
+    let key = b"\"id\"";
+    prefix.windows(key.len()).enumerate().filter(|(_, w)| *w == key).find_map(|(at, _)| {
+        let rest = prefix[at + key.len()..].trim_ascii_start().strip_prefix(b":")?.trim_ascii_start();
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()
+    })
 }
 
 /// Resultado de leer una línea acotada.
@@ -328,14 +460,15 @@ fn read_loop<R: BufRead>(input: &mut R, shared: &Arc<Shared>) -> Result<(), Stri
 enum Line {
     Eof,
     Complete,
-    /// Superó el límite; el resto de la línea ya se descartó.
+    /// Superó el límite; el resto de la línea ya se descartó y `buf` conserva solo su prefijo.
     TooLong,
 }
 
 /// Lee una línea sin el `\n` en `buf`, sin acumular más de `limit` bytes.
 ///
 /// Si se supera el límite, descarta hasta el siguiente salto de línea y devuelve `TooLong`,
-/// de modo que el flujo sigue alineado con la trama siguiente.
+/// de modo que el flujo sigue alineado con la trama siguiente. En ese caso `buf` conserva
+/// como mucho `ID_PREFIX_BYTES` bytes iniciales para poder atribuir el error.
 ///
 /// @throws error de E/S del lector.
 fn read_line_bounded<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>, limit: usize) -> io::Result<Line> {
@@ -355,7 +488,9 @@ fn read_line_bounded<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>, limit: usize
         if !overflow {
             if buf.len() + body > limit {
                 overflow = true;
-                buf.clear();
+                let room = ID_PREFIX_BYTES.saturating_sub(buf.len());
+                buf.extend_from_slice(&chunk[..body.min(room)]);
+                buf.truncate(ID_PREFIX_BYTES);
             } else {
                 buf.extend_from_slice(&chunk[..body]);
             }
@@ -381,9 +516,8 @@ fn dispatch(shared: &Arc<Shared>, req: Req) {
     let worker = Arc::clone(shared);
     let spawned = thread::Builder::new().name("bridge-req".into()).spawn(move || {
         let started = Instant::now();
-        let outcome = execute(&worker, &req);
-        // Se libera el id antes de responder: el cliente puede reutilizarlo al recibir el reply.
-        drop(slot);
+        let outcome = catch_unwind(AssertUnwindSafe(|| execute(&worker, &req)))
+            .unwrap_or_else(|_| Err((ErrorCode::Internal, "fallo interno del puente".into())));
         let frame = match outcome {
             Ok(body) => match Reply::from_bytes(id, body) {
                 Ok(reply) => BridgeFrame::Reply(reply),
@@ -394,7 +528,10 @@ fn dispatch(shared: &Arc<Shared>, req: Req) {
                 failure_frame(id, failure)
             }
         };
-        worker.send(&frame);
+        // El id se libera al encolar la respuesta, no antes: así el tope de peticiones también
+        // frena a los workers cuando la salida está saturada, y el cliente no puede reutilizar
+        // el id antes de que la reserva se haya soltado.
+        worker.send_releasing(&frame, move || drop(slot));
     });
     if let Err(e) = spawned {
         shared.send_error(Some(id), ErrorCode::Internal, &e.to_string());
@@ -514,12 +651,24 @@ struct Upload {
 struct Uploads {
     dir: PathBuf,
     ttl: Duration,
+    /// Cuota global de bytes y de subidas (directorios) presentes en `dir`.
+    max_bytes: u64,
+    max_entries: usize,
     active: Mutex<HashMap<String, Upload>>,
 }
 
 impl Uploads {
     fn new(dir: PathBuf, ttl: Duration) -> Self {
-        Self { dir, ttl, active: Mutex::new(HashMap::new()) }
+        Self { dir, ttl, max_bytes: UPLOADS_QUOTA_BYTES, max_entries: UPLOADS_QUOTA_ENTRIES, active: Mutex::new(HashMap::new()) }
+    }
+
+    /// Subidas y bytes que hay ahora en disco, de cualquier puente. Ignora entradas ajenas.
+    fn usage(&self) -> (usize, u64) {
+        let Ok(entries) = fs::read_dir(&self.dir) else { return (0, 0) };
+        entries.flatten().filter(|e| e.file_name().to_str().is_some_and(is_uuid)).fold((0, 0), |(count, bytes), entry| {
+            let files = fs::read_dir(entry.path()).into_iter().flatten().flatten();
+            (count + 1, bytes + files.filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum::<u64>())
+        })
     }
 
     /// Recibe un trozo en orden (`seq` 0, 1, 2...) y, en el último, devuelve la ruta final.
@@ -561,6 +710,10 @@ impl Uploads {
         if self.active.lock().unwrap_or_else(|e| e.into_inner()).len() >= MAX_ACTIVE_UPLOADS {
             return Err("demasiadas subidas en curso".into());
         }
+        let (entries, bytes) = self.usage();
+        if entries >= self.max_entries || bytes >= self.max_bytes {
+            return Err("cuota de subidas llena; espera a que caduquen las anteriores".into());
+        }
         let id = new_uuid().map_err(|e| format!("sin aleatoriedad: {e}"))?;
         let dir = self.dir.join(&id);
         fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.dir).map_err(|e| e.to_string())?;
@@ -589,6 +742,9 @@ impl Uploads {
         }
         if upload.size + data.len() as u64 > MAX_UPLOAD_BYTES {
             return Err("el archivo supera 16 MiB".into());
+        }
+        if self.usage().1 + data.len() as u64 > self.max_bytes {
+            return Err("cuota de subidas llena; espera a que caduquen las anteriores".into());
         }
         upload.file.write_all(data).and_then(|()| upload.file.flush()).map_err(|e| e.to_string())?;
         upload.size += data.len() as u64;
@@ -633,26 +789,37 @@ fn last_activity(dir: &Path) -> Option<SystemTime> {
 
 /// Reduce un nombre de archivo a su último componente, con caracteres seguros y longitud acotada.
 ///
-/// Conserva la extensión (el servicio decide por ella si es una imagen).
+/// Conserva la extensión (el servicio decide por ella si es una imagen). Quita puntos
+/// iniciales y finales y prefija `_` a los nombres reservados de Windows (CON, PRN, AUX,
+/// NUL, COM1-9, LPT1-9, con o sin extensión) porque el archivo es visible desde Windows.
 fn safe_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
         .collect();
-    let cleaned = cleaned.trim_start_matches('.');
-    if cleaned.is_empty() {
+    let cleaned = cleaned.trim_matches('.');
+    // Todos los caracteres son ASCII, así que cortar por bytes es seguro.
+    let shortened = match cleaned.rsplit_once('.').filter(|(_, ext)| ext.len() <= 10) {
+        _ if cleaned.len() <= MAX_UPLOAD_NAME_BYTES => cleaned.to_string(),
+        Some((stem, ext)) => format!("{}.{ext}", &stem[..MAX_UPLOAD_NAME_BYTES - ext.len() - 1]),
+        None => cleaned[..MAX_UPLOAD_NAME_BYTES].to_string(),
+    };
+    let shortened = shortened.trim_end_matches('.');
+    if shortened.is_empty() {
         return "file".into();
     }
-    // Todos los caracteres son ASCII, así que cortar por bytes es seguro.
-    let keep = cleaned.len().min(MAX_UPLOAD_NAME_BYTES);
-    if keep == cleaned.len() {
-        return cleaned.into();
+    if is_reserved_windows_name(shortened) {
+        return format!("_{shortened}");
     }
-    match cleaned.rsplit_once('.').filter(|(_, ext)| ext.len() <= 10) {
-        Some((stem, ext)) => format!("{}.{ext}", &stem[..MAX_UPLOAD_NAME_BYTES - ext.len() - 1]),
-        None => cleaned[..keep].into(),
-    }
+    shortened.into()
+}
+
+/// `true` si la parte previa al primer punto es un dispositivo reservado de Windows.
+fn is_reserved_windows_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 /// `true` si `text` tiene la forma canónica de un UUID en minúsculas (8-4-4-4-12 hex).

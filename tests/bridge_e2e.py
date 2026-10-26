@@ -55,14 +55,17 @@ class Env:
 class Bridge:
     """Proceso `bridge` con un hilo lector que entrega las tramas en una cola."""
 
-    def __init__(self, env):
+    def __init__(self, env, close_stderr=False):
         self.process = subprocess.Popen([str(env.binary), "bridge"], env=env.env, cwd=env.root,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.frames = queue.Queue()
         self.stderr = b""
         self.stderr_done = threading.Event()
         threading.Thread(target=self._read, daemon=True).start()
-        threading.Thread(target=self._drain_stderr, daemon=True).start()
+        if close_stderr:
+            self.process.stderr.close()
+        else:
+            threading.Thread(target=self._drain_stderr, daemon=True).start()
         self.hello = self.recv()
         assert self.hello["t"] == "hello", self.hello
 
@@ -115,6 +118,7 @@ def check_hello(bridge, pid):
     hello = bridge.hello
     assert hello["v"] == 1 and hello["max_inflight"] == MAX_INFLIGHT, hello
     assert hello["max_request"] == 2 * 1024 * 1024 and hello["max_reply"] == 64 * 1024 * 1024, hello
+    assert hello["max_reply_frame"] > hello["max_reply"], hello
     assert "shared_sessions_v1" in hello["features"] and hello["started"] is False, hello
     assert set(hello["local"]) == {"bridge_put_file", "bridge_wslpath"}, hello
     assert bridge.result(1, "status")["pid"] == pid
@@ -216,6 +220,17 @@ def check_rejections(bridge, env, pid):
     assert env.status()["pid"] == pid
 
 
+def check_closed_stderr(env, pid):
+    """Un cliente que cierra stderr (EPIPE al registrar) no tumba el puente."""
+    bridge = Bridge(env, close_stderr=True)
+    for ident, method in enumerate(["stop", "run", "service"], start=8000):
+        frame = bridge.call(ident, method)
+        assert frame["t"] == "transport_error" and frame["code"] == "method_rejected", frame
+    assert bridge.result(8010, "status")["pid"] == pid
+    assert bridge.close() == 0
+    assert env.status()["pid"] == pid
+
+
 def check_cuts(env, pid):
     """Cortes a mitad de subida y a mitad de trama: el servicio sigue intacto."""
     midway = Bridge(env)
@@ -272,6 +287,7 @@ def run(binary):
             check_rejections(bridge, env, pid)
             assert bridge.close() == 0
             assert env.status()["pid"] == pid, "el puente cambió el PID del servicio"
+            check_closed_stderr(env, pid)
             check_cuts(env, pid)
             assert env.status()["pid"] == pid
             check_restart_only_when_down(env)
