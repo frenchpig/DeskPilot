@@ -43,6 +43,7 @@ pub fn run() {
             commands::sessions::attachment_add_path,
             commands::sessions::attachment_add_bytes,
             commands::sessions::attachment_remove,
+            commands::sessions::export_save,
             commands::missions::team_list,
             commands::missions::team_put,
             commands::missions::mission_start,

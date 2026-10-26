@@ -70,20 +70,14 @@ export function mockHandlers(): Record<string, MockHandler> {
       const found = localSearch(await allEntries(a.session, ctx), String(a.query));
       return { entries: found, next_before: null };
     },
-    session_panel: (a) => {
-      if (a.panel === 'file_index') return FILES;
-      return a.panel === 'documentation' ? 'Sin documentación en la maqueta.' : '';
-    },
-    attachment_add_bytes: (a) => {
-      attachmentCounter += 1;
-      return { id: `att-${attachmentCounter}`, name: String(a.name), bytes: Number(a.bytes), media_type: String(a.media_type) };
-    },
+    // Solo el índice de archivos es de esta feature; worktrees y flujos los simula quien los pinta (panels).
+    session_panel: (a, _ctx, next) => (a.panel === 'file_index' ? FILES : next()),
     attachment_add_path: (a) => {
       const path = String(a.path);
       if (!ALLOWED.test(path)) throw new IpcError('invalid_request', `${path}: no es una imagen (PNG, JPEG, GIF, WebP) ni un PDF`);
       attachmentCounter += 1;
       const ext = path.split('.').pop()?.toLowerCase() ?? '';
-      return { id: `att-${attachmentCounter}`, name: path.split(/[\\/]/).pop(), bytes: 2048, media_type: MEDIA[ext] };
+      return { id: `att-path-${attachmentCounter}`, name: path.split(/[\\/]/).pop(), bytes: 2048, media_type: MEDIA[ext] };
     },
     attachment_remove: () => undefined,
     session_command: async (a, ctx, next) => {

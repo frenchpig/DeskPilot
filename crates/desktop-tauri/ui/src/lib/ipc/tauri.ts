@@ -50,6 +50,14 @@ export function createTauriIpc(load: () => Promise<TauriCore> = loadCore): IpcCl
         throw toIpcError(e);
       }
     },
+    async uploadBytes(name, bytes) {
+      const c = await api();
+      try {
+        return await c.attachment_add_bytes(name, bytes);
+      } catch (e) {
+        throw toIpcError(e);
+      }
+    },
   };
 }
 

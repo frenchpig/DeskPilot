@@ -1,3 +1,4 @@
+import type { Attachment } from './gen/index.ts';
 import type { CallArgs, CallResult, CallableName, SyncMsg } from './types.ts';
 
 /** Error de IPC con el código del servicio (`conflict`, `not_found`, `unavailable`, `outcome_unknown`...). */
@@ -46,6 +47,14 @@ export interface IpcClient {
    * @throws IpcError si el núcleo o el servicio rechazan la llamada.
    */
   call<K extends CallableName>(cmd: K, ...args: CallArgs<K>): Promise<CallResult<K>>;
+  /**
+   * Sube un adjunto como cuerpo binario crudo (`attachment_add_bytes`); el nombre viaja aparte.
+   *
+   * @param name nombre visible del archivo.
+   * @param bytes contenido (hasta 16 MiB).
+   * @throws IpcError si el formato o el tamaño no se admiten, o el servicio lo rechaza.
+   */
+  uploadBytes(name: string, bytes: Uint8Array): Promise<Attachment>;
 }
 
 let counter = 0;

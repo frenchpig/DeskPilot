@@ -136,11 +136,12 @@ describe('vista previa', () => {
 });
 
 describe('subida según el cliente', () => {
-  it('el simulado recibe nombre, tamaño y tipo; las rutas y los ids van por sus comandos', async () => {
+  it('los bytes van por uploadBytes; las rutas y los ids, por sus comandos', async () => {
     const call = vi.fn(async (cmd: string) => ({ id: 'a', name: 'n', bytes: 1, media_type: 'image/png', cmd }));
-    const up = createUploader({ kind: 'mock', start: async () => () => undefined, call } as never);
-    await up.addBytes('foto.png', PNG);
-    expect(call).toHaveBeenLastCalledWith('attachment_add_bytes', { name: 'foto.png', bytes: PNG.length, media_type: 'image/png' });
+    const uploadBytes = vi.fn(async () => ({ id: 'b', name: 'foto.png', bytes: PNG.length, media_type: 'image/png' }));
+    const up = createUploader({ kind: 'mock', start: async () => () => undefined, call, uploadBytes } as never);
+    expect((await up.addBytes('foto.png', PNG)).id).toBe('b');
+    expect(uploadBytes).toHaveBeenCalledWith('foto.png', PNG);
     await up.addPath('/tmp/a.png');
     expect(call).toHaveBeenLastCalledWith('attachment_add_path', { path: '/tmp/a.png' });
     await up.remove('x');

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { toIpcError } from '../../lib/ipc/client.ts';
+  import type { GithubRepos } from '../../lib/ipc/gen/index.ts';
   import { rt } from '../../lib/stores/index.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs } from './dialogs.svelte.ts';
@@ -8,7 +9,7 @@
 
   const POLL_MS = 1000;
 
-  interface Proposal { url: string; name: string; suggested_destination: string | null }
+  type Proposal = GithubRepos['repository'];
   type Phase = 'form' | 'cloning' | 'done';
 
   let repository = $state('');
@@ -33,8 +34,8 @@
       return;
     }
     try {
-      const out = (await rt().ipc.call('github_repos', { repository: value })) as { repository?: Proposal };
-      if (mine !== checking || !out.repository) return;
+      const out = await rt().ipc.call('github_repos', { repository: value });
+      if (mine !== checking) return;
       proposal = out.repository;
       if (!destination.trim() || destination === lastSuggested) destination = out.repository.suggested_destination ?? destination;
       lastSuggested = out.repository.suggested_destination ?? '';
@@ -55,7 +56,7 @@
     if (!canClone) return;
     error = null;
     try {
-      const out = (await rt().ipc.call('github_clone', { repository: repository.trim(), destination: destination.trim() })) as { job: string };
+      const out = await rt().ipc.call('github_clone', { repository: repository.trim(), destination: destination.trim() });
       phase = 'cloning';
       await poll(out.job);
     } catch (e) {
@@ -67,7 +68,7 @@
   /** Consulta el clonado hasta que termina (el resultado se entrega una sola vez). */
   async function poll(job: string): Promise<void> {
     try {
-      const out = (await rt().ipc.call('github_clone_status', { job })) as { ready: boolean; path?: string };
+      const out = await rt().ipc.call('github_clone_status', { job });
       if (!out.ready) {
         timer = setTimeout(() => void poll(job), POLL_MS);
         return;

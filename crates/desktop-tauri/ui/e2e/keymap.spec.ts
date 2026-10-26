@@ -32,7 +32,9 @@ test('los 33 atajos por defecto ejecutan su comando y la página sigue viva', as
     await page.keyboard.press(playwrightKey(spec));
     expect(await lastCmd(page), `${cmd} (${spec})`).toBe(cmd);
     await expect(page.locator('#app')).toBeAttached();
-    // Algunos atajos abren un diálogo modal (nueva sesión, cerrar, renombrar): se cierra para probar el siguiente.
+    // Algunos atajos abren un diálogo modal (nueva sesión, cerrar, renombrar, swarm, worktrees); varios lo hacen tras
+    // leer datos, así que se espera un instante antes de cerrarlo para probar el siguiente.
+    await page.waitForTimeout(120);
     if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   }

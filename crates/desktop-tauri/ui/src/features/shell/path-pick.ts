@@ -1,12 +1,9 @@
 /** Lógica del selector de carpetas (port de `src/pathpick.rs`): la ruta escrita es a la vez la ruta y el buscador. */
+import type { DirListing } from '../../lib/ipc/gen/index.ts';
 import { filterBy } from './fuzzy.ts';
 
-/** Respuesta de `fs_dirs`. */
-export interface DirListing {
-  path: string;
-  parent: string | null;
-  dirs: string[];
-}
+/** Respuesta de `fs_dirs` (tipo generado por el núcleo). */
+export type { DirListing };
 
 /**
  * Parte la ruta en carpeta base (hasta la última `/`, incluida) y filtro (lo que sigue). `~` solo es `~/`.

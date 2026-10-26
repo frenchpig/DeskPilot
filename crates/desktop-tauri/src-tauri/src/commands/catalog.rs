@@ -40,6 +40,7 @@ pub const COMMANDS: &[Sig] = &[
     plain("attachment_add_path", "{ path: string }", "Attachment"),
     Sig { name: "attachment_add_bytes", args: "", ret: "Attachment", kind: Kind::RawBytes },
     plain("attachment_remove", "{ id: string }", "void"),
+    plain("export_save", "{ suggested_name: string; content: string }", "string | null"),
     // missions
     plain("team_list", "", "unknown"),
     plain("team_put", "{ team: unknown }", "unknown"),
@@ -72,15 +73,15 @@ pub const COMMANDS: &[Sig] = &[
     plain("docs_list", "{ cwd?: string | null }", "LibraryEntry[]"),
     plain("docs_read", "{ path: string; cwd?: string | null }", "string"),
     plain("usage_get", "", "UsageSnapshot"),
-    plain("fs_dirs", "{ path?: string | null }", "unknown"),
-    plain("github_repos", "{ repository: string }", "unknown"),
-    plain("github_clone", "{ repository: string; destination: string }", "unknown"),
-    plain("github_clone_status", "{ job: string }", "unknown"),
+    plain("fs_dirs", "{ path?: string | null }", "DirListing"),
+    plain("github_repos", "{ repository: string }", "GithubRepos"),
+    plain("github_clone", "{ repository: string; destination: string }", "CloneJob"),
+    plain("github_clone_status", "{ job: string }", "CloneJob"),
     plain("startup_check", "{ apply: boolean }", "unknown"),
-    plain("projects_get", "", "unknown"),
-    plain("projects_add", "{ revision: string; path: string; name?: string | null }", "unknown"),
-    plain("projects_rename", "{ revision: string; path: string; name: string }", "unknown"),
-    plain("projects_remove", "{ revision: string; path: string }", "unknown"),
+    plain("projects_get", "", "ProjectCatalog"),
+    plain("projects_add", "{ revision: string; path: string; name?: string | null }", "ProjectCatalog"),
+    plain("projects_rename", "{ revision: string; path: string; name: string }", "ProjectCatalog"),
+    plain("projects_remove", "{ revision: string; path: string }", "ProjectCatalog"),
     plain("markdown_render", "{ text: string; session?: string | null; sequence?: number | null; rev?: number | null }", "MarkdownDoc"),
     // settings
     plain("settings_get", "{ path?: string | null }", "SettingsDoc"),
@@ -97,7 +98,7 @@ pub const COMMANDS: &[Sig] = &[
     // system
     plain("link_status", "", "ConnectionStatus"),
     plain("perf_dump", "", "PerfDump"),
-    plain("bridge_wslpath", "{ path: string; to?: 'linux' | 'windows' | null }", "unknown"),
+    plain("bridge_wslpath", "{ path: string; to?: 'linux' | 'windows' | null }", "WslPathResult"),
     plain("set_visible_session","{ session: string | null }", "void"),
     plain("sync_select_mission", "{ mission: string | null }", "void"),
     plain("sync_set_paused", "{ paused: boolean }", "void"),
@@ -110,9 +111,9 @@ pub const COMMANDS: &[Sig] = &[
 
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
-    "Attachment", "Command", "ConnectionStatus", "HistoryPage", "LibraryEntry", "LocalConfig", "MarkdownDoc", "MissionBoard",
-    "PerfDump", "PreviousSession", "SessionSummary", "SettingsDoc", "SnapshotDelta", "SyncMsg", "UsageSnapshot", "WindowEffect",
-    "WslConfig",
+    "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
+    "MarkdownDoc", "MissionBoard", "PerfDump", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
+    "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

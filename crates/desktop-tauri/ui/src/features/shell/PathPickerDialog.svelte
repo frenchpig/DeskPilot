@@ -32,7 +32,7 @@
     if (base === listedBase && listing) return;
     const mine = ++generation;
     try {
-      const value = (await rt().ipc.call('fs_dirs', { path: base || null })) as DirListing;
+      const value = await rt().ipc.call('fs_dirs', { path: base || null });
       if (mine !== generation) return;
       listing = value;
       listedBase = base;
@@ -69,9 +69,9 @@
   /** Convierte una ruta de Windows a la del servicio con `wslpath`. */
   async function toService(path: string): Promise<string> {
     if (!looksWindows(path)) return path;
-    const out = (await rt().ipc.call('bridge_wslpath', { path, to: 'linux' })) as { path?: string };
-    if (!out?.path) throw new Error('no se pudo convertir la ruta de Windows');
-    return out.path;
+    const { path: converted } = await rt().ipc.call('bridge_wslpath', { path, to: 'linux' });
+    if (!converted) throw new Error('no se pudo convertir la ruta de Windows');
+    return converted;
   }
 
   async function add(): Promise<void> {

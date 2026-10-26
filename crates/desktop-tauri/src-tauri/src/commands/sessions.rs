@@ -153,6 +153,53 @@ pub async fn attachment_remove(core: CoreState<'_>, id: String) -> CmdResult<()>
     attachments::remove(inner(&core), &id).await
 }
 
+/// Tamaño máximo de una exportación (la conversación entera en Markdown).
+pub const EXPORT_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// Nombre de archivo sugerido al exportar: sin separadores de ruta ni caracteres de control, con extensión `.md`.
+pub fn export_file_name(suggested: &str) -> String {
+    let base = suggested.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base.chars().map(|c| if c.is_control() || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
+    let cleaned = cleaned.trim_matches('.').trim();
+    if cleaned.is_empty() { "conversacion.md".to_owned() } else if cleaned.to_lowercase().ends_with(".md") { cleaned.to_owned() } else { format!("{cleaned}.md") }
+}
+
+/// Escribe la exportación en la ruta que la persona eligió en el diálogo nativo de guardado.
+///
+/// @param path ruta absoluta devuelta por el diálogo (el usuario ya confirmó sobrescribir si existía).
+/// @param content Markdown de la conversación.
+/// @throws `InvalidRequest` si la ruta no es absoluta, el contenido supera `EXPORT_MAX_BYTES` o no se puede escribir.
+pub fn write_export(path: &std::path::Path, content: &str) -> CmdResult<()> {
+    if !path.is_absolute() {
+        return Err(CallError::invalid("la ruta de exportación debe ser absoluta"));
+    }
+    if content.len() > EXPORT_MAX_BYTES {
+        return Err(CallError::invalid(format!("la exportación supera {} MiB", EXPORT_MAX_BYTES / 1024 / 1024)));
+    }
+    std::fs::write(path, content).map_err(|e| CallError::invalid(format!("no se pudo guardar {}: {e}", path.display())))
+}
+
+/// Guarda la conversación en Markdown con el diálogo nativo «Guardar como». La escritura solo ocurre en la
+/// ruta que elige la persona (no hace falta un permiso general de archivos).
+///
+/// @returns la ruta guardada, o `None` si se canceló el diálogo.
+#[cfg(feature = "webview")]
+#[tauri::command(rename_all = "snake_case")]
+pub async fn export_save(app: tauri::AppHandle, suggested_name: String, content: String) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    if content.len() > EXPORT_MAX_BYTES {
+        return Err(CallError::invalid(format!("la exportación supera {} MiB", EXPORT_MAX_BYTES / 1024 / 1024)));
+    }
+    let name = export_file_name(&suggested_name);
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().set_file_name(&name).add_filter("Markdown", &["md"]).blocking_save_file())
+        .await
+        .map_err(|e| CallError::unavailable(e.to_string()))?;
+    let Some(picked) = picked else { return Ok(None) };
+    let path = picked.into_path().map_err(|e| CallError::invalid(e.to_string()))?;
+    write_export(&path, &content)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +210,33 @@ mod tests {
         assert_eq!(decode_header_name("%C3%A1rbol.txt"), "árbol.txt");
         assert_eq!(decode_header_name("100%"), "100%");
         assert_eq!(decode_header_name("%zz"), "%zz");
+    }
+
+    #[test]
+    fn el_nombre_sugerido_no_lleva_rutas_ni_caracteres_invalidos() {
+        assert_eq!(export_file_name(""), "conversacion.md");
+        assert_eq!(export_file_name("notas"), "notas.md");
+        assert_eq!(export_file_name("Notas.MD"), "Notas.MD");
+        assert_eq!(export_file_name("../../etc/passwd"), "passwd.md");
+        assert_eq!(export_file_name("C:\\temp\\a:b.md"), "a_b.md");
+        assert_eq!(export_file_name("..oculto"), "oculto.md");
+        assert_eq!(export_file_name("a<b>|?.md"), "a_b___.md");
+        assert_eq!(export_file_name("..."), "conversacion.md");
+    }
+
+    #[test]
+    fn la_exportacion_solo_escribe_en_rutas_absolutas_y_con_limite() {
+        let dir = std::env::temp_dir().join(format!("atc-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("conversacion.md");
+        write_export(&target, "# hola\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "# hola\n");
+        write_export(&target, "# otra\n").expect("sobrescribe: el diálogo ya lo confirmó");
+        assert!(matches!(write_export(std::path::Path::new("relativa.md"), "x"), Err(CallError::InvalidRequest { .. })));
+        let enorme = "x".repeat(EXPORT_MAX_BYTES + 1);
+        assert!(matches!(write_export(&target, &enorme), Err(CallError::InvalidRequest { .. })));
+        let missing = dir.join("no/existe/a.md");
+        assert!(matches!(write_export(&missing, "x"), Err(CallError::InvalidRequest { .. })));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

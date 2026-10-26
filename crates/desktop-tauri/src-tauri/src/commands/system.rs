@@ -1,8 +1,8 @@
 //! Comandos de sistema: estado del enlace, métricas, rutas WSL y control de la sincronización.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{CmdResult, CoreState, require};
+use super::{CmdResult, CoreState, require, typed};
 use crate::error::CallError;
 use crate::perf::PerfDump;
 use crate::sync::{ConnectionStatus, Sink, Tuning};
@@ -27,7 +27,7 @@ pub async fn perf_dump(core: CoreState<'_>) -> CmdResult<PerfDump> {
 /// Convierte una ruta entre Windows y Linux con `wslpath` (resuelto por el puente, sin shell).
 /// `to` es `linux` (por defecto) o `windows`.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn bridge_wslpath(core: CoreState<'_>, path: String, to: Option<String>) -> CmdResult<Value> {
+pub async fn bridge_wslpath(core: CoreState<'_>, path: String, to: Option<String>) -> CmdResult<WslPathResult> {
     require(&path, "path", 4096)?;
     if !core.has_local_method(METHOD_WSLPATH) {
         return Err(CallError::unavailable("la conexión actual no convierte rutas WSL"));
@@ -36,7 +36,13 @@ pub async fn bridge_wslpath(core: CoreState<'_>, path: String, to: Option<String
     if let Some(to) = to {
         params["to"] = json!(to);
     }
-    core.rpc(METHOD_WSLPATH, params).await
+    typed(core.rpc(METHOD_WSLPATH, params).await?)
+}
+
+/// Ruta convertida por `wslpath`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+pub struct WslPathResult {
+    pub path: String,
 }
 
 /// Sesión cuyo contenido se sincroniza ahora (`None` = ninguna).

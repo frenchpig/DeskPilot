@@ -118,9 +118,7 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
   });
 
   test('F10 pide confirmación antes de salir', async ({ page }) => {
-    await page.keyboard.press('Control+k');
-    await page.keyboard.type('Salir de la aplicación');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('F10');
     const quit = page.getByRole('dialog', { name: 'Salir de Agent Team' });
     await expect(quit).toContainText('siguen en el servicio');
     await quit.getByRole('button', { name: 'Salir' }).click();

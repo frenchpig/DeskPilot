@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::{CmdResult, CoreState, inner, require, shared};
+use super::{CmdResult, CoreState, inner, require, shared, typed};
 use crate::core::Core;
 use crate::error::CallError;
 use crate::markdown::{CacheKey, MD_AST_VERSION, MarkdownDoc};
@@ -166,9 +166,59 @@ pub async fn usage_get(core: CoreState<'_>) -> CmdResult<UsageSnapshot> {
     Ok(usage_from_service(&value, now))
 }
 
+/// Subcarpetas de una carpeta del lado del servicio (`fs_dirs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DirListing {
+    /// Ruta canónica de la carpeta listada.
+    pub path: String,
+    /// Carpeta superior; `null` en la raíz.
+    pub parent: Option<String>,
+    pub dirs: Vec<String>,
+}
+
+/// Repositorio de GitHub validado: URL, nombre y destino local propuesto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GithubRepository {
+    pub url: String,
+    pub name: String,
+    pub suggested_destination: Option<String>,
+}
+
+/// Respuesta de `github_repos`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GithubRepos {
+    pub repository: GithubRepository,
+}
+
+/// Clonado de GitHub en segundo plano: al iniciar `{job, ready:false}`; al terminar `ready:true` y `path`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CloneJob {
+    pub job: String,
+    pub ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+}
+
+/// Proyecto del catálogo compartido.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ProjectEntry {
+    pub name: String,
+    pub path: String,
+    /// Último uso, en segundos desde la época Unix.
+    pub last_used: u64,
+}
+
+/// Catálogo de proyectos con su revisión (las ediciones deben llevar la revisión leída).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ProjectCatalog {
+    pub revision: String,
+    pub projects: Vec<ProjectEntry>,
+}
+
 /// Subcarpetas de `path` (por defecto `~/`) para el selector de proyectos.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn fs_dirs(core: CoreState<'_>, path: Option<String>) -> CmdResult<Value> {
+pub async fn fs_dirs(core: CoreState<'_>, path: Option<String>) -> CmdResult<DirListing> {
     let params = match path {
         Some(path) => {
             require(&path, "path", PATH_MAX)?;
@@ -176,29 +226,29 @@ pub async fn fs_dirs(core: CoreState<'_>, path: Option<String>) -> CmdResult<Val
         }
         None => json!({}),
     };
-    core.session_rpc("fs_dirs", params).await
+    typed(core.session_rpc("fs_dirs", params).await?)
 }
 
 /// Valida una referencia de GitHub y propone URL, nombre y destino.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn github_repos(core: CoreState<'_>, repository: String) -> CmdResult<Value> {
+pub async fn github_repos(core: CoreState<'_>, repository: String) -> CmdResult<GithubRepos> {
     require(&repository, "repository", 512)?;
-    core.session_rpc("github_repos", json!({"repository": repository})).await
+    typed(core.session_rpc("github_repos", json!({"repository": repository})).await?)
 }
 
 /// Inicia un clonado en segundo plano; devuelve `{job, ready: false}`.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn github_clone(core: CoreState<'_>, repository: String, destination: String) -> CmdResult<Value> {
+pub async fn github_clone(core: CoreState<'_>, repository: String, destination: String) -> CmdResult<CloneJob> {
     require(&repository, "repository", 512)?;
     require(&destination, "destination", PATH_MAX)?;
-    core.session_rpc("github_clone", json!({"repository": repository, "destination": destination})).await
+    typed(core.session_rpc("github_clone", json!({"repository": repository, "destination": destination})).await?)
 }
 
 /// Estado de un clonado (`ready` y, al terminar, `path`; el resultado se entrega una sola vez).
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn github_clone_status(core: CoreState<'_>, job: String) -> CmdResult<Value> {
+pub async fn github_clone_status(core: CoreState<'_>, job: String) -> CmdResult<CloneJob> {
     require(&job, "job", 256)?;
-    core.session_rpc("github_clone", json!({"job": job})).await
+    typed(core.session_rpc("github_clone", json!({"job": job})).await?)
 }
 
 /// Verificación de la instalación de la pantalla de inicio. `apply: false` solo planifica.
@@ -209,29 +259,29 @@ pub async fn startup_check(core: CoreState<'_>, apply: bool) -> CmdResult<Value>
 
 /// Catálogo de proyectos con su revisión.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn projects_get(core: CoreState<'_>) -> CmdResult<Value> {
-    core.rpc("projects_get", json!({})).await
+pub async fn projects_get(core: CoreState<'_>) -> CmdResult<ProjectCatalog> {
+    typed(core.rpc("projects_get", json!({})).await?)
 }
 
 /// Añade un proyecto; el servicio rechaza la edición si `revision` quedó obsoleta.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn projects_add(core: CoreState<'_>, revision: String, path: String, name: Option<String>) -> CmdResult<Value> {
+pub async fn projects_add(core: CoreState<'_>, revision: String, path: String, name: Option<String>) -> CmdResult<ProjectCatalog> {
     require(&path, "path", PATH_MAX)?;
-    core.rpc("projects_add", json!({"revision": revision, "path": path, "name": name.unwrap_or_default()})).await
+    typed(core.rpc("projects_add", json!({"revision": revision, "path": path, "name": name.unwrap_or_default()})).await?)
 }
 
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn projects_rename(core: CoreState<'_>, revision: String, path: String, name: String) -> CmdResult<Value> {
+pub async fn projects_rename(core: CoreState<'_>, revision: String, path: String, name: String) -> CmdResult<ProjectCatalog> {
     require(&path, "path", PATH_MAX)?;
     require(&name, "name", 256)?;
-    core.rpc("projects_rename", json!({"revision": revision, "path": path, "name": name})).await
+    typed(core.rpc("projects_rename", json!({"revision": revision, "path": path, "name": name})).await?)
 }
 
 /// Quita un proyecto del catálogo (nunca borra archivos ni sesiones).
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn projects_remove(core: CoreState<'_>, revision: String, path: String) -> CmdResult<Value> {
+pub async fn projects_remove(core: CoreState<'_>, revision: String, path: String) -> CmdResult<ProjectCatalog> {
     require(&path, "path", PATH_MAX)?;
-    core.rpc("projects_remove", json!({"revision": revision, "path": path, "name": ""})).await
+    typed(core.rpc("projects_remove", json!({"revision": revision, "path": path, "name": ""})).await?)
 }
 
 /// Renderiza markdown a AST. Con `session`, `sequence` y `rev` el resultado se cachea (LRU);

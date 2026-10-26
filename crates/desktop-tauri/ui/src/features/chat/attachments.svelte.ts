@@ -62,21 +62,14 @@ export interface Uploader {
   remove(id: string): Promise<void>;
 }
 
-type Loose = (cmd: string, ...args: unknown[]) => Promise<unknown>;
-
 /**
- * Subida de adjuntos del cliente real (cuerpo binario crudo por IPC) o del simulado.
+ * Subida de adjuntos por el cliente activo (cuerpo binario crudo en el real).
  *
  * @param ipc cliente activo.
  */
 export function createUploader(ipc: IpcClient): Uploader {
-  const call = ipc.call.bind(ipc) as unknown as Loose;
   return {
-    async addBytes(name, bytes) {
-      if (ipc.kind === 'mock') return (await call('attachment_add_bytes', { name, bytes: bytes.length, media_type: sniffMediaType(bytes) ?? '' })) as Attachment;
-      const { invoke } = await import('@tauri-apps/api/core');
-      return invoke<Attachment>('attachment_add_bytes', bytes, { headers: { 'x-name': encodeURIComponent(name) } });
-    },
+    addBytes: (name, bytes) => ipc.uploadBytes(name, bytes),
     addPath: (path) => ipc.call('attachment_add_path', { path }),
     remove: (id) => ipc.call('attachment_remove', { id }),
   };

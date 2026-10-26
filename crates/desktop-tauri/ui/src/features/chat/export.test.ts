@@ -1,7 +1,33 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEntry } from '../../lib/types.ts';
-import { chatMarkdown, downloadText, exportFileName } from './export.ts';
+import { chatMarkdown, downloadText, exportFileName, saveExport } from './export.ts';
+
+describe('guardar la exportación', () => {
+  const ipc = (kind: 'tauri' | 'mock', call: (...a: unknown[]) => Promise<unknown>) => ({ kind, start: async () => () => undefined, call }) as never;
+
+  it('en la app de escritorio usa el diálogo nativo y devuelve la ruta elegida', async () => {
+    const call = vi.fn(async () => 'C:\\docs\\chat.md');
+    expect(await saveExport(ipc('tauri', call), 'chat.md', '# hola')).toEqual({ via: 'native', path: 'C:\\docs\\chat.md' });
+    expect(call).toHaveBeenCalledWith('export_save', { suggested_name: 'chat.md', content: '# hola' });
+  });
+
+  it('si se cierra el diálogo no se guarda nada y un fallo del núcleo se propaga', async () => {
+    expect(await saveExport(ipc('tauri', async () => null), 'chat.md', 'x')).toEqual({ via: 'cancelled' });
+    await expect(saveExport(ipc('tauri', async () => { throw new Error('disco lleno'); }), 'chat.md', 'x')).rejects.toThrow('disco lleno');
+  });
+
+  it('fuera de la app descarga el archivo', async () => {
+    const create = vi.fn(() => 'blob:x');
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const call = vi.fn();
+    expect(await saveExport(ipc('mock', call), 'chat.md', 'x')).toEqual({ via: 'download' });
+    expect(call).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
+  });
+});
 
 const entries: ChatEntry[] = [
   { sequence: 1, item: { User: 'hola' } },

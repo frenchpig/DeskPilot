@@ -10,6 +10,7 @@ import { DOC_ENTRIES,DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '
 import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
+import type { Attachment } from './gen/index.ts';
 import type { CallArgs, CallResult, CallableName, InteractionReply, SessionCommand, SnapshotDelta, SyncMsg } from './types.ts';
 
 interface SnapshotRequest { session: string; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }
@@ -36,6 +37,20 @@ export interface MockOptions {
   latencyMs: number;
   /** Imita un servicio antiguo: sin `snapshot_delta_v1` y con snapshots siempre completos. */
   legacy: boolean;
+}
+
+/** Tamaño máximo de un adjunto (igual que el servicio y el puente). */
+const MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024;
+
+const startsWith = (b: Uint8Array, sig: readonly number[], at = 0): boolean => sig.every((v, i) => b[at + i] === v);
+
+/** Tipo de un adjunto por sus primeros bytes, o `null` si no es una imagen ni un PDF admitidos. */
+function sniffAttachment(b: Uint8Array): string | null {
+  if (startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (startsWith(b, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (startsWith(b, [0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+  if (startsWith(b, [0x52, 0x49, 0x46, 0x46]) && startsWith(b, [0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
+  return startsWith(b, [0x25, 0x50, 0x44, 0x46]) ? 'application/pdf' : null;
 }
 
 export const DEFAULT_MOCK_OPTIONS: Readonly<MockOptions> = { history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false };
@@ -80,6 +95,7 @@ export class MockIpc implements IpcClient {
   private loopTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly seen = new Map<string, { ok: boolean }>();
   private instanceCounter = 0;
+  private attachmentCounter = 0;
   /** Ajustes del servicio e instalación (revisión, riesgo, avance por sondeo), como `src/desktop_settings.rs`. */
   private service: StubService = createServiceStub(DEFAULT_STUB_SEED);
   /** Contador de llamadas por comando; lo usan las pruebas para comprobar qué viajó por IPC. */
@@ -117,6 +133,16 @@ export class MockIpc implements IpcClient {
       this.listener = null;
       this.stopStream();
     };
+  }
+
+  /** Adjunto simulado: valida el formato por los primeros bytes (PNG, JPEG, GIF, WebP, PDF) y devuelve un id propio. */
+  async uploadBytes(name: string, bytes: Uint8Array): Promise<Attachment> {
+    const media = sniffAttachment(bytes);
+    this.calls.push({ cmd: 'attachment_add_bytes', args: { name, bytes: bytes.length, media_type: media ?? '' } });
+    if (bytes.length === 0 || bytes.length > MAX_ATTACHMENT_BYTES) throw new IpcError('invalid_request', `el adjunto debe pesar entre 1 B y ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`);
+    if (!media) throw new IpcError('invalid_request', `${name}: no es una imagen (PNG, JPEG, GIF, WebP) ni un PDF`);
+    this.attachmentCounter += 1;
+    return { id: `att-${this.attachmentCounter}`, name, bytes: bytes.length, media_type: media };
   }
 
   async call<K extends CallableName>(cmd: K, ...args: CallArgs<K>): Promise<CallResult<K>> {

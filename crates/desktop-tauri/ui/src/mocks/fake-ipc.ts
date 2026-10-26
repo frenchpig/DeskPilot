@@ -25,6 +25,10 @@ export class FakeIpc implements IpcClient {
     return handler(input) as never;
   }
 
+  async uploadBytes(): Promise<never> {
+    throw new Error('FakeIpc: sin subida de adjuntos');
+  }
+
   /** Argumentos de las llamadas a un comando, en orden. */
   of(cmd: CallableName): Record<string, unknown>[] {
     return this.calls.filter((c) => c.cmd === cmd).map((c) => c.args);

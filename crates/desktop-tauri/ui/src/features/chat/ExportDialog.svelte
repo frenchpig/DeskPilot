@@ -1,7 +1,8 @@
 <script lang="ts">
   import { chat, palette, rt, sessions } from '../../lib/stores/index.ts';
   import Dialog from '../shell/Dialog.svelte';
-  import { chatMarkdown, downloadText, exportFileName } from './export.ts';
+  import { toIpcError } from '../../lib/ipc/client.ts';
+  import { chatMarkdown, exportFileName, saveExport } from './export.ts';
   import { chatView } from './view.svelte.ts';
 
   let { session }: { session: string } = $props();
@@ -12,6 +13,8 @@
   const complete = $derived(slice.nextBefore === null);
   let name = $state(chatView.exportName);
   let loading = $state(false);
+  let saving = $state(false);
+  let error = $state<string | null>(null);
   let progress = $state(0);
 
   /** Trae toda la historia anterior (por páginas) para que el archivo tenga la conversación entera. */
@@ -26,12 +29,22 @@
     loading = false;
   }
 
-  function save(): void {
+  async function save(): Promise<void> {
+    if (saving) return;
+    saving = true;
     const file = exportFileName(name, Math.floor(Date.now() / 1000));
     const title = `${summary?.project ?? 'Conversación'} · ${summary?.label ?? ''}`.trim();
-    downloadText(file, chatMarkdown(chat.slice(session).entries, { title, model: meta?.model ?? '', cwd: summary?.cwd ?? '', truncated: !complete }));
-    palette.say(`Conversación exportada como ${file}.`);
-    close();
+    const markdown = chatMarkdown(chat.slice(session).entries, { title, model: meta?.model ?? '', cwd: summary?.cwd ?? '', truncated: !complete });
+    try {
+      const result = await saveExport(rt().ipc, file, markdown);
+      if (result.via === 'cancelled') return;
+      palette.say(result.via === 'native' ? `Conversación guardada en ${result.path}.` : `Conversación exportada como ${file}.`);
+      close();
+    } catch (e) {
+      error = toIpcError(e).message;
+    } finally {
+      saving = false;
+    }
   }
 
   function close(): void {
@@ -49,17 +62,19 @@
   {/if}
   <label class="ex__field">
     <span class="ex__label">Nombre del archivo</span>
-    <input id="export-name" class="field" bind:value={name} placeholder="chat-{Math.floor(Date.now() / 1000)}.md" autocomplete="off" spellcheck="false" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+    <input id="export-name" class="field" bind:value={name} placeholder="chat-{Math.floor(Date.now() / 1000)}.md" autocomplete="off" spellcheck="false" onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
   </label>
+  {#if error}<p class="ex__error" role="alert">{error}</p>{/if}
   {#snippet footer()}
     <button class="btn" type="button" onclick={close}>Cancelar</button>
-    <button class="btn btn--primary" type="button" disabled={loading || slice.entries.length === 0} onclick={save}>Guardar Markdown</button>
+    <button class="btn btn--primary" type="button" disabled={loading || saving || slice.entries.length === 0} onclick={() => void save()}>Guardar Markdown</button>
   {/snippet}
 </Dialog>
 
 <style>
   @layer components {
     .ex__info { font-size: var(--fs-2); color: var(--fg-muted); }
+    .ex__error { font-size: var(--fs-2); color: var(--danger); }
     .ex__field { display: grid; gap: 4px; }
     .ex__label { font-size: var(--fs-1); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
   }

@@ -9,6 +9,7 @@ function client(call: (cmd: string, args: Record<string, unknown>) => unknown): 
   return {
     kind: 'mock', calls,
     start: async () => () => {},
+    uploadBytes: async () => { throw new Error('sin subida'); },
     call: (async (cmd: string, args: Record<string, unknown>) => { calls.push({ cmd, args }); return call(cmd, args); }) as IpcClient['call'],
   };
 }

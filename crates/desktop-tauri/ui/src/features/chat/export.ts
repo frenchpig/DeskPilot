@@ -1,4 +1,5 @@
 /** Exportar la conversación a Markdown (`src/export.rs::chat_markdown`). */
+import type { IpcClient } from '../../lib/ipc/client.ts';
 import { itemKind, type ChatEntry } from '../../lib/types.ts';
 
 export interface ExportMeta {
@@ -70,4 +71,25 @@ export function downloadText(name: string, text: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export type SaveResult = { via: 'native'; path: string } | { via: 'download' } | { via: 'cancelled' };
+
+/**
+ * Guarda la exportación: en la app de escritorio con el diálogo nativo «Guardar como» (el núcleo escribe solo en la
+ * ruta elegida); en un navegador, descargándola.
+ *
+ * @param ipc cliente activo.
+ * @param name nombre sugerido del archivo.
+ * @param text Markdown de la conversación.
+ * @returns cómo se guardó, o `cancelled` si la persona cerró el diálogo.
+ * @throws IpcError si el núcleo no pudo escribir el archivo.
+ */
+export async function saveExport(ipc: IpcClient, name: string, text: string): Promise<SaveResult> {
+  if (ipc.kind !== 'tauri') {
+    downloadText(name, text);
+    return { via: 'download' };
+  }
+  const path = await ipc.call('export_save', { suggested_name: name, content: text });
+  return path === null ? { via: 'cancelled' } : { via: 'native', path };
 }

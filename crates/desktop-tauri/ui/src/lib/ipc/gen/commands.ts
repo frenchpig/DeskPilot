@@ -1,7 +1,10 @@
 // Generado por `cargo test -p agent-team-desktop --test export_ts` con UPDATE_TS=1. No editar a mano.
 import type { Attachment } from './Attachment';
+import type { CloneJob } from './CloneJob';
 import type { Command } from './Command';
 import type { ConnectionStatus } from './ConnectionStatus';
+import type { DirListing } from './DirListing';
+import type { GithubRepos } from './GithubRepos';
 import type { HistoryPage } from './HistoryPage';
 import type { LibraryEntry } from './LibraryEntry';
 import type { LocalConfig } from './LocalConfig';
@@ -9,6 +12,7 @@ import type { MarkdownDoc } from './MarkdownDoc';
 import type { MissionBoard } from './MissionBoard';
 import type { PerfDump } from './PerfDump';
 import type { PreviousSession } from './PreviousSession';
+import type { ProjectCatalog } from './ProjectCatalog';
 import type { SessionSummary } from './SessionSummary';
 import type { SettingsDoc } from './SettingsDoc';
 import type { SnapshotDelta } from './SnapshotDelta';
@@ -16,6 +20,7 @@ import type { SyncMsg } from './SyncMsg';
 import type { UsageSnapshot } from './UsageSnapshot';
 import type { WindowEffect } from './WindowEffect';
 import type { WslConfig } from './WslConfig';
+import type { WslPathResult } from './WslPathResult';
 
 /** `invoke` de `@tauri-apps/api/core` (se inyecta para no acoplar este módulo al paquete). */
 export type Invoke = <T = unknown>(cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<T>;
@@ -35,6 +40,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     attachment_add_path: (args: { path: string }) => invoke<Attachment>('attachment_add_path', args),
     attachment_add_bytes: (name: string, bytes: Uint8Array) => invoke<Attachment>('attachment_add_bytes', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
     attachment_remove: (args: { id: string }) => invoke<void>('attachment_remove', args),
+    export_save: (args: { suggested_name: string; content: string }) => invoke<string | null>('export_save', args),
     team_list: () => invoke<unknown>('team_list'),
     team_put: (args: { team: unknown }) => invoke<unknown>('team_put', args),
     mission_start: (args: { team_id: string; coordinator: unknown; objective: string; request_id?: string | null }) => invoke<unknown>('mission_start', args),
@@ -57,15 +63,15 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     docs_list: (args: { cwd?: string | null }) => invoke<LibraryEntry[]>('docs_list', args),
     docs_read: (args: { path: string; cwd?: string | null }) => invoke<string>('docs_read', args),
     usage_get: () => invoke<UsageSnapshot>('usage_get'),
-    fs_dirs: (args: { path?: string | null }) => invoke<unknown>('fs_dirs', args),
-    github_repos: (args: { repository: string }) => invoke<unknown>('github_repos', args),
-    github_clone: (args: { repository: string; destination: string }) => invoke<unknown>('github_clone', args),
-    github_clone_status: (args: { job: string }) => invoke<unknown>('github_clone_status', args),
+    fs_dirs: (args: { path?: string | null }) => invoke<DirListing>('fs_dirs', args),
+    github_repos: (args: { repository: string }) => invoke<GithubRepos>('github_repos', args),
+    github_clone: (args: { repository: string; destination: string }) => invoke<CloneJob>('github_clone', args),
+    github_clone_status: (args: { job: string }) => invoke<CloneJob>('github_clone_status', args),
     startup_check: (args: { apply: boolean }) => invoke<unknown>('startup_check', args),
-    projects_get: () => invoke<unknown>('projects_get'),
-    projects_add: (args: { revision: string; path: string; name?: string | null }) => invoke<unknown>('projects_add', args),
-    projects_rename: (args: { revision: string; path: string; name: string }) => invoke<unknown>('projects_rename', args),
-    projects_remove: (args: { revision: string; path: string }) => invoke<unknown>('projects_remove', args),
+    projects_get: () => invoke<ProjectCatalog>('projects_get'),
+    projects_add: (args: { revision: string; path: string; name?: string | null }) => invoke<ProjectCatalog>('projects_add', args),
+    projects_rename: (args: { revision: string; path: string; name: string }) => invoke<ProjectCatalog>('projects_rename', args),
+    projects_remove: (args: { revision: string; path: string }) => invoke<ProjectCatalog>('projects_remove', args),
     markdown_render: (args: { text: string; session?: string | null; sequence?: number | null; rev?: number | null }) => invoke<MarkdownDoc>('markdown_render', args),
     settings_get: (args: { path?: string | null }) => invoke<SettingsDoc>('settings_get', args),
     settings_preview: (args: { path?: string | null; section: string; key: string; text?: string | null; reset: boolean }) => invoke<unknown>('settings_preview', args),
@@ -76,7 +82,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     link_reconnect: () => invoke<void>('link_reconnect'),
     link_status: () => invoke<ConnectionStatus>('link_status'),
     perf_dump: () => invoke<PerfDump>('perf_dump'),
-    bridge_wslpath: (args: { path: string; to?: 'linux' | 'windows' | null }) => invoke<unknown>('bridge_wslpath', args),
+    bridge_wslpath: (args: { path: string; to?: 'linux' | 'windows' | null }) => invoke<WslPathResult>('bridge_wslpath', args),
     set_visible_session: (args: { session: string | null }) => invoke<void>('set_visible_session', args),
     sync_select_mission: (args: { mission: string | null }) => invoke<void>('sync_select_mission', args),
     sync_set_paused: (args: { paused: boolean }) => invoke<void>('sync_set_paused', args),
