@@ -1,0 +1,10 @@
+[package]
+name = "agent-team-example-send-message"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+agent-team-plugin-sdk = { path = "../../../crates/plugin-sdk" }

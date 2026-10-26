@@ -1,0 +1,12 @@
+{
+  "api_version": 1,
+  "id": "send-message",
+  "name": "Solicitar revisión",
+  "version": "1.0.0",
+  "wasm": "plugin.wasm",
+  "visual": "panel.slint",
+  "component": "MessagePanel",
+  "slot": "menu",
+  "capabilities": ["send_message"],
+  "resources": []
+}

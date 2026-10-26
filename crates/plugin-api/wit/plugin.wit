@@ -1,0 +1,14 @@
+package agent-team:plugin@1.0.0;
+
+interface host {
+    read-storage: func(key: string) -> result<option<string>, string>;
+    write-storage: func(key: string, value: string) -> result<_, string>;
+    request-action: func(action: string) -> result<_, string>;
+}
+
+world plugin {
+    import host;
+    export initialize: func() -> result<string, string>;
+    export on-event: func(event: string) -> result<string, string>;
+    export on-action: func(action: string) -> result<string, string>;
+}
