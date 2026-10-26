@@ -8,7 +8,7 @@ Interfaz de la app Tauri. Corre contra el núcleo real por IPC o, en desarrollo 
 
 | Comando | Qué hace |
 |---|---|
-| `pnpm dev` | servidor de desarrollo (puerto 5173) con el servidor simulado |
+| `pnpm dev` | servidor de desarrollo (puerto 5173) con el servidor simulado; para la app real en Windows, [`scripts/desktop/dev-windows.sh`](#desarrollo-en-windows-con-recarga-en-caliente) |
 | `pnpm build` / `pnpm budget` | build y comprobación de los 100 KB gzip de JS inicial |
 | `pnpm test` | vitest (muelles, movimiento, pieles, contraste, keymap, stores, IPC, Markdown, resaltado) |
 | `pnpm test:cov` | vitest con cobertura de `src/lib/` (umbral 90 % en líneas, ramas, funciones y sentencias) |
@@ -43,6 +43,60 @@ En modo simulado, `window.__mockIpc.simulateOutage(ms)` provoca un corte del pue
 | `md/` | contrato `ast.ts`, parser de referencia `parse.ts`, `highlight.ts` (highlight.js core, lenguajes lazy, Worker), componentes `Markdown`, `CodeBlock`, `MarkdownViewer` |
 | `virtual/` | `VirtualList` sobre `@tanstack/virtual-core` (ancla al fondo, prepend sin salto) |
 | `motion/`, `theme/`, `dom/`, `ui/` | niveles de movimiento y muelles, registro de pieles y contraste, `IntersectionObserver`, `Skeleton` |
+| `persist/` | estado de la interfaz que sobrevive a recargar (`state.ts` esquema versionado, `controller.svelte.ts`, `scroll.ts`), `reload.ts` (Ctrl+Shift+R) y `flush.ts` |
+
+## Desarrollo en Windows con recarga en caliente
+
+La app corre en Windows (WebView2) y se compila desde WSL, así que el ciclo normal (compilar el instalador, ~14 min en frío) es lento
+para iterar en la UI. El modo dev carga la UI desde Vite (en WSL) dentro de un exe aparte y la actualiza en caliente:
+
+```
+scripts/desktop/dev-windows.sh            # Vite + exe dev + lanzarlo; Ctrl+C lo detiene todo
+scripts/desktop/dev-windows.sh --cdp      # además abre el depurador remoto de WebView2 (127.0.0.1:9222 en Windows)
+```
+
+El script (1) arranca Vite (`--host 127.0.0.1`, puerto 5173 fijo, el mismo de `devUrl` y `devCsp`) si no corre ya, (2) compila el exe
+con `cargo xwin build` (perfil `dev`, incremental; la primera vez ~5 min, después segundos y solo si cambió el Rust), (3) lo copia a
+`C:\Users\auspo\Desktop\agent-desktop\agent-team-desktop-dev.exe` (`AT_DEV_DEST` lo cambia) y lo lanza, y (4) se queda en primer plano con Vite.
+Si el exe en ejecución es idéntico al compilado no se reinicia: lo único que se mueve es la UI. Opciones: `--keep-exe`, `--no-build`, `--no-launch`.
+
+- **Configuración.** `src-tauri/tauri.dev.conf.json` se aplica con `TAURI_CONFIG` (el exe se compila con `cargo xwin build` directo, sin la CLI de Tauri). Cambia el
+  identificador a `me.wiwo.agent-team-desktop.dev` (otra carpeta de datos y de WebView2, otra instancia única: convive con el exe de
+  producción) y desactiva `freezePrototype`. Sin la característica `custom-protocol` de Tauri el exe carga `build.devUrl` y usa `app.security.devCsp`
+  (`unsafe-inline` y `ws://localhost:5173` para el cliente de Vite); el CSP de producción no cambia. El script copia `desktop.json` de producción a la carpeta del exe dev si falta.
+- **Red.** Windows alcanza `localhost` de WSL2 por el reenvío de puertos (probado con WSL2 en modo NAT y Vite ligado a 127.0.0.1). El script comprueba
+  `http://localhost:5173` desde Windows antes de lanzar; si `localhostForwarding` está desactivado en `.wslconfig` falla con ese motivo.
+- **Qué recarga cada cambio.** Un `.svelte` o un CSS se aplican por HMR sin recargar la página ni tocar el puente (los stores no se reevalúan, así
+  que conservan todo el estado; el borrador del compositor sobrevive porque se guarda al desmontar). Editar un store (`*.svelte.ts`), un módulo del que
+  depende `main.ts` o `index.html` hace que Vite recargue la página entera: no hay frontera de HMR por encima de los stores, y reutilizar instancias viejas
+  con clases nuevas dejaría métodos obsoletos. En ese caso el estado vuelve desde `localStorage` (siguiente sección) y el núcleo cierra el canal antiguo
+  al empezar la página nueva (`on_page_load`) y lo reabre con `sync_start`.
+- **Inspeccionar el webview.** Con `--cdp`, `scripts/desktop/cdp-eval.sh '<js>'` evalúa una expresión en la ventana de Windows (el cliente CDP corre en PowerShell:
+  WSL2 en NAT no alcanza el puerto de depuración de Windows). Sirve para comprobar el HMR o el estado sin tocar la ventana.
+- **Qué cambia en Rust.** Tocar `src-tauri` exige reiniciar el exe dev: el script lo detecta (el binario difiere), lo cierra, lo copia y lo relanza.
+
+## Recargar sin perder progreso
+
+`Ctrl+Shift+R` o el comando de la paleta «Recargar interfaz» (`features/reload/commands.ts`) recargan **solo el webview**: el lado Rust, el
+puente y el servicio siguen vivos. Se escribe lo pendiente (`flushAll`), se cierra el canal (`sync_stop`) y se recarga; la página nueva llama a
+`sync_start`, que sustituye a cualquier canal anterior y vuelve a empujar el estado completo (estado del enlace, lista de sesiones y el snapshot de la sesión visible).
+Funciona igual en el exe de producción. `Ctrl+Shift+R` se instala antes que el teclado de la app y corta la propagación (el mapa ignora `Shift` en `Ctrl+R`, renombrar).
+
+Qué se restaura y dónde vive:
+
+| Estado | Clave de `localStorage` | Notas |
+|---|---|---|
+| Vista activa, panel lateral y árbol, pestañas abiertas (con su orden) y sesión visible, ancla de scroll por sesión | `atc.ui` | Sobre `{ v, data }` con `UI_STATE_VERSION`; `?view=` explícito manda sobre la vista guardada |
+| Borradores del compositor por sesión | `atc.drafts` | `Composer` registra un vaciado (`onFlush`) para no perder lo que el antirrebote de 400 ms aún no guardó |
+| Piel y movimiento | `atc.prefs` | Ya los aplicaba el script anti-destello |
+
+`atc.ui` se valida campo a campo (`parseUiState`): JSON corrupto, vacío o de otra versión del esquema se descartan por completo (arranca con los valores por defecto) y un
+campo con forma inválida se omite sin invalidar los demás. Las pestañas guardadas se aplican con la primera lista de sesiones (`SessionsStore.restore`) y se descartan
+las que ya no existen; mientras esa lista no llega se conservan las guardadas en vez de pisarlas con una lista vacía. El scroll se guarda como ancla (secuencia del primer
+mensaje visible y desplazamiento, o «al fondo»), no como píxeles, porque la lista está virtualizada; se restaura una vez por sesión y carga con lo ya descargado (no pide historia anterior).
+Al subir el esquema (`UI_STATE_VERSION`) los datos antiguos se descartan; no hay migraciones.
+
+`lib/persist` es una excepción a «`lib/` está congelado»: es infraestructura transversal y las features solo se enganchan con `onFlush`.
 
 ## Contrato IPC (Fase 3 ↔ UI)
 

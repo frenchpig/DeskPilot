@@ -2,7 +2,8 @@
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRight';
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
   import Stop from 'phosphor-svelte/lib/Stop';
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { onFlush } from '../../lib/persist/flush.ts';
   import { chat, palette, rt, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
@@ -72,6 +73,11 @@
   $effect(() => {
     if (popup) active = Math.min(active, popup.items.length - 1);
   });
+
+  /** Antes de recargar la página se escribe el borrador que el antirrebote aún no guardó. */
+  onMount(() => onFlush(() => {
+    if (shown) drafts.set(shown, text);
+  }));
 
   onDestroy(() => {
     clearTimeout(saveTimer);

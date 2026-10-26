@@ -28,7 +28,8 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/lib/**/*.ts'],
       // Los componentes .svelte de lib/ (VirtualList, Markdown...) se verifican con Playwright; el Worker es solo cableado.
-      exclude: ['src/lib/**/*.test.ts', 'src/lib/**/*.worker.ts', 'src/lib/ipc/gen/**', 'src/lib/types.ts', 'src/lib/ipc/types.ts', 'src/lib/theme/types.ts'],
+      // persist/controller y persist/scroll dependen del DOM real y del scroll: los cubre e2e/persist.spec.ts.
+      exclude: ['src/lib/**/*.test.ts', 'src/lib/**/*.worker.ts', 'src/lib/persist/controller.svelte.ts', 'src/lib/persist/scroll.ts', 'src/lib/ipc/gen/**', 'src/lib/types.ts', 'src/lib/ipc/types.ts', 'src/lib/theme/types.ts'],
       reporter: ['text-summary', 'text'],
       thresholds: { lines: 90, functions: 90, statements: 90, branches: 90 },
     },
