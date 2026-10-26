@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = ["crates/core", "crates/protocol", "crates/client", "crates/platform", "crates/desktop", "crates/plugin-api", "crates/plugin-host", "crates/plugin-sdk", "plugins/examples/animated-metrics", "plugins/examples/send-message"]
+members = ["crates/core", "crates/protocol", "crates/client", "crates/platform"]
 default-members = [".", "crates/core", "crates/protocol", "crates/client", "crates/platform"]
 resolver = "3"
 

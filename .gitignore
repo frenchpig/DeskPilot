@@ -1,4 +1,3 @@
 /target
 __pycache__/
-/plugins/examples/*/plugin.wasm
 graphify-out/
