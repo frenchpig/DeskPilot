@@ -9,6 +9,8 @@
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { THEMES, type SkinId } from '../../lib/theme/registry.ts';
   import Mascot from '../shell/Mascot.svelte';
+  import { mascotChoice } from '../shell/mascot-choice.svelte.ts';
+  import { AERO_MASCOTS, AERO_MASCOT_COPY } from '../shell/mascot-choice.ts';
   import type { MascotPose, MascotState } from '../shell/mascot.ts';
   import {
     APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
@@ -29,14 +31,14 @@
     { pose: 'search', label: 'Buscando' }, { pose: 'edit', label: 'Editando' }, { pose: 'shell', label: 'Terminal' },
     { pose: 'spawn', label: 'Delegando' }, { pose: 'web', label: 'Web' }, { pose: 'think', label: 'Pensando' },
   ];
-  const FIELD_NAMES: Record<keyof Appearance, string> = { skin: 'piel', motion: 'movimiento', size: 'tamaño' };
+  const FIELD_NAMES: Record<keyof Appearance, string> = { skin: 'piel', motion: 'movimiento', size: 'tamaño', mascot: 'mascota' };
   const FILE_NAME = 'agent-team-apariencia.json';
 
   /** Aviso ligado a las preferencias con que se produjo: deja de mostrarse en cuanto estas cambian. */
   type Status = { tone: 'ok' | 'error'; text: string; key: string };
 
-  const snapshot = (): Appearance => ({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size });
-  const keyOf = (a: Appearance): string => `${a.skin}|${a.motion}|${a.size}`;
+  const snapshot = (): Appearance => ({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.aero });
+  const keyOf = (a: Appearance): string => `${a.skin}|${a.motion}|${a.size}|${a.mascot}`;
 
   /** Lo guardado: la vista cambia las preferencias al instante (vista previa) y esto marca a qué volver al cancelar. */
   let saved = $state<Appearance>(snapshot());
@@ -46,7 +48,7 @@
   let edited = $state(false);
   let fileInput = $state<HTMLInputElement>();
 
-  const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size });
+  const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.aero });
   const dirty = $derived(!sameAppearance(current, saved));
   const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
 
@@ -65,6 +67,7 @@
     prefs.setSkin(a.skin);
     prefs.setMotion(a.motion);
     sizePref.set(a.size);
+    mascotChoice.set(a.mascot);
   }
 
   /**
@@ -195,6 +198,22 @@
 
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
+    {#if prefs.skin === 'aero'}
+      <div class="figures" role="radiogroup" aria-label="Mascota de Frutiger Aero">
+        {#each AERO_MASCOTS as id (id)}
+          <label class="figure hv" data-mascot-option={id}>
+            <input class="sr-only" type="radio" name="mascot" value={id} checked={mascotChoice.aero === id} onchange={() => mascotChoice.set(id)} />
+            <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
+            <span class="figure__text">
+              <span class="figure__name">{AERO_MASCOT_COPY[id].name}{#if mascotChoice.aero === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+              <span class="figure__tag">{AERO_MASCOT_COPY[id].text}</span>
+            </span>
+          </label>
+        {/each}
+      </div>
+    {:else}
+      <p class="group__note">Frutiger Aero permite elegir entre monitor CRT, pinza asistente y gota. Las demás pieles traen su propia mascota.</p>
+    {/if}
     <ul class="mascots" aria-label="Estados de la mascota">
       {#each MASCOT_STATES as m (m.mood)}
         <li class="mascots__cell" data-mascot-state={m.mood}><Mascot mood={m.mood} /><span class="mascots__label">{m.label}</span></li>
@@ -271,6 +290,14 @@
     .motion { display: grid; align-items: start; gap: 2px; }
     .motion__name { font-weight: 600; font-size: var(--fs-3); }
     .motion__text { font-size: var(--fs-1); color: var(--fg-muted); }
+    .figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+    .figure { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); cursor: pointer; }
+    .figure:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+    .figure:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .figure__art { display: grid; place-items: center; flex: none; min-width: 52px; }
+    .figure__text { display: grid; min-width: 0; flex: 1; }
+    .figure__name { font-weight: 600; font-size: var(--fs-3); }
+    .figure__tag { font-size: var(--fs-1); color: var(--fg-muted); }
     .mascots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
     .mascots__cell { display: grid; justify-items: center; align-content: end; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-2); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); }
     .mascots__label { font-size: var(--fs-1); color: var(--fg-muted); }

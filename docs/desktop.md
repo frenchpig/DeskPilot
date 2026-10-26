@@ -157,7 +157,18 @@ Cada piel declara su mascota en el manifiesto (`mascot`) y `features/shell/Masco
 | CRT | `terminal`: terminal VT100 ámbar | ASCII (`mascot.rs::TERMINAL`) |
 | TUI | `robot`: el robot de siempre (ahora componente, ya no CSS) | ASCII (`mascot.rs::ROBOT`) |
 | Glass | `orb`: orbe de cristal esmerilado con refracción | SVG original |
-| Aero | `drop`: gota de agua de cristal | SVG original |
+| Aero | a elegir (Apariencia → Mascota de la piel): `monitor`, `clip` o `drop` | SVG original |
+
+Aero ofrece tres figuras (`features/shell/mascot-choice.ts`; la elección se guarda en `localStorage` `atc.mascot`, entra en
+Guardar/Cancelar y en el JSON de apariencia, y `?mascot=` la fija sin guardarla). Por defecto sigue la gota; cada figura
+es un chunk aparte que solo se descarga si está elegida:
+
+- `monitor` (`MonitorMascot.svelte`): monitor CRT de carcasa aqua translúcida con cara fosforescente. Trabajando escribe
+  líneas con cursor, esperando parpadea el cursor y aparece «?», terminada sonríe y destella, error muestra estática y
+  glitch, detenida se apaga en una línea.
+- `clip` (`ClipMascot.svelte`): pinza de papel de cristal con asas de cromo, ojos grandes y cejas expresivas. En el tamaño
+  `md` (pie del árbol y Apariencia) lleva una burbuja con una frase corta; en la cabecera del panel y en el chat va sin
+  burbuja. Las frases están en la tabla `CLIP_LINES` de `clip-mascot.ts` (una por estado y una por pose de herramienta).
 
 Los seis estados (inactiva, trabajando, esperando, terminada, error, detenida) salen de `mascotState` y el estado mostrado
 de una sesión es único (`features/shell/phase.ts`): con un permiso o una pregunta pendientes cabecera, pestaña,

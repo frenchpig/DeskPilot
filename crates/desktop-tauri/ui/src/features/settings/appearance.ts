@@ -1,5 +1,6 @@
 import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
 import { SKIN_ORDER, type SkinId } from '../../lib/theme/registry.ts';
+import { AERO_MASCOTS, DEFAULT_AERO_MASCOT, type AeroMascot } from '../shell/mascot-choice.ts';
 
 /** Tamaños de texto e interfaz, de más compacto a más grande. */
 export const SIZES = ['sm', 'md', 'lg', 'xl'] as const;
@@ -29,10 +30,12 @@ export interface Appearance {
   skin: SkinId;
   motion: MotionLevel;
   size: SizeId;
+  /** Mascota de la piel Aero (las demás pieles traen la suya). */
+  mascot: AeroMascot;
 }
 
 /** Valores de «Restaurar». */
-export const APPEARANCE_DEFAULTS: Readonly<Appearance> = Object.freeze({ skin: 'crt', motion: 'full', size: DEFAULT_SIZE });
+export const APPEARANCE_DEFAULTS: Readonly<Appearance> = Object.freeze({ skin: 'crt', motion: 'full', size: DEFAULT_SIZE, mascot: DEFAULT_AERO_MASCOT });
 
 export type ImportResult = { ok: true; value: Appearance; changed: (keyof Appearance)[] } | { ok: false; error: string };
 
@@ -48,7 +51,7 @@ export function parseSize(value: unknown, fallback: SizeId = DEFAULT_SIZE): Size
 
 /** Dos conjuntos de preferencias son iguales. */
 export function sameAppearance(a: Appearance, b: Appearance): boolean {
-  return a.skin === b.skin && a.motion === b.motion && a.size === b.size;
+  return a.skin === b.skin && a.motion === b.motion && a.size === b.size && a.mascot === b.mascot;
 }
 
 /**
@@ -82,7 +85,7 @@ export function importAppearance(text: string, current: Appearance): ImportResul
   if (raw.format !== APPEARANCE_FORMAT) return { ok: false, error: `No es un archivo de apariencia (falta format: "${APPEARANCE_FORMAT}").` };
   if (raw.version !== APPEARANCE_VERSION) return { ok: false, error: `Versión no compatible: ${String(raw.version)}.` };
   const next: Appearance = { ...current };
-  const checks: [keyof Appearance, readonly string[]][] = [['skin', SKIN_ORDER], ['motion', MOTION_LEVELS], ['size', SIZES]];
+  const checks: [keyof Appearance, readonly string[]][] = [['skin', SKIN_ORDER], ['motion', MOTION_LEVELS], ['size', SIZES], ['mascot', AERO_MASCOTS]];
   for (const [field, allowed] of checks) {
     const value = raw[field];
     if (value === undefined) continue;

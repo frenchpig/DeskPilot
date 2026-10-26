@@ -80,7 +80,7 @@ test.describe('apariencia', () => {
   test('exportar: el JSON refleja las preferencias, se copia y se descarga', async ({ page }) => {
     await openAppearance(page, { skin: 'tui', motion: 'subtle', size: 'sm' });
     const box = page.getByRole('textbox', { name: 'Archivo de apariencia (JSON)' });
-    expect(JSON.parse(await box.inputValue())).toEqual({ format: 'agent-team-appearance', version: 1, skin: 'tui', motion: 'subtle', size: 'sm' });
+    expect(JSON.parse(await box.inputValue())).toEqual({ format: 'agent-team-appearance', version: 1, skin: 'tui', motion: 'subtle', size: 'sm', mascot: 'drop' });
     await page.getByRole('button', { name: 'Copiar' }).click();
     await expect(page.getByText('JSON copiado al portapapeles.')).toBeVisible();
     expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toMatchObject({ skin: 'tui', size: 'sm' });
