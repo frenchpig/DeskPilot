@@ -3,27 +3,30 @@ import './effects.css';
 
 /** Máximo de burbujas simultáneas (presupuesto de la piel). */
 export const MAX_BUBBLES = 24;
-/** Niveles de degradación automática («low-gpu»): 0 completo, 1 mitad de fps y de burbujas, 2 apagado. */
-const LEVEL_FPS = [30, 15] as const;
-const LEVEL_BUBBLES = [MAX_BUBBLES, 12] as const;
-const LAST_LEVEL = 2;
-/** Ventana de cuadros y umbral para decidir que la máquina no sostiene el efecto. */
-const GAP_WINDOW = 45;
-const SLOW_GAP_MS = 26;
-const SLOW_SHARE = 0.4;
-/** Long Animation Frames (> 50 ms) tolerados en la ventana antes de degradar. */
-const LOAF_LIMIT = 3;
-const LOAF_WINDOW_MS = 4000;
-/** Sin interacción durante este tiempo, el canvas se detiene. */
-const IDLE_MS = 10_000;
-/** El canvas se dibuja a media resolución: las burbujas son suaves y cuesta 4 veces menos. */
-const SCALE = 0.5;
+/** Sin interacción durante este tiempo, las burbujas se detienen. */
+export const IDLE_MS = 10_000;
+/** Cuadros por segundo de las burbujas. */
+export const BUBBLE_FPS = 30;
 const SEED = 0x5eed;
 
-/** Nivel de degradación alcanzado en esta sesión; no se revierte para evitar oscilaciones. */
-let level = 0;
-
-interface Bubble { x: number; y: number; r: number; speed: number; phase: number; sway: number; alpha: number }
+/**
+ * Burbuja descrita solo con datos: el CSS la mueve con `transform`/`opacity` en la capa compuesta,
+ * así que no hay `requestAnimationFrame`, ni pintado por cuadro, ni hilo principal implicado.
+ */
+export interface BubbleSpec {
+  /** Posición horizontal en % del ancho. */
+  x: number;
+  /** Diámetro en px. */
+  size: number;
+  /** Duración de una subida completa, en segundos. */
+  duration: number;
+  /** Fase 0..1: dónde está en su subida (el retardo negativo la reparte por la pantalla). */
+  phase: number;
+  /** Balanceo horizontal en px. */
+  sway: number;
+  /** Opacidad máxima. */
+  alpha: number;
+}
 
 /**
  * PRNG determinista (mulberry32) para que la disposición sea igual en cada carga.
@@ -42,186 +45,120 @@ export function rng(seed: number): () => number {
 }
 
 /**
- * Crea las burbujas iniciales repartidas por el lienzo.
+ * Genera la disposición inicial de las burbujas.
  *
- * @param count número de burbujas (se recorta a `MAX_BUBBLES`).
- * @param w ancho del lienzo.
- * @param h alto del lienzo.
- * @returns burbujas con posición y velocidad.
+ * @param count número de burbujas (se recorta a `MAX_BUBBLES`; negativos cuentan como 0).
+ * @returns burbujas deterministas, las grandes más lentas (paralaje).
  */
-export function makeBubbles(count: number, w: number, h: number): Bubble[] {
+export function makeBubbles(count: number): BubbleSpec[] {
   const rand = rng(SEED);
-  return Array.from({ length: Math.min(count, MAX_BUBBLES) }, () => ({
-    x: rand() * w,
-    y: rand() * h,
-    r: 8 + rand() * 38,
-    speed: 6 + rand() * 18,
-    phase: rand() * Math.PI * 2,
-    sway: 6 + rand() * 18,
-    alpha: 0.55 + rand() * 0.4,
-  }));
+  const total = Math.max(0, Math.min(Math.floor(count), MAX_BUBBLES));
+  return Array.from({ length: total }, (_, i) => {
+    const size = 14 + rand() * 76;
+    return {
+      x: ((i + rand() * 0.8) / total) * 100,
+      size: Math.round(size),
+      duration: Math.round(34 + size * 0.55 + rand() * 14),
+      phase: rand(),
+      sway: Math.round(10 + rand() * 26),
+      alpha: Math.round((0.5 + rand() * 0.4) * 100) / 100,
+    };
+  });
 }
 
 /**
- * Decide si los últimos cuadros indican que la máquina no sostiene el efecto.
+ * Decide si las burbujas deben moverse.
  *
- * @param gaps intervalos recientes entre cuadros de `requestAnimationFrame` (ms).
- * @returns `true` si, con la ventana llena, al menos el 40 % supera `SLOW_GAP_MS` (se pierden cuadros a 60 Hz).
+ * @param motion nivel de movimiento efectivo.
+ * @param active la ventana tiene foco y es visible.
+ * @param idleFor milisegundos sin interacción del usuario.
+ * @returns `true` solo con movimiento completo, foco y actividad reciente.
  */
-export function shouldDegrade(gaps: readonly number[]): boolean {
-  if (gaps.length < GAP_WINDOW) return false;
-  return gaps.filter((g) => g > SLOW_GAP_MS).length / gaps.length >= SLOW_SHARE;
+export function shouldRun(motion: string, active: boolean, idleFor: number): boolean {
+  return motion === 'full' && active && idleFor < IDLE_MS;
 }
 
 /**
- * Decide si hubo demasiados Long Animation Frames recientes.
+ * Pasos de un tramo de la subida para limitar el movimiento a `BUBBLE_FPS` (el compositor no produce cuadros de más).
  *
- * @param times instantes (ms) de los cuadros largos observados.
- * @param now instante actual (ms).
- * @returns `true` si en los últimos `LOAF_WINDOW_MS` hubo al menos `LOAF_LIMIT`.
+ * @param duration duración de la subida completa en segundos (cuatro tramos).
+ * @returns número de pasos por tramo, al menos 1.
  */
-export function tooManyLongFrames(times: readonly number[], now: number): boolean {
-  return times.filter((t) => now - t <= LOAF_WINDOW_MS).length >= LOAF_LIMIT;
+export function stepsPerLeg(duration: number): number {
+  return Math.max(1, Math.round((duration / 4) * BUBBLE_FPS));
 }
 
-/** Sprite de burbuja pintado una sola vez; después solo se escala con `drawImage`. */
-function makeSprite(size: number): HTMLCanvasElement {
-  const s = document.createElement('canvas');
-  s.width = s.height = size;
-  const g = s.getContext('2d') as CanvasRenderingContext2D;
-  const c = size / 2;
-  const body = g.createRadialGradient(c, c, c * 0.55, c, c, c);
-  body.addColorStop(0, 'rgba(255,255,255,0.06)');
-  body.addColorStop(0.8, 'rgba(120,205,245,0.42)');
-  body.addColorStop(1, 'rgba(255,255,255,0.75)');
-  g.fillStyle = body;
-  g.beginPath();
-  g.arc(c, c, c - 1, 0, Math.PI * 2);
-  g.fill();
-  const shine = g.createRadialGradient(c * 0.7, c * 0.62, 1, c * 0.7, c * 0.62, c * 0.42);
-  shine.addColorStop(0, 'rgba(255,255,255,0.95)');
-  shine.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = shine;
-  g.beginPath();
-  g.arc(c * 0.7, c * 0.62, c * 0.42, 0, Math.PI * 2);
-  g.fill();
-  return s;
+/** Crea el elemento de una burbuja con sus variables CSS (CSSOM, compatible con la CSP). */
+function createBubble(spec: BubbleSpec): HTMLElement {
+  const el = document.createElement('i');
+  el.style.setProperty('--x', `${spec.x.toFixed(2)}%`);
+  el.style.setProperty('--size', `${spec.size}px`);
+  el.style.setProperty('--dur', `${spec.duration}s`);
+  el.style.setProperty('--steps', String(stepsPerLeg(spec.duration)));
+  el.style.setProperty('--p', String(Math.round(spec.phase * 1000) / 1000));
+  el.style.setProperty('--sway', `${spec.sway}px`);
+  el.style.setProperty('--a', String(spec.alpha));
+  return el;
 }
 
 /**
- * Burbujas de Frutiger Aero en un único canvas: ≤24 partículas a 30 fps. Solo corre con
- * movimiento completo, ventana con foco y actividad reciente del usuario.
+ * Burbujas de Frutiger Aero: ≤24 elementos animados por el compositor. Corren solo con movimiento
+ * completo, ventana con foco y actividad reciente; en cualquier otro caso quedan quietas.
  *
  * @param ctx contexto del motor de temas.
- * @returns función que detiene el bucle y quita el canvas.
+ * @returns función que detiene el temporizador de inactividad y quita las burbujas.
  */
 export function mount(ctx: EffectContext): () => void {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'fx-aero-bubbles';
-  canvas.setAttribute('aria-hidden', 'true');
-  document.body.prepend(canvas);
-  const g = canvas.getContext('2d') as CanvasRenderingContext2D;
-  const sprite = makeSprite(96);
+  const host = document.createElement('div');
+  host.className = 'fx-aero-bubbles';
+  host.setAttribute('aria-hidden', 'true');
+  host.append(...makeBubbles(MAX_BUBBLES).map(createBubble));
+  document.body.prepend(host);
 
-  let bubbles: Bubble[] = [];
-  let raf = 0;
-  let last = 0;
   let lastActivity = performance.now();
-  let prevRaf = 0;
-  let gaps: number[] = [];
-  let longFrames: number[] = [];
-  let observer: PerformanceObserver | undefined;
-  const frameMs = (): number => 1000 / LEVEL_FPS[Math.min(level, 1)];
+  let timer = 0;
 
-  const resize = (): void => {
-    canvas.width = Math.ceil(window.innerWidth * SCALE);
-    canvas.height = Math.ceil(window.innerHeight * SCALE);
-    bubbles = makeBubbles(LEVEL_BUBBLES[Math.min(level, 1)], canvas.width, canvas.height);
+  const apply = (): void => {
+    host.dataset.run = String(shouldRun(ctx.motion(), ctx.active(), performance.now() - lastActivity));
   };
 
-  const draw = (t: number): void => {
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    for (const b of bubbles) {
-      const x = b.x + Math.sin(t / 2200 + b.phase) * b.sway * SCALE;
-      g.globalAlpha = b.alpha;
-      g.drawImage(sprite, x - b.r * SCALE, b.y - b.r * SCALE, b.r * 2 * SCALE, b.r * 2 * SCALE);
+  /** Un único temporizador de baja frecuencia: se reprograma por lo que falta, nunca por evento. */
+  const watchIdle = (): void => {
+    const left = IDLE_MS - (performance.now() - lastActivity);
+    if (left > 0) {
+      timer = window.setTimeout(watchIdle, left + 20);
+      return;
     }
-    g.globalAlpha = 1;
+    timer = 0;
+    apply();
   };
 
-  const step = (dt: number): void => {
-    for (const b of bubbles) {
-      b.y -= b.speed * SCALE * dt;
-      if (b.y < -b.r * SCALE * 2) b.y = canvas.height + b.r * SCALE * 2;
-    }
-  };
-
-  const shouldRun = (now: number): boolean =>
-    ctx.motion() === 'full' && ctx.active() && now - lastActivity < IDLE_MS;
-
-  /** Baja un nivel si los cuadros van lentos; en el último nivel apaga el canvas y marca `data-low-gpu`. */
-  const degradeIfSlow = (now: number): boolean => {
-    if (prevRaf) gaps = [...gaps.slice(-(GAP_WINDOW - 1)), now - prevRaf];
-    prevRaf = now;
-    if (!shouldDegrade(gaps) && !tooManyLongFrames(longFrames, now)) return false;
-    longFrames = [];
-    level = Math.min(level + 1, LAST_LEVEL);
-    gaps = [];
-    bubbles = bubbles.slice(0, LEVEL_BUBBLES[Math.min(level, 1)]);
-    if (level < LAST_LEVEL) return false;
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.root.dataset.lowGpu = 'true';
-    return true;
-  };
-
-  const frame = (now: number): void => {
-    raf = 0;
-    if (!shouldRun(now) || degradeIfSlow(now)) return;
-    if (now - last >= frameMs()) {
-      step(Math.min((now - last) / 1000, 0.1));
-      draw(now);
-      last = now;
-    }
-    raf = requestAnimationFrame(frame);
+  /** Recalcula el estado y arma el vigilante de inactividad si las burbujas pasan a moverse. */
+  const refresh = (): void => {
+    apply();
+    if (!timer && host.dataset.run === 'true') timer = window.setTimeout(watchIdle, IDLE_MS + 20);
   };
 
   const wake = (): void => {
-    if (ctx.motion() !== 'full') {
-      g.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
     lastActivity = performance.now();
-    if (!raf && ctx.active() && level < LAST_LEVEL) {
-      last = lastActivity;
-      prevRaf = 0;
-      raf = requestAnimationFrame(frame);
-    }
+    if (host.dataset.run !== 'true') refresh();
   };
 
-  try {
-    observer = new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) if (e.duration > 50) longFrames.push(performance.now());
-    });
-    observer.observe({ type: 'long-animation-frame', buffered: false });
-  } catch {
-    // Sin Long Animation Frames en este motor: solo se usa la medición de intervalos.
-  }
-
-  resize();
-  if (level < LAST_LEVEL) draw(0);
-  wake();
-  const unsubscribe = ctx.subscribe(wake);
-  window.addEventListener('resize', resize);
+  refresh();
+  const unsubscribe = ctx.subscribe(() => {
+    if (ctx.active() && ctx.motion() === 'full') lastActivity = performance.now();
+    refresh();
+  });
   window.addEventListener('pointermove', wake, { passive: true });
+  window.addEventListener('pointerdown', wake, { passive: true });
   window.addEventListener('keydown', wake, { passive: true });
 
   return () => {
-    cancelAnimationFrame(raf);
-    observer?.disconnect();
+    window.clearTimeout(timer);
     unsubscribe();
-    window.removeEventListener('resize', resize);
     window.removeEventListener('pointermove', wake);
+    window.removeEventListener('pointerdown', wake);
     window.removeEventListener('keydown', wake);
-    canvas.remove();
+    host.remove();
   };
 }

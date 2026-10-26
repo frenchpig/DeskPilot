@@ -5,7 +5,10 @@
     --gauge-track: rgba(10, 80, 125, 0.16);
     --gauge-bar-h: 10px;
     --shell-pad: 10px;
-    --scrim: rgba(8, 40, 70, 0.35);
+    --scrim: rgba(150, 205, 240, 0.5);
+    --status-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(220, 242, 252, 0.62));
+    --status-border: 1px solid rgba(255, 255, 255, 0.9);
+    --status-radius-box: var(--r-2);
   }
 
   :root[data-skin='aero'] .gauge[data-tone='warn'] { --gauge-color: #e29a0c; }
@@ -14,11 +17,32 @@
   /* Capas por encima del canvas de burbujas. */
   :root[data-skin='aero'] .shell { position: relative; z-index: 1; }
 
-  /* Brillo de cristal: media luna blanca en la parte alta, detrás del contenido. */
-  :root[data-skin='aero'] .pane { isolation: isolate; overflow: hidden; }
-  :root[data-skin='aero'] .pane::before {
-    content: ''; position: absolute; inset: 0 0 auto 0; height: 56px; z-index: -1; pointer-events: none;
-    border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0));
+  /*
+   * Brillo especular del cristal: faja blanca con corte diagonal en la parte alta, detrás del contenido.
+   * Es un pseudoelemento estático (se pinta una vez); nada de esto se anima.
+   */
+  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform) { position: relative; isolation: isolate; }
+  :root[data-skin='aero'] :is(.dlg, .palette) { position: fixed; }
+  :root[data-skin='aero'] .pane { overflow: hidden; }
+  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform)::before {
+    content: ''; position: absolute; inset: 0 0 auto 0; height: min(46%, 190px); z-index: -1; pointer-events: none;
+    border-radius: inherit;
+    background:
+      linear-gradient(113deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.3) 36%, rgba(255, 255, 255, 0) 36.4%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  }
+  :root[data-skin='aero'] .pane__title { background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(196, 230, 248, 0.38)); border-bottom-color: rgba(10, 80, 125, 0.28); }
+
+  /* Los botones rebotan al pasar el cursor con el muelle de la piel (solo transform). */
+  :root[data-skin='aero'] .btn { transition: transform var(--dur-fast) var(--ease-move); }
+  :root[data-skin='aero'] .btn:hover:not([disabled]) { transform: translateY(-1px); }
+  :root[data-skin='aero'] .btn:active:not([disabled]) { transform: translateY(1px) scale(0.985); }
+
+  /* Tubo de cristal con relleno brillante, como la barra de progreso de Vista. */
+  :root[data-skin='aero'] .gauge__bar { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.4), 0 1px 0 rgba(255, 255, 255, 0.85); }
+  :root[data-skin='aero'] .gauge__fill::after {
+    content: ''; position: absolute; inset: 0 0 48% 0; border-radius: inherit;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.12));
   }
 
   :root[data-skin='aero'] .tree__brand { font-size: var(--fs-4); font-weight: 700; color: var(--accent-text); }

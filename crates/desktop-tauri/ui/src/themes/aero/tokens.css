@@ -2,10 +2,14 @@
 @layer tokens {
   :root[data-skin='aero'] {
     --bg: #dff2fc;
+    /* Cielo de Vista/7: sol arriba a la derecha con rayos, cielo cian y dos colinas verdes al fondo. */
     --page-bg:
-      radial-gradient(900px 520px at 80% -10%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 60%),
-      linear-gradient(180deg, #a9dcf5 0%, #d3eefb 34%, #e6f7ee 72%, #c5e8c0 100%);
-    --surface-1: rgba(255, 255, 255, 0.66);
+      radial-gradient(ellipse 120% 40% at 14% 118%, #78d06a 0 62%, transparent 63%),
+      radial-gradient(ellipse 100% 36% at 90% 120%, #a4e38a 0 60%, transparent 61%),
+      radial-gradient(ellipse 52% 34% at 84% -4%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 72%),
+      repeating-conic-gradient(from 188deg at 84% -10%, rgba(255, 255, 255, 0.2) 0 3deg, rgba(255, 255, 255, 0) 3deg 9deg),
+      linear-gradient(180deg, #5bbcee 0%, #94d9f7 34%, #cdeefb 66%, #e6f7ee 100%);
+    --surface-1: rgba(255, 255, 255, 0.7);
     --surface-2: rgba(255, 255, 255, 0.88);
     --surface-3: rgba(214, 238, 250, 0.9);
     --line: rgba(10, 80, 125, 0.22);
@@ -28,10 +32,10 @@
     --r-2: 12px;
     --r-3: 18px;
 
-    --pane-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(222, 243, 252, 0.6));
-    --pane-border: 1px solid rgba(255, 255, 255, 0.85);
+    --pane-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(222, 243, 252, 0.7));
+    --pane-border: 1px solid rgba(255, 255, 255, 0.92);
     --pane-radius: var(--r-3);
-    --pane-shadow: 0 0 0 1px rgba(10, 80, 125, 0.28), 0 14px 30px -14px rgba(8, 60, 100, 0.45);
+    --pane-shadow: 0 0 0 1px rgba(10, 80, 125, 0.34), inset 0 0 14px rgba(255, 255, 255, 0.55), 0 18px 34px -16px rgba(8, 60, 110, 0.55);
     --gap: 10px;
     --collapse: 0px;
     --label-transform: none;
@@ -39,15 +43,16 @@
     --title-fg: var(--fg);
     --title-border: 1px solid var(--line);
 
-    --btn-bg: linear-gradient(180deg, #ffffff 0%, #e4f3fb 49%, #cfe7f5 50%, #e2f2fb 100%);
+    /* Botones de gel: mitad superior brillante, mitad inferior con luz de rebote. */
+    --btn-bg: linear-gradient(180deg, #ffffff 0%, #e6f4fc 49%, #c9e5f5 50%, #e4f4fc 100%);
     --btn-fg: var(--fg);
-    --btn-border: 1px solid rgba(10, 80, 125, 0.5);
+    --btn-border: 1px solid rgba(10, 80, 125, 0.55);
     --btn-radius: var(--r-2);
-    --btn-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(8, 60, 100, 0.2);
-    --btn-primary-bg: linear-gradient(180deg, #a8e4fa 0%, #5cc9f2 49%, #2fb2e6 50%, #6fd6f6 100%);
+    --btn-shadow: inset 0 1px 0 #ffffff, inset 0 -9px 9px -8px rgba(96, 200, 242, 0.7), 0 2px 4px rgba(8, 60, 100, 0.25);
+    --btn-primary-bg: linear-gradient(180deg, #b4e9fb 0%, #62cdf3 49%, #2cb0e6 50%, #7fdcf8 100%);
     --btn-primary-fg: var(--accent-fg);
-    --btn-primary-border: 1px solid rgba(6, 100, 150, 0.7);
-    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 8px rgba(6, 100, 150, 0.35);
+    --btn-primary-border: 1px solid rgba(6, 100, 150, 0.75);
+    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -9px 10px -7px rgba(200, 250, 255, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.5), 0 4px 10px rgba(6, 100, 150, 0.4);
     --chip-bg: rgba(255, 255, 255, 0.7);
     --chip-border: 1px solid var(--line);
     --chip-radius: 999px;
