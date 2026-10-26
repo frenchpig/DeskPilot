@@ -5,6 +5,8 @@
   import CommandPalette from './features/palette/CommandPalette.svelte';
   import SidePanel from './features/panels/SidePanel.svelte';
   import AppearanceView from './features/settings/AppearanceView.svelte';
+  import SettingsView from './features/settings/SettingsView.svelte';
+  import StartupView from './features/settings/StartupView.svelte';
   import UsageView from './features/settings/UsageView.svelte';
   import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
   import StatusBar from './features/shell/StatusBar.svelte';
@@ -51,6 +53,10 @@
       <UsageView />
     {:else if settings.view === 'docs'}
       <DocsView />
+    {:else if (settings.view as string) === 'settings'}
+      <SettingsView />
+    {:else if (settings.view as string) === 'startup'}
+      <StartupView />
     {:else}
       <AppearanceView />
     {/if}
