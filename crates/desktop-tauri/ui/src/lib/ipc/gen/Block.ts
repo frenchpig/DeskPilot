@@ -6,4 +6,4 @@ import type { ListItem } from "./ListItem";
 /**
  * Bloque del documento.
  */
-export type Block = { "t": "p", c: Array<Inline>, } | { "t": "h", level: number, c: Array<Inline>, } | { "t": "code", lang: string, text: string, closed: boolean, } | { "t": "list", ordered: boolean, start: number | null, items: Array<ListItem>, } | { "t": "table", align: Array<Align>, head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "t": "quote", c: Array<Block>, } | { "t": "hr" };
+export type Block = { "t": "p", c: Array<Inline>, } | { "t": "h", level: number, c: Array<Inline>, } | { "t": "code", lang: string, text: string, closed?: boolean, } | { "t": "list", ordered: boolean, start?: number, items: Array<ListItem>, } | { "t": "table", head: Array<Array<Inline>>, align: Array<Align>, rows: Array<Array<Array<Inline>>>, } | { "t": "quote", c: Array<Block>, } | { "t": "hr" };

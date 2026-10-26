@@ -1,0 +1,74 @@
+[package]
+name = "agent-team-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "Escritorio Tauri 2 de agent-team-claude: núcleo Rust (transporte, sincronización, markdown y comandos)"
+build = "build.rs"
+
+[lib]
+name = "agent_team_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "agent-team-desktop"
+path = "src/main.rs"
+required-features = ["webview"]
+
+# Puente falso para las pruebas: latencia, cortes y tramas inválidas a demanda.
+[[bin]]
+name = "fake-bridge"
+path = "src/bin/fake_bridge.rs"
+
+[features]
+default = []
+# Todo lo que necesita WebView2/WebKit. Sin esta característica el crate compila y se prueba sin ventana.
+webview = [
+    "dep:tauri",
+    "dep:tauri-plugin-opener",
+    "dep:tauri-plugin-dialog",
+    "dep:tauri-plugin-clipboard-manager",
+    "dep:tauri-plugin-window-state",
+    "dep:tauri-plugin-updater",
+    "dep:tauri-plugin-process",
+    "dep:tauri-plugin-single-instance",
+    "dep:window-vibrancy",
+]
+
+[dependencies]
+agent-team-core = { path = "../../core" }
+agent-team-protocol = { path = "../../protocol", features = ["ts"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["raw_value"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "fs"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+lru = "0.16"
+ts-rs = { version = "12", features = ["serde-json-impl"] }
+tauri = { version = "2", optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
+tauri-plugin-window-state = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-process = { version = "2", optional = true }
+window-vibrancy = { version = "0.6", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+agent-team-client = { path = "../../client" }
+libc = "0.2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation"] }
+# Mismas versiones que usa wry: sirven para desactivar los atajos de navegador de WebView2.
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util", "rt-multi-thread", "macros", "time", "sync", "process", "io-util"] }

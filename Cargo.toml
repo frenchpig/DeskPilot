@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = ["crates/core", "crates/protocol", "crates/client", "crates/platform"]
+members = ["crates/core", "crates/protocol", "crates/client", "crates/platform", "crates/desktop-tauri/src-tauri"]
 default-members = [".", "crates/core", "crates/protocol", "crates/client", "crates/platform"]
 resolver = "3"
 

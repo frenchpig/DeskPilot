@@ -1,0 +1,66 @@
+[
+  {
+    "t": "quote",
+    "c": [
+      {
+        "t": "p",
+        "c": [
+          {
+            "t": "text",
+            "v": "Cita simple en dos líneas"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "quote",
+    "c": [
+      {
+        "t": "p",
+        "c": [
+          {
+            "t": "text",
+            "v": "Cita con lista:"
+          }
+        ]
+      },
+      {
+        "t": "list",
+        "ordered": false,
+        "items": [
+          {
+            "c": [
+              {
+                "t": "text",
+                "v": "uno"
+              }
+            ]
+          },
+          {
+            "c": [
+              {
+                "t": "text",
+                "v": "dos"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "t": "quote",
+        "c": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Cita anidada"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

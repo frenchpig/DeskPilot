@@ -1,0 +1,132 @@
+[
+  {
+    "t": "list",
+    "ordered": false,
+    "items": [
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "uno"
+          }
+        ]
+      },
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "dos con "
+          },
+          {
+            "t": "code",
+            "v": "código"
+          }
+        ],
+        "sub": [
+          {
+            "t": "list",
+            "ordered": false,
+            "items": [
+              {
+                "c": [
+                  {
+                    "t": "text",
+                    "v": "anidado a"
+                  }
+                ]
+              },
+              {
+                "c": [
+                  {
+                    "t": "text",
+                    "v": "anidado b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "tres"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "list",
+    "ordered": true,
+    "start": 3,
+    "items": [
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "empieza en tres"
+          }
+        ]
+      },
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "cuatro"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "list",
+    "ordered": false,
+    "items": [
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "hecho"
+          }
+        ],
+        "task": true
+      },
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "pendiente"
+          }
+        ],
+        "task": false
+      }
+    ]
+  },
+  {
+    "t": "list",
+    "ordered": false,
+    "items": [
+      {
+        "c": [
+          {
+            "t": "text",
+            "v": "item suelto"
+          }
+        ],
+        "sub": [
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "con segundo párrafo"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

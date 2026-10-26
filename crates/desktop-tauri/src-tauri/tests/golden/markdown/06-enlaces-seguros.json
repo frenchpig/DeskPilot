@@ -1,0 +1,96 @@
+[
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "link",
+        "href": "https://ejemplo.com/a?b=c",
+        "title": "con título",
+        "c": [
+          {
+            "t": "text",
+            "v": "web"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", "
+      },
+      {
+        "t": "link",
+        "href": "mailto:a@b.c",
+        "c": [
+          {
+            "t": "text",
+            "v": "mail"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", "
+      },
+      {
+        "t": "link",
+        "href": "#seccion",
+        "c": [
+          {
+            "t": "text",
+            "v": "ancla"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", relativo."
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "malo y datos."
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "img",
+        "alt": "logo",
+        "src": "https://ejemplo.com/l.png"
+      },
+      {
+        "t": "text",
+        "v": " y roto."
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Autoenlace "
+      },
+      {
+        "t": "link",
+        "href": "https://auto.example.com",
+        "c": [
+          {
+            "t": "text",
+            "v": "https://auto.example.com"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": "."
+      }
+    ]
+  }
+]

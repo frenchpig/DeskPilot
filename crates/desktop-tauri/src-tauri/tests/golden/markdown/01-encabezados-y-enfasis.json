@@ -1,0 +1,153 @@
+[
+  {
+    "t": "h",
+    "level": 1,
+    "c": [
+      {
+        "t": "text",
+        "v": "Título "
+      },
+      {
+        "t": "strong",
+        "c": [
+          {
+            "t": "text",
+            "v": "fuerte"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Párrafo con "
+      },
+      {
+        "t": "em",
+        "c": [
+          {
+            "t": "text",
+            "v": "énfasis"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", "
+      },
+      {
+        "t": "strong",
+        "c": [
+          {
+            "t": "text",
+            "v": "negrita"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", "
+      },
+      {
+        "t": "del",
+        "c": [
+          {
+            "t": "text",
+            "v": "tachado"
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": ", "
+      },
+      {
+        "t": "code",
+        "v": "código"
+      },
+      {
+        "t": "text",
+        "v": " y un salto"
+      },
+      {
+        "t": "br"
+      },
+      {
+        "t": "text",
+        "v": "duro. Segunda línea blanda."
+      }
+    ]
+  },
+  {
+    "t": "h",
+    "level": 2,
+    "c": [
+      {
+        "t": "text",
+        "v": "Sub "
+      },
+      {
+        "t": "em",
+        "c": [
+          {
+            "t": "text",
+            "v": "título"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "h",
+    "level": 3,
+    "c": [
+      {
+        "t": "text",
+        "v": "Tercero"
+      }
+    ]
+  },
+  {
+    "t": "h",
+    "level": 6,
+    "c": [
+      {
+        "t": "text",
+        "v": "Sexto nivel"
+      }
+    ]
+  },
+  {
+    "t": "hr"
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Fin con "
+      },
+      {
+        "t": "em",
+        "c": [
+          {
+            "t": "strong",
+            "c": [
+              {
+                "t": "text",
+                "v": "ambos"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "t": "text",
+        "v": "."
+      }
+    ]
+  }
+]

@@ -1,0 +1,154 @@
+//! Ajustes del servicio (`settings_*`, con revisión del archivo) y configuración local del
+//! escritorio (distro y ruta del binario en WSL).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use ts_rs::TS;
+
+use super::{CmdResult, CoreState, require};
+use crate::config::LocalConfig;
+use crate::core::default_transport;
+use crate::error::CallError;
+use crate::transport::wsl::{self, WslConfig};
+
+fn profile_params(path: Option<String>) -> CmdResult<Value> {
+    match path {
+        Some(path) => {
+            require(&path, "path", 4096)?;
+            Ok(json!({"path": path}))
+        }
+        None => Ok(json!({})),
+    }
+}
+
+fn edit_params(path: Option<String>, section: &str, key: &str, text: Option<String>, reset: bool) -> CmdResult<Value> {
+    require(section, "section", 128)?;
+    require(key, "key", 128)?;
+    let mut params = profile_params(path)?;
+    params["section"] = json!(section);
+    params["key"] = json!(key);
+    params["reset"] = json!(reset);
+    if !reset {
+        params["text"] = json!(text.ok_or_else(|| CallError::invalid("falta el valor"))?);
+    }
+    Ok(params)
+}
+
+/// Ajustes del perfil tal como los usa la UI: `keys` (sección `[keys]`, nombre de comando a atajo)
+/// más los campos editables del servicio y la revisión del archivo.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+pub struct SettingsDoc {
+    pub keys: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub revision: Option<String>,
+    pub fields: Vec<Value>,
+}
+
+/// Proyecta `settings_get` del servicio: `keys` sale de los campos de la sección `keys`.
+pub fn settings_doc_from_service(value: &Value) -> SettingsDoc {
+    let fields: Vec<Value> = value["fields"].as_array().cloned().unwrap_or_default();
+    let keys = fields
+        .iter()
+        .filter(|f| f["section"] == "keys")
+        .filter_map(|f| Some((f["key"].as_str()?.to_owned(), f["value"].as_str().map_or_else(|| f["value"].to_string(), str::to_owned))))
+        .collect();
+    SettingsDoc { keys, path: value["path"].as_str().map(str::to_owned), revision: value["revision"].as_str().map(str::to_owned), fields }
+}
+
+/// Campos editables del perfil con su revisión (huella del archivo).
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn settings_get(core: CoreState<'_>, path: Option<String>) -> CmdResult<SettingsDoc> {
+    Ok(settings_doc_from_service(&core.rpc("settings_get", profile_params(path)?).await?))
+}
+
+/// Vista previa de un cambio: devuelve el riesgo que hay que confirmar y cómo se aplica.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn settings_preview(core: CoreState<'_>, path: Option<String>, section: String, key: String, text: Option<String>, reset: bool) -> CmdResult<Value> {
+    core.rpc("settings_preview", edit_params(path, &section, &key, text, reset)?).await
+}
+
+/// Guarda un cambio. Falla si `revision` ya no coincide o si hay riesgo sin `confirm_risk`.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn settings_save(
+    core: CoreState<'_>,
+    path: Option<String>,
+    section: String,
+    key: String,
+    text: Option<String>,
+    reset: bool,
+    revision: String,
+    confirm_risk: bool,
+) -> CmdResult<Value> {
+    let mut params = edit_params(path, &section, &key, text, reset)?;
+    params["revision"] = json!(revision);
+    params["confirm_risk"] = json!(confirm_risk);
+    core.rpc("settings_save", params).await
+}
+
+/// Configuración local del escritorio.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn local_config_get(core: CoreState<'_>) -> CmdResult<LocalConfig> {
+    Ok(core.config.lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
+/// Guarda la configuración local y reconecta con el transporte que resulta de ella.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn local_config_set(core: CoreState<'_>, config: LocalConfig) -> CmdResult<()> {
+    if let Some(distro) = config.wsl.distro.as_deref() {
+        require(distro, "distro", 128)?;
+    }
+    if let Some(binary) = config.wsl.binary.as_deref() {
+        require(binary, "binary", 4096)?;
+    }
+    config.save(&core.config_dir)?;
+    core.link.set_transport(default_transport(&config));
+    *core.config.lock().unwrap_or_else(|e| e.into_inner()) = config;
+    Ok(())
+}
+
+/// Detecta distro y binario de WSL (Windows). No guarda nada: la UI confirma con `local_config_set`.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn wsl_detect(distro: Option<String>) -> CmdResult<WslConfig> {
+    if let Some(distro) = distro.as_deref() {
+        require(distro, "distro", 128)?;
+        if distro.starts_with('-') {
+            return Err(CallError::invalid("nombre de distro inválido"));
+        }
+    }
+    wsl::detect(distro.as_deref()).await
+}
+
+/// Reintenta la conexión ahora, sin esperar el backoff.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn link_reconnect(core: CoreState<'_>) -> CmdResult<()> {
+    core.link.reconnect_now();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn las_teclas_salen_de_la_seccion_keys() {
+        let doc = settings_doc_from_service(&json!({
+            "path": "/c.toml", "revision": "abc",
+            "fields": [
+                {"section": "keys", "key": "new_session", "value": "f2"},
+                {"section": "claude", "key": "model", "value": "x"},
+                {"section": "keys", "key": "quit", "value": "f10"},
+            ],
+        }));
+        assert_eq!(doc.keys.len(), 2);
+        assert_eq!((doc.keys["new_session"].as_str(), doc.keys["quit"].as_str()), ("f2", "f10"));
+        assert_eq!((doc.path.as_deref(), doc.revision.as_deref(), doc.fields.len()), (Some("/c.toml"), Some("abc"), 3));
+        assert!(settings_doc_from_service(&json!({})).keys.is_empty());
+    }
+}
