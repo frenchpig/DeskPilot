@@ -16,7 +16,6 @@
   import RecapBox from './RecapBox.svelte';
   import SaidBox from './SaidBox.svelte';
   import SwarmBox from './SwarmBox.svelte';
-  import TeamBox from './TeamBox.svelte';
   import TextBox from './TextBox.svelte';
   import WorktreesBox from './WorktreesBox.svelte';
 
@@ -76,7 +75,6 @@
     {#each visible as box (box)}
       {#if box === 'header'}<HeaderBox {data} />
       {:else if box === 'plan'}<PlanBox {data} at={entry.at} cursor={session?.agent === 'cursor'} />
-      {:else if box === 'team'}<TeamBox team={data.team} />
       {:else if box === 'worktrees'}<WorktreesBox items={worktrees.items} cwd={session?.cwd ?? ''} />
       {:else if box === 'diff' && data.diff}<DiffBox diff={data.diff} />
       {:else if box === 'code' && data.typing}<CodeBox code={data.typing} />
@@ -95,7 +93,8 @@
 
 <style>
   @layer components {
-    .side { grid-area: side; overflow-y: auto; }
+    /* Columna con scroll propio: `min-height: 0` deja que la rejilla la acote al alto de la ventana y no a su contenido. */
+    .side { grid-area: side; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .side > :global(.box) { flex: none; }
     .side__note { padding: var(--space-3); }
   }

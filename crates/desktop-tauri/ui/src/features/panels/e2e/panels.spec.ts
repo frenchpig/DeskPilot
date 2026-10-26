@@ -1,5 +1,5 @@
 /**
- * Paneles contra el servidor simulado con fixtures de `panel_data`: las 14 cajas, el uso, los diálogos de swarm y
+ * Paneles contra el servidor simulado con fixtures de `panel_data`: las 13 cajas, el uso, los diálogos de swarm y
  * worktrees y el desplazamiento con Alt+PgUp/PgDn, en las 4 pieles, con axe y capturas.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -68,16 +68,16 @@ async function serious(page: Page, include?: string) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-const BOXES_FULL = ['header', 'plan', 'team', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'];
+const BOXES_FULL = ['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'];
 
 for (const skin of SKINS) {
   test.describe(`piel ${skin}`, () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('las 14 cajas, axe y captura del panel completo', async ({ page }) => {
+    test('las 13 cajas, axe y captura del panel completo', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 2900 });
       await openPanels(page, 'full', skin);
-      await expect(page.locator('.side [data-box]')).toHaveCount(14);
+      await expect(page.locator('.side [data-box]')).toHaveCount(13);
       expect(await page.locator('.side [data-box]').evaluateAll((els) => els.map((e) => e.getAttribute('data-box')))).toEqual(BOXES_FULL);
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-full.png` });
@@ -85,15 +85,14 @@ for (const skin of SKINS) {
 
     test('sesión vacía', async ({ page }) => {
       await openPanels(page, 'empty', skin, { stream: 'off' });
-      await expect(page.locator('.side [data-box]')).toHaveCount(6);
+      await expect(page.locator('.side [data-box]')).toHaveCount(5);
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-empty.png` });
     });
 
-    test('campos extendidos: equipo, franja temporal, tokens y costo', async ({ page }) => {
+    test('campos extendidos: franja temporal, tokens y costo', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 2900 });
       await openPanels(page, 'extended', skin);
-      await expect(page.locator('.side [data-box="team"] .member')).toHaveCount(2);
       await expect(page.locator('.side [data-box="recap"] .trend')).toHaveCount(4);
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-extended.png` });
@@ -155,8 +154,7 @@ test.describe('comportamiento', () => {
     await expect.poll(top).toBeLessThan(down);
   });
 
-  test('F12 abre el historial del swarm y Alt+W los worktrees', async ({ page }) => {
-    await openPanels(page, 'full', 'tui');
+  test('F12 abre el historial del swarm y Alt+W los worktrees', async ({ page }) => {    await openPanels(page, 'full', 'tui');
     await page.keyboard.press('F12');
     await expect(page.getByRole('dialog', { name: 'Historial del swarm' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -187,11 +185,46 @@ test.describe('comportamiento', () => {
     await expect(week.locator('.mark[data-kind="pace"]')).toHaveCount(1);
   });
 
+  /** Escalas del sistema: CSS px y factor de píxel (el 200 % en la ventana mínima de 900 x 600). */
+  const SCALES = [
+    { name: '100 %', viewport: { width: 1280, height: 800 }, dpr: 1 },
+    { name: '150 %', viewport: { width: 1280, height: 720 }, dpr: 1.5 },
+    { name: '200 %', viewport: { width: 900, height: 600 }, dpr: 2 },
+  ] as const;
+
+  for (const skin of SKINS) {
+    for (const scale of SCALES) {
+      test(`${skin} a ${scale.name}: el panel lateral con todas las cajas se desplaza hasta la última`, async ({ browser }) => {
+        const context = await browser.newContext({ viewport: scale.viewport, deviceScaleFactor: scale.dpr });
+        const page = await context.newPage();
+        await openPanels(page, 'full', skin);
+        const side = page.locator('.side');
+        const info = await side.evaluate((el) => ({ overflowY: getComputedStyle(el).overflowY, over: el.scrollHeight - el.clientHeight, client: el.clientHeight }));
+        expect(['auto', 'scroll']).toContain(info.overflowY);
+        expect(info.over, 'con 13 cajas el contenido supera el alto de la ventana').toBeGreaterThan(50);
+        expect(info.client).toBeLessThanOrEqual(scale.viewport.height);
+        // La última caja queda alcanzable: al llegar al final su borde inferior cabe en el panel.
+        await side.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        const last = await side.evaluate((el) => {
+          const box = [...el.querySelectorAll('[data-box]')].at(-1)!.getBoundingClientRect();
+          return { bottom: box.bottom, panelBottom: el.getBoundingClientRect().bottom };
+        });
+        expect(last.bottom).toBeLessThanOrEqual(last.panelBottom + 1);
+        // Teclado: el contenido se alcanza con Tab y el panel sigue la tecla de avance.
+        await page.locator('.side .box__toggle').first().focus();
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => !!document.activeElement?.closest('.side'))).toBe(true);
+        expect(await serious(page, '.side')).toEqual([]);
+        await context.close();
+      });
+    }
+  }
+
   for (const motion of MOTIONS) {
     test(`movimiento ${motion}: el panel se pinta y la barra anima solo transform`, async ({ page }) => {
       await seed(page, 'full');
       await openApp(page, { skin: 'glass', motion });
-      await expect(page.locator('.side [data-box]')).toHaveCount(14);
+      await expect(page.locator('.side [data-box]')).toHaveCount(13);
       const props = await page.locator('.side .gauge__fill').first().evaluate((el) => getComputedStyle(el).transitionProperty);
       expect(props).toBe('transform');
     });

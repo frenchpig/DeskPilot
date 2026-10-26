@@ -2,7 +2,7 @@
 import type { PanelData } from './model.ts';
 
 /** Orden de `config::MODULES`. */
-export const BOX_ORDER = ['header', 'plan', 'team', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'] as const;
+export const BOX_ORDER = ['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'] as const;
 export type BoxId = (typeof BOX_ORDER)[number];
 
 export interface LayoutInput {
@@ -22,7 +22,7 @@ export interface LayoutInput {
 /**
  * Cajas visibles para una sesión, en orden.
  *
- * Siempre están: agente, equipo, swarm, actividad, recap y log. El resto aparece solo con datos: plan (o el aviso de
+ * Siempre están: agente, swarm, actividad, recap y log. El resto aparece solo con datos: plan (o el aviso de
  * Cursor), worktrees (más de uno), diff, código, origen (si difiere del último mensaje), usuario, orquestador y workflows.
  *
  * @param i datos de la sesión.
@@ -32,7 +32,6 @@ export function visibleBoxes(i: LayoutInput): BoxId[] {
   const show: Record<BoxId, boolean> = {
     header: true,
     plan: data.plan.length > 0 || i.agent === 'cursor',
-    team: true,
     worktrees: (i.worktrees ?? 0) >= 2,
     diff: data.diff !== null,
     code: data.typing !== null,

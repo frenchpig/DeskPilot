@@ -122,20 +122,12 @@ export const PANELS_FULL = {
   permission_modes: ['default', 'plan', 'force'],
 };
 
-/** Lo que el servicio aún no proyecta, para probar que la UI lo usa cuando llegue (`age_ms`, tokens, costo, inicios de agente, equipo). */
+/** Lo que el servicio aún no proyecta, para probar que la UI lo usa cuando llegue (`age_ms`, tokens, costo, inicios de agente). */
 export const PANELS_EXTENDED = {
   ...PANELS_FULL,
   log: PANELS_FULL.log.map((e, i) => ({ ...e, age_ms: 4_000 + i * 6_000 })),
   recap: PANELS_FULL.recap.map((r, i) => ({ ...r, tokens_in: 12_000 + i * 3_000, tokens_out: 1_800 + i * 700, cost_usd: 0.03 + i * 0.012 })),
   agents: PANELS_FULL.agents.map((a, i) => ({ ...a, started: 94_000 - i * 20_000, ended: a.done ? 0 : null, last_tool: a.done ? '' : 'Bash cargo test' })),
-  team: {
-    team_id: 'tauri', team_name: 'Escritorio Tauri', mission_id: 'm-42',
-    members: [
-      { label: 'agent-team-claude', tab_key: 'Alt+1', busy: true, phase: 'Supervisor' },
-      { label: 'docs', tab_key: 'Alt+2', busy: false, phase: null },
-    ],
-    log: ['agent-team-claude → docs: ¿puedes revisar el README?', 'docs → agent-team-claude: listo, sin cambios.'],
-  },
 };
 
 /** Reloj fijo de las pruebas con `panel_data_v2` (epoch ms): las marcas absolutas se construyen respecto a él. */
@@ -145,7 +137,7 @@ const markOf = (age: unknown, now: number): number | null => (typeof age === 'nu
 
 /**
  * `PANELS_FULL` con la forma de `panel_data_v2`: marcas absolutas en epoch ms (`started_at_ms`, `ended_at_ms`, `at_ms`),
- * `elapsed_ms` en 0 mientras corre un agente, tokens y costo en el recap y `team` con miembros, etapa y log con marca.
+ * `elapsed_ms` en 0 mientras corre un agente, tokens y costo en el recap.
  * Se construye respecto a `now` para que las edades que ve la UI no dependan del reloj real.
  *
  * @param now epoch ms en que se «lee» el panel.
@@ -165,17 +157,6 @@ export function panelsV2(now: number = FIXTURE_NOW_MS) {
     })),
     log: PANELS_FULL.log.map((e, i) => ({ ...e, at_ms: now - (4_000 + i * 6_000) })),
     recap: PANELS_FULL.recap.map((r, i) => ({ ...r, tokens_in: 12_000 + i * 3_000, tokens_out: 1_800 + i * 700, cost_usd: 0.03 + i * 0.012 })),
-    team: {
-      team_id: 'tauri', team_name: 'Escritorio Tauri', mission_id: 'm-42', stage: 'executing',
-      members: [
-        { id: 'agent-team-claude', label: 'agent-team-claude', path: '/home/wiwo/vacio/agent-team-claude', backend: 'claude', model: 'opus', busy: true, task_state: 'running', phase: 'Supervisor', session: 's1' },
-        { id: 'docs', label: 'docs', path: '/home/wiwo/vacio/docs', backend: 'codex', model: 'gpt-5', busy: false, task_state: 'done', phase: null, session: null },
-      ],
-      log: [
-        { kind: 'task_started', text: 'agent-team-claude empezó «Supervisor con backoff»', task_id: 't2', at_ms: now - 30_000 },
-        { kind: 'task_done', text: 'docs terminó «Actualizar el README»', task_id: 't1', at_ms: now - 600_000 },
-      ],
-    },
   };
 }
 

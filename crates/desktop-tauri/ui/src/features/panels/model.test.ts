@@ -44,7 +44,6 @@ describe('parsePanelData con la forma real de panel_data', () => {
     expect(d.log).toHaveLength(9);
     expect(d.log.every((e) => e.ageMs === null)).toBe(true);
     expect(d.recap[2]).toMatchObject({ n: 3, failed: true, tokensIn: 0, costUsd: 0 });
-    expect(d.team).toBeNull();
   });
 
   it('con los campos extendidos los usa', () => {
@@ -52,8 +51,6 @@ describe('parsePanelData con la forma real de panel_data', () => {
     expect(x.log[0].ageMs).toBe(4000);
     expect(x.recap[0]).toMatchObject({ tokensIn: 12_000, tokensOut: 1800 });
     expect(x.agents[0].startedAgo).toBe(94_000);
-    expect(x.team?.members).toHaveLength(2);
-    expect(x.team?.mission_id).toBe('m-42');
   });
 });
 
@@ -79,7 +76,7 @@ describe('parsePanelData tolerante', () => {
   it('descarta valores de tipo equivocado', () => {
     const d = parsePanelData({
       stats: { Edit: 'x', Raro: 3, Shell: 2 }, files: { a: -1, b: 2 }, log: [{ kind: 'Inventado', label: 5 }, 'x'], recap: [null, { n: 'x' }],
-      diff: { file: 3 }, code: { file: 1 }, rate_limit: { five_hour: { utilization: 'x' } }, team: { team_name: 3 }, agents: [7], past_rounds: [3, [{ label: 'a' }]],
+      diff: { file: 3 }, code: { file: 1 }, rate_limit: { five_hour: { utilization: 'x' } }, agents: [7], past_rounds: [3, [{ label: 'a' }]],
       plan: [{ title: 1 }, 5], phases: [{ kinds: { Edit: 1, Nada: 2 }, agents: [{ done: 'si' }] }],
     });
     expect(d.stats).toEqual({ Shell: 2 });
@@ -89,7 +86,6 @@ describe('parsePanelData tolerante', () => {
     expect(d.diff).toBeNull();
     expect(d.typing).toBeNull();
     expect(d.rateLimit).toBeNull();
-    expect(d.team).toBeNull();
     expect(d.agents).toEqual([]);
     expect(d.pastRounds).toEqual([[], [expect.objectContaining({ label: 'a', done: null })]]);
     expect(d.plan).toEqual([{ title: '', status: 'pending' }]);
@@ -111,10 +107,8 @@ describe('parsePanelData tolerante', () => {
     expect(parsePanelData({ diff: { files: [] } }).diff).toBeNull();
   });
 
-  it('el agente con done:true se toma como completado y el equipo sin miembros válidos', () => {
+  it('el agente con done:true se toma como completado', () => {
     expect(parsePanelData({ agents: [{ done: true }] }).agents[0].done).toBe('completed');
-    const t = parsePanelData({ team: { team_name: 'x', members: [null, { label: 'a', busy: true }], log: ['l', 4] } }).team;
-    expect(t).toMatchObject({ team_name: 'x', mission_id: null, stage: null, members: [{ label: 'a', busy: true, phase: null, session: null }], log: [{ text: 'l', atMs: null }] });
   });
 
   it('panel_data_v2: las marcas absolutas se convierten en edades respecto al reloj de la lectura', () => {
@@ -147,19 +141,8 @@ describe('parsePanelData tolerante', () => {
     ]);
   });
 
-  it('panel_data_v2: el equipo con etapa, miembros completos y log con marca', () => {
-    const t = parsePanelData({
-      team: {
-        team_id: 't', team_name: 'Equipo', mission_id: 'm1', stage: 'executing',
-        members: [{ id: 'a', label: 'A', path: '/a', backend: 'claude', model: 'opus', busy: true, task_state: 'running', phase: 'F', session: 's1' }],
-        log: [{ kind: 'task_done', text: 'listo', task_id: 't1', at_ms: 5 }, { text: 3 }],
-      },
-    }).team;
-    expect(t).toEqual({
-      team_id: 't', team_name: 'Equipo', mission_id: 'm1', stage: 'executing',
-      members: [{ id: 'a', label: 'A', path: '/a', backend: 'claude', model: 'opus', tab_key: '', busy: true, taskState: 'running', phase: 'F', session: 's1' }],
-      log: [{ kind: 'task_done', text: 'listo', taskId: 't1', atMs: 5 }],
-    });
+  it('panel_data_v2: un campo `team` heredado se ignora (la caja de equipo ya no existe)', () => {
+    expect(parsePanelData({ team: { team_name: 'x', members: [] } })).not.toHaveProperty('team');
   });
 
   it('stepStatus', () => {

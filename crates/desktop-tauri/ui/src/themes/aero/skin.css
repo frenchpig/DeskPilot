@@ -23,7 +23,9 @@
    */
   :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform) { position: relative; isolation: isolate; }
   :root[data-skin='aero'] :is(.dlg, .palette) { position: fixed; }
+  /* El panel lateral conserva su desplazamiento vertical: `overflow: hidden` aquí lo dejaba sin scroll. */
   :root[data-skin='aero'] .pane { overflow: hidden; }
+  :root[data-skin='aero'] .pane.side { overflow: hidden auto; }
   :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform)::before {
     content: ''; position: absolute; inset: 0 0 auto 0; height: min(46%, 190px); z-index: -1; pointer-events: none;
     border-radius: inherit;

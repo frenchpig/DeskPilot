@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Las 14 cajas del panel con fixtures de `panel_data` y el servidor simulado: orden, contenido (snapshot de texto),
+ * Las 13 cajas del panel con fixtures de `panel_data` y el servidor simulado: orden, contenido (snapshot de texto),
  * plegado, aperturas de diálogos y diálogos con datos.
  */
 import { flushSync, mount, unmount } from 'svelte';
@@ -73,13 +73,13 @@ describe('SidePanel con la sesión completa', () => {
   let side: HTMLElement;
   beforeAll(async () => {
     side = render(SidePanel);
-    await settle(side, 14);
+    await settle(side, 13);
   });
   afterAll(clear);
 
-  it('muestra las 14 cajas en el orden de config::MODULES', () => {
+  it('muestra las 13 cajas en el orden de config::MODULES', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'plan', 'team', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log',
+      'header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log',
     ]);
   });
 
@@ -147,33 +147,31 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 6);
+    await settle(side, 5);
     const b = boxes(side);
-    expect(Object.keys(b)).toEqual(['header', 'team', 'swarm', 'activity', 'recap', 'log']);
+    expect(Object.keys(b)).toEqual(['header', 'swarm', 'activity', 'recap', 'log']);
     expect(b).toMatchSnapshot();
   });
 
-  it('con los campos extendidos: equipo, franja con tiempos, tokens y costo en el recap', async () => {
+  it('con los campos extendidos: franja con tiempos, tokens y costo en el recap', async () => {
     feedMock(mock, PANELS_EXTENDED);
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 14);
+    await settle(side, 13);
     const b = boxes(side);
-    expect({ team: b.team, activity: b.activity, recap: b.recap, swarm: b.swarm }).toMatchSnapshot();
+    expect({ activity: b.activity, recap: b.recap, swarm: b.swarm }).toMatchSnapshot();
     expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
     expect(side.querySelectorAll('[data-box="recap"] .trend')).toHaveLength(4);
   });
 
-  it('con panel_data_v2: las edades salen de las marcas absolutas y el equipo trae etapa, miembros y log con edad', async () => {
+  it('con panel_data_v2: las edades salen de las marcas absolutas', async () => {
     feedMock(mock, PANELS_V2);
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 14);
+    await settle(side, 13);
     const b = boxes(side);
-    expect({ team: b.team, activity: b.activity, recap: b.recap, swarm: b.swarm, log: b.log }).toMatchSnapshot();
+    expect({ activity: b.activity, recap: b.recap, swarm: b.swarm, log: b.log }).toMatchSnapshot();
     expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
-    expect(b.team).toContain('etapa executing');
-    expect(b.team).toMatch(/empezó «Supervisor con backoff».*ahora/);
   });
 
   it('sin sesión activa', () => {

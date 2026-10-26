@@ -1,10 +1,10 @@
 /**
- * Modelo de vista de las 14 cajas del panel lateral y adaptador de `snapshot.panels`.
+ * Modelo de vista de las 13 cajas del panel lateral y adaptador de `snapshot.panels`.
  *
  * La forma real es la de `panel_data` en `src/shared_sessions.rs` (`origin`, `asked`, `said`, `diff`,
  * `phases`, `agents`, `past_rounds`, `recap`, `log`, `stats`, `rate_limit`...). Los campos que el servicio
  * aún no proyecta son opcionales: con `panel_data_v2` llegan marcas absolutas (`started_at_ms`, `ended_at_ms`, `at_ms`),
- * los tokens y el costo del recap y `team`; un servicio anterior trae edades (`started`, `ended`, `age_ms`) o nada,
+ * los tokens y el costo del recap; un servicio anterior trae edades (`started`, `ended`, `age_ms`) o nada,
  * y la UI se degrada sin ellos. Las edades se calculan contra el reloj de la lectura.
  * El adaptador es tolerante: lo que no tiene la forma esperada queda con su valor vacío, nunca lanza.
  */
@@ -69,24 +69,6 @@ export interface Recap {
 export interface LogEntry { kind: ActionKind; label: string; sub: boolean; ageMs: number | null; atMs: number | null }
 export interface LimitWindow { utilization: number; resets_at: number }
 export interface RateLimit { five_hour: LimitWindow | null; seven_day: LimitWindow | null }
-export interface TeamMember {
-  id: string;
-  label: string;
-  path: string;
-  backend: string;
-  model: string;
-  /** Atajo de pestaña de un servicio anterior; con `panel_data_v2` va vacío. */
-  tab_key: string;
-  busy: boolean;
-  /** Estado de su tarea en la misión (`running`, `done`...). */
-  taskState: string | null;
-  phase: string | null;
-  /** Id de la sesión del servicio en la carpeta del miembro; `null` si no hay. */
-  session: string | null;
-}
-/** Hito de la misión: `atMs` es epoch ms (la edad se calcula con el reloj local). */
-export interface TeamLogEntry { kind: string; text: string; taskId: string | null; atMs: number | null }
-export interface TeamPanel { team_id: string; team_name: string; mission_id: string | null; stage: string | null; members: TeamMember[]; log: TeamLogEntry[] }
 
 export interface PanelData {
   origin: string;
@@ -110,7 +92,6 @@ export interface PanelData {
   contextTokens: number;
   contextWindow: number;
   rateLimit: RateLimit | null;
-  team: TeamPanel | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -231,30 +212,6 @@ function rateLimitOf(raw: unknown): RateLimit | null {
   return limit.five_hour || limit.seven_day ? limit : null;
 }
 
-/** Hito del log del equipo: la forma de `panel_data_v2` (`{kind, text, task_id, at_ms}`) o una línea de texto antigua. */
-function teamLogOf(raw: unknown): TeamLogEntry | null {
-  if (typeof raw === 'string') return { kind: '', text: raw, taskId: null, atMs: null };
-  if (!isObj(raw) || typeof raw.text !== 'string') return null;
-  return { kind: str(raw.kind), text: raw.text, taskId: typeof raw.task_id === 'string' ? raw.task_id : null, atMs: optNum(raw.at_ms) };
-}
-
-const optStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-
-function teamOf(raw: unknown): TeamPanel | null {
-  if (!isObj(raw) || typeof raw.team_name !== 'string') return null;
-  return {
-    team_id: str(raw.team_id),
-    team_name: raw.team_name,
-    mission_id: optStr(raw.mission_id),
-    stage: optStr(raw.stage),
-    members: list(raw.members).filter(isObj).map((m) => ({
-      id: str(m.id), label: str(m.label), path: str(m.path), backend: str(m.backend), model: str(m.model), tab_key: str(m.tab_key),
-      busy: m.busy === true, taskState: optStr(m.task_state), phase: optStr(m.phase), session: optStr(m.session),
-    })),
-    log: list(raw.log).map(teamLogOf).filter((l): l is TeamLogEntry => l !== null),
-  };
-}
-
 /**
  * Convierte `snapshot.panels` (JSON libre del servicio) en el modelo de las cajas.
  *
@@ -294,6 +251,5 @@ export function parsePanelData(raw: unknown, now: number = Date.now()): PanelDat
     contextTokens: num(p.context_tokens) || num(ctx.used),
     contextWindow: num(p.context_window) || num(ctx.window),
     rateLimit: rateLimitOf(p.rate_limit) ?? rateLimitOf(usage),
-    team: teamOf(p.team),
   };
 }

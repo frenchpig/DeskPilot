@@ -93,18 +93,18 @@ describe('items estructurados (panel_items_v1)', () => {
 describe('visibleBoxes', () => {
   const base = { agent: 'claude', busy: false, streaming: '', worktrees: null, flows: 0 };
 
-  it('sesión completa: las 14 cajas en el orden de config::MODULES', () => {
+  it('sesión completa: las 13 cajas en el orden de config::MODULES', () => {
     const boxes = visibleBoxes({ ...base, data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
-    expect(boxes).toEqual(['header', 'plan', 'team', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log']);
+    expect(boxes).toEqual(['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log']);
   });
 
   it('sesión vacía: solo las cajas que siempre están', () => {
-    expect(visibleBoxes({ ...base, data: parsePanelData({}) })).toEqual(['header', 'team', 'swarm', 'activity', 'recap', 'log']);
+    expect(visibleBoxes({ ...base, data: parsePanelData({}) })).toEqual(['header', 'swarm', 'activity', 'recap', 'log']);
   });
 
   it('plan para Cursor, un solo worktree, origen igual al último mensaje y orquestador en curso', () => {
     const d = parsePanelData({ origin: 'hola', asked: 'hola' });
-    expect(visibleBoxes({ ...base, agent: 'cursor', data: d, worktrees: 1 })).toEqual(['header', 'plan', 'team', 'asked', 'swarm', 'activity', 'recap', 'log']);
+    expect(visibleBoxes({ ...base, agent: 'cursor', data: d, worktrees: 1 })).toEqual(['header', 'plan', 'asked', 'swarm', 'activity', 'recap', 'log']);
     expect(visibleBoxes({ ...base, busy: true, data: d })).toContain('said');
     expect(visibleBoxes({ ...base, busy: true, streaming: 'x', data: parsePanelData({}) })).toContain('said');
     expect(visibleBoxes({ ...base, busy: false, data: d })).not.toContain('said');

@@ -23,6 +23,8 @@
 
   /* Láminas flotantes: sin borde propio; el anillo de luz de 1 px es un degradado enmascarado, estático (sin capa extra de GPU). */
   :root[data-skin='glass'] .pane { overflow: hidden; border: 0; isolation: isolate; }
+  /* El panel lateral conserva su desplazamiento vertical: `overflow: hidden` aquí lo dejaba sin scroll. */
+  :root[data-skin='glass'] .pane.side { overflow: hidden auto; }
   :root[data-skin='glass'] .pane::before {
     content: ''; position: absolute; inset: 0; z-index: 3; padding: 1px; pointer-events: none;
     border-radius: inherit; background: var(--edge-light);
