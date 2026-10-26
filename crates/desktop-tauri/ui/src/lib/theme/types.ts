@@ -37,10 +37,10 @@ export interface ThemeManifest {
   /** Presupuesto de RAM objetivo en MiB para esta piel. */
   ramBudgetMiB: number;
   /**
-   * Mascota del pie del árbol: `terminal` (ASCII del CRT, `mascot.rs`), `drop` (la gota SVG de Aero) o `null` si la piel no
-   * trae componente propio (la TUI dibuja su robot con CSS).
+   * Mascota de la piel (pie del árbol, chat y cabecera del panel): `terminal` (ASCII del CRT, `mascot.rs::TERMINAL`), `robot`
+   * (ASCII de la TUI, `mascot.rs::ROBOT`), `drop` (la gota SVG de Aero) u `orb` (el orbe de cristal SVG de Glass).
    */
-  mascot: 'terminal' | 'drop' | null;
+  mascot: 'terminal' | 'robot' | 'drop' | 'orb';
   /** Textos de marca de la piel (tomados de `look.rs`). */
   voice: {
     brand: string;

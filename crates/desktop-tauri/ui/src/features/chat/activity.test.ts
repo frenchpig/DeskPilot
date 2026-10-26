@@ -32,6 +32,15 @@ describe('actividad actual', () => {
     expect(currentActivity({ ...base, status: 'waiting', head: { ...permission, kind: 'question' } as Interaction })?.kind).toBe('question');
   });
 
+  it('la pose de la mascota sigue a la herramienta; sin herramienta piensa y esperando no tiene pose', () => {
+    const pose = (kind: 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other') => currentActivity({ ...base, entries: [tool(1, 'X', 'y', kind, 'Running')] })?.pose;
+    expect((['Search', 'Edit', 'Shell', 'Spawn', 'Web', 'Other'] as const).map(pose)).toEqual(['search', 'edit', 'shell', 'spawn', 'web', 'edit']);
+    expect(currentActivity({ ...base, streaming: true })?.pose).toBe('edit');
+    expect(currentActivity({ ...base, thinking: true })?.pose).toBe('think');
+    expect(currentActivity(base)?.pose).toBe('think');
+    expect(currentActivity({ ...base, head: permission })?.pose).toBeNull();
+  });
+
   it('formatea el tiempo transcurrido', () => {
     expect([0, 4_900, 59_999, 65_000, 3_725_000].map(elapsedText)).toEqual(['0 s', '4 s', '59 s', '1 min 05 s', '62 min 05 s']);
   });

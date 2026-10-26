@@ -29,7 +29,13 @@ function feedMock(mock: MockIpc, panels: unknown, disk: { worktrees: string; flo
   m.dispatch = (cmd, args) => (cmd === 'session_panel' ? { content: disk[args.panel as 'worktrees' | 'flows'] } : dispatch(cmd, args));
 }
 
-const text = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** Texto de una caja sin la mascota: se carga bajo demanda (su ASCII aparecería según el momento) y no es contenido. */
+function text(el: Element | null): string {
+  if (!el) return '';
+  const copy = el.cloneNode(true) as Element;
+  for (const figure of copy.querySelectorAll('.mascot, .am, .gm')) figure.remove();
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
 
 function boxes(root: ParentNode): Record<string, string> {
   return Object.fromEntries([...root.querySelectorAll('[data-box]')].map((el) => [el.getAttribute('data-box') as string, text(el.querySelector('.box__body'))]));

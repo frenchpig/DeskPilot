@@ -94,7 +94,7 @@
   :root[data-skin='crt'] .md__list--ol { padding-left: 2.4em; }
 
   /* Mascota ASCII (`mascot.rs::TERMINAL`): más grande, con el halo de pantalla; sin movimiento muestra un solo fotograma. */
-  :root[data-skin='crt'] .mascot { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
+  :root[data-skin='crt'] .mascot:not(.mascot--mini) { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
 
   /* Persistencia de fósforo al cambiar de vista: lo anterior se apaga en ≤90 ms y lo nuevo enciende con parpadeo. */
   :root[data-skin='crt']::view-transition-old(root) { animation-duration: calc(90ms * var(--ms)); animation-timing-function: linear; }

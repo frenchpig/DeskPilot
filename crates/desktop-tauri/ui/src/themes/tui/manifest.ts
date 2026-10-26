@@ -10,7 +10,7 @@ const tui: ThemeManifest = {
   motionProfile: 'steps',
   fonts: ['Cascadia Mono', 'JetBrains Mono'],
   ramBudgetMiB: 120,
-  mascot: null,
+  mascot: 'robot',
   voice: {
     brand: '▓▒░ AGENT://TEAM ░▒▓',
     prompt: 'root@orquestador:~$ ',

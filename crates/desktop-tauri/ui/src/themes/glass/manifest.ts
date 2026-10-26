@@ -11,7 +11,7 @@ const glass: ThemeManifest = {
   motionProfile: 'soft-spring',
   fonts: ['Geist', 'JetBrains Mono'],
   ramBudgetMiB: 140,
-  mascot: null,
+  mascot: 'orb',
   voice: {
     brand: 'agent team',
     prompt: '› ',

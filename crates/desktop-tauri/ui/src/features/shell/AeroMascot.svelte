@@ -1,51 +1,45 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
-  import { FACES, mascotRuns } from './aero-mascot.ts';
-  import type { MascotState } from './mascot.ts';
+  import { FACES } from './aero-mascot.ts';
+  import { mascotRun } from './mascot-run.svelte.ts';
+  import { SVG_SIZE, type MascotPose, type MascotSize, type MascotState } from './mascot.ts';
+  import PoseGlyph from './PoseGlyph.svelte';
 
   /**
    * «Gota»: mascota original de la piel Frutiger Aero. Una gota de agua de cristal con cara mínima, degradados cielo/agua,
    * brillo especular y borde luminoso, coherente con las burbujas. Los seis estados (los mismos que el terminal del CRT,
    * `mascot.rs`) cambian de cara y de matiz, y se mueven solo con transform/opacity: flota, parpadea, salpica al
    * terminar bien, tiembla ante un error. Se queda quieta sin foco, tras 10 s sin uso y con movimiento sutil o nulo.
+   * Con una herramienta en curso (`pose`) sostiene su utensilio. `sm` es el tamaño del chat y de las cabeceras.
    */
-  let { mood }: { mood: MascotState } = $props();
+  interface Props { mood: MascotState; pose?: MascotPose | null; size?: MascotSize }
+  let { mood, pose = null, size = 'md' }: Props = $props();
 
+  /** Los degradados se referencian por id: único por instancia, porque sus colores salen de variables del propio `svg`. */
+  const uid = $props.id();
   const face = $derived(FACES[mood]);
-  let lastActivity = performance.now();
-  let idleFor = $state(0);
-  const run = $derived(mascotRuns(prefs.effective, prefs.active, idleFor));
+  const run = $derived(mascotRun.running);
+  const holding = $derived(pose !== null && pose !== 'ready' && mood === 'running');
 
-  onMount(() => {
-    const touch = (): void => { lastActivity = performance.now(); idleFor = 0; };
-    const events = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
-    for (const e of events) window.addEventListener(e, touch, { passive: true });
-    const timer = setInterval(() => { idleFor = performance.now() - lastActivity; }, 1000);
-    return () => {
-      for (const e of events) window.removeEventListener(e, touch);
-      clearInterval(timer);
-    };
-  });
+  $effect(() => mascotRun.watch());
 </script>
 
-<svg class="am" viewBox="0 0 72 84" width="72" height="84" aria-hidden="true" focusable="false" data-state={mood} data-run={run}>
+<svg class="am" viewBox="0 0 72 84" width={SVG_SIZE[size][0]} height={SVG_SIZE[size][1]} aria-hidden="true" focusable="false" data-state={mood} data-run={run} data-size={size} data-pose={pose}>
   <defs>
-    <linearGradient id="am-body" x1="0.2" y1="0" x2="0.6" y2="1">
+    <linearGradient id="{uid}-body" x1="0.2" y1="0" x2="0.6" y2="1">
       <stop offset="0" style="stop-color: var(--am-top)" />
       <stop offset="0.55" style="stop-color: var(--am-mid)" />
       <stop offset="1" style="stop-color: var(--am-bottom)" />
     </linearGradient>
-    <linearGradient id="am-rim" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="{uid}-rim" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.95" />
       <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.35" />
       <stop offset="1" stop-color="#bff1ff" stop-opacity="0.9" />
     </linearGradient>
-    <radialGradient id="am-glow" cx="0.5" cy="0.9" r="0.7">
+    <radialGradient id="{uid}-glow" cx="0.5" cy="0.9" r="0.7">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.65" />
       <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="am-gloss" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="{uid}-gloss" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.9" />
       <stop offset="1" stop-color="#ffffff" stop-opacity="0.05" />
     </linearGradient>
@@ -61,8 +55,8 @@
     <g class="am__pose">
       {#key mood}
         <g class="am__pop">
-          <path class="am__body" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#am-body)" stroke="url(#am-rim)" stroke-width="1.6" />
-          <path class="am__glow" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#am-glow)" />
+          <path class="am__body" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.6" />
+          <path class="am__glow" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#{uid}-glow)" />
 
           <g class="am__face" style="transform: translateY({face.eyes === 'up' ? -2 : 0}px)">
             <g class="am__eyes">
@@ -82,7 +76,7 @@
             {:else}<path class="am__mouth" d="M32.5 65 L39.5 65" />{/if}
           </g>
 
-          <path class="am__gloss" d="M24 34 C21 40 19.5 46 19.5 51 C19.5 52 21 52.2 21.6 51.2 C23 45 26 40 30 35.5 C31.2 34 29 31.5 24 34 Z" fill="url(#am-gloss)" />
+          <path class="am__gloss" d="M24 34 C21 40 19.5 46 19.5 51 C19.5 52 21 52.2 21.6 51.2 C23 45 26 40 30 35.5 C31.2 34 29 31.5 24 34 Z" fill="url(#{uid}-gloss)" />
           <ellipse class="am__gloss am__gloss--dot" cx="47.5" cy="67" rx="2.4" ry="1.5" fill="#ffffff" />
         </g>
       {/key}
@@ -90,6 +84,9 @@
 
     {#if mood === 'waiting'}
       <g class="am__q"><circle cx="55" cy="16" r="9" /><text x="55" y="21" text-anchor="middle">?</text></g>
+    {/if}
+    {#if holding && pose}
+      <g class="am__tool"><circle cx="57" cy="15" r="11" /><g transform="translate(47 5)"><PoseGlyph {pose} {run} /></g></g>
     {/if}
     {#if mood === 'ok'}
       <g class="am__splash">
@@ -105,7 +102,7 @@
   @layer components {
     .am {
       --am-top: #dcf7ff; --am-mid: #5cc6f2; --am-bottom: #1b86d4;
-      display: block; width: 72px; height: 84px; overflow: visible; user-select: none;
+      display: block; flex: none; overflow: visible; user-select: none;
     }
     .am[data-state='waiting'] { --am-top: #e6f7ff; --am-mid: #7fd0f0; --am-bottom: #3d93d4; }
     .am[data-state='ok'] { --am-top: #e6fff0; --am-mid: #62dba6; --am-bottom: #1b9c76; }
@@ -125,6 +122,8 @@
     .am__q circle { fill: #fff3b0; stroke: #ffffff; stroke-width: 1.2; }
     .am__q text { font: 700 13px var(--font-sans, sans-serif); fill: #a35a00; }
     .am__drop { fill: #ffffff; stroke: #8fdcf7; stroke-width: 0.8; opacity: 0; }
+    .am__tool { color: #0a4f7c; }
+    .am__tool circle:first-child { fill: #f3fbff; stroke: #ffffff; stroke-width: 1.2; }
 
     /* Animación: solo transform y opacity, con el muelle con rebote de la piel. Solo corre con data-run='true'. */
     .am[data-run='true'] .am__float { animation: am-float 3.6s ease-in-out infinite; }

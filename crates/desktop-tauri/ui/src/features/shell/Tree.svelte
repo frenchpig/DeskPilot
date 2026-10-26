@@ -14,6 +14,8 @@
   import Mascot from './Mascot.svelte';
   import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
+  import PendingBadge from './PendingBadge.svelte';
+  import { phaseOf, sessionPending, sessionPhase } from './phase.ts';
   import { allViews, navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
@@ -29,10 +31,8 @@
 
   let collapsed = $state<Record<string, boolean>>({});
   const voice = $derived(themeById(prefs.skin).voice);
-  /** La mascota la fija el manifiesto de la piel; la gota de Aero se carga bajo demanda. */
-  const mascotKind = $derived(themeById(prefs.skin).mascot);
-  const aeroMascot = $derived(mascotKind === 'drop' ? import('./AeroMascot.svelte').then((m) => m.default) : null);
-  const mascot = $derived(mascotState(sessions.active?.status, connection.online));
+  /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
+  const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
 
   function open(id: string): void {
     sessions.open(id);
@@ -48,11 +48,6 @@
     });
   }
 
-  /** Permisos y preguntas pendientes; una sesión que espera sin datos cargados cuenta como una. */
-  function pendingOf(s: SessionSummary): number {
-    const known = interactions.list(s.id).length;
-    return known > 0 ? known : s.status === 'waiting' ? 1 : 0;
-  }
 </script>
 
 <nav class="tree pane" aria-label="Proyectos y sesiones">
@@ -98,7 +93,8 @@
           <ul class="proj__list">
             {#each project.sessions as s (s.id)}
               {@const line = lineOf(s)}
-              {@const pending = pendingOf(s)}
+              {@const pending = sessionPending(s.id, s.status)}
+              {@const phase = phaseOf(s.status, pending)}
               <li class="sess-item">
                 <button
                   class="sess hv"
@@ -110,10 +106,10 @@
                   <span class="agent-badge" title={agentLabel(s.agent)}>{INITIAL[s.agent]}</span>
                   <span class="sess__text">
                     <span class="sess__label">{s.label}</span>
-                    {#if line}<span class="sess__act" data-status={s.status}>{line}</span>{/if}
+                    {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
                   </span>
-                  {#if pending > 0}<span class="badge num" aria-label="{pending} {pending === 1 ? 'pendiente' : 'pendientes'}">{pending}</span>{/if}
-                  <StatusMark status={s.status} compact />
+                  <PendingBadge count={pending} />
+                  <StatusMark status={phase} compact />
                 </button>
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
                   <PencilSimple size={12} aria-hidden="true" />
@@ -136,8 +132,7 @@
   </div>
 
   <div class="tree__foot">
-    {#if mascotKind === 'terminal'}<Mascot state={mascot} />
-    {:else if aeroMascot}{#await aeroMascot then Drop}<Drop mood={mascot} />{/await}{/if}
+    <Mascot mood={mascot} />
     <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
@@ -175,7 +170,6 @@
     .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
     .sess__act[data-status='waiting'] { color: var(--warn); }
     .sess[aria-current='true'] .sess__act { color: inherit; }
-    .badge { flex: none; min-width: 1.6em; padding: 0 5px; font-size: var(--fs-1); line-height: 1.5; text-align: center; color: #111; background: var(--warn); border-radius: 999px; font-weight: 700; }
     .sess__edit { position: absolute; right: 4px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-top: 1px solid var(--line); }

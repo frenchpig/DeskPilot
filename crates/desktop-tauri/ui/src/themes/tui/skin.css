@@ -129,20 +129,8 @@
     .chip:not(.msg__head .chip)::before { content: '[' / ''; }
     .chip:not(.msg__head .chip)::after { content: ']' / ''; }
 
-    /* Mascota ASCII del preset v1.0 (`mascot.rs::ROBOT`) en el pie del árbol; el estado lo da la sesión activa. */
-    .tree__foot::before, .tree__foot::after {
-      grid-area: 1 / 1; margin: 0 0 0.5em 1ch; white-space: pre; font-size: var(--fs-2); line-height: 1.1; color: var(--accent-text);
-      content: ' [^_^] \00000A\0020_|▓|_ \00000A_______' / '';
-      animation: tui-blink-a 3.2s steps(1) infinite;
-    }
-    .tree__foot::after { content: ' [-_-] \00000A\0020_|▓|_ \00000A_______' / ''; animation-name: tui-blink-b; }
-    .tree:has(.sess[aria-current='true'] .status[data-s='busy']) .tree__foot::before { content: ' [◉_◉] \00000A\0020/|▓|\\ \00000A_⌨____ ' / ''; animation: tui-flip-a 1.2s steps(1) infinite; }
-    .tree:has(.sess[aria-current='true'] .status[data-s='busy']) .tree__foot::after { content: ' [◉_◉] \00000A\0020\\|▓|/ \00000A__⌨___ ' / ''; animation: tui-flip-b 1.2s steps(1) infinite; }
-    .tree:has(.sess[aria-current='true'] .status[data-s='waiting']) .tree__foot::before { content: ' [o_o]?\00000A\0020/|▓|\\ \00000A_⏳_____' / ''; animation: none; }
-    .tree:has(.sess[aria-current='true'] .status[data-s='interrupted']) .tree__foot::before { content: ' [x_x] \00000A\0020/|▓|\\ \00000A_✗_____' / ''; animation: none; }
-    .tree:has(.sess[aria-current='true'] .status[data-s='waiting'], .sess[aria-current='true'] .status[data-s='interrupted']) .tree__foot::after { display: none; }
-    &[data-motion='subtle'] .tree__foot::after, &[data-motion='none'] .tree__foot::after { display: none; }
-    &[data-motion='subtle'] .tree__foot::before { animation: none; }
+    /* Mascota ASCII del preset v1.0 (`mascot.rs::ROBOT`): la dibuja el componente de mascota con los fotogramas de `ROBOT.status`. */
+    .tree__foot > .mascot { margin: 0 0 0.5em 1ch; line-height: 1.1; }
     .tree__foot > .btn { grid-row: 2; width: 100%; }
 
     /* ── Botones, campos y controles con el aspecto de celda ──────────── */
@@ -253,13 +241,8 @@
 
   /* ── Animaciones (solo opacity y transform; con steps) ──────────────── */
   @keyframes tui-blink { 50% { opacity: 0; } }
-  @keyframes tui-flip-a { 50% { opacity: 0; } }
-  @keyframes tui-flip-b { 0% { opacity: 0; } 50% { opacity: 1; } }
-  @keyframes tui-blink-a { 90% { opacity: 0; } }
-  @keyframes tui-blink-b { 0% { opacity: 0; } 90% { opacity: 1; } }
   @keyframes tui-reel { to { transform: translateY(-100%); } }
 
-  /* Sin foco se pausan las animaciones infinitas generadas por la piel. */
-  :root[data-skin='tui'][data-focus='false'] :is(.tool__spin, .tree__foot)::before,
-  :root[data-skin='tui'][data-focus='false'] .tree__foot::after { animation-play-state: paused; }
+  /* Sin foco se pausan las animaciones infinitas generadas por la piel (la mascota se pausa en motion.css). */
+  :root[data-skin='tui'][data-focus='false'] .tool__spin::before { animation-play-state: paused; }
 }

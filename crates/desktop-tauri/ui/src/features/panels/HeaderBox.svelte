@@ -1,7 +1,12 @@
 <script lang="ts">
   import Folder from 'phosphor-svelte/lib/Folder';
-  import { library, rt, sessions } from '../../lib/stores/index.ts';
+  import { connection, library, rt, sessions } from '../../lib/stores/index.ts';
   import { formatTokens } from '../../lib/format.ts';
+  import { liveActivity } from '../chat/live-activity.ts';
+  import Mascot from '../shell/Mascot.svelte';
+  import { mascotState } from '../shell/mascot.ts';
+  import { sessionPhase } from '../shell/phase.ts';
+  import StatusMark from '../shell/StatusMark.svelte';
   import Box from './Box.svelte';
   import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, shortPath, usd, windowRow } from './calc.ts';
   import { clock } from './feed.svelte.ts';
@@ -12,7 +17,12 @@
 
   const session = $derived(sessions.active);
   const meta = $derived(session ? sessions.meta[session.id] : undefined);
-  const live = $derived(session?.status === 'busy');
+  /** Fase mostrable: con un permiso o una pregunta pendientes la sesión espera, no trabaja (igual que la TUI). */
+  const phase = $derived(session ? sessionPhase(session.id, session.status) : 'starting');
+  const live = $derived(phase === 'busy');
+  /** Mascota con la pose de la herramienta en curso. */
+  const mood = $derived(mascotState(session ? phase : undefined, connection.online));
+  const pose = $derived(liveActivity(session?.id ?? null)?.pose ?? null);
   const model = $derived(meta?.model ? meta.model.replace(/^claude-/, '') : 'iniciando…');
   const mode = $derived(meta?.permissionMode || '…');
 
@@ -56,10 +66,8 @@
 
 <Box id="header" title="Agente" meta={model} tone={live ? 'live' : 'plain'}>
   <div class="head">
-    <span class="status" data-s={session?.status ?? 'starting'}>
-      <span class="status__mark" aria-hidden="true"></span>
-      <span class="head__state">{live ? 'Trabajando' : session?.status === 'waiting' ? 'Esperando tu respuesta' : session?.status === 'ended' ? 'Terminada' : 'En espera'}</span>
-    </span>
+    <div class="head__fig"><Mascot {mood} {pose} size="sm" /></div>
+    <StatusMark status={phase} />
     {#if session}<span class="head__mode chip" data-tone={mode === 'plan' ? 'info' : mode === 'force' ? 'danger' : 'accent'} title="Modo de permisos">{mode}</span>{/if}
   </div>
   {#if session}
@@ -84,8 +92,10 @@
 
 <style>
   @layer components {
-    .head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-    .head__state { font-size: var(--fs-2); }
+    .head { display: flex; align-items: center; gap: var(--space-2); }
+    .head__fig { flex: none; display: grid; place-items: center; min-width: 0; }
+    .head :global(.status) { flex: 1; min-width: 0; font-size: var(--fs-2); }
+    .head__mode { margin-left: auto; }
     .head__cwd { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); }
     .head__cwd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .head__thought { font-size: var(--fs-1); font-style: italic; color: var(--info); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

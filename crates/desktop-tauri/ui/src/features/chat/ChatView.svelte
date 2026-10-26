@@ -4,7 +4,7 @@
   import { chat, interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
   import VirtualList from '../../lib/virtual/VirtualList.svelte';
   import FirstRun from '../shell/FirstRun.svelte';
-  import { activityText, currentActivity } from './activity.ts';
+  import { activityText } from './activity.ts';
   import ActivityPill from './ActivityPill.svelte';
   import AgentBar from './AgentBar.svelte';
   import { installDrop } from './attach-input.ts';
@@ -12,6 +12,7 @@
   import Composer from './Composer.svelte';
   import ExportDialog from './ExportDialog.svelte';
   import { jumpToSequence } from './jump.ts';
+  import { liveActivity } from './live-activity.ts';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
   import QuestionForm from './QuestionForm.svelte';
@@ -20,9 +21,11 @@
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
   import ThinkingRow from './ThinkingRow.svelte';
   import { chatView } from './view.svelte.ts';
+  import WorkingRow from './WorkingRow.svelte';
 
   const STREAM_KEY = 'streaming';
   const THINK_KEY = 'thinking';
+  const WORK_KEY = 'working';
 
   let root = $state<HTMLDivElement>();
   let dock = $state<HTMLDivElement>();
@@ -36,12 +39,14 @@
   const hasThink = $derived(slice.thinking.length > 0 && !hasStream);
   const busy = $derived(hasStream || summary?.status === 'busy');
   const entryCount = $derived(slice.entries.length);
-  const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0));
   const head = $derived(interactions.head(session));
   const meta = $derived(session ? sessions.meta[session] : undefined);
   const older = $derived(session !== null && chat.loadingOlder.has(session));
   /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
-  const activity = $derived(currentActivity({ entries: slice.entries, streaming: hasStream, thinking: hasThink, status: summary?.status, head }));
+  const activity = $derived(liveActivity(session));
+  /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
+  const working = $derived(activity !== null && !hasStream && !hasThink);
+  const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
   /** Texto del botón «ir al final»: si hay actividad, la nombra. */
   const tailLabel = $derived(activity ? `Actividad nueva · ${activityText(activity)}` : 'Ir al final');
   const INTERRUPT_GRACE_MS = 10_000;
@@ -75,7 +80,8 @@
   /** Clave estable: la secuencia del servidor, no la posición. */
   function keyOf(index: number): string | number {
     if (index < entryCount) return slice.entries[index].sequence;
-    return hasThink && index === entryCount ? THINK_KEY : STREAM_KEY;
+    if (hasThink) return THINK_KEY;
+    return hasStream ? STREAM_KEY : WORK_KEY;
   }
 
   /** Al cambiar de sesión se cierran la búsqueda y el modo de selección. */
@@ -157,10 +163,12 @@
             selected={chatView.selected.has(entry.sequence)}
             ontoggle={(seq) => chatView.toggleSelected(seq)}
           />
-        {:else if hasThink && i === entryCount}
+        {:else if hasThink}
           <ThinkingRow text={slice.thinking} />
-        {:else}
+        {:else if hasStream}
           <ChatRow streaming={slice.streaming} />
+        {:else if activity}
+          <WorkingRow {activity} />
         {/if}
       {/snippet}
     </VirtualList>
@@ -193,11 +201,13 @@
     .chat__loading { flex: 1; padding: var(--space-5); }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
-    .chat__dock { flex: 0 1 auto; max-height: 42vh; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
-    /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock. */
-    .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; padding-block: var(--space-2); background: var(--surface-2); }
+    /* El dock es la única región con scroll de la tarjeta pendiente: se encoge antes que la conversación (mínimo 140 px) y nunca recorta opciones por dentro. */
+    .chat__dock { flex: 0 1 auto; max-height: min(58vh, 560px); overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock, con aire bajo ellas. */
+    .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; margin-top: 0; padding-block: var(--space-3) var(--space-2); background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg); border-top: 1px solid var(--line); }
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */
-    .chat :global(.vlist) { min-height: 140px; }
+    .chat :global(.vwrap) { min-height: 140px; }
+    .chat:has(.chat__dock) :global(.vwrap) { min-height: 96px; }
     .chat__select { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--fs-2); }
     .chat__drop { position: absolute; inset: var(--space-2); z-index: var(--z-popover); display: grid; place-items: center; background: color-mix(in srgb, var(--bg), transparent 15%); border: 2px dashed var(--accent); border-radius: var(--pane-radius); color: var(--accent-text); font-size: var(--fs-4); pointer-events: none; }
     .chat[data-layout='zen'] :global(.abar__cwd) { display: none; }

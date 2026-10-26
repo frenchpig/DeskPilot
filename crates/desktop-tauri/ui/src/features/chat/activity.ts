@@ -3,11 +3,14 @@
  * herramienta en curso (verbo + objeto), texto en escritura, razonamiento o espera de la persona.
  */
 import type { ChatEntry, Interaction, SessionStatus, ToolKind } from '../../lib/types.ts';
+import { POSE_OF_TOOL, type MascotPose } from '../shell/mascot.ts';
 
 export type ActivityKind = 'tool' | 'writing' | 'thinking' | 'working' | 'permission' | 'question' | 'plan';
 
 export interface Activity {
   kind: ActivityKind;
+  /** Pose de la mascota (`robots::Pose`): la de la herramienta en curso; `null` si espera a la persona. */
+  pose: MascotPose | null;
   /** Verbo en gerundio («Leyendo», «Ejecutando»...). */
   verb: string;
   /** Objeto de la acción (archivo, comando, patrón); vacío si no hay. */
@@ -71,9 +74,9 @@ export function currentActivity({ entries, streaming, thinking, status, head }: 
   if (head) {
     const tool = (head.payload as { tool?: unknown } | null)?.tool;
     const name = typeof tool === 'string' ? tool : '';
-    if (head.kind === 'permission') return { kind: 'permission', verb: 'Esperando tu permiso', object: name, waiting: true, key: `i-${head.id}` };
-    if (head.kind === 'plan') return { kind: 'plan', verb: 'Esperando tu aprobación del plan', object: '', waiting: true, key: `i-${head.id}` };
-    return { kind: 'question', verb: 'Esperando tu respuesta', object: '', waiting: true, key: `i-${head.id}` };
+    if (head.kind === 'permission') return { kind: 'permission', pose: null, verb: 'Esperando tu permiso', object: name, waiting: true, key: `i-${head.id}` };
+    if (head.kind === 'plan') return { kind: 'plan', pose: null, verb: 'Esperando tu aprobación del plan', object: '', waiting: true, key: `i-${head.id}` };
+    return { kind: 'question', pose: null, verb: 'Esperando tu respuesta', object: '', waiting: true, key: `i-${head.id}` };
   }
   const busy = streaming || thinking || status === 'busy';
   if (!busy) return null;
@@ -81,12 +84,12 @@ export function currentActivity({ entries, streaming, thinking, status, head }: 
     const item = entries[i].item;
     if ('Tool' in item && item.Tool.status === 'Running') {
       const d = describeTool(item.Tool.name, item.Tool.label, item.Tool.kind);
-      return { kind: 'tool', ...d, waiting: false, key: `t-${entries[i].sequence}` };
+      return { kind: 'tool', pose: POSE_OF_TOOL[item.Tool.kind], ...d, waiting: false, key: `t-${entries[i].sequence}` };
     }
   }
-  if (streaming) return { kind: 'writing', verb: 'Escribiendo la respuesta', object: '', waiting: false, key: 'writing' };
-  if (thinking) return { kind: 'thinking', verb: 'Pensando…', object: '', waiting: false, key: 'thinking' };
-  return { kind: 'working', verb: 'Trabajando…', object: '', waiting: false, key: 'working' };
+  if (streaming) return { kind: 'writing', pose: 'edit', verb: 'Escribiendo la respuesta', object: '', waiting: false, key: 'writing' };
+  if (thinking) return { kind: 'thinking', pose: 'think', verb: 'Pensando…', object: '', waiting: false, key: 'thinking' };
+  return { kind: 'working', pose: 'think', verb: 'Trabajando…', object: '', waiting: false, key: 'working' };
 }
 
 /**

@@ -8,6 +8,8 @@
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { THEMES, type SkinId } from '../../lib/theme/registry.ts';
+  import Mascot from '../shell/Mascot.svelte';
+  import type { MascotPose, MascotState } from '../shell/mascot.ts';
   import {
     APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
   } from './appearance.ts';
@@ -18,6 +20,15 @@
     subtle: { name: 'Sutil', text: 'Solo fundidos cortos. Sin rebotes ni efectos ambientales.' },
     none: { name: 'Ninguno', text: 'Todo cambia al instante. Los cursores quedan fijos.' },
   };
+  /** Estados y poses que dibuja la mascota de la piel activa. */
+  const MASCOT_STATES: readonly { mood: MascotState; label: string }[] = [
+    { mood: 'idle', label: 'Inactiva' }, { mood: 'running', label: 'Trabajando' }, { mood: 'waiting', label: 'Esperando' },
+    { mood: 'ok', label: 'Terminada' }, { mood: 'error', label: 'Error' }, { mood: 'killed', label: 'Detenida' },
+  ];
+  const MASCOT_POSES: readonly { pose: MascotPose; label: string }[] = [
+    { pose: 'search', label: 'Buscando' }, { pose: 'edit', label: 'Editando' }, { pose: 'shell', label: 'Terminal' },
+    { pose: 'spawn', label: 'Delegando' }, { pose: 'web', label: 'Web' }, { pose: 'think', label: 'Pensando' },
+  ];
   const FIELD_NAMES: Record<keyof Appearance, string> = { skin: 'piel', motion: 'movimiento', size: 'tamaño' };
   const FILE_NAME = 'agent-team-apariencia.json';
 
@@ -182,6 +193,20 @@
     </div>
   </fieldset>
 
+  <section class="group" aria-labelledby="mascot-title">
+    <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
+    <ul class="mascots" aria-label="Estados de la mascota">
+      {#each MASCOT_STATES as m (m.mood)}
+        <li class="mascots__cell" data-mascot-state={m.mood}><Mascot mood={m.mood} /><span class="mascots__label">{m.label}</span></li>
+      {/each}
+    </ul>
+    <ul class="mascots" aria-label="Poses según la herramienta en curso">
+      {#each MASCOT_POSES as m (m.pose)}
+        <li class="mascots__cell" data-mascot-pose={m.pose}><Mascot mood="running" pose={m.pose} /><span class="mascots__label">{m.label}</span></li>
+      {/each}
+    </ul>
+  </section>
+
   <fieldset class="group">
     <legend class="group__legend">Tamaño</legend>
     <div class="sizes">
@@ -246,6 +271,9 @@
     .motion { display: grid; align-items: start; gap: 2px; }
     .motion__name { font-weight: 600; font-size: var(--fs-3); }
     .motion__text { font-size: var(--fs-1); color: var(--fg-muted); }
+    .mascots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+    .mascots__cell { display: grid; justify-items: center; align-content: end; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-2); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); }
+    .mascots__label { font-size: var(--fs-1); color: var(--fg-muted); }
     .sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
     .size { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'sample name' 'sample text'; column-gap: var(--space-3); row-gap: 0; align-items: center; }
     .size__sample { grid-area: sample; display: grid; place-items: center; width: 40px; height: 40px; font-weight: 600; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); color: var(--accent-text); }
