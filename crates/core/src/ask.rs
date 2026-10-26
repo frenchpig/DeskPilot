@@ -5,14 +5,14 @@ use serde_json::{Map, Value, json};
 const OTHER_LABEL: &str = "✎ otra";
 
 /// Una opción de una pregunta.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AskOption {
     pub label: String,
     pub description: String,
 }
 
 /// Una pregunta con sus opciones.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AskQuestion {
     pub id: String,
     pub secret: bool,
@@ -31,7 +31,7 @@ pub enum Row {
 }
 
 /// Formulario pendiente y su progreso.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AskForm {
     pub request_id: String,
     pub questions: Vec<AskQuestion>,

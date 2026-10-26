@@ -28,7 +28,7 @@ const DETAIL_MAX_CHARS: usize = 500;
 pub const FRESH: Duration = Duration::from_millis(2500);
 
 /// Clase de acción de una herramienta, para iconos y estadísticas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Search,
     Edit,
@@ -53,7 +53,7 @@ impl Kind {
 }
 
 /// Línea del chat.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ChatItem {
     User(String),
     Assistant(String),
@@ -64,7 +64,7 @@ pub enum ChatItem {
     Error(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolStatus {
     Running,
     Done,
@@ -72,7 +72,7 @@ pub enum ToolStatus {
 }
 
 /// Subagente lanzado con la herramienta Agent.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Agent {
     pub task_id: String,
     pub tool_use_id: String,
@@ -84,7 +84,9 @@ pub struct Agent {
     pub last_tool: String,
     pub last_kind: Option<Kind>,
     pub summary: String,
+    #[serde(with = "crate::wire_time")]
     pub started: Instant,
+    #[serde(with = "crate::wire_time::optional")]
     pub ended: Option<Instant>,
 }
 
@@ -101,7 +103,7 @@ impl Agent {
 }
 
 /// Permiso que Claude pide y espera respuesta.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PermissionRequest {
     pub request_id: String,
     pub tool: String,
@@ -147,7 +149,7 @@ pub fn set_mode_update(mode: &str) -> serde_json::Value {
 }
 
 /// Código que se está "tecleando" en la caja CODE.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Typing {
     pub file: String,
     pub text: String,
@@ -155,7 +157,7 @@ pub struct Typing {
 }
 
 /// Un turno resumido.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Recap {
     pub n: u64,
     pub asked: String,
@@ -170,16 +172,17 @@ pub struct Recap {
 }
 
 /// Entrada del log de eventos.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LogEntry {
     pub kind: Kind,
     pub label: String,
     pub sub: bool,
+    #[serde(with = "crate::wire_time")]
     pub at: Instant,
 }
 
 /// Subagente que trabajó dentro de una fase del plan.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PhaseAgent {
     pub tool_use_id: String,
     pub label: String,
@@ -189,11 +192,13 @@ pub struct PhaseAgent {
 }
 
 /// Una fase del plan con todo el trabajo atribuido a ella.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PhaseWork {
     pub title: String,
     pub status: PlanStatus,
+    #[serde(with = "crate::wire_time::optional")]
     pub started: Option<Instant>,
+    #[serde(with = "crate::wire_time::optional")]
     pub ended: Option<Instant>,
     pub tools: u64,
     pub kinds: HashMap<Kind, u64>,
@@ -210,7 +215,7 @@ impl PhaseWork {
 }
 
 /// Todo lo que muestran los módulos.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub session_id: String,
     pub model: String,
@@ -233,6 +238,7 @@ pub struct State {
     pub removed: u64,
     pub log: Vec<LogEntry>,
     pub busy: bool,
+    #[serde(with = "crate::wire_time::optional")]
     pub turn_started: Option<Instant>,
     pub turns: u64,
     pub turn_tools: u64,
@@ -268,9 +274,15 @@ pub struct State {
     pub typing: Option<Typing>,
     pub recap: Vec<Recap>,
     pub plan: Vec<PlanItem>,
+    #[serde(default)]
+    pub plan_path: Option<std::path::PathBuf>,
+    #[serde(default)]
+    pub plan_markdown: Option<String>,
     pub phases: Vec<PhaseWork>,
     /// Aviso temporal (alertas de contexto y turno largo).
+    #[serde(skip)]
     pub notice: Option<(String, Instant)>,
+    #[serde(skip)]
     pub ship_armed: Option<Instant>,
     pub ctx_alerted: bool,
     pub long_alerted: bool,
@@ -309,7 +321,7 @@ impl Default for State {
             cost_usd: 0.0,
             context_tokens: 0,
             usage_this_turn: false,
-            context_window: crate::config::DEFAULT_CONTEXT_WINDOW,
+            context_window: crate::DEFAULT_CONTEXT_WINDOW,
             context_inferred: false,
             thinking: String::new(),
             pending: None,
@@ -327,6 +339,8 @@ impl Default for State {
             typing: None,
             recap: Vec::new(),
             plan: Vec::new(),
+            plan_path: None,
+            plan_markdown: None,
             phases: Vec::new(),
             notice: None,
             ship_armed: None,
@@ -445,6 +459,12 @@ impl State {
         if self.origin.is_empty() && !text.trim_start().starts_with('/') && !text.trim().is_empty() {
             self.origin = text.chars().take(ASKED_MAX_CHARS).collect();
         }
+    }
+
+    /// Añade un diagnóstico del proveedor respetando el límite de mensajes en memoria.
+    pub fn provider_note(&mut self, text: String) {
+        self.chat.push(ChatItem::Note(text));
+        self.trim();
     }
 
     fn trim(&mut self) {
@@ -776,7 +796,8 @@ impl State {
             Event::CollaborationMode(mode) => self.collaboration_mode = mode,
             Event::ModelCatalog(models) => self.available_models = models,
             Event::PlanUpdated(plan) => self.sync_phases(plan),
-            Event::PlanFile { .. } | Event::PlanDraft { .. } => {}
+            Event::PlanFile { path } => { self.plan_path = Some(path); self.plan_markdown = None; }
+            Event::PlanDraft { markdown, .. } => { self.plan_path = None; self.plan_markdown = Some(markdown); }
             // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
             Event::SlashCommands(commands) => {
                 if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {
@@ -904,7 +925,7 @@ mod tests {
 
     fn run(path: &str) -> State {
         let mut state = State::default();
-        for event in std::fs::read_to_string(path).expect("fixture").lines().flat_map(parse_line) {
+        for event in std::fs::read_to_string(crate::fixture(path)).expect("fixture").lines().flat_map(parse_line) {
             state.apply(event);
         }
         state

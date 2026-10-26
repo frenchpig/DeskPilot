@@ -34,7 +34,7 @@ impl Usage {
 }
 
 /// Un comando `/` (skill, comando de plugin o integrado).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SlashCommand {
     pub name: String,
     pub description: String,
@@ -323,7 +323,7 @@ mod tests {
     use super::*;
 
     fn all(path: &str) -> Vec<Event> {
-        std::fs::read_to_string(path).expect("fixture").lines().flat_map(parse_line).collect()
+        std::fs::read_to_string(crate::fixture(path)).expect("fixture").lines().flat_map(parse_line).collect()
     }
 
     #[test]

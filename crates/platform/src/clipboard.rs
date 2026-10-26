@@ -1,4 +1,4 @@
-//! Copiar texto al portapapeles del sistema: Windows desde WSL (PowerShell), Wayland, X11 u OSC 52 como último recurso.
+//! Portapapeles compartido: Windows desde WSL, Wayland, X11 y OSC 52 para terminales.
 
 use std::io::Write;
 use std::process::{Command, Stdio};

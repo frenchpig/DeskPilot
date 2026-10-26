@@ -62,7 +62,7 @@ pub fn short_path(path: &str, home: Option<&str>) -> String {
 }
 
 /// Vista previa de una edición: los cambios con una línea de contexto, recortados.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct DiffPreview {
     pub file: String,
     /// Líneas visibles; `None` es un salto entre tramos.
@@ -185,7 +185,7 @@ pub fn classify_notification(raw: &str) -> Option<String> {
 }
 
 /// Estado de una fase del plan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlanStatus {
     Pending,
     InProgress,
@@ -193,7 +193,7 @@ pub enum PlanStatus {
 }
 
 /// Una tarea (fase) del plan que el orquestador publica en un bloque ```plan```.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlanItem {
     pub text: String,
     pub status: PlanStatus,

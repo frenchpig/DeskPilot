@@ -59,6 +59,11 @@ pub struct Attachment {
 const PDF: &str = "application/pdf";
 
 impl Attachment {
+    /// Escribe el contenido validado en un archivo temporal privado del cliente.
+    pub fn write_to(&self, destination: &mut impl std::io::Write) -> std::io::Result<()> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&self.data).map_err(std::io::Error::other)?;
+        destination.write_all(&bytes)
+    }
     /// Arma el adjunto validando formato (por los primeros bytes); una imagen grande se reduce en vez de rechazarse.
     ///
     /// @param name nombre visible.

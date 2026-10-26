@@ -4,7 +4,7 @@
 //! «todo quitado, todo añadido» para no gastar memoria cuadrática.
 
 /// Tipo de una línea del diff.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Op {
     Same,
     Add,
@@ -12,7 +12,7 @@ pub enum Op {
 }
 
 /// Una línea del diff.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DiffLine {
     pub op: Op,
     pub text: String,
