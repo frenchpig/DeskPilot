@@ -110,10 +110,10 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 | V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Pendiente |
 | V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Pendiente |
 | V03 | Información | Costos, contexto, límites, gráficas, Gantt y alertas con datos reales | Pendiente (`usage_get`) |
-| M01 | Equipos | Crear/editar miembros, proyectos, proveedores y modelos con validación | Pendiente |
-| M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Pendiente |
-| M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Pendiente |
-| M04 | Misiones | Pausar, continuar, cancelar, reintentar, bloquear y resolver según disponibilidad | Pendiente |
+| M01 | Equipos | Crear/editar miembros, proyectos, proveedores y modelos con validación | Hecho y verificado con el servicio simulado (Playwright, axe ×4 pieles); falta servicio real en Windows |
+| M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Hecho y verificado con el servicio simulado; incluye aceptar/continuar una revisión pausada (capacidad `followup`) |
+| M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Hecho y verificado con el servicio simulado; el bloqueo por carpeta sin conciliar no llega en el tablero |
+| M04 | Misiones | Pausar, continuar, cancelar, reintentar, bloquear y resolver según disponibilidad | Hecho y verificado con el servicio simulado; falta servicio real en Windows |
 | S01 | Configuración | Buscar, editar, validar y restaurar; conservar comentarios y `--config` | Pendiente (servicio listo) |
 | S02 | Configuración | Aplicación inmediata o en sesiones nuevas; confirmaciones sensibles | Pendiente |
 | S03 | Integración | F1 documentación, planes, worktrees, verificación inicial y sync | Pendiente (`library_v1`) |

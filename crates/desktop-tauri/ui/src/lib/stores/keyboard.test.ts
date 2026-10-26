@@ -186,8 +186,8 @@ describe('comandos de las features', () => {
     find('chat.model').run();
     expect(palette.notice).toMatch(/llega con la fase/);
     expect(chatCommands().length).toBe(15);
-    find('missions.open').run();
-    expect(palette.notice).toMatch(/Misiones/);
+    find('team.send').run();
+    expect(palette.notice).toMatch(/Enviar al equipo/);
     find('app.quit').run();
     expect(palette.notice).toMatch(/Salir/);
   });
