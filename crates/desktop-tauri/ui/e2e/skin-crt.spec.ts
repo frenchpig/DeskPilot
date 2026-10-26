@@ -217,7 +217,8 @@ test.describe('capas de efecto', () => {
     expect(await label()).toContain('Uso');
     const fill = await page.locator('.gauge__fill').first().evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(fill).toContain('repeating-linear-gradient');
-    await boot(page, 'none');
+    // La vista de uso queda guardada (`atc.ui`): sin `view` explícito la recarga la restauraría.
+    await boot(page, 'none', { view: 'chat' });
     expect(await label()).toContain('Sesión');
   });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACES, MASCOT_IDLE_MS, mascotRuns } from './aero-mascot.ts';
-import { SCREENS, type MascotState } from './mascot.ts';
+import { SCREENS } from './mascot-ascii.ts';
+import type { MascotState } from './mascot.ts';
 
 describe('mascota de la piel Aero', () => {
   it('solo anima con movimiento completo, ventana activa y uso reciente', () => {

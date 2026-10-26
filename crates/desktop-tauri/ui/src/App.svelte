@@ -41,7 +41,7 @@
     });
   });
 
-  /** La sesión visible manda: el núcleo empuja sus cambios y se pide su snapshot si falta. */
+  /** La sesión visible manda: el núcleo la sigue y empuja sus cambios; la UI nunca pide snapshots por su cuenta. */
   $effect(() => {
     const id = sessions.activeId;
     untrack(() => void rt().sync.show(id));

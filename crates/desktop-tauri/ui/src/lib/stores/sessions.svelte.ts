@@ -12,7 +12,9 @@ export class SessionsStore {
   activeId = $state<string | null>(null);
   openTabs = $state.raw<string[]>([]);
   meta = $state.raw<Record<string, SessionMeta>>({});
-  private initialized = false;
+  /** Ya llegó la primera lista no vacía: las pestañas y la sesión activa son las definitivas (y se pueden guardar). */
+  hydrated = $state(false);
+  private restored: { tabs: string[]; active: string | null } | null = null;
 
   active = $derived(this.list.find((s) => s.id === this.activeId) ?? null);
   /** Pestañas abiertas con su resumen, en el orden de apertura. */
@@ -20,20 +22,41 @@ export class SessionsStore {
   projects = $derived(groupProjects(this.list));
 
   /**
-   * Reemplaza la lista. La primera vez abre las sesiones vivas como pestañas y activa la primera.
+   * Recuerda las pestañas y la sesión activa de la ejecución anterior; se aplican con la primera lista, descartando
+   * las sesiones que ya no existen. Debe llamarse antes de que llegue esa lista.
+   *
+   * @param tabs ids de las pestañas, en su orden.
+   * @param active sesión que estaba visible.
+   */
+  restore(tabs: string[], active: string | null): void {
+    this.restored = { tabs, active };
+  }
+
+  /**
+   * Reemplaza la lista. La primera vez abre como pestañas las recordadas (`restore`) o, si no queda ninguna, las
+   * sesiones vivas, y activa la recordada o la primera.
    *
    * @param list sesiones del servicio.
    */
   set(list: SessionSummary[]): void {
     this.list = list;
     const ids = new Set(list.map((s) => s.id));
-    if (!this.initialized && list.length > 0) {
-      this.initialized = true;
-      this.openTabs = list.filter((s) => s.status !== 'ended').map((s) => s.id);
+    if (!this.hydrated && list.length > 0) {
+      this.hydrated = true;
+      this.openTabs = this.firstTabs(list, ids);
+      const wanted = this.restored?.active;
+      if (!this.activeId && wanted && ids.has(wanted)) this.activeId = wanted;
     } else {
       this.openTabs = this.openTabs.filter((id) => ids.has(id));
     }
     if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list[0]?.id ?? null;
+  }
+
+  /** Pestañas de la primera lista: las recordadas que siguen existiendo; sin ninguna (o sin nada recordado), las vivas. */
+  private firstTabs(list: SessionSummary[], ids: Set<string>): string[] {
+    const kept = this.restored?.tabs.filter((id) => ids.has(id)) ?? [];
+    const closedAll = this.restored !== null && this.restored.tabs.length === 0;
+    return kept.length > 0 || closedAll ? kept : list.filter((s) => s.status !== 'ended').map((s) => s.id);
   }
 
   /** Actualiza el resumen de una sesión sin tocar el orden. */

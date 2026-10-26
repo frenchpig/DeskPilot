@@ -1,165 +1,143 @@
 #!/usr/bin/env bash
-# Desarrollo con hot reload del escritorio en Windows: la ventana del exe dev carga la UI desde Vite en WSL (HMR de
-# Svelte) y el núcleo Rust sigue vivo mientras cambia la UI, así que no se pierde la conexión con el puente.
+# Modo desarrollo del escritorio en Windows con recarga en caliente (HMR), desde WSL.
 #
-# Uso: scripts/desktop/dev-windows.sh [--watch] [--port N] [--no-launch] [--stop]
+# Uso: scripts/desktop/dev-windows.sh [--cdp[=PUERTO]] [--keep-exe] [--no-build] [--no-launch]
 #
-#   (sin opciones)  levanta Vite si no está en marcha, compila el exe dev solo si cambió el Rust, lo copia al escritorio
-#                   de Windows y lo lanza. Un cambio de UI se ve al instante, sin reiniciar nada.
-#   --watch         se queda vigilando: si cambia el Rust recompila, reemplaza el exe dev y lo relanza solo.
-#   --port N        puerto de Vite (por defecto uno libre; se conserva mientras Vite siga vivo).
-#   --no-launch     prepara todo pero no abre la ventana.
-#   --stop          detiene solo el Vite y el proceso dev lanzados por este script.
+#   1. Arranca Vite en WSL (127.0.0.1:5173) si no corre ya.
+#   2. Compila el exe "dev" (cargo-xwin, perfil dev, incremental) con tauri.dev.conf.json: carga la UI desde
+#      http://localhost:5173 en vez de llevarla embebida. Si el Rust no cambió, cargo no recompila.
+#   3. Lo copia a $AT_DEV_DEST (por defecto C:\Users\auspo\Desktop\agent-desktop\agent-team-desktop-dev.exe) y lo
+#      lanza. Si el exe en ejecución es idéntico al compilado, no se toca: el cambio de UI llega por HMR.
+#   4. Se queda en primer plano con Vite; Ctrl+C detiene lo que este script arrancó (Vite y el exe dev).
 #
-# Perfil dev: es un build de Tauri sin `custom-protocol`, que carga `devUrl` en lugar de la UI embebida, con otro
-# identificador (me.wiwo.agent-team-desktop.dev) para convivir con la app instalada. La URL y el CSP de desarrollo se
-# inyectan solo en este build con TAURI_CONFIG; `tauri.conf.json` y el build de producción no cambian.
-# Nunca toca el servicio habitual: solo cierra el proceso `agent-team-desktop-dev`.
+# Cambios en ui/src -> Vite los empuja al webview sin reiniciar el exe ni el puente. Si Vite tiene que recargar la
+# página entera (p. ej. al editar un store), el estado de la interfaz se restaura desde localStorage y el núcleo
+# vuelve a sincronizar (ver ui/README.md). Ctrl+Shift+R recarga a mano.
+#
+#   --cdp[=PUERTO]  abre el depurador remoto de WebView2 (127.0.0.1:9222 por defecto) para Playwright/DevTools.
+#   --keep-exe      al salir no cierra el exe dev.
+#   --no-build      no invoca cargo (usa el exe ya compilado).
+#   --no-launch     prepara todo pero no lanza el exe.
+#
+# Entorno: AT_DEV_DEST (carpeta Windows vista desde WSL), CARGO_TARGET_DIR.
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/mm/root/envs/tauri/bin:$PATH"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-tauri_dir="$root/crates/desktop-tauri/src-tauri"
 ui_dir="$root/crates/desktop-tauri/ui"
+tauri_dir="$root/crates/desktop-tauri/src-tauri"
 target=x86_64-pc-windows-msvc
-exe_name=agent-team-desktop
-dev_name=agent-team-desktop-dev
-win_dir_wsl="${AGENT_DESKTOP_WIN_DIR:-/mnt/c/Users/auspo/Desktop/agent-desktop}"
-win_dir_win="${AGENT_DESKTOP_WIN_DIR_WIN:-C:\\Users\\auspo\\Desktop\\agent-desktop}"
-state="${TMPDIR:-/tmp}/atc-dev-$(id -u)"
-mkdir -p "$state"
+port=5173 # fijo: lo comparten devUrl y devCsp de tauri.conf.json
+dest="${AT_DEV_DEST:-/mnt/c/Users/auspo/Desktop/agent-desktop}"
+exe_name=agent-team-desktop-dev
+built="${CARGO_TARGET_DIR:-$root/target}/$target/debug/agent-team-desktop.exe"
+vite_log="${TMPDIR:-/tmp}/at-dev-vite.log"
 
-watch=0 launch=1 stop=0 port=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --watch) watch=1 ;;
+cdp=""
+keep_exe=0
+build=1
+launch=1
+for arg in "$@"; do
+  case "$arg" in
+    --cdp) cdp=9222 ;;
+    --cdp=*) cdp="${arg#--cdp=}" ;;
+    --keep-exe) keep_exe=1 ;;
+    --no-build) build=0 ;;
     --no-launch) launch=0 ;;
-    --stop) stop=1 ;;
-    --port) port="${2:?falta el puerto}"; shift ;;
-    *) echo "opción desconocida: $1" >&2; exit 2 ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "argumento desconocido: $arg" >&2; exit 2 ;;
   esac
-  shift
 done
-
-ps_win() { powershell.exe -NoProfile -NonInteractive -Command "$1" | tr -d '\r'; }
-
-stop_dev_process() { ps_win "Stop-Process -Name $dev_name -ErrorAction SilentlyContinue" >/dev/null 2>&1 || true; }
-
-vite_alive() { [[ -f "$state/vite.pid" ]] && kill -0 "$(cat "$state/vite.pid")" 2>/dev/null; }
-
-stop_vite() {
-  if vite_alive; then kill "$(cat "$state/vite.pid")" 2>/dev/null || true; fi
-  rm -f "$state/vite.pid" "$state/port"
-}
-
-if [[ "$stop" == 1 ]]; then
-  stop_dev_process
-  stop_vite
-  echo "dev detenido (solo el proceso $dev_name y el Vite de este script)"
-  exit 0
+if [[ -n "$cdp" && ! "$cdp" =~ ^[0-9]{2,5}$ ]]; then
+  echo "puerto de depuración inválido: $cdp" >&2
+  exit 2
 fi
 
-for tool in cargo cargo-xwin pnpm python3 powershell.exe; do
+for tool in cargo cargo-xwin pnpm curl powershell.exe wslpath; do
   command -v "$tool" >/dev/null || { echo "falta $tool en el PATH" >&2; exit 1; }
 done
-[[ -d "$win_dir_wsl" ]] || { echo "no existe $win_dir_wsl (carpeta de Windows para el exe dev)" >&2; exit 1; }
+[[ -d "$dest" ]] || { echo "no existe la carpeta de destino $dest (AT_DEV_DEST)" >&2; exit 1; }
 
-free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+ps() { powershell.exe -NoProfile -NonInteractive -Command "$1" | tr -d '\r'; }
+running() { [[ -n "$(ps "if (Get-Process -Name $exe_name -ErrorAction SilentlyContinue) { 'si' }")" ]]; }
+vite_up() { curl -sf -o /dev/null "http://127.0.0.1:$port/@vite/client"; }
 
-# Vite: se reutiliza el propio si sigue vivo; nunca se mata uno ajeno.
-if vite_alive && [[ -f "$state/port" ]]; then
-  port="$(cat "$state/port")"
-  echo "Vite ya en marcha en $port"
-else
-  rm -f "$state/vite.pid" "$state/port"
-  port="${port:-$(free_port)}"
-  (cd "$ui_dir" && nohup pnpm exec vite --host 127.0.0.1 --port "$port" --strictPort >"$state/vite.log" 2>&1 & echo $! >"$state/vite.pid")
-  echo "$port" >"$state/port"
-  for _ in $(seq 1 60); do
-    curl -fs "http://127.0.0.1:$port/" >/dev/null 2>&1 && break
-    kill -0 "$(cat "$state/vite.pid")" 2>/dev/null || { echo "Vite no arrancó; consulta $state/vite.log" >&2; exit 1; }
-    sleep 0.5
-  done
-  echo "Vite en http://127.0.0.1:$port (log: $state/vite.log)"
-fi
-
-dev_origin="http://127.0.0.1:$port"
-
-# Configuración solo del perfil dev: URL, CSP con el origen elegido, identificador y nombre propios.
-dev_config() {
-  python3 - "$tauri_dir/tauri.conf.json" "$port" <<'PY'
-import json, sys
-conf = json.load(open(sys.argv[1]))
-port = sys.argv[2]
-csp = conf["app"]["security"]["devCsp"].replace("http://localhost:5173", f"http://127.0.0.1:{port}").replace("ws://localhost:5173", f"ws://127.0.0.1:{port}")
-print(json.dumps({
-    "identifier": conf["identifier"] + ".dev",
-    "productName": conf["productName"] + " (dev)",
-    "build": {"devUrl": f"http://127.0.0.1:{port}"},
-    "app": {"security": {"devCsp": csp}},
-}))
-PY
-}
-
-# Huella de lo que obliga a recompilar: Rust del escritorio y del núcleo, manifiestos y la URL dev elegida.
-rust_hash() {
-  {
-    echo "$dev_origin"
-    find "$tauri_dir/src" "$tauri_dir/capabilities" "$root/crates/core/src" "$root/crates/protocol/src" "$root/crates/client/src" \
-      -type f \( -name '*.rs' -o -name '*.json' \) -print0 2>/dev/null | sort -z | xargs -0 sha256sum
-    sha256sum "$tauri_dir/Cargo.toml" "$tauri_dir/tauri.conf.json" "$tauri_dir/build.rs" "$root/Cargo.lock"
-  } | sha256sum | cut -d' ' -f1
-}
-
-built_exe="$root/target/$target/debug/$exe_name.exe"
-
-build_if_needed() {
-  local hash; hash="$(rust_hash)"
-  if [[ -f "$state/rust.hash" && "$(cat "$state/rust.hash")" == "$hash" && -f "$built_exe" ]]; then
-    echo "Rust sin cambios: no se recompila"
-    return 1
+vite_pid=""
+launched=0
+cleanup() {
+  [[ -n "$vite_pid" ]] && kill "$vite_pid" 2>/dev/null || true
+  if [[ $launched -eq 1 && $keep_exe -eq 0 ]]; then
+    ps "Stop-Process -Name $exe_name -Force -ErrorAction SilentlyContinue" >/dev/null || true
   fi
-  echo "Compilando el exe dev (sin custom-protocol)…"
-  (cd "$tauri_dir" && TAURI_CONFIG="$(dev_config)" cargo xwin build --target "$target" --features webview --bin "$exe_name")
-  echo "$hash" >"$state/rust.hash"
   return 0
 }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
-# El perfil dev usa otro directorio de configuración: se le copia el desktop.json de la app instalada (distro y binario WSL).
-seed_config() {
-  local appdata; appdata="$(ps_win 'Write-Output $env:APPDATA')"
-  [[ -n "$appdata" ]] || return 0
-  local src="$appdata\\me.wiwo.agent-team-desktop\\desktop.json" dst_dir="$appdata\\me.wiwo.agent-team-desktop.dev"
-  ps_win "if ((Test-Path '$src') -and -not (Test-Path '$dst_dir\\desktop.json')) { New-Item -ItemType Directory -Force '$dst_dir' | Out-Null; Copy-Item '$src' '$dst_dir\\desktop.json' }" >/dev/null 2>&1 || true
-}
-
-deploy_and_launch() {
-  stop_dev_process
-  sleep 1
-  cp -f "$built_exe" "$win_dir_wsl/$dev_name.exe"
-  echo "exe dev copiado a $win_dir_win\\$dev_name.exe"
-  if [[ "$launch" == 1 ]]; then
-    seed_config
-    if ps_win "Start-Process '$win_dir_win\\$dev_name.exe'" >/dev/null 2>&1; then
-      echo "ventana dev lanzada: los cambios de UI se recargan en caliente"
-    else
-      echo "no se pudo lanzar desde WSL (sin interoperabilidad con Windows): abre $win_dir_win\\$dev_name.exe a mano" >&2
-    fi
-  fi
-}
-
-changed=0
-build_if_needed && changed=1
-if [[ "$changed" == 1 || ! -f "$win_dir_wsl/$dev_name.exe" ]] || ! ps_win "(Get-Process -Name $dev_name -ErrorAction SilentlyContinue | Measure-Object).Count" | grep -qx '[1-9][0-9]*'; then
-  deploy_and_launch
+# 1. Vite
+[[ -d "$ui_dir/node_modules" ]] || (cd "$ui_dir" && pnpm install --frozen-lockfile)
+if vite_up; then
+  echo "Vite ya corre en :$port; se reutiliza"
 else
-  echo "la ventana dev ya está abierta y al día"
+  (cd "$ui_dir" && exec pnpm dev --host 127.0.0.1 --port "$port" --strictPort) >"$vite_log" 2>&1 &
+  vite_pid=$!
+  for _ in $(seq 1 60); do
+    vite_up && break
+    kill -0 "$vite_pid" 2>/dev/null || { echo "Vite no arrancó; ver $vite_log" >&2; exit 1; }
+    sleep 0.5
+  done
+  vite_up || { echo "Vite no responde en :$port; ver $vite_log" >&2; exit 1; }
+  echo "Vite en http://127.0.0.1:$port (log: $vite_log)"
+fi
+# Windows alcanza el localhost de WSL2 por el reenvío de puertos; si el equipo lo tiene desactivado, falla aquí.
+if ! ps "try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://localhost:$port/@vite/client).StatusCode } catch { 'error' }" | grep -qx 200; then
+  echo "Windows no alcanza http://localhost:$port (¿localhostForwarding desactivado en .wslconfig?)" >&2
+  exit 1
 fi
 
-if [[ "$watch" == 1 ]]; then
-  echo "Vigilando cambios de Rust (Ctrl+C para salir; Vite y la ventana dev siguen)…"
-  while sleep 2; do
-    if build_if_needed; then deploy_and_launch; fi
-  done
+# 2. exe dev (incremental: sin cambios en el Rust, cargo no recompila)
+if [[ $build -eq 1 ]]; then
+  (cd "$tauri_dir" && TAURI_CONFIG="$(cat tauri.dev.conf.json)" CARGO_PROFILE_DEV_DEBUG=line-tables-only \
+    cargo xwin build --target "$target" --features webview --bin agent-team-desktop)
+fi
+[[ -f "$built" ]] || { echo "no existe $built" >&2; exit 1; }
+
+# 3. copiar y lanzar
+dest_exe="$dest/$exe_name.exe"
+if [[ -f "$dest_exe" ]] && cmp -s "$built" "$dest_exe"; then
+  echo "exe dev sin cambios"
+else
+  if running; then
+    echo "el Rust cambió: se reinicia el exe dev"
+    ps "Stop-Process -Name $exe_name -Force; Start-Sleep -Milliseconds 500" >/dev/null
+  fi
+  cp -f "$built" "$dest_exe"
+  echo "copiado a $dest_exe"
+fi
+
+# El exe dev tiene otro identificador (otra carpeta de datos y de WebView2): se le da la misma configuración local.
+appdata="$(wslpath "$(ps 'Write-Output $env:APPDATA')")"
+if [[ ! -f "$appdata/me.wiwo.agent-team-desktop.dev/desktop.json" && -f "$appdata/me.wiwo.agent-team-desktop/desktop.json" ]]; then
+  mkdir -p "$appdata/me.wiwo.agent-team-desktop.dev"
+  cp "$appdata/me.wiwo.agent-team-desktop/desktop.json" "$appdata/me.wiwo.agent-team-desktop.dev/desktop.json"
+  echo "desktop.json copiado a la carpeta de datos del exe dev"
+fi
+
+if [[ $launch -eq 1 ]] && ! running; then
+  env_cmd=""
+  [[ -n "$cdp" ]] && env_cmd="\$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=$cdp'; "
+  ps "${env_cmd}Start-Process -FilePath '$(wslpath -w "$dest_exe")'" >/dev/null
+  launched=1
+  echo "exe dev lanzado${cdp:+ (depurador remoto en 127.0.0.1:$cdp)}"
+elif [[ $launch -eq 1 ]]; then
+  echo "el exe dev ya estaba en ejecución: los cambios de UI llegan por HMR"
+fi
+
+# 4. mantener Vite
+echo "Listo. Edita ui/src: el webview se actualiza solo. Ctrl+C para salir."
+if [[ -n "$vite_pid" ]]; then
+  wait "$vite_pid" || true
+else
+  while vite_up; do sleep 2; done
 fi

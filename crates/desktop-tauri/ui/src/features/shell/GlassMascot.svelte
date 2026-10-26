@@ -1,7 +1,8 @@
 <script lang="ts">
   import { FACES } from './aero-mascot.ts';
   import { mascotRun } from './mascot-run.svelte.ts';
-  import { SVG_SIZE, type MascotPose, type MascotSize, type MascotState } from './mascot.ts';
+  import { SVG_SIZE } from './mascot-size.ts';
+  import type { FigureProps } from './mascot.ts';
   import PoseGlyph from './PoseGlyph.svelte';
 
   /**
@@ -12,8 +13,7 @@
    * Se mueve solo con transform/opacity y se queda quieta sin foco, tras 10 s sin uso y con movimiento sutil o nulo.
    * Con una herramienta en curso (`pose`) sostiene su utensilio. `sm` es el tamaño del chat y de las cabeceras.
    */
-  interface Props { mood: MascotState; pose?: MascotPose | null; size?: MascotSize }
-  let { mood, pose = null, size = 'md' }: Props = $props();
+  let { mood, pose = null, size = 'md' }: FigureProps = $props();
 
   const uid = $props.id();
   const face = $derived(FACES[mood]);

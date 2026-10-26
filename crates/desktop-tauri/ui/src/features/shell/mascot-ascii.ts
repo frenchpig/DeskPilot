@@ -2,10 +2,33 @@
  * Mascotas ASCII de las pieles CRT y TUI, como tablas de fotogramas portadas de `src/theme/mascot.rs`
  * (`TERMINAL` y `ROBOT`): estados (en marcha, espera, listo, error, detenido) y poses según la herramienta.
  */
-import { BASE, SCREENS, TOP, type MascotPose, type MascotState } from './mascot.ts';
+import type { MascotPose, MascotState } from './mascot.ts';
 
 /** Personaje ASCII de la piel: terminal VT100 (CRT) o el robot de siempre (TUI). */
 export type AsciiKind = 'terminal' | 'robot';
+
+/** Orden de las poses en las tablas de `mascot.rs`. */
+export const POSE_ORDER: readonly MascotPose[] = ['search', 'edit', 'shell', 'spawn', 'web', 'think', 'ready'];
+
+/** Dibujo común del terminal (la pantalla cambia según el estado). */
+export const TOP = ' ┌───┐ ';
+export const BASE = ' └┬─┬┘ ';
+
+/** Pantalla del terminal de cada estado en sus dos fotogramas; si coinciden, el estado no parpadea. */
+export const SCREENS: Readonly<Record<MascotState, readonly [string, string]>> = {
+  running: [' │>_ │ ', ' │>█ │ '],
+  waiting: [' │?_ │ ', ' │?_ │ '],
+  idle: [' │OK │ ', ' │_  │ '],
+  ok: [' │OK │ ', ' │OK │ '],
+  error: [' │ERR│ ', ' │ERR│ '],
+  killed: [' │---│ ', ' │---│ '],
+};
+
+/** `true` si los dos fotogramas del terminal en ese estado son distintos (hay que animar). */
+export function animates(state: MascotState): boolean {
+  const [a, b] = SCREENS[state];
+  return a !== b;
+}
 
 type Art3 = readonly [string, string, string];
 

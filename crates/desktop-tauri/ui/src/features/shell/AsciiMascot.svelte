@@ -1,21 +1,22 @@
 <script lang="ts">
-  import { asciiFrames, asciiMini, type AsciiKind } from './mascot-ascii.ts';
-  import type { MascotPose, MascotState } from './mascot.ts';
+  import { asciiFrames, asciiMini } from './mascot-ascii.ts';
+  import type { FigureProps } from './mascot.ts';
 
   /**
    * Mascota ASCII de las pieles CRT (terminal VT100) y TUI (robot): los fotogramas de `mascot.rs` apilados y alternados con
-   * `steps()` y opacity. `mini` es la versión de una línea del chat (`mini_robot`). Sin movimiento queda solo el primero.
+   * `steps()` y opacity. El tamaño `xs` es la versión de una línea del chat (`mini_robot`). Sin movimiento queda solo el primero.
    */
-  interface Props { kind: AsciiKind; mood: MascotState; pose?: MascotPose | null; mini?: boolean }
-  let { kind, mood, pose = null, mini = false }: Props = $props();
+  let { kind = 'terminal', mood, pose = null, size = 'md' }: FigureProps = $props();
 
-  const frames = $derived(mini ? asciiMini(kind, mood, pose !== null) : asciiFrames(kind, mood, pose));
+  const art = $derived(kind === 'robot' ? 'robot' : 'terminal');
+  const mini = $derived(size === 'xs');
+  const frames = $derived(mini ? asciiMini(art, mood, pose !== null) : asciiFrames(art, mood, pose));
   const count = $derived(frames.length);
   /** Ancho en celdas del fotograma más ancho (el de una línea ocupa lo justo). */
   const cols = $derived(Math.max(...frames.map((f) => Math.max(...f.split('\n').map((l) => l.length)))));
 </script>
 
-<span class="mascot" class:mascot--mini={mini} data-kind={kind} data-state={mood} data-pose={pose} data-moving={count > 1} data-n={count} style:--n={count} style:--w={cols} aria-hidden="true">
+<span class="mascot" class:mascot--mini={mini} data-kind={art} data-state={mood} data-pose={pose} data-moving={count > 1} data-n={count} style:--n={count} style:--w={cols} aria-hidden="true">
   {#each frames as f, i (i)}<span class="mascot__f" style:--i={i}>{f}</span>{/each}
 </span>
 

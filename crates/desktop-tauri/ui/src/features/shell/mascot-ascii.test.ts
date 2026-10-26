@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { asciiFrames, asciiMini, type AsciiKind } from './mascot-ascii.ts';
-import { mascotState, POSE_OF_TOOL, POSES, SCREENS, type MascotState } from './mascot.ts';
+import { asciiFrames, asciiMini, POSE_ORDER, SCREENS, type AsciiKind } from './mascot-ascii.ts';
+import { mascotState, POSE_OF_TOOL, type MascotState } from './mascot.ts';
 
 const KINDS: AsciiKind[] = ['terminal', 'robot'];
 const STATES = Object.keys(SCREENS) as MascotState[];
@@ -10,7 +10,7 @@ describe('mascotas ASCII (mascot.rs)', () => {
   it('todos los fotogramas son de tres líneas y caben en el ancho del dibujo', () => {
     for (const kind of KINDS) {
       for (const state of STATES) {
-        for (const pose of [null, ...POSES]) {
+        for (const pose of [null, ...POSE_ORDER]) {
           for (const f of asciiFrames(kind, state, pose)) {
             const lines = f.split('\n');
             expect(lines, `${kind}/${state}/${pose}`).toHaveLength(3);

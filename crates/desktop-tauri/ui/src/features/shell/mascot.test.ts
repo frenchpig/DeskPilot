@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { animates, mascotState, SCREENS, type MascotState } from './mascot.ts';
+import { animates, SCREENS } from './mascot-ascii.ts';
+import { mascotState, type MascotState } from './mascot.ts';
 
 describe('mascota del terminal', () => {
   it('traduce el estado de la sesión y del enlace', () => {
