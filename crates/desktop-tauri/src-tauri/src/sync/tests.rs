@@ -457,6 +457,17 @@ async fn sin_las_features_todo_funciona_por_sondeo_de_500ms() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn sin_delta_el_reposo_no_supera_el_sondeo_degradado() {
+    let mut h = harness(&["board_rev"]);
+    h.hub.select_session(Some(SESSION.into()));
+    h.run(Duration::from_secs(10)).await;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    h.run(Duration::from_secs(10)).await;
+    let polls = h.fake.calls_of("sessions_snapshot").len() - before;
+    assert!(polls >= 18, "con el servicio antiguo la sesión visible se sondea cada 500 ms aun en reposo: {polls} en 10 s");
+}
+
+#[tokio::test(start_paused = true)]
 async fn un_servicio_reiniciado_fuerza_resync_de_sesion() {
     let mut h = harness(&all_features());
     h.hub.select_session(Some(SESSION.into()));

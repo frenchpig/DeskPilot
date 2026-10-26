@@ -388,7 +388,8 @@ impl Follow {
     }
 
     /// Siguiente espera: 20 Hz con cambios; con retroceso hasta 1 s si sigue ocupada; lenta en reposo.
-    fn next_interval(&mut self, changed: bool, tuning: &Tuning) -> Duration {
+    /// Sin delta del servidor ninguna espera pasa de `degraded_poll`: es el único camino por el que se ve lo nuevo.
+    fn next_interval(&mut self, changed: bool, tuning: &Tuning, caps: Caps) -> Duration {
         let active = self.meta.as_ref().is_some_and(|m| {
             matches!(m.summary.status, SessionStatus::Starting | SessionStatus::Busy | SessionStatus::Waiting) || !m.streaming.is_empty() || !m.thinking.is_empty()
         });
@@ -397,6 +398,9 @@ impl Follow {
             (false, true) => (self.interval * 2).clamp(tuning.delta_min, tuning.delta_busy_max),
             (false, false) => tuning.delta_idle,
         };
+        if !caps.delta {
+            self.interval = self.interval.min(tuning.degraded_poll);
+        }
         self.interval
     }
 }
@@ -445,7 +449,7 @@ async fn delta_loop(ctx: Arc<Ctx>) {
                 for message in messages {
                     ctx.emit(message);
                 }
-                state.next_interval(changed, &ctx.tuning)
+                state.next_interval(changed, &ctx.tuning, caps)
             }
             Err(error) => {
                 ctx.pause_after(&error).await;
