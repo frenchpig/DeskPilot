@@ -3,6 +3,7 @@
   import {
     Virtualizer, elementScroll, observeElementOffset, observeElementRect, type VirtualItem,
   } from '@tanstack/virtual-core';
+  import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
   import { isNearBottom, prependedCount, type RowKey } from './anchor.ts';
 
   interface Props {
@@ -20,9 +21,11 @@
     onreachtop?: () => void;
     /** Distancia al principio (px) que dispara `onreachtop`. */
     topThreshold?: number;
+    /** Texto del botón «ir al final» que aparece al despegarse del fondo (p. ej. la acción en curso). */
+    tailLabel?: string;
   }
 
-  let { count, estimate = 96, keyOf, row, follow = true, overscan = 6, label, onreachtop, topThreshold = 600 }: Props = $props();
+  let { count, estimate = 96, keyOf, row, follow = true, overscan = 6, label, onreachtop, topThreshold = 600, tailLabel = 'Ir al final' }: Props = $props();
 
   const NEAR_BOTTOM_PX = 48;
   const USER_SCROLL_WINDOW_MS = 400;
@@ -31,6 +34,8 @@
   let items = $state.raw<VirtualItem[]>([]);
   let total = $state(0);
   let stuck = true;
+  /** Reflejo reactivo de `stuck`: el botón «ir al final» aparece cuando la lectura se despega del fondo. */
+  let atBottom = $state(true);
   let lastUserInput = 0;
   let frame = 0;
   let firstKey: RowKey | undefined;
@@ -72,8 +77,18 @@
     if (!scroller) return;
     if (performance.now() - lastUserInput <= USER_SCROLL_WINDOW_MS) {
       stuck = isNearBottom(scroller.scrollHeight, scroller.scrollTop, scroller.clientHeight, NEAR_BOTTOM_PX);
+      atBottom = stuck;
     }
     if (onreachtop && scroller.scrollTop < topThreshold) onreachtop();
+  }
+
+  /** Vuelve al final y retoma el seguimiento de lo nuevo. */
+  function toBottom(): void {
+    if (!scroller) return;
+    stuck = true;
+    atBottom = true;
+    scroller.scrollTop = scroller.scrollHeight;
+    scroller.focus({ preventScroll: true });
   }
 
   onMount(() => {
@@ -106,6 +121,7 @@
   });
 </script>
 
+<div class="vwrap">
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="vlist"
@@ -129,9 +145,16 @@
     {/each}
   </div>
 </div>
+{#if !atBottom && count > 0}
+  <button class="btn btn--primary vlist__tail pop" type="button" onclick={toBottom}><ArrowDown size={14} weight="bold" aria-hidden="true" /><span class="vlist__tail-text">{tailLabel}</span></button>
+{/if}
+</div>
 
 <style>
   @layer components {
+    .vwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .vlist__tail { position: absolute; left: 50%; bottom: var(--space-3); z-index: var(--z-sticky); transform: translateX(-50%); max-width: calc(100% - var(--space-6)); box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6); }
+    .vlist__tail-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .vlist { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; contain: strict; }
     .vlist__inner { position: relative; width: 100%; }
     .vlist__row { position: absolute; top: 0; left: 0; width: 100%; }

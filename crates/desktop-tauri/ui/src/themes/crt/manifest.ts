@@ -12,6 +12,7 @@ const crt: ThemeManifest = {
   motionProfile: 'phosphor',
   fonts: ['IBM Plex Mono'],
   ramBudgetMiB: 130,
+  mascot: 'terminal',
   voice: {
     brand: '[ AGENT-TEAM ]',
     prompt: '> ',

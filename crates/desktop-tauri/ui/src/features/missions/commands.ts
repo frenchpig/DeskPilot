@@ -1,13 +1,13 @@
 import type { Command } from '../../lib/keys/registry.ts';
 import { palette } from '../../lib/stores/index.ts';
 import { goToView } from '../../lib/stores/nav.ts';
-import { missionsUi } from './controller.svelte.ts';
 
 /** Id de la vista de misiones en la navegación (`views.ts`). */
 const MISSIONS_VIEW = 'missions';
 
-/** Abre la vista de misiones; `page` decide qué pantalla muestra. */
+/** Abre la vista de misiones; `page` decide qué pantalla muestra. El controlador se carga al abrirla (no pesa en el JS inicial). */
 async function open(page: 'summary' | 'teams'): Promise<void> {
+  const { missionsUi } = await import('./controller.svelte.ts');
   await goToView(MISSIONS_VIEW);
   await (page === 'teams' ? missionsUi.showTeams() : missionsUi.summary());
 }

@@ -55,7 +55,7 @@
     {:else if b.t === 'h'}
       <svelte:element this={`h${Math.min(b.level + 2, 6)}`} class="md__h" id={headingId(i)}><Inline nodes={b.c} /></svelte:element>
     {:else if b.t === 'code'}
-      <CodeBlock text={b.text} lang={b.lang} closed={b.closed ?? true} />
+      <CodeBlock text={b.text} lang={b.lang} closed={b.closed ?? true} live={caret && i === lastIndex} />
     {:else if b.t === 'list'}
       <svelte:element this={b.ordered ? 'ol' : 'ul'} class="md__list" class:md__list--ol={b.ordered} start={b.ordered ? b.start : undefined}>
         {#each b.items as item}

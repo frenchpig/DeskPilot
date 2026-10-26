@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { stepVar } from '../../lib/motion/reveal.ts';
   import Box from './Box.svelte';
   import { baseName } from './calc.ts';
   import type { Typing } from './model.ts';
@@ -10,12 +12,20 @@
   const lines = $derived(code.text.replace(/\n$/, '').split('\n'));
   const shown = $derived(lines.slice(-WINDOW));
   const first = $derived(lines.length - shown.length + 1);
+
+  /** Última línea ya pintada: lo que pase de ahí es código que acaba de escribirse y entra con animación (lo anterior no). */
+  let seen = untrack(() => lines.length);
+  const fresh = $derived(Math.max(0, lines.length - seen));
+
+  $effect(() => {
+    seen = lines.length;
+  });
 </script>
 
 <Box id="code" title="Código" meta={baseName(code.file)}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="code" role="region" aria-label="Último código escrito en {code.file}" tabindex="0">
-    <pre class="code__pre">{#each shown as line, i}<span class="code__line" data-n={first + i}>{line}{'\n'}</span>{/each}</pre>
+    <pre class="code__pre" style:--step={stepVar(fresh)}>{#each shown as line, i (first + i)}<span class="code__line" class:reveal={first + i > lines.length - fresh} style:--k={first + i - (lines.length - fresh) - 1} data-n={first + i}>{line}{'\n'}</span>{/each}</pre>
   </div>
   <p class="code__foot num">{lines.length} {lines.length === 1 ? 'línea' : 'líneas'}{#if first > 1} · se ven las últimas {WINDOW}{/if}</p>
 </Box>

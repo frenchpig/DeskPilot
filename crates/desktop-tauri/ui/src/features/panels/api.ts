@@ -10,6 +10,7 @@ import { dialogs } from './feed.svelte.ts';
 function showChatWithPanel(): void {
   settings.view = 'chat';
   settings.sideOpen = true;
+  settings.sideOpenNarrow = true;
 }
 
 /** Abre el historial del swarm (F12) de la sesión activa. */

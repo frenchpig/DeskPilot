@@ -43,6 +43,17 @@ export class ChatViewStore {
   exportOpen = $state(false);
   /** Nombre de archivo escrito en `/export <nombre>`. */
   exportName = $state('');
+  /** Sesiones a las que se pidió interrumpir y aún no cambiaron de estado: el botón muestra «Interrumpiendo…». */
+  interrupting = $state.raw<ReadonlySet<string>>(new Set());
+
+  /** Marca (o desmarca) una sesión como «interrumpiendo». */
+  setInterrupting(session: string, on: boolean): void {
+    if (this.interrupting.has(session) === on) return;
+    const next = new Set(this.interrupting);
+    if (on) next.add(session);
+    else next.delete(session);
+    this.interrupting = next;
+  }
 
   cycleLayout(): void {
     this.layout = nextLayout(this.layout);

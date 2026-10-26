@@ -5,7 +5,7 @@
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { onMount, tick } from 'svelte';
-  import { rt } from '../../lib/stores/index.ts';
+  import { palette, rt } from '../../lib/stores/index.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import { projects, type ProjectEntry } from './projects.svelte.ts';
@@ -40,8 +40,11 @@
     if (path && draft.trim()) await projects.rename(rt().ipc, path, draft.trim());
   }
 
+  /** Quita el proyecto del catálogo (no toca la carpeta) y ofrece deshacerlo. */
   async function remove(project: ProjectEntry): Promise<void> {
-    await projects.remove(rt().ipc, project.path);
+    const ipc = rt().ipc;
+    if (!(await projects.remove(ipc, project.path))) return;
+    palette.offer(`«${project.name}» quitado de los proyectos.`, { label: 'Deshacer', run: () => void projects.add(ipc, project.path, project.name) });
   }
 
   function onkeydown(e: KeyboardEvent): void {

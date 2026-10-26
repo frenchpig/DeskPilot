@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { connection, palette, panels, prefs, sessions } from '../../lib/stores/index.ts';
+  import { connection, panels, prefs, sessions } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import { agentLabel } from './agents.ts';
 
@@ -23,7 +23,6 @@
   <span class="sbar__item sbar__grow">
     {#if sessions.active}{agentLabel(sessions.active.agent)}{#if meta?.model} · {meta.model}{/if}{/if}
     {#if ctxPct !== null}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
-    {#if palette.notice}<span class="sbar__notice" role="status">{palette.notice}</span>{/if}
   </span>
   <span class="sbar__item">{theme.name}</span>
   <span class="sbar__item">{MOTION_LABEL[prefs.effective]}</span>
@@ -35,7 +34,6 @@
     .sbar__item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sbar__cwd { flex: 0 1 28ch; }
     .sbar__grow { flex: 1; display: flex; gap: var(--space-4); }
-    .sbar__notice { color: var(--accent-text); }
     .sbar__link { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__dot { width: 8px; height: 8px; flex: none; border-radius: var(--status-radius, 50%); background: var(--ok); }
     .sbar__link[data-state='connecting'] .sbar__dot, .sbar__link[data-state='reconnecting'] .sbar__dot, .sbar__link[data-state='degraded'] .sbar__dot { background: var(--warn); clip-path: polygon(50% 5%, 100% 95%, 0 95%); }

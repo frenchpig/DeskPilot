@@ -78,7 +78,6 @@
   {#if session}
     <div class="head__actions">
       {#if session.capabilities.compact}<button class="btn" type="button" onclick={() => void rt().actions.compact()}>Compactar</button>{/if}
-      {#if live}<button class="btn btn--danger" type="button" onclick={() => void rt().actions.interrupt()}>Interrumpir</button>{/if}
     </div>
   {/if}
 </Box>

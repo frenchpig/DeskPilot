@@ -4,8 +4,8 @@
   import { connection, palette, rt } from '../../lib/stores/index.ts';
 
   const banner = $derived(connection.banner);
-  /** Volver a comprobar el servicio solo tiene sentido con el puente real (el simulado no tiene servicio que actualizar). */
-  const canRecheck = $derived(connection.status.transport !== 'mock');
+  /** Sin conexión (o reconectando) siempre se ofrece «Reintentar»; con un servicio antiguo, «Comprobar de nuevo». */
+  const retry = $derived(connection.status.state === 'offline' || connection.status.state === 'reconnecting');
   let busy = $state(false);
 
   /** Reconecta con el servicio por si ya se actualizó mientras la app estaba abierta. */
@@ -23,14 +23,14 @@
 
 {#if banner}
   <div class="conn" data-tone={banner.tone} role="status">
-    <p class="conn__text">{banner.text}</p>
+    <p class="conn__text">{banner.text}
+      {#if retry}<button class="btn conn__retry" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Reintentar</button>{/if}
+    </p>
     {#if banner.detail}
       <details class="conn__more">
         <summary>Qué falta y qué hacer</summary>
         <p>{banner.detail}</p>
-        {#if canRecheck}
-          <button class="btn" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Comprobar de nuevo</button>
-        {/if}
+        <button class="btn" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Comprobar de nuevo</button>
       </details>
     {/if}
   </div>
@@ -42,6 +42,8 @@
     .conn[data-tone='warn'] { color: var(--warn); }
     .conn[data-tone='danger'] { color: var(--danger); }
     .conn[data-tone='info'] { color: var(--info); }
+    .conn__text { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+    .conn__retry { height: 24px; padding-inline: var(--space-2); }
     .conn__more { color: var(--fg-muted); }
     .conn__more summary { cursor: pointer; width: max-content; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
     .conn__more[open] { display: grid; gap: var(--space-2); justify-items: start; padding-bottom: var(--space-1); }

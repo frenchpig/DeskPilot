@@ -1,9 +1,17 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { stepVar } from '../../lib/motion/reveal.ts';
   import Box from './Box.svelte';
   import { baseName } from './calc.ts';
   import type { DiffPreview } from './model.ts';
 
   let { diff }: { diff: DiffPreview } = $props();
+
+  /** Firma de la edición; cuando cambia con el panel ya a la vista es una edición nueva en vivo y sus líneas entran con animación. */
+  const signature = $derived(`${diff.file}|${diff.added}|${diff.removed}|${diff.lines.length}`);
+  let initial = untrack(() => signature);
+  const live = $derived(signature !== initial);
+  const stagger = $derived(stepVar(diff.lines.length));
 
   const SIGN = { Add: '+', Del: '−', Same: '' } as const;
   const SIGN_LABEL = { Add: 'añadida', Del: 'quitada', Same: '' } as const;
@@ -16,10 +24,10 @@
   </p>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="diff__scroll" role="region" aria-label="Última edición de {diff.file}" tabindex="0">
-    <div class="diff__lines">
-      {#each diff.lines as line}
+    <div class="diff__lines" style:--step={stagger}>
+      {#each diff.lines as line, k (signature + k)}
         {#if line}
-          <div class="dl dl--{line.op}"><span class="dl__sign" aria-hidden="true">{SIGN[line.op]}</span><span class="dl__t">{#if line.op !== 'Same'}<span class="sr-only">{SIGN_LABEL[line.op]}: </span>{/if}{line.text}</span></div>
+          <div class="dl dl--{line.op}" class:reveal={live} class:reveal-tint={live && line.op !== 'Same'} style:--k={k}><span class="dl__sign" aria-hidden="true">{SIGN[line.op]}</span><span class="dl__t">{#if line.op !== 'Same'}<span class="sr-only">{SIGN_LABEL[line.op]}: </span>{/if}{line.text}</span></div>
         {:else}
           <div class="dl dl--gap" aria-hidden="true"><span class="dl__sign"></span><span class="dl__t">⋯</span></div>
         {/if}

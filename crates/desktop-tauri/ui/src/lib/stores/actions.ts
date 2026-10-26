@@ -26,13 +26,18 @@ export class Actions {
     return this.s.sessions.activeId;
   }
 
-  /** Envía una orden; devuelve `true` si el servicio la aceptó. */
+  /** Motivo del último rechazo (lo muestra en línea quien envió la orden); `null` tras un éxito. */
+  lastError: string | null = null;
+
+  /** Envía una orden; devuelve `true` si el servicio la aceptó. Un rechazo sale como error persistente. */
   async run(command: SessionCommand): Promise<boolean> {
     try {
       await this.ipc.call('session_command', { request_id: newRequestId(), command });
+      this.lastError = null;
       return true;
     } catch (e) {
-      this.palette.say(toIpcError(e).message);
+      this.lastError = toIpcError(e).message;
+      this.palette.error(this.lastError);
       return false;
     }
   }
@@ -100,13 +105,12 @@ export class Actions {
     return head && head.kind === kind ? head : null;
   }
 
-  /** Quita la interacción de inmediato y, si el servicio la rechaza, vuelve a pedir el estado real. */
+  /** Quita la interacción cuando el servicio confirma; si la rechaza, la conserva y vuelve a pedir el estado real. */
   private async resolve(id: string, revision: number, reply: InteractionReply): Promise<boolean> {
     const session = this.session as string;
-    const before = this.s.interactions.list(session);
-    this.s.interactions.set(session, before.filter((i) => i.id !== id));
     const ok = await this.run({ type: 'resolve', data: { session, interaction_id: id, expected_revision: revision, reply } });
-    if (!ok) await this.sync.fetch(session);
+    if (ok) this.s.interactions.set(session, this.s.interactions.list(session).filter((i) => i.id !== id));
+    else await this.sync.fetch(session);
     return ok;
   }
 }

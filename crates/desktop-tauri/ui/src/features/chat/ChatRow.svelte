@@ -57,7 +57,7 @@
       <Markdown source={item.Assistant} />
     </article>
   {:else if item && 'Tool' in item}
-    <ToolRow name={item.Tool.name} label={item.Tool.label} kind={item.Tool.kind} status={item.Tool.status} detail={item.Tool.detail} />
+    <ToolRow id={item.Tool.id} name={item.Tool.name} label={item.Tool.label} kind={item.Tool.kind} status={item.Tool.status} detail={item.Tool.detail} />
   {:else if item && 'Note' in item}
     <p class="note"><span>{item.Note}</span></p>
   {:else if item && 'Error' in item}

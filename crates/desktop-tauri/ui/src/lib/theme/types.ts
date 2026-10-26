@@ -36,6 +36,11 @@ export interface ThemeManifest {
   fonts: readonly string[];
   /** Presupuesto de RAM objetivo en MiB para esta piel. */
   ramBudgetMiB: number;
+  /**
+   * Mascota del pie del árbol: `terminal` (ASCII del CRT, `mascot.rs`), `drop` (la gota SVG de Aero) o `null` si la piel no
+   * trae componente propio (la TUI dibuja su robot con CSS).
+   */
+  mascot: 'terminal' | 'drop' | null;
   /** Textos de marca de la piel (tomados de `look.rs`). */
   voice: {
     brand: string;

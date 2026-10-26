@@ -42,6 +42,13 @@
     }
   });
 
+  type OptKey = 'model' | 'permission_mode' | 'sandbox' | 'collaboration_mode' | 'reasoning_effort';
+
+  /** Lista cerrada de lo que el servicio ofrece; sin catálogo (servicio antiguo) queda un campo de texto. */
+  function setOpt(key: OptKey, value: string): void {
+    opts[key] = value;
+  }
+
   /** Solo viajan las opciones que el agente elegido admite y el usuario rellenó. */
   function picked(): Partial<AgentCfg> {
     const out: Partial<AgentCfg> = { model: opts.model.trim(), permission_mode: opts.permission_mode.trim(), plan_prompt: opts.plan_prompt };
@@ -79,20 +86,15 @@
     <details class="sl__opts">
       <summary>Opciones de lanzamiento</summary>
       <div class="sl__grid">
-        <label class="sl__field"><span class="sl__label">Modelo</span><input class="field" name="model" bind:value={opts.model} list="sl-models" placeholder="el de la configuración" autocomplete="off" spellcheck="false" /></label>
-        <label class="sl__field"><span class="sl__label">Modo de permisos</span><input class="field" name="permission_mode" bind:value={opts.permission_mode} list="sl-modes" placeholder="el de la configuración" autocomplete="off" spellcheck="false" /></label>
+        {@render choice('model', 'Modelo', hints.models, catalog.of(agent)?.default ?? '')}
+        {@render choice('permission_mode', 'Modo de permisos', hints.modes, '')}
         {#if agent === 'codex'}
-          <label class="sl__field"><span class="sl__label">Sandbox</span><input class="field" name="sandbox" bind:value={opts.sandbox} list="sl-sandbox" placeholder="el de la configuración" autocomplete="off" spellcheck="false" /></label>
-          <label class="sl__field"><span class="sl__label">Colaboración</span><input class="field" name="collaboration_mode" bind:value={opts.collaboration_mode} list="sl-collab" placeholder="el de la configuración" autocomplete="off" spellcheck="false" /></label>
-          <label class="sl__field"><span class="sl__label">Razonamiento</span><input class="field" name="reasoning_effort" bind:value={opts.reasoning_effort} list="sl-effort" placeholder="el de la configuración" autocomplete="off" spellcheck="false" /></label>
+          {@render choice('sandbox', 'Sandbox', hints.sandbox, '')}
+          {@render choice('collaboration_mode', 'Colaboración', hints.collaboration, '')}
+          {@render choice('reasoning_effort', 'Razonamiento', hints.effort, '')}
         {/if}
         <label class="sl__check"><input type="checkbox" name="plan_prompt" bind:checked={opts.plan_prompt} /> Pedir plan antes de actuar</label>
       </div>
-      <datalist id="sl-models">{#each hints.models as m}<option value={m}></option>{/each}</datalist>
-      <datalist id="sl-modes">{#each hints.modes as m}<option value={m}></option>{/each}</datalist>
-      <datalist id="sl-sandbox">{#each hints.sandbox as m}<option value={m}></option>{/each}</datalist>
-      <datalist id="sl-collab">{#each hints.collaboration as m}<option value={m}></option>{/each}</datalist>
-      <datalist id="sl-effort">{#each hints.effort as m}<option value={m}></option>{/each}</datalist>
     </details>
 
     <section class="sl__prev" aria-labelledby="sl-prev-title">
@@ -131,6 +133,20 @@
     <button class="btn btn--primary" type="button" disabled={busy} onclick={() => void launch()}>Nueva sesión con {agentLabel(agent)} <span class="kbd">Enter</span></button>
   {/snippet}
 </Dialog>
+
+{#snippet choice(key: OptKey, label: string, options: readonly string[], fallback: string)}
+  <label class="sl__field">
+    <span class="sl__label">{label}</span>
+    {#if options.length > 0}
+      <select class="field" name={key} value={opts[key]} onchange={(e) => setOpt(key, e.currentTarget.value)}>
+        <option value="">Predeterminado{fallback ? ` (${fallback})` : ''}</option>
+        {#each options as option (option)}<option value={option}>{option}</option>{/each}
+      </select>
+    {:else}
+      <input class="field" name={key} value={opts[key]} oninput={(e) => setOpt(key, e.currentTarget.value)} placeholder="Predeterminado" autocomplete="off" spellcheck="false" />
+    {/if}
+  </label>
+{/snippet}
 
 <style>
   @layer components {

@@ -5,8 +5,10 @@
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
-  import { connection, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import { chat, connection, interactions, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
+  import type { SessionSummary } from '../../lib/types.ts';
+  import { sessionLine } from '../chat/activity.ts';
   import { agentLabel, AGENTS } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
   import Mascot from './Mascot.svelte';
@@ -27,12 +29,29 @@
 
   let collapsed = $state<Record<string, boolean>>({});
   const voice = $derived(themeById(prefs.skin).voice);
-  const showMascot = $derived(prefs.skin === 'crt');
+  /** La mascota la fija el manifiesto de la piel; la gota de Aero se carga bajo demanda. */
+  const mascotKind = $derived(themeById(prefs.skin).mascot);
+  const aeroMascot = $derived(mascotKind === 'drop' ? import('./AeroMascot.svelte').then((m) => m.default) : null);
   const mascot = $derived(mascotState(sessions.active?.status, connection.online));
 
   function open(id: string): void {
     sessions.open(id);
     void navigate('chat');
+  }
+
+  /** Acción actual de una sesión (también las que no están a la vista), con lo que se conozca de su conversación. */
+  function lineOf(s: SessionSummary): string {
+    const slice = chat.has(s.id) ? chat.slice(s.id) : null;
+    return sessionLine({
+      entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
+      status: s.status, head: interactions.head(s.id),
+    });
+  }
+
+  /** Permisos y preguntas pendientes; una sesión que espera sin datos cargados cuenta como una. */
+  function pendingOf(s: SessionSummary): number {
+    const known = interactions.list(s.id).length;
+    return known > 0 ? known : s.status === 'waiting' ? 1 : 0;
   }
 </script>
 
@@ -68,7 +87,7 @@
             onclick={() => (collapsed[project.path] = !collapsed[project.path])}
           >
             {#if collapsed[project.path]}<CaretRight size={12} weight="bold" aria-hidden="true" />{:else}<CaretDown size={12} weight="bold" aria-hidden="true" />{/if}
-            <span class="proj__name">{project.name}</span>
+            <span class="proj__name" title="{project.name} · {project.path}">{project.name}</span>
             <span class="proj__count num">{project.sessions.length}</span>
           </button>
           <button class="btn btn--icon proj__add" type="button" aria-label="Nueva sesión en {project.name}" title="Nueva sesión en {project.name}" onclick={() => dialogs.open('launcher', { project: { path: project.path, name: project.name } })}>
@@ -78,15 +97,22 @@
         {#if !collapsed[project.path]}
           <ul class="proj__list">
             {#each project.sessions as s (s.id)}
+              {@const line = lineOf(s)}
+              {@const pending = pendingOf(s)}
               <li class="sess-item">
                 <button
                   class="sess hv"
                   type="button"
                   aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
+                  title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
                   onclick={() => open(s.id)}
                 >
                   <span class="agent-badge" title={agentLabel(s.agent)}>{INITIAL[s.agent]}</span>
-                  <span class="sess__label">{s.label}</span>
+                  <span class="sess__text">
+                    <span class="sess__label">{s.label}</span>
+                    {#if line}<span class="sess__act" data-status={s.status}>{line}</span>{/if}
+                  </span>
+                  {#if pending > 0}<span class="badge num" aria-label="{pending} {pending === 1 ? 'pendiente' : 'pendientes'}">{pending}</span>{/if}
                   <StatusMark status={s.status} compact />
                 </button>
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
@@ -110,7 +136,8 @@
   </div>
 
   <div class="tree__foot">
-    {#if showMascot}<Mascot state={mascot} />{/if}
+    {#if mascotKind === 'terminal'}<Mascot state={mascot} />
+    {:else if aeroMascot}{#await aeroMascot then Drop}<Drop mood={mascot} />{/await}{/if}
     <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
@@ -143,7 +170,12 @@
     .mis[data-tone='warn'] .mis__glyph { color: var(--warn); }
     .mis[data-tone='danger'] .mis__glyph { color: var(--danger); }
     .mis[data-tone='ok'] .mis__glyph { color: var(--ok); }
-    .sess__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess__text { flex: 1; min-width: 0; display: grid; }
+    .sess__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
+    .sess__act[data-status='waiting'] { color: var(--warn); }
+    .sess[aria-current='true'] .sess__act { color: inherit; }
+    .badge { flex: none; min-width: 1.6em; padding: 0 5px; font-size: var(--fs-1); line-height: 1.5; text-align: center; color: #111; background: var(--warn); border-radius: 999px; font-weight: 700; }
     .sess__edit { position: absolute; right: 4px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-top: 1px solid var(--line); }

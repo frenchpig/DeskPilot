@@ -11,6 +11,7 @@ const aero: ThemeManifest = {
   motionProfile: 'bounce-spring',
   fonts: ['Segoe UI', 'Open Sans'],
   ramBudgetMiB: 145,
+  mascot: 'drop',
   voice: {
     brand: 'Agent Team',
     prompt: '› ',

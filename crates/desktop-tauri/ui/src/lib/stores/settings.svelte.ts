@@ -15,10 +15,25 @@ export class SettingsStore {
   view = $state<View>('chat');
   sideOpen = $state(true);
   treeOpen = $state(true);
+  /** Ventana estrecha (< 1100 px): el panel lateral parte oculto para que el chat conserve su ancho. */
+  narrow = $state(false);
+  /** Preferencia del panel lateral mientras la ventana es estrecha (independiente de `sideOpen`). */
+  sideOpenNarrow = $state(false);
   keys = $state.raw<KeysCfg>({ ...DEFAULT_KEYS });
   keymap = $state.raw(Keymap.defaults());
   /** Motivo por el que `[keys]` no es válido; mientras tanto rigen los atajos por defecto. */
   keysError = $state<string | null>(null);
+
+  /** El panel lateral está a la vista según el ancho de la ventana. */
+  get sideShown(): boolean {
+    return this.narrow ? this.sideOpenNarrow : this.sideOpen;
+  }
+
+  /** Muestra u oculta el panel lateral (con la preferencia que corresponde al ancho actual). */
+  toggleSide(): void {
+    if (this.narrow) this.sideOpenNarrow = !this.sideOpenNarrow;
+    else this.sideOpen = !this.sideOpen;
+  }
 
   /**
    * Aplica una sección `[keys]`. Si no es válida se conservan los atajos por defecto y se guarda el motivo.

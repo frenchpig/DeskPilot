@@ -1,0 +1,268 @@
+/**
+ * Visibilidad de lo que hace el agente y robustez de las acciones: píldora de actividad, tarjetas de herramienta,
+ * árbol y pestañas con estado, errores que no se pierden, desconexión, «ir al final», teclas de la tarjeta de permiso,
+ * barra del agente en una fila, escritura en vivo de diffs y mascota de Aero.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { SKINS, openApp } from './helpers.ts';
+
+async function serious(page: Page, include?: string): Promise<string[]> {
+  const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice']);
+  if (include) builder.include(include);
+  const { violations } = await builder.analyze();
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+}
+
+/** Hace que `session_command` falle con ese texto (como un servicio que rechaza la orden). */
+async function rejectCommands(page: Page, message: string): Promise<void> {
+  await page.evaluate((text) => {
+    const ipc = (window as unknown as { __mockIpc: { call: (cmd: string, ...a: unknown[]) => Promise<unknown> } }).__mockIpc;
+    const original = ipc.call.bind(ipc);
+    ipc.call = (cmd, ...args) => (cmd === 'session_command' ? Promise.reject(new Error(text)) : original(cmd, ...args));
+  }, message);
+}
+
+const composer = (page: Page) => page.getByLabel('Mensaje para el agente');
+
+test.describe('actividad en vivo', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+  });
+
+  test('con un permiso pendiente la píldora dice a qué espera; al resolverlo muestra la herramienta en curso', async ({ page }) => {
+    const pill = page.locator('.act');
+    await expect(pill).toContainText('Esperando tu permiso');
+    await expect(pill).toContainText('Bash');
+    await page.locator('.chat__dock').getByRole('button', { name: /^Permitir/ }).first().click();
+    await expect(page.locator('.chat__dock')).toHaveCount(0);
+    await expect(pill).toContainText('Ejecutando');
+    await expect(pill).toContainText('cargo test -p desktop-tauri supervisor');
+    await expect(pill.locator('.act__time')).toHaveText(/\d+ s/);
+  });
+
+  test('la tarjeta de la herramienta en curso se despliega y muestra su estado', async ({ page }) => {
+    const running = page.locator('.tool[data-status="Running"]').first();
+    await expect(running).toBeVisible();
+    await expect(running).toContainText('en curso');
+    const line = running.locator('.tool__line');
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(running.locator('.tool__full')).toContainText('cargo test -p desktop-tauri supervisor');
+  });
+
+  test('las sesiones con algo pendiente se ven en pestañas, árbol y título de la ventana', async ({ page }) => {
+    await expect(page).toHaveTitle(/^\(\d+\) esperando · Agent Team$/);
+    const waitingTab = page.locator('.tab', { hasText: 'puente stdio' });
+    await expect(waitingTab.locator('.badge')).toHaveText('1');
+    const treeRow = page.locator('.sess', { hasText: 'puente stdio' });
+    await expect(treeRow.locator('.badge')).toHaveText('1');
+    await expect(treeRow.locator('.sess__act')).toContainText('Esperando');
+    await expect(treeRow).toHaveAttribute('title', /puente stdio/);
+  });
+
+  test('en Misiones la pestaña de la sesión deja de marcarse como la actual', async ({ page }) => {
+    await expect(page.locator('.tab[data-active="true"]')).toHaveCount(1);
+    await page.keyboard.press('Alt+m');
+    await expect(page.locator('.center')).toHaveAttribute('data-view', 'missions');
+    await expect(page.locator('.tab[data-active="true"]')).toHaveCount(0);
+    await expect(page.locator('.tab__main[aria-current="true"]')).toHaveCount(0);
+  });
+
+  test('al despegarse del fondo aparece «Actividad nueva» y lleva de vuelta', async ({ page }) => {
+    const list = page.locator('.vlist');
+    await list.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -300 })); el.scrollTop = 0; });
+    const tail = page.getByRole('button', { name: /Actividad nueva/ });
+    await expect(tail).toBeVisible();
+    await expect(tail).toContainText('Esperando tu permiso');
+    await tail.click();
+    await expect(tail).toBeHidden();
+    expect(await list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(60);
+  });
+
+  test('un lector de pantalla recibe un aviso de estado sin ruido', async ({ page }) => {
+    await expect(page.locator('.chat p.sr-only[role="status"]').first()).toContainText(/Esperando tu permiso|trabajando/);
+  });
+});
+
+test.describe('tarjeta de permiso', () => {
+  test('a 900 x 700 los botones quedan a la vista y se ve qué reglas recordaría «siempre»', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    const allow = page.locator('.chat__dock').getByRole('button', { name: /^Permitir/ }).first();
+    await expect(allow).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.card__rules')).toContainText('Bash(cargo test:*)');
+  });
+
+  test('las teclas Y/N solo actúan con el foco dentro de la tarjeta', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await page.locator('.vlist').focus();
+    await page.keyboard.press('y');
+    await expect(page.locator('.chat__dock')).toHaveCount(1);
+    await page.locator('.chat__dock').focus();
+    await page.keyboard.press('y');
+    await expect(page.locator('.chat__dock')).toHaveCount(0);
+  });
+
+  test('un rechazo del servicio deja la tarjeta y avisa con un error que no desaparece solo', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await rejectCommands(page, 'el servicio rechazó la orden');
+    await page.locator('.chat__dock').getByRole('button', { name: /^Permitir/ }).first().click();
+    const alert = page.locator('.notice[role="alert"]');
+    await expect(alert).toContainText('el servicio rechazó la orden');
+    await expect(page.locator('.chat__dock')).toHaveCount(1);
+    await page.waitForTimeout(5000);
+    await expect(alert).toBeVisible();
+    await alert.getByRole('button', { name: 'Descartar el aviso' }).click();
+    await expect(alert).toBeHidden();
+  });
+});
+
+test.describe('envío y conexión', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+  });
+
+  test('si el envío falla el error queda junto al campo y el texto se conserva', async ({ page }) => {
+    await rejectCommands(page, 'cuota agotada');
+    await composer(page).fill('hola');
+    await composer(page).press('Enter');
+    await expect(page.locator('.composer__note[role="alert"]')).toContainText('cuota agotada');
+    await expect(composer(page)).toHaveValue('hola');
+  });
+
+  test('sin conexión el envío se desactiva con su motivo y «Reintentar» vuelve a conectar', async ({ page }) => {
+    await page.evaluate(() => (window as unknown as { __mockIpc: { simulateOutage(ms: number): void } }).__mockIpc.simulateOutage(60_000));
+    await composer(page).fill('hola');
+    await expect(page.getByRole('button', { name: 'Enviar' }).or(page.getByRole('button', { name: 'Encolar' }))).toBeDisabled();
+    await expect(page.locator('#composer-offline')).toContainText('Sin conexión');
+    const retry = page.getByRole('button', { name: 'Reintentar', exact: true });
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect(page.locator('#composer-offline')).toBeHidden();
+  });
+
+  test('Interrumpir muestra «Interrumpiendo…» y queda deshabilitado', async ({ page }) => {
+    const stop = page.getByRole('button', { name: 'Interrumpir al agente' });
+    await expect(stop).toBeVisible();
+    await stop.click();
+    const waiting = page.getByRole('button', { name: 'Interrumpiendo…' });
+    await expect(waiting).toBeDisabled();
+  });
+});
+
+test.describe('barra del agente', () => {
+  test('cabe en una fila y agrupa las acciones menos usadas en el menú ⋯', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    const heights = await page.locator('.abar').evaluate((el) => el.getBoundingClientRect().height);
+    expect(heights).toBeLessThan(96);
+    await expect(page.getByRole('button', { name: 'Interrumpir' })).toHaveCount(1);
+    const more = page.getByRole('button', { name: 'Más acciones' });
+    await more.click();
+    const menu = page.getByRole('menu', { name: 'Más acciones' });
+    await expect(menu.getByRole('menuitem', { name: /Exportar/ })).toBeVisible();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /Buscar en la conversación/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+});
+
+test.describe('ventana estrecha', () => {
+  test('a 900 px el panel lateral parte oculto y se abre con su botón', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 600 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.locator('.side')).toHaveCount(0);
+    expect(await page.locator('.center').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(600);
+    await page.getByRole('button', { name: 'Mostrar u ocultar el panel lateral' }).click();
+    await expect(page.locator('.side')).toBeVisible();
+  });
+});
+
+test.describe('escritura en vivo de código y diffs', () => {
+  /** Estilos calculados de una línea `.reveal.reveal-tint` de prueba (el contrato que usan el bloque de código y los diffs). */
+  async function probe(page: Page) {
+    return page.evaluate(() => {
+      const el = document.createElement('div');
+      el.className = 'reveal reveal-tint';
+      el.style.setProperty('--k', '3');
+      el.style.setProperty('--step', '20ms');
+      document.body.append(el);
+      const s = getComputedStyle(el);
+      const tint = getComputedStyle(el, '::before');
+      const out = { name: s.animationName, duration: s.animationDuration, delay: s.animationDelay, tint: tint.animationName };
+      el.remove();
+      return out;
+    });
+  }
+
+  test('movimiento completo: cada línea entra con opacity + translateY, escalonada, y el velo del diff se desvanece', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'full' });
+    expect(await probe(page)).toEqual({ name: 'line-in', duration: '0.16s', delay: '0.06s', tint: 'tint-out' });
+  });
+
+  test('movimiento sutil: solo un fundido, más corto', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'subtle' });
+    const out = await probe(page);
+    expect(out.name).toBe('line-fade');
+    expect(parseFloat(out.duration)).toBeLessThan(0.16);
+  });
+
+  test('sin movimiento no hay animación de aparición', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none' });
+    const out = await probe(page);
+    expect(out.duration).toBe('0s');
+    expect(out.delay).toBe('0s');
+  });
+});
+
+test.describe('mascota de la piel Aero', () => {
+  test('la gota refleja el estado de la sesión y se queda quieta sin movimiento', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { skin: 'aero', stream: 'off', motion: 'full' });
+    const drop = page.locator('svg.am');
+    await expect(drop).toBeVisible();
+    await expect(drop).toHaveAttribute('data-state', 'waiting');
+    await expect(drop).toHaveAttribute('data-run', 'true');
+    await expect(drop.locator('.am__q')).toBeVisible();
+    await page.locator('.sess', { hasText: 'migración de medios' }).click();
+    await expect(drop).toHaveAttribute('data-state', 'ok');
+    await page.locator('.sess', { hasText: 'formulario de contacto' }).click();
+    await expect(drop).toHaveAttribute('data-state', 'killed');
+  });
+
+  test('con movimiento sutil o nulo no se anima', async ({ page }) => {
+    for (const motion of ['subtle', 'none']) {
+      await openApp(page, { skin: 'aero', stream: 'off', motion });
+      await expect(page.locator('svg.am')).toHaveAttribute('data-run', 'false');
+    }
+  });
+
+  test('CRT sigue con la terminal ASCII y TUI y Glass sin mascota de componente', async ({ page }) => {
+    await openApp(page, { skin: 'crt', stream: 'off', motion: 'none' });
+    await expect(page.locator('.mascot')).toHaveCount(1);
+    await expect(page.locator('svg.am')).toHaveCount(0);
+    for (const skin of ['tui', 'glass']) {
+      await openApp(page, { skin, stream: 'off', motion: 'none' });
+      await expect(page.locator('.mascot, svg.am')).toHaveCount(0);
+    }
+  });
+});
+
+test.describe('accesibilidad de lo nuevo', () => {
+  for (const skin of SKINS) {
+    test(`${skin}: axe limpio con permiso pendiente, píldora y árbol con estado`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openApp(page, { skin, stream: 'off', motion: 'none' });
+      expect(await serious(page)).toEqual([]);
+    });
+  }
+});

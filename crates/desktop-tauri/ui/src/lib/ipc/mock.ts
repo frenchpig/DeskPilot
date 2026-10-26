@@ -211,6 +211,7 @@ export class MockIpc implements IpcClient {
       case 'mission_board': return MISSION_BOARD;
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
       case 'link_status': return this.status('connected');
+      case 'link_reconnect': this.emit({ type: 'status', data: this.status('connected') }); return undefined;
       case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';
       default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
     }

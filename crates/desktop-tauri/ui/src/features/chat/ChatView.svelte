@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import { chat, interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
   import VirtualList from '../../lib/virtual/VirtualList.svelte';
   import FirstRun from '../shell/FirstRun.svelte';
+  import { activityText, currentActivity } from './activity.ts';
+  import ActivityPill from './ActivityPill.svelte';
   import AgentBar from './AgentBar.svelte';
   import { installDrop } from './attach-input.ts';
   import ChatRow from './ChatRow.svelte';
@@ -23,6 +25,7 @@
   const THINK_KEY = 'thinking';
 
   let root = $state<HTMLDivElement>();
+  let dock = $state<HTMLDivElement>();
   let dragOver = $state(false);
 
   const session = $derived(sessions.activeId);
@@ -37,6 +40,37 @@
   const head = $derived(interactions.head(session));
   const meta = $derived(session ? sessions.meta[session] : undefined);
   const older = $derived(session !== null && chat.loadingOlder.has(session));
+  /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
+  const activity = $derived(currentActivity({ entries: slice.entries, streaming: hasStream, thinking: hasThink, status: summary?.status, head }));
+  /** Texto del botón «ir al final»: si hay actividad, la nombra. */
+  const tailLabel = $derived(activity ? `Actividad nueva · ${activityText(activity)}` : 'Ir al final');
+  const INTERRUPT_GRACE_MS = 10_000;
+
+  /**
+   * Al aparecer una tarjeta el foco pasa al dock para que Y/N/A/S/D y Esc actúen sobre ella, salvo que la persona esté
+   * escribiendo en un campo (entonces no se le quita el foco; sigue pudiendo usar Alt+Y / Alt+D o el ratón).
+   */
+  $effect(() => {
+    const id = head?.id;
+    if (!id) return;
+    void tick().then(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const typing = !!active && active !== document.body && active.closest('input, textarea, select, [contenteditable]') !== null;
+      if (!typing) dock?.focus({ preventScroll: true });
+    });
+  });
+
+  /** «Interrumpiendo…» termina cuando el agente deja de estar ocupado (o a los 10 s, por si la orden no tuvo efecto). */
+  $effect(() => {
+    const id = session;
+    if (!id || !chatView.interrupting.has(id)) return;
+    if (!busy) {
+      chatView.setInterrupting(id, false);
+      return;
+    }
+    const timer = setTimeout(() => chatView.setInterrupting(id, false), INTERRUPT_GRACE_MS);
+    return () => clearTimeout(timer);
+  });
 
   /** Clave estable: la secuencia del servidor, no la posición. */
   function keyOf(index: number): string | number {
@@ -111,7 +145,7 @@
   {:else}
     {#if count === 0}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
     {#if older}<p class="chat__older" role="status">Cargando historia anterior…</p>{/if}
-    <VirtualList {count} {keyOf} label="Conversación" estimate={110} onreachtop={() => session && void rt().sync.loadOlder(session)}>
+    <VirtualList {count} {keyOf} label="Conversación" estimate={110} {tailLabel} onreachtop={() => session && void rt().sync.loadOlder(session)}>
       {#snippet row(i)}
         {#if i < entryCount}
           {@const entry = slice.entries[i]}
@@ -132,7 +166,7 @@
     </VirtualList>
   {/if}
   {#if head && session !== null && summary}
-    <div class="chat__dock">
+    <div class="chat__dock" data-card-scope bind:this={dock} tabindex="-1" role="group" aria-label="Acción pendiente del agente">
       {#key head.id}
         {#if head.kind === 'permission'}
           <PermissionCard interaction={head} pending={interactions.list(session).length} />
@@ -145,8 +179,9 @@
     </div>
   {/if}
   {#if session !== null && summary}
+    <ActivityPill {activity} />
     <QueueStrip {session} />
-    <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} oninterrupt={() => void rt().actions.interrupt()} />
+    <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />
   {/if}
   {#if dragOver}<div class="chat__drop" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}
 </div>
@@ -158,7 +193,9 @@
     .chat__loading { flex: 1; padding: var(--space-5); }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
-    .chat__dock { flex: 0 1 auto; max-height: 42vh; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+    .chat__dock { flex: 0 1 auto; max-height: 42vh; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock. */
+    .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; padding-block: var(--space-2); background: var(--surface-2); }
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */
     .chat :global(.vlist) { min-height: 140px; }
     .chat__select { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--fs-2); }

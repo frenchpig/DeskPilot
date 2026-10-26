@@ -6,6 +6,7 @@ import { extras } from './extras.svelte.ts';
 import { allow, deny, answers, setModeUpdate } from './interactions.ts';
 import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
 import type { InteractionReply } from '../../lib/ipc/types.ts';
+import { chatView } from './view.svelte.ts';
 
 /** Modos de permisos por los que cicla `perm_mode` si el servicio no informa los suyos. */
 export const FALLBACK_MODES = ['default', 'plan', 'force'] as const;
@@ -49,8 +50,13 @@ export async function sendMessage(text: string): Promise<boolean> {
   return ok;
 }
 
+/** Pide interrumpir al agente; mientras el estado no cambie el botón muestra «Interrumpiendo…». */
 export async function interruptSession(): Promise<boolean> {
-  return rt().actions.interrupt();
+  const s = active();
+  if (s) chatView.setInterrupting(s.id, true);
+  const ok = await rt().actions.interrupt();
+  if (!ok && s) chatView.setInterrupting(s.id, false);
+  return ok;
 }
 
 export async function restartSession(): Promise<boolean> {
@@ -148,10 +154,10 @@ export async function discardQueued(entry: string): Promise<boolean> {
 export async function resolveInteraction(head: Interaction, reply: InteractionReply): Promise<boolean> {
   const s = active();
   if (!s) return false;
-  const before = interactions.list(s.id);
-  interactions.set(s.id, before.filter((i) => i.id !== head.id));
+  // La tarjeta no desaparece hasta que el servicio confirma: si falla, la persona sigue viéndola y puede reintentar.
   const ok = await rt().actions.run({ type: 'resolve', data: { session: s.id, interaction_id: head.id, expected_revision: head.revision, reply } });
-  if (!ok) await rt().sync.fetch(s.id);
+  if (ok) interactions.set(s.id, interactions.list(s.id).filter((i) => i.id !== head.id));
+  else await rt().sync.fetch(s.id);
   return ok;
 }
 

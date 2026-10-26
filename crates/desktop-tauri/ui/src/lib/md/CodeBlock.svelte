@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Copy from 'phosphor-svelte/lib/Copy';
   import { visible } from '../dom/visible.ts';
   import { highlighter, plainLines, type Token } from './highlight.ts';
 
-  let { text, lang, closed = true }: { text: string; lang: string; closed?: boolean } = $props();
+  import { stepVar } from '../motion/reveal.ts';
+
+  /** `live`: el bloque se está escribiendo ahora (streaming); solo entonces las líneas nuevas entran con animación. */
+  let { text, lang, closed = true, live = false }: { text: string; lang: string; closed?: boolean; live?: boolean } = $props();
 
   /** Hasta que el bloque se ve y está cerrado, se muestra sin resaltar; el resaltado llega después. */
   let onScreen = $state(false);
@@ -12,6 +15,13 @@
   const lines = $derived(highlighted ?? plainLines(text));
   let status = $state<'idle' | 'copied' | 'failed'>('idle');
   let reset: ReturnType<typeof setTimeout> | undefined;
+  /** Líneas que ya se pintaron: las que pasan de aquí son nuevas y entran con `.reveal`. */
+  let seen = untrack(() => lines.length);
+  const fresh = $derived(live ? Math.max(0, lines.length - seen) : 0);
+
+  $effect(() => {
+    seen = lines.length;
+  });
 
   $effect(() => {
     const source = text;
@@ -54,7 +64,7 @@
     </button>
   </figcaption>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <pre class="code__pre" tabindex="0" data-highlighted={highlighted !== null}><code>{#each lines as line, i}<span class="code__line">{#each line as t}<span class="tk tk--{t.c}">{t.v}</span>{/each}{#if i < lines.length - 1}{'\n'}{/if}</span>{/each}</code></pre>
+  <pre class="code__pre" tabindex="0" data-highlighted={highlighted !== null} style:--step={stepVar(fresh)}><code>{#each lines as line, i}<span class="code__line" class:reveal={live && i >= lines.length - fresh} style:--k={i - (lines.length - fresh)}>{#each line as t}<span class="tk tk--{t.c}">{t.v}</span>{/each}{#if i < lines.length - 1}{'\n'}{/if}</span>{/each}</code></pre>
 </figure>
 
 <style>

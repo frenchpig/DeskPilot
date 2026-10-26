@@ -10,13 +10,36 @@
   import Tree from './features/shell/Tree.svelte';
   import ViewHost from './features/shell/ViewHost.svelte';
   import { startKeyboard } from './lib/stores/keyboard.ts';
-  import { chat, connection, palette, rt, sessions, settings } from './lib/stores/index.ts';
+  import NoticeHost from './features/shell/NoticeHost.svelte';
+  import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions } from './lib/attention.ts';
+  import { chat, connection, palette, prefs, rt, sessions, settings } from './lib/stores/index.ts';
+
+  /** Por debajo de este ancho el panel lateral parte oculto (el CSS reduce además las columnas). */
+  const NARROW_PX = 1099;
 
   const views = allViews();
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
   const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
-  const showSide = $derived(settings.sideOpen && (current.side !== undefined || current.sideLoad !== undefined));
+  const showSide = $derived(settings.sideShown && (current.side !== undefined || current.sideLoad !== undefined));
+  /** Sesiones que esperan a la persona: título de la ventana, aviso del sistema y destello de la barra de tareas. */
+  const waiting = $derived(waitingSessions(sessions.list));
+  let knownWaiting = new Set<string>();
+
+  $effect(() => {
+    document.title = titleFor(waiting.length);
+  });
+
+  $effect(() => {
+    const now = waiting;
+    untrack(() => {
+      const fresh = newlyWaiting(knownWaiting, now);
+      knownWaiting = new Set(now.map((s) => s.id));
+      if (fresh.length === 0 || prefs.active) return;
+      void notifyWaiting(fresh[0]);
+      void flashTaskbar();
+    });
+  });
 
   /** La sesión visible manda: el núcleo empuja sus cambios y se pide su snapshot si falta. */
   $effect(() => {
@@ -36,7 +59,17 @@
     }
   }
 
-  onMount(() => startKeyboard(guardKeyboard(window)));
+  onMount(() => {
+    const stopKeyboard = startKeyboard(guardKeyboard(window));
+    const query = matchMedia(`(max-width: ${NARROW_PX}px)`);
+    const track = (): void => { settings.narrow = query.matches; };
+    track();
+    query.addEventListener('change', track);
+    return () => {
+      stopKeyboard?.();
+      query.removeEventListener('change', track);
+    };
+  });
 </script>
 
 <svelte:window {onkeydown} />
@@ -54,6 +87,7 @@
 </div>
 <CommandPalette />
 <DialogHost />
+<NoticeHost />
 
 <style>
   @layer components {

@@ -14,6 +14,7 @@
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
+  import ActionMenu, { type ActionItem } from './ActionMenu.svelte';
   import { extras } from './extras.svelte.ts';
   import Menu, { type MenuItem } from './Menu.svelte';
   import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
@@ -37,6 +38,18 @@
   const collabs = $derived<MenuItem[]>(Object.entries(COLLAB_LABELS).map(([id, label]) => ({ id, label })));
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted');
   const hint = (cmd: 'model' | 'perm_mode' | 'search' | 'chat_mode' | 'restart' | 'interrupt'): string => settings.keymap.label(cmd);
+  const interrupting = $derived(chatView.interrupting.has(summary.id));
+  /** Acciones de uso menos frecuente, agrupadas para que la barra quepa en una sola fila. */
+  const moreActions = $derived<ActionItem[]>([
+    { id: 'search', label: 'Buscar en la conversación', icon: MagnifyingGlass, hint: hint('search'), pressed: search.open, run: () => search.toggle() },
+    { id: 'export', label: 'Exportar a Markdown', icon: DownloadSimple, run: () => (chatView.exportOpen = true) },
+    { id: 'layout', label: `Disposición del chat: ${LAYOUT_LABELS[chatView.layout]}`, icon: Columns, hint: hint('chat_mode'), run: () => chatView.cycleLayout() },
+    {
+      id: 'compact', label: 'Compactar el contexto', icon: ListChecks,
+      unavailable: summary.capabilities.compact ? undefined : 'Este agente gestiona su contexto por su cuenta',
+      run: () => void compactSession(),
+    },
+  ]);
 </script>
 
 <header class="abar">
@@ -55,20 +68,20 @@
     {/if}
     <span class="abar__sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
-      <button class="btn btn--icon btn--danger" type="button" aria-label="Interrumpir al agente" title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}><Stop size={14} weight="fill" aria-hidden="true" /></button>
+      <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>
+        <Stop size={14} weight="fill" aria-hidden="true" />{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}
+      </button>
     {/if}
     {#if canRestart}
       <button class="btn" type="button" title="Reiniciar y retomar ({hint('restart')})" onclick={() => void restartSession()}><ArrowClockwise size={14} aria-hidden="true" />Reiniciar</button>
     {/if}
-    <button class="btn btn--icon" type="button" aria-label="Compactar el contexto" title={summary.capabilities.compact ? 'Compactar el contexto' : 'Este agente gestiona su contexto por su cuenta'} aria-disabled={!summary.capabilities.compact} onclick={() => void compactSession()}><ListChecks size={16} aria-hidden="true" /></button>
-    <button class="btn btn--icon" type="button" aria-label="Buscar en la conversación" aria-pressed={search.open} title="Buscar ({hint('search')})" onclick={() => search.toggle()}><MagnifyingGlass size={16} aria-hidden="true" /></button>
-    <button class="btn btn--icon" type="button" aria-label="Exportar la conversación" title="Exportar a Markdown" onclick={() => (chatView.exportOpen = true)}><DownloadSimple size={16} aria-hidden="true" /></button>
-    <button class="btn btn--icon" type="button" aria-label="Disposición del chat: {LAYOUT_LABELS[chatView.layout]}" title="Disposición del chat: {LAYOUT_LABELS[chatView.layout]} ({hint('chat_mode')})" onclick={() => chatView.cycleLayout()}><Columns size={16} aria-hidden="true" /></button>
+    <ActionMenu label="Más acciones" items={moreActions} />
   </div>
 </header>
 
 <style>
   @layer components {
+    .abar__stop { flex: none; }
     .abar { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); min-height: 48px; }
     .abar__id { min-width: 0; flex: 1 1 200px; display: grid; }
     .abar__title { font-size: var(--fs-4); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }

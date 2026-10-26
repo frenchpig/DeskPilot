@@ -51,6 +51,25 @@ export function rulesFor(suggestions: readonly Record<string, unknown>[], sessio
   return suggestions.filter((s) => s.type !== 'setMode' && (s.destination === 'session') === session);
 }
 
+/**
+ * Texto de las reglas que se recordarían: `Bash(cargo test:*)`, `Read`... Lo que no tiene la forma conocida se
+ * resume con su tipo, nunca con JSON crudo.
+ *
+ * @param rules reglas propuestas (salida de `rulesFor`).
+ * @returns las reglas separadas por coma, o `''` si no hay ninguna legible.
+ */
+export function ruleText(rules: readonly Record<string, unknown>[]): string {
+  const out: string[] = [];
+  for (const update of rules) {
+    const list = Array.isArray(update.rules) ? update.rules : [];
+    for (const rule of list) {
+      if (!isObj(rule) || typeof rule.toolName !== 'string') continue;
+      out.push(typeof rule.ruleContent === 'string' && rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName);
+    }
+  }
+  return out.join(', ');
+}
+
 /** Actualización que cambia el modo de la sesión al aprobar un plan. */
 export function setModeUpdate(mode: string): Record<string, unknown> {
   return { type: 'setMode', mode, destination: 'session' };

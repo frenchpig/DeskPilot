@@ -1,9 +1,8 @@
 <script lang="ts">
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRight';
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
-  import Stop from 'phosphor-svelte/lib/Stop';
   import { onDestroy, tick, untrack } from 'svelte';
-  import { chat, palette, rt, settings } from '../../lib/stores/index.ts';
+  import { chat, connection, palette, rt, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { itemKind } from '../../lib/types.ts';
@@ -17,8 +16,8 @@
   import { drafts, histories } from './history.ts';
   import { runLocalCommand } from './local-commands.ts';
 
-  interface Props { session: string; cwd: string; busy: boolean; acceptsWhileBusy: boolean; oninterrupt: () => void }
-  let { session, cwd, busy, acceptsWhileBusy, oninterrupt }: Props = $props();
+  interface Props { session: string; cwd: string; busy: boolean; acceptsWhileBusy: boolean }
+  let { session, cwd, busy, acceptsWhileBusy }: Props = $props();
 
   const MAX_ROWS_PX = 180;
   const DRAFT_SAVE_MS = 400;
@@ -41,7 +40,10 @@
   const popup = $derived(suggest(text, cursor, info.slashCommands, files));
   const listOpen = $derived(popup !== null && popup.word !== dismissed);
   const pending = $derived(attachments.list(session));
-  const canSend = $derived((text.trim() !== '' || attachments.ready(session).length > 0) && !sending && !attachments.uploading(session));
+  /** Mensaje de la última orden rechazada, junto al campo donde se escribió. */
+  let sendError = $state<string | null>(null);
+  const offline = $derived(!connection.online);
+  const canSend = $derived((text.trim() !== '' || attachments.ready(session).length > 0) && !sending && !attachments.uploading(session) && !offline);
   const verb = $derived(busy ? (acceptsWhileBusy ? 'encola' : 'encola (el agente está ocupado)') : 'envía');
 
   /** Al cambiar de sesión se guarda el borrador de la anterior y se recupera el de la nueva. */
@@ -114,6 +116,7 @@
   }
 
   function oninput(): void {
+    sendError = null;
     histories.of(session).stop();
     sync();
     active = 0;
@@ -188,9 +191,13 @@
       return;
     }
     sending = true;
+    sendError = null;
     const ok = await sendMessage(value);
     sending = false;
-    if (!ok) return;
+    if (!ok) {
+      sendError = rt().actions.lastError ?? 'No se pudo enviar el mensaje. Tu texto se conserva.';
+      return;
+    }
     histories.of(session).push(value);
     drafts.set(session, '');
     if (text === value) setText('');
@@ -251,11 +258,10 @@
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
     <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
-    {#if busy}
-      <button class="btn" type="button" onclick={oninterrupt}><Stop size={14} weight="fill" aria-hidden="true" />Interrumpir</button>
-    {/if}
-    <button class="btn btn--primary" type="submit" disabled={!canSend}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{busy ? 'Encolar' : 'Enviar'}</button>
+    <button class="btn btn--primary" type="submit" disabled={!canSend} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{busy ? 'Encolar' : 'Enviar'}</button>
   </div>
+  {#if offline}<p class="composer__note" id="composer-offline" data-tone="warn">Sin conexión con el servicio: el envío está desactivado hasta que vuelva. Tu texto se conserva.</p>{/if}
+  {#if sendError}<p class="composer__note" data-tone="danger" role="alert">{sendError}</p>{/if}
 </form>
 
 <style>
@@ -267,6 +273,9 @@
     .composer__input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; line-height: 1.6; max-height: 180px; resize: none; }
     .composer__input::placeholder { color: var(--fg-subtle); opacity: 1; }
     .composer__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .composer__note { font-size: var(--fs-1); color: var(--fg-muted); }
+    .composer__note[data-tone='warn'] { color: var(--warn); }
+    .composer__note[data-tone='danger'] { color: var(--danger); }
     .composer__hint { flex: 1 1 14ch; min-width: 0; font-size: var(--fs-1); color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
     .suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: var(--z-popover); display: grid; padding: var(--space-1); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 -14px 40px -16px rgba(0, 0, 0, 0.55); max-height: 260px; overflow-y: auto; }
     .suggest__row { display: flex; justify-content: space-between; gap: var(--space-3); padding: 5px var(--space-3); cursor: pointer; font-size: var(--fs-2); border-radius: var(--btn-radius); }

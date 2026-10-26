@@ -44,6 +44,26 @@
   @keyframes vt-rise-in { from { opacity: 0; transform: translateY(12px); } }
   @keyframes vt-rise-out { to { opacity: 0; transform: translateY(-8px); } }
 
+  /*
+   * Escritura en vivo de código y diffs: cada línea nueva (.reveal) entra con opacity + translateY, escalonada por
+   * `--k × --step` (ver lib/motion/reveal.ts: ≤ 400 ms por bloque). `.reveal-tint` añade un velo del color de la línea que
+   * se desvanece (opacity). Con movimiento sutil solo funde; sin movimiento no hay animación (regla global de abajo).
+   */
+  @keyframes line-in { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes line-fade { from { opacity: 0; } }
+  @keyframes tint-out { from { opacity: 0.32; } to { opacity: 0; } }
+  .reveal {
+    animation: line-in calc(160ms * var(--ms)) var(--ease-enter) both;
+    animation-delay: calc(var(--k, 0) * var(--step, 0ms) * var(--ms));
+  }
+  :root[data-motion='subtle'] .reveal { animation-name: line-fade; }
+  .reveal-tint { position: relative; isolation: isolate; }
+  .reveal-tint::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0; pointer-events: none;
+    animation: tint-out calc(900ms * var(--ms)) var(--ease-out) both;
+    animation-delay: calc(var(--k, 0) * var(--step, 0ms) * var(--ms));
+  }
+
   .enter { animation: var(--anim-enter) var(--dur-enter, var(--dur-base)) var(--ease-enter) both; }
   .pop { animation: var(--anim-pop) var(--dur-enter, var(--dur-base)) var(--ease-enter) both; }
 

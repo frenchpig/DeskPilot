@@ -1,11 +1,12 @@
 <script lang="ts">
   import ShieldWarning from 'phosphor-svelte/lib/ShieldWarning';
   import type { Interaction } from '../../lib/types.ts';
+  import { stepVar } from '../../lib/motion/reveal.ts';
   import { resolvePermission } from './actions.ts';
   import { cardKey } from './card-keys.ts';
   import { counts, hunks, lineDiff } from './diff.ts';
   import DenyReasonDialog from './DenyReasonDialog.svelte';
-  import { permissionView, rulesFor } from './interactions.ts';
+  import { permissionView, ruleText, rulesFor } from './interactions.ts';
 
   interface Props { interaction: Interaction; pending: number }
   let { interaction, pending }: Props = $props();
@@ -14,12 +15,17 @@
   const EDIT_CONTEXT = 2;
 
   let asking = $state(false);
+  let busy = $state(false);
+  let expanded = $state(false);
 
   const view = $derived(permissionView(interaction));
   const sessionRules = $derived(rulesFor(view.suggestions, true));
   const savedRules = $derived(rulesFor(view.suggestions, false));
+  const sessionText = $derived(ruleText(sessionRules));
+  const savedText = $derived(ruleText(savedRules));
   const titleId = $derived(`perm-${interaction.id}`);
-  const description = $derived(view.description.slice(0, DESCRIPTION_MAX));
+  const longDescription = $derived(view.description.length > DESCRIPTION_MAX);
+  const description = $derived(longDescription && !expanded ? `${view.description.slice(0, DESCRIPTION_MAX).trimEnd()}…` : view.description);
 
   /** Qué mostrar según la herramienta: diff de una edición, comando de shell o los datos de entrada. */
   const body = $derived.by(() => {
@@ -39,11 +45,18 @@
     return { kind: 'text' as const, text: picked ?? JSON.stringify(input, null, 2) };
   });
 
-  function choose(kind: 'allow' | 'session' | 'saved' | 'deny'): void {
-    if (kind === 'allow') void resolvePermission(interaction, { kind: 'allow' });
-    else if (kind === 'session') void resolvePermission(interaction, { kind: 'rules', rules: sessionRules });
-    else if (kind === 'saved') void resolvePermission(interaction, { kind: 'rules', rules: savedRules });
-    else void resolvePermission(interaction, { kind: 'deny' });
+  /** Responde; la tarjeta no desaparece hasta que el servicio confirma, y mientras tanto no admite otra respuesta. */
+  async function choose(kind: 'allow' | 'session' | 'saved' | 'deny'): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      if (kind === 'allow') await resolvePermission(interaction, { kind: 'allow' });
+      else if (kind === 'session') await resolvePermission(interaction, { kind: 'rules', rules: sessionRules });
+      else if (kind === 'saved') await resolvePermission(interaction, { kind: 'rules', rules: savedRules });
+      else await resolvePermission(interaction, { kind: 'deny' });
+    } finally {
+      busy = false;
+    }
   }
 
   /** Y permite; S y A recuerdan las reglas propuestas; N deniega; D pide el motivo. */
@@ -72,7 +85,9 @@
     <h3 id={titleId} class="card__title">Permiso para usar <span class="card__tool">{view.tool}</span></h3>
     {#if pending > 1}<span class="chip" data-tone="warn">{pending - 1} más en espera</span>{/if}
   </header>
-  {#if description}<p class="card__desc">{description}</p>{/if}
+  {#if description}
+    <p class="card__desc">{description}{#if longDescription} <button class="card__more" type="button" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>{expanded ? 'Ver menos' : 'Ver más'}</button>{/if}</p>
+  {/if}
   <!-- Las regiones con desplazamiento reciben el foco para poder leerlas con el teclado. -->
   {#if body.kind === 'edit'}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -80,7 +95,7 @@
       <p class="diff__file"><span class="diff__path">{body.file}</span><span class="diff__add num">+{body.add}</span><span class="diff__del num">−{body.del}</span></p>
       {#each body.hunks as group, gi (gi)}
         {#if gi > 0}<p class="diff__gap" aria-hidden="true">⋯</p>{/if}
-        <pre class="diff__lines">{#each group as line, li (li)}{#if line}<span class="dl dl--{line.op}"><span class="dl__mark" aria-hidden="true">{line.op === 'add' ? '+' : line.op === 'del' ? '−' : ' '}</span>{line.text}</span>{:else}<span class="dl dl--gap" aria-hidden="true">  ⋯</span>{/if}{/each}</pre>
+        <pre class="diff__lines" style:--step={stepVar(group.length)}>{#each group as line, li (li)}{#if line}<span class="dl dl--{line.op} reveal" class:reveal-tint={line.op !== 'same'} style:--k={li}><span class="dl__mark" aria-hidden="true">{line.op === 'add' ? '+' : line.op === 'del' ? '−' : ' '}</span>{line.text}</span>{:else}<span class="dl dl--gap" aria-hidden="true">  ⋯</span>{/if}{/each}</pre>
       {/each}
     </div>
   {:else if body.kind === 'command'}
@@ -91,11 +106,18 @@
     <pre class="card__cmd card__cmd--plain" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
   {/if}
   <div class="card__actions">
-    <button class="btn btn--primary" type="button" onclick={() => choose('allow')}>Permitir <span class="kbd">Y</span></button>
-    {#if sessionRules.length > 0}<button class="btn" type="button" onclick={() => choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
-    {#if savedRules.length > 0}<button class="btn" type="button" onclick={() => choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
-    <button class="btn btn--danger" type="button" onclick={() => choose('deny')}>Denegar <span class="kbd">N</span></button>
-    <button class="btn btn--danger" type="button" onclick={() => (asking = true)}>Denegar con motivo… <span class="kbd">D</span></button>
+    <button class="btn btn--primary" type="button" disabled={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
+    {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
+    {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
+    <button class="btn btn--danger" type="button" disabled={busy} onclick={() => void choose('deny')}>Denegar <span class="kbd">N</span></button>
+    <button class="btn btn--danger" type="button" disabled={busy} onclick={() => (asking = true)}>Denegar con motivo… <span class="kbd">D</span></button>
+    {#if busy}<span class="card__busy" role="status">Enviando…</span>{/if}
+    {#if sessionText || savedText}
+      <p class="card__rules">
+        {#if sessionText}<span>«Permitir en esta sesión» recuerda <code>{sessionText}</code>.</span>{/if}
+        {#if savedText}<span>«Permitir siempre aquí» guarda <code>{savedText}</code>.</span>{/if}
+      </p>
+    {/if}
   </div>
 </section>
 
@@ -125,7 +147,11 @@
     .dl--add { color: var(--ok); background: color-mix(in srgb, var(--ok), transparent 90%); }
     .dl--del { color: var(--danger); background: color-mix(in srgb, var(--danger), transparent 90%); }
     .dl--gap { color: var(--fg-subtle); }
-    .card__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+    .card__more { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
+    .card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+    .card__busy { font-size: var(--fs-1); color: var(--fg-muted); }
+    .card__rules { flex-basis: 100%; display: grid; gap: 2px; font-size: var(--fs-1); color: var(--fg-muted); }
+    .card__rules code { font-family: var(--font-mono); color: var(--fg); }
     .card__actions .kbd { margin-left: 2px; }
   }
 </style>

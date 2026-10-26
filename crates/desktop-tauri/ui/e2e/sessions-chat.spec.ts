@@ -6,6 +6,12 @@ import { SKINS, openApp } from './helpers.ts';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const composer = (page: Page) => page.getByLabel('Mensaje para el agente');
 
+/** Acciones de la barra del agente agrupadas en el menú «⋯» (exportar, compactar, buscar, disposición). */
+async function moreAction(page: Page, name: string | RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Más acciones' }).click();
+  await page.getByRole('menu', { name: 'Más acciones' }).getByRole('menuitem', { name }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await openApp(page, { stream: 'off', motion: 'none' });
 });
@@ -26,7 +32,10 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     await launcher.getByRole('radio', { name: /Codex/ }).check();
     await launcher.getByText('Opciones de lanzamiento').click();
     await expect(launcher.getByRole('combobox', { name: 'Sandbox' })).toBeVisible();
-    await launcher.getByLabel('Modelo').fill('gpt-5');
+    const model = launcher.getByLabel('Modelo');
+    // Con catálogo de modelos es una lista cerrada («Predeterminado» + los del servicio); sin él, un campo de texto.
+    if ((await model.evaluate((el) => el.tagName)) === 'SELECT') await model.selectOption({ index: 1 });
+    else await model.fill('gpt-5');
     await launcher.getByRole('button', { name: /Nueva sesión con Codex/ }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Proyectos y sesiones' }).getByRole('region', { name: 'Proyecto nuevo-proyecto' })).toBeVisible();
@@ -294,7 +303,7 @@ test.describe('chat (C03, C06)', () => {
   });
 
   test('exportar descarga un Markdown con la conversación', async ({ page }) => {
-    await page.getByRole('button', { name: 'Exportar la conversación' }).click();
+    await moreAction(page, /Exportar/);
     const dialog = page.getByRole('dialog', { name: 'Exportar la conversación' });
     await dialog.getByLabel('Nombre del archivo').fill('mi-chat');
     const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Guardar Markdown' }).click()]);
@@ -364,7 +373,7 @@ test.describe('agente y cola (A01-A05)', () => {
 
   test('compactar y reiniciar añaden su nota; reiniciar solo aparece si terminó', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Reiniciar', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Compactar el contexto' }).click();
+    await moreAction(page, 'Compactar el contexto');
     await expect(page.locator('.vlist').getByText('Contexto compactado.')).toBeVisible();
     await page.locator('.sess', { hasText: 'migración de medios' }).click();
     await page.getByRole('button', { name: 'Reiniciar', exact: true }).click();
@@ -448,7 +457,7 @@ test.describe('cuatro pieles con diálogos, menús y listas abiertas', () => {
     ['cola de mensajes', async (page) => { await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[], p: boolean) => void } }).__chatMock.queue('s1', ['uno', 'dos'], true)); await expect(page.getByRole('region', { name: 'Cola de mensajes' })).toBeVisible(); }],
     ['búsqueda', async (page) => { await page.keyboard.press('Control+f'); await page.getByLabel('Texto a buscar').fill('supervisor'); await expect(page.getByRole('search').getByRole('status')).toContainText(/de/); }],
     ['denegar con motivo', async (page) => { await page.keyboard.press('d'); }],
-    ['exportar', async (page) => { await page.getByRole('button', { name: 'Exportar la conversación' }).click(); }],
+    ['exportar', async (page) => { await moreAction(page, /Exportar/); }],
     ['adjuntos', async (page) => { await page.locator('input[type="file"]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG }); await expect(page.getByRole('list', { name: 'Adjuntos del mensaje' })).toBeVisible(); }],
   ];
 
