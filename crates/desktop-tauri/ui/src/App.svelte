@@ -1,20 +1,22 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import ChatView from './features/chat/ChatView.svelte';
-  import DocsView from './features/library/DocsView.svelte';
   import CommandPalette from './features/palette/CommandPalette.svelte';
-  import SidePanel from './features/panels/SidePanel.svelte';
-  import AppearanceView from './features/settings/AppearanceView.svelte';
-  import UsageView from './features/settings/UsageView.svelte';
   import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
+  import DialogHost from './features/shell/DialogHost.svelte';
+  import { guardKeyboard } from './features/shell/keyboard-guard.ts';
+  import { allViews, findView } from './features/shell/registry.ts';
   import StatusBar from './features/shell/StatusBar.svelte';
   import Tabs from './features/shell/Tabs.svelte';
   import Tree from './features/shell/Tree.svelte';
+  import ViewHost from './features/shell/ViewHost.svelte';
   import { startKeyboard } from './lib/stores/keyboard.ts';
   import { chat, connection, palette, rt, sessions, settings } from './lib/stores/index.ts';
 
-  const ready = $derived(connection.online && sessions.activeId !== null && chat.has(sessions.activeId));
-  const showSide = $derived(settings.sideOpen && settings.view === 'chat');
+  const views = allViews();
+  /** La vista vigente; un id desconocido cae en la primera registrada. */
+  const current = $derived(findView(settings.view, views) ?? views[0]);
+  const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
+  const showSide = $derived(settings.sideOpen && (current.side !== undefined || current.sideLoad !== undefined));
 
   /** La sesión visible manda: el núcleo empuja sus cambios y se pide su snapshot si falta. */
   $effect(() => {
@@ -34,7 +36,7 @@
     }
   }
 
-  onMount(() => startKeyboard(window));
+  onMount(() => startKeyboard(guardKeyboard(window)));
 </script>
 
 <svelte:window {onkeydown} />
@@ -45,20 +47,13 @@
   <main class="center pane">
     <Tabs />
     <ConnectionBanner />
-    {#if settings.view === 'chat'}
-      <ChatView />
-    {:else if settings.view === 'usage'}
-      <UsageView />
-    {:else if settings.view === 'docs'}
-      <DocsView />
-    {:else}
-      <AppearanceView />
-    {/if}
+    {#key current.id}<ViewHost component={current.component} load={current.load} title={current.title} />{/key}
   </main>
-  {#if showSide}<SidePanel />{/if}
+  {#if showSide}{#key current.id}<ViewHost component={current.side} load={current.sideLoad} title="el panel lateral" side />{/key}{/if}
   <StatusBar />
 </div>
 <CommandPalette />
+<DialogHost />
 
 <style>
   @layer components {

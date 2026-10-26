@@ -47,5 +47,5 @@
   :root[data-skin='crt'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
 
   :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
-  :root[data-skin='crt'] .palette { border-width: 2px; border-color: var(--accent); box-shadow: var(--glow); }
+  :root[data-skin='crt'] :is(.palette, .dlg, .menu__list, .suggest) { border-width: 2px; border-color: var(--accent); box-shadow: var(--glow); }
 }

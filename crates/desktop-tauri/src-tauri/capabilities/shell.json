@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shell",
+  "description": "Salir desde el diálogo de confirmación del shell: cierra la ventana principal (las sesiones siguen en el servicio). El selector de carpetas de Windows usa dialog:allow-open, ya concedido en default.",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-close"]
+}

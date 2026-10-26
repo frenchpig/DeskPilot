@@ -1,0 +1,92 @@
+/** Órdenes de ciclo de vida de sesión: crear/retomar, renombrar, finalizar y salir. Siempre con `request_id` propio. */
+import { newRequestId, toIpcError, type IpcClient } from '../../lib/ipc/client.ts';
+import type { AgentCfg } from '../../lib/ipc/gen/AgentCfg.ts';
+import { palette, rt, sessions } from '../../lib/stores/index.ts';
+import type { AgentKind } from '../../lib/types.ts';
+
+export interface CreateOptions {
+  /** Id de la sesión anterior del proveedor que se retoma. */
+  resume?: string;
+  /** Opciones de lanzamiento; los campos vacíos usan los de la configuración del servicio. */
+  options?: Partial<AgentCfg>;
+}
+
+const EMPTY_CFG: AgentCfg = {
+  bin: '', model: '', permission_mode: '', mode_cycle: [], model_cycle: [], sandbox: '',
+  collaboration_mode: '', reasoning_effort: '', plan_prompt: false, extra_args: [],
+};
+
+/**
+ * Opciones de lanzamiento completas a partir de las que eligió el usuario.
+ *
+ * @param picked campos elegidos; los vacíos se omiten para que el servicio use su configuración.
+ * @returns `AgentCfg` o `null` si no se eligió nada.
+ */
+export function launchOptions(picked: Partial<AgentCfg> | undefined): AgentCfg | null {
+  if (!picked) return null;
+  const clean = Object.fromEntries(Object.entries(picked).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : v !== '' && v !== false && v !== undefined)));
+  return Object.keys(clean).length === 0 ? null : { ...EMPTY_CFG, ...clean };
+}
+
+/** Id de la sesión creada que viene en la respuesta de `Create`, si el servicio lo informa. */
+function createdId(result: unknown): string | null {
+  const id = (result as { session?: unknown } | null)?.session;
+  return typeof id === 'string' ? id : null;
+}
+
+/**
+ * Crea (o retoma) una sesión, la abre como pestaña y la activa.
+ *
+ * @param agent agente.
+ * @param cwd carpeta del proyecto.
+ * @param opts retomar una sesión anterior u opciones de lanzamiento.
+ * @returns el id de la sesión, o `null` si el servicio la rechazó (el motivo sale como aviso).
+ */
+export async function createSession(agent: AgentKind, cwd: string, opts: CreateOptions = {}, ipc: IpcClient = rt().ipc): Promise<string | null> {
+  const before = new Set(sessions.list.map((s) => s.id));
+  try {
+    const result = await ipc.call('session_command', {
+      request_id: newRequestId(),
+      command: { type: 'create', data: { agent, cwd, config: null, resume: opts.resume ?? null, options: launchOptions(opts.options) } },
+    });
+    const list = await ipc.call('sessions_list');
+    sessions.set(list);
+    const id = createdId(result) ?? list.find((s) => !before.has(s.id))?.id ?? null;
+    if (id) sessions.open(id);
+    return id;
+  } catch (e) {
+    palette.say(toIpcError(e).message);
+    return null;
+  }
+}
+
+/**
+ * Cambia el nombre de una sesión.
+ *
+ * @returns `false` si está vacío o el servicio lo rechazó.
+ */
+export async function renameSession(session: string, label: string): Promise<boolean> {
+  const clean = label.trim();
+  if (!clean) return false;
+  return rt().actions.run({ type: 'rename', data: { session, label: clean } });
+}
+
+/** Finaliza una sesión en el servicio (distinto de ocultar su pestaña o de salir de la app). */
+export async function finishSession(session: string): Promise<boolean> {
+  const ok = await rt().actions.run({ type: 'finish', data: { session } });
+  if (ok) sessions.close(session);
+  return ok;
+}
+
+/**
+ * Cierra la ventana de la aplicación. Las sesiones siguen vivas en el servicio: salir solo desconecta este cliente.
+ * Fuera de Tauri (navegador, pruebas) avisa en lugar de cerrar.
+ */
+export async function quitApp(): Promise<void> {
+  if (!('__TAURI_INTERNALS__' in globalThis)) {
+    palette.say('Fuera de la aplicación de escritorio no hay ventana que cerrar.');
+    return;
+  }
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  await getCurrentWindow().close();
+}

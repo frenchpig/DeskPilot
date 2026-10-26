@@ -32,6 +32,9 @@ test('los 33 atajos por defecto ejecutan su comando y la página sigue viva', as
     await page.keyboard.press(playwrightKey(spec));
     expect(await lastCmd(page), `${cmd} (${spec})`).toBe(cmd);
     await expect(page.locator('#app')).toBeAttached();
+    // Algunos atajos abren un diálogo modal (nueva sesión, cerrar, renombrar): se cierra para probar el siguiente.
+    if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
   }
   expect(await page.evaluate(() => (window as unknown as { __alive?: boolean }).__alive)).toBe(true);
 });
@@ -81,7 +84,19 @@ test('la paleta muestra el atajo configurado de cada comando', async ({ page }) 
   expect(await lastCmd(page)).toBe('tab.next');
 });
 
-test('los comandos sin pantalla todavía avisan en la barra de estado', async ({ page }) => {
-  await page.keyboard.press('F7');
-  await expect(page.getByRole('contentinfo').getByRole('status')).toContainText('llega con la fase');
+test('con un diálogo abierto los atajos no actúan debajo, pero las teclas del navegador siguen canceladas', async ({ page }) => {
+  await page.keyboard.press('F2');
+  await expect(page.getByRole('dialog', { name: 'Nueva sesión' })).toBeVisible();
+  await page.evaluate(() => { delete document.documentElement.dataset.lastCmd; });
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('F6');
+  expect(await lastCmd(page)).toBe('');
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'F5', code: 'F5', cancelable: true, bubbles: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
 });

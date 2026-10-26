@@ -47,6 +47,8 @@ test.describe('lista virtualizada', () => {
   });
 
   test('el streaming no resalta bloques abiertos y sí los cerrados', async ({ page }) => {
+    // Con la tarjeta de permiso abierta la lista es corta: una ventana alta deja ver el bloque ya cerrado.
+    await page.setViewportSize({ width: 1280, height: 900 });
     await openApp(page, { stream: 'frozen', motion: 'none' });
     await expect(page.locator('.msg--assistant[aria-label="Respuesta en curso"] .tk--kw').first()).toBeVisible();
   });

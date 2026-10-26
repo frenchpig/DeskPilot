@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { commands as chatCommands, lastAssistantText, scrollPage } from '../../features/chat/commands.ts';
+import { dialogs } from '../../features/shell/dialogs.svelte.ts';
 import { MockIpc } from '../ipc/mock.ts';
 import { CMD_NAMES, DEFAULT_KEYS } from '../keys/config.ts';
 import { KeySpec } from '../keys/spec.ts';
@@ -123,9 +124,12 @@ describe('comandos de las features', () => {
     expect(sessions.activeId).toBe('s1');
     find('project.next').run();
     find('project.prev').run();
+    // Ctrl+W no cierra a ciegas: pregunta si se oculta la pestaña o se finaliza la sesión.
     const n = sessions.openTabs.length;
     find('tab.close').run();
-    expect(sessions.openTabs.length).toBe(n - 1);
+    expect(dialogs.current).toMatchObject({ id: 'close', props: { session: 's1' } });
+    expect(sessions.openTabs.length).toBe(n);
+    dialogs.close();
     sessions.activeId = null;
     expect(find('tab.close').run()).toBe(false);
     sessions.open('s1');
@@ -142,15 +146,16 @@ describe('comandos de las features', () => {
     find('side.toggle').run();
   });
 
-  it('nueva sesión usa la cwd de la activa; sin ninguna no hace nada', async () => {
-    const n = sessions.list.length;
+  it('nueva sesión abre el lanzador del proyecto activo; sin ninguna, el selector de proyectos', () => {
     find('tab.new').run();
-    await vi.waitFor(() => expect(sessions.list.length).toBe(n + 1));
-    expect(palette.notice).toBe('Sesión creada.');
+    expect(dialogs.current).toMatchObject({ id: 'launcher', props: { project: { path: sessions.active?.cwd } } });
+    dialogs.close();
     const saved = sessions.list;
     sessions.list = [];
     sessions.activeId = null;
-    expect(find('tab.new').run()).toBe(false);
+    find('tab.new').run();
+    expect(dialogs.current?.id).toBe('projects');
+    dialogs.close();
     sessions.list = saved;
     sessions.open('s1');
   });
@@ -184,7 +189,7 @@ describe('comandos de las features', () => {
     for (const id of ['chat.interrupt', 'chat.allow', 'chat.deny', 'chat.mode', 'chat.restart', 'chat.compact']) find(id).run();
     await vi.waitFor(() => expect(ipc.calls.filter((c) => c.cmd === 'session_command').length).toBeGreaterThanOrEqual(4));
     find('chat.model').run();
-    expect(palette.notice).toMatch(/llega con la fase/);
+    expect(palette.notice).toMatch(/catálogo de modelos/);
     expect(chatCommands().length).toBe(15);
     find('missions.open').run();
     expect(palette.notice).toMatch(/Misiones/);

@@ -48,6 +48,6 @@
   :root[data-skin='tui'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
   :root[data-skin='tui'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 1ch, transparent 1ch calc(1ch + 2px)); }
 
-  :root[data-skin='tui'] .palette { border-color: var(--accent); }
+  :root[data-skin='tui'] :is(.palette, .dlg, .menu__list, .suggest) { border-color: var(--accent); }
   :root[data-skin='tui'] .card, :root[data-skin='tui'] .qform { border-color: var(--accent); }
 }

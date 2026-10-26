@@ -6,6 +6,12 @@
     <title>Agent Team</title>
     <meta name="color-scheme" content="dark light" />
     <!--
+      Orden de capas CSS fijado antes de cualquier hoja: las vistas cargadas bajo demanda traen su propio CSS
+      (capa `components`) y, si llegara antes que main.css, quedaría por debajo de `reset` (p. ej. `margin: 0`).
+      Debe coincidir con la declaración de src/styles/main.css.
+    -->
+    <style>@layer reset, tokens, base, components, skin, effects;</style>
+    <!--
       Anti-destello: aplica piel y movimiento guardados antes del primer pintado.
       Espeja src/lib/theme/prefs.svelte.ts y src/lib/motion/engine.ts (lo vigila inline-script.test.ts).
       Tauri añade el hash de este script a la CSP en producción.

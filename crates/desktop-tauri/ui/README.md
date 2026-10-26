@@ -95,3 +95,38 @@ Los estilos usan `style-src 'self' 'unsafe-inline'` solo si se mantienen los atr
 - Los estilos de componentes van dentro de `@layer components`; las pieles solo tocan tokens y la capa `skin`.
 - Las lecturas y escrituras de stores dentro de un `$effect` se envuelven en `untrack` cuando el efecto solo debe reaccionar a una señal.
 - `lib/` está congelado para las fases de paridad: las features lo consumen, no lo modifican.
+
+## Shell: vistas, diálogos y puntos de extensión (Fase 5)
+
+El shell (`features/shell`) es dueño de `App.svelte`: árbol, pestañas, barra de estado, diálogos y registro de vistas. Las demás
+features se enganchan **sin editarlo**, con convenciones que descubre `import.meta.glob`:
+
+| Archivo | Exporta | Para qué |
+|---|---|---|
+| `features/<x>/views.ts` | `views`: lista (o función que la devuelve) de `ViewDef` / `ViewEntry` | Vista central y entrada de navegación |
+| `features/<x>/mock.ts` | `mockHandlers(): Record<comando, (args, ctx, next) => resultado>` | Atender comandos con el servidor simulado (solo en modo mock; carga diferida) |
+| `features/<x>/tap.ts` | `tap: { message?(msg), result?(cmd, args, resultado) }` | Observar cada `SyncMsg` y cada resultado de llamada (p. ej. los `panels` sin procesar) |
+| `features/<x>/tree.svelte.ts` | `projectMissions: { load(), forProject(path) → TreeMission[] }` | Elementos que se muestran bajo cada proyecto del árbol |
+
+**Vistas.** `ViewDef` = `{ id, title, icon?, order?, component | load, side? | sideLoad?, nav?, command? }`. También se acepta la forma
+abreviada `ViewEntry` = `{ id, label, key?, icon?, component }` (`label` pasa a `title`; `key` es informativo: el atajo lo declara el `commands.ts`)
+y `{ id, title, component }`. Reglas: `id` en minúsculas (`[a-z][a-z0-9-]*`); exactamente uno de `component` o `load` (`load: () => import('./X.svelte')` mantiene
+la vista fuera del JS inicial); una feature **sustituye** a la vista de serie con el mismo `id` (la definición entera, también `order`); dos features con el mismo `id`
+es un error. Se ordenan por `order` (por defecto 100) y luego por `id`. `nav: false` la oculta de la navegación (`startup` lo está por defecto); `command: false`
+evita el comando `view.<id>` de la paleta (si no, se genera «Ir a <título>»). `side`/`sideLoad` es la columna lateral que acompaña a la vista (el chat monta
+`features/panels/SidePanel.svelte`, que trae sus propios diálogos). `navigate(id)` (en `features/shell/registry.ts`) cambia de vista con la transición del nivel de movimiento.
+Las vistas de serie de uso, docs y apariencia se enlazan por glob: si el archivo ya no está, la feature dueña aporta la suya.
+
+**Servidor simulado.** `mockHandlers` forma una cadena por comando (orden de rutas): cada manejador resuelve o llama a `next()`. `ctx.base.call` salta las extensiones
+y `ctx.emit(msg)` empuja por el canal. `composeIpc` (en `main.ts`) modifica el cliente en el sitio, así que `instanceof MockIpc` y `window.__mockIpc` siguen valiendo.
+
+**Diálogos.** `features/shell/dialogs.svelte.ts`: `dialogs.open(id, props)`, `push`, `pop`, `replace`, `close` (proyectos, carpeta, GitHub, lanzador, renombrar,
+cerrar, salir). Con un `<dialog>` modal abierto el teclado global no ejecuta atajos (sí cancela los reservados del navegador) y el foco vuelve a su origen al cerrar el flujo.
+F10 (`quit`) sigue declarado por `settings/commands.ts`; para confirmar la salida debe ejecutar `dialogs.open('quit')` (el comando `shell.quit` de la paleta ya lo hace).
+
+**Capas CSS.** `index.html` declara el orden `@layer reset, tokens, base, components, skin, effects` antes de cualquier hoja. Sin eso, el CSS de una vista cargada bajo
+demanda llegaba antes que `main.css`, `components` quedaba por debajo de `reset` y reglas como `margin: 0 auto` perdían.
+
+**Chat.** `features/chat/tap.ts` guarda en `extras` (cola, comandos `/`, catálogo de modelos, modos de permisos) lo que el servicio manda dentro de `panels` y `toPanels` descarta.
+`@` pide `session_panel{file_index}`; los adjuntos suben por `attachment_add_bytes` (pegar, elegir, arrastrar en navegador) o `attachment_add_path` (arrastrar en la app: `onDragDropEvent`).
+Exportar descarga un `.md` (sin diálogo nativo de guardado: `fs` no está habilitado). `Ctrl+C` copia si hay texto seleccionado y, si no, interrumpe (como la TUI).
