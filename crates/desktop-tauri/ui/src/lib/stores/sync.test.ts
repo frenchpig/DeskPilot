@@ -343,6 +343,42 @@ describe('Actions', () => {
     expect(ipc.calls.length).toBe(calls);
   });
 
+  it.each(['interrupted', 'ended'] as const)('retoma una sesión %s antes de enviar texto y adjuntos', async (status) => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status });
+    ipc.calls.length = 0;
+    const command = { type: 'send' as const, data: { session: 's1', text: 'ship it', attachments: ['/tmp/imagen.png'] } };
+    expect(await actions.run(command)).toBe(true);
+    const calls = ipc.calls.filter((c) => c.cmd === 'session_command');
+    expect(calls.map((c) => (c.args as { command: unknown }).command)).toEqual([
+      { type: 'restart', data: { session: 's1' } }, command,
+    ]);
+    expect(actions.lastError).toBeNull();
+  });
+
+  it('no envía el mensaje si falla la recuperación', async () => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status: 'interrupted' });
+    const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'límite de sesiones activas'));
+    expect(await actions.send('ship it')).toBe(false);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith('session_command', expect.objectContaining({ command: { type: 'restart', data: { session: 's1' } } }));
+    expect(actions.lastError).toBe('límite de sesiones activas');
+  });
+
+  it('mantiene el destino aunque se cambie de pestaña al recuperar', async () => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status: 'interrupted' });
+    const fetch = vi.spyOn(sync, 'fetch').mockImplementation(async () => { stores.sessions.activeId = 's2'; });
+    expect(await actions.send('ship it')).toBe(true);
+    expect(fetch).toHaveBeenCalledWith('s1');
+    expect(lastCommand()).toMatchObject({ type: 'send', data: { session: 's1', text: 'ship it' } });
+  });
+
+  it('no reintenta un envío rechazado con estado local desactualizado', async () => {
+    const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'sesión interrumpida'));
+    expect(await actions.send('ship it')).toBe(false);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith('session_command', expect.objectContaining({ command: expect.objectContaining({ type: 'send' }) }));
+  });
+
   it('interrumpir, reiniciar, compactar y crear sesión', async () => {
     expect(await actions.interrupt()).toBe(true);
     expect(lastCommand().type).toBe('interrupt');

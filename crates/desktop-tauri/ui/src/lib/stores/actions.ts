@@ -29,9 +29,24 @@ export class Actions {
   /** Motivo del último rechazo (lo muestra en línea quien envió la orden); `null` tras un éxito. */
   lastError: string | null = null;
 
-  /** Envía una orden; devuelve `true` si el servicio la aceptó. Un rechazo sale como error persistente. */
+  /**
+   * Envía una orden, retomando la conversación si el usuario escribe en una sesión detenida.
+   * @param command orden y sesión de destino, conservados aunque cambie la pestaña durante la recuperación.
+   * @returns `true` si se aceptó; un fallo conserva el borrador y se muestra como error persistente.
+   * No reintenta envíos rechazados ni de resultado incierto.
+   */
   async run(command: SessionCommand): Promise<boolean> {
     try {
+      if (command.type === 'send') {
+        const session = command.data.session;
+        const status = this.s.sessions.list.find((item) => item.id === session)?.status;
+        if (status === 'interrupted' || status === 'ended') {
+          await this.ipc.call('session_command', {
+            request_id: newRequestId(), command: { type: 'restart', data: { session } },
+          });
+          await this.sync.fetch(session);
+        }
+      }
       await this.ipc.call('session_command', { request_id: newRequestId(), command });
       this.lastError = null;
       return true;
