@@ -32,7 +32,8 @@
       </h3>
       {#if open[box.id]}
         <div class="box__body" id="box-{box.id}">
-          {#if !data}<Skeleton lines={3} label="Cargando el panel" />
+          {#if sessions.activeId === null}<p class="box__empty">Sin sesión activa.</p>
+          {:else if !data}<Skeleton lines={3} label="Cargando el panel" />
           {:else if box.id === 'plan'}<PlanBox plan={data.plan} />
           {:else if box.id === 'diff'}<DiffBox diff={data.diff} />
           {:else}<UsageBox usage={data.usage} agent={sessions.active?.agent} />{/if}
@@ -50,6 +51,7 @@
     .box__toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 32px; padding: 0 var(--space-3); font-weight: 600; color: var(--title-fg, var(--fg-muted)); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .box__toggle :global(.box__caret) { transition: transform var(--dur-fast) var(--ease-move); }
     .box[data-open='false'] .box__toggle :global(.box__caret) { transform: rotate(-90deg); }
+    .box__empty { font-size: var(--fs-2); color: var(--fg-muted); }
     .box__body { padding: 0 var(--space-3) var(--space-3); }
   }
 </style>

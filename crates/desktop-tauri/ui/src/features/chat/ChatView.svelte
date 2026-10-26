@@ -31,7 +31,9 @@
   {#if sessions.active}
     <AgentBar summary={sessions.active} model={meta?.model ?? ''} mode={meta?.permissionMode ?? 'default'} busy={hasStream} />
   {/if}
-  {#if !loaded}
+  {#if session === null}
+    <p class="chat__empty">No hay sesiones abiertas. Pulsa F2 o abre la paleta (Ctrl K) para crear una.</p>
+  {:else if !loaded}
     <div class="chat__loading"><Skeleton lines={6} label="Cargando la conversación" /></div>
   {:else}
     {#if count === 0}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
@@ -45,7 +47,7 @@
       {/snippet}
     </VirtualList>
   {/if}
-  {#if head}
+  {#if head && session !== null}
     <div class="chat__dock">
       {#key head.id}
         {#if head.kind === 'permission'}
