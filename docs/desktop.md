@@ -107,9 +107,9 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 | A04 | Permisos | Aprobar, reglas de sesión, denegar con motivo y cancelar petición retirada | Hecho (diff de ediciones, reglas de sesión/proyecto, aprobación de plan por modo) |
 | A05 | Preguntas | Opción única, múltiple, texto libre, campos secretos y cancelar | Hecho (respuesta por `id` o texto de la pregunta, como la TUI) |
 | A06 | Planes | Ver, aceptar, pedir cambios y reabrir planes de los tres agentes (`i`/`y` solo en la sesión propia) | Pendiente (`library_v1`) |
-| V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Pendiente |
-| V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Pendiente |
-| V03 | Información | Costos, contexto, límites, gráficas, Gantt y alertas con datos reales | Pendiente (`usage_get`) |
+| V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Hecho en `features/panels` (vitest y Playwright en las 4 pieles); team espera `panels.team` del servicio |
+| V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Hecho en `features/panels`; la franja de actividad, los tokens/costo del recap y el Gantt con inicios reales esperan campos del servicio |
+| V03 | Información | Costos, contexto, límites, gráficas, Gantt y alertas con datos reales | Hecho: `UsageView`, medidores con umbral y ritmo, sparklines, historial del swarm (F12) y worktrees (Alt+W); F12 y Alt+W esperan que `features/missions/commands.ts` llame a `openSwarmHistory`/`openWorktrees` |
 | M01 | Equipos | Crear/editar miembros, proyectos, proveedores y modelos con validación | Pendiente |
 | M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Pendiente |
 | M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Pendiente |
