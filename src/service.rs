@@ -1,6 +1,9 @@
 //! Servicio local privado: un escritor, IPC versionado y clientes CLI/MCP/TUI.
 use crate::mission_runtime::Runtime;
 use crate::missions::*;
+use crate::shared_sessions::Sessions;
+#[path = "service_library.rs"]
+mod service_library;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -13,7 +16,18 @@ use std::time::{Duration, Instant};
 
 const PROTOCOL: u64 = 1;
 /// Capacidades aditivas del protocolo 1; un cliente nuevo oculta lo que un servicio antiguo no anuncia.
-pub const FEATURES: &[&str] = &["block", "resolve", "board_rev", agent_team_protocol::FEATURE];
+pub const FEATURES: &[&str] = &[
+    "block", "resolve", "board_rev", agent_team_protocol::FEATURE,
+    "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
+];
+/// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
+const MISSION_WAIT: Duration = Duration::from_secs(30);
+/// Métodos atendidos por las sesiones compartidas.
+const SESSION_METHODS: &[&str] = &[
+    "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
+    "sessions_search", "sessions_watch", "sessions_state", "sessions_attach", "sessions_attachment",
+    "sessions_detach", "sessions_delegate", "sessions_panel",
+];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(50);
@@ -274,6 +288,7 @@ fn serve() -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let mut workers = Vec::new();
     let mut stop = false;
+    let mut library = service_library::Library::default();
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     while !stop {
         workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
@@ -288,8 +303,9 @@ fn serve() -> Result<()> {
             }
         }
         for req in rx.try_iter().take(64) {
-            if up_to_date(&req, &store, &runtime) && watchers.len() < 32 {
-                watchers.push((req, Instant::now()));
+            if parkable(&req, &store, &runtime, &sessions) && watchers.len() < 32 {
+                let deadline = Instant::now() + park_limit(&req, &sessions);
+                watchers.push((req, deadline));
                 continue;
             }
             let result = if req.method == "status" {
@@ -301,11 +317,10 @@ fn serve() -> Result<()> {
                 crate::desktop_settings::dispatch(&req.method, &req.params)
             } else if matches!(req.method.as_str(), "projects_get" | "projects_add" | "projects_rename" | "projects_remove") {
                 crate::desktop_projects::dispatch(&req.method, &req.params)
-            } else if matches!(req.method.as_str(), "session_command" | "sessions_list" | "sessions_previous" | "sessions_snapshot" | "sessions_history" | "sessions_search" | "sessions_watch" | "sessions_state" | "sessions_attach" | "sessions_attachment" | "sessions_detach" | "sessions_delegate" | "sessions_panel") {
-                Ok(match sessions.dispatch(&req.method, &req.params) {
-                    Ok(value) => json!({"ok":value}),
-                    Err(error) => json!({"error":error}),
-                })
+            } else if SESSION_METHODS.contains(&req.method.as_str()) {
+                Ok(sessions_reply(&mut sessions, &req))
+            } else if service_library::METHODS.contains(&req.method.as_str()) {
+                Ok(library.dispatch(&req.method, &req.params, sessions.usage()))
             } else {
                 dispatch(&mut store, &mut runtime, &req.method, &req.params)
             };
@@ -318,21 +333,23 @@ fn serve() -> Result<()> {
         if !stop {
             runtime.tick(&mut store)?;
             sessions.tick().map_err(|e| e.to_string())?;
+            library.tick();
         }
         let mut remaining = Vec::new();
-        for (req, since) in watchers.drain(..) {
-            if stop
-                || since.elapsed() >= Duration::from_secs(30)
-                || !up_to_date(&req, &store, &runtime)
-            {
-                let response =
-                    match dispatch(&mut store, &mut runtime, &req.method, &req.params) {
-                        Ok(result) => json!({"version":PROTOCOL,"result":result}),
-                        Err(error) => json!({"version":PROTOCOL,"error":error}),
-                    };
+        for (req, deadline) in watchers.drain(..) {
+            if stop || Instant::now() >= deadline || !parkable(&req, &store, &runtime, &sessions) {
+                let result = if req.method == "sessions_watch" {
+                    Ok(sessions_reply(&mut sessions, &req))
+                } else {
+                    dispatch(&mut store, &mut runtime, &req.method, &req.params)
+                };
+                let response = match result {
+                    Ok(result) => json!({"version":PROTOCOL,"result":result}),
+                    Err(error) => json!({"version":PROTOCOL,"error":error}),
+                };
                 let _ = req.reply.send(response);
             } else {
-                remaining.push((req, since));
+                remaining.push((req, deadline));
             }
         }
         watchers = remaining;
@@ -353,6 +370,30 @@ fn up_to_date(req: &Request, store: &Store, runtime: &Runtime) -> bool {
         "mission_watch" => seen("revision", store.data.revision),
         "mission_board" => seen("revision", store.data.revision) && seen("activity", runtime.activity_seq),
         _ => false,
+    }
+}
+
+/// Una espera de misiones o un `sessions_watch` con `wait_ms` que no tiene nada nuevo que entregar.
+fn parkable(req: &Request, store: &Store, runtime: &Runtime, sessions: &Sessions) -> bool {
+    match req.method.as_str() {
+        "sessions_watch" => sessions.watch_parkable(&req.params).is_some(),
+        _ => up_to_date(req, store, runtime),
+    }
+}
+
+/// Tiempo máximo que una petición aparcada espera antes de responder sin novedades.
+fn park_limit(req: &Request, sessions: &Sessions) -> Duration {
+    match req.method.as_str() {
+        "sessions_watch" => sessions.watch_parkable(&req.params).unwrap_or_default(),
+        _ => MISSION_WAIT,
+    }
+}
+
+/// Atiende una petición de sesiones y la envuelve como `{ok}` o `{error}`.
+fn sessions_reply(sessions: &mut Sessions, req: &Request) -> Value {
+    match sessions.dispatch(&req.method, &req.params) {
+        Ok(value) => json!({"ok":value}),
+        Err(error) => json!({"error":error}),
     }
 }
 

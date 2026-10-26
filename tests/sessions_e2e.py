@@ -8,6 +8,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -43,9 +44,9 @@ class Service:
         return subprocess.run([str(self.binary), "service", verb], env=self.env, cwd=self.root,
                               capture_output=True, text=True, timeout=10, check=True)
 
-    def call(self, method, params=None):
+    def call(self, method, params=None, timeout=5):
         with socket.socket(socket.AF_UNIX) as stream:
-            stream.settimeout(5)
+            stream.settimeout(timeout)
             stream.connect(str(self.root / "service/service.sock"))
             stream.sendall(json.dumps({"version": 1, "method": method, "params": params or {}}).encode() + b"\n")
             response = json.loads(stream.makefile("rb").readline(64 * 1024 * 1024))
@@ -107,6 +108,116 @@ def tui_pair(service, ident):
             os.close(master)
 
 
+def timed(service, method, params, results, key, timeout=30):
+    """Ejecuta una llamada en un hilo y anota cuándo terminó."""
+    started = time.monotonic()
+    results[key] = {"started": started}
+    results[key]["reply"] = service.call(method, params, timeout=timeout)
+    results[key]["done"] = time.monotonic()
+
+
+def long_watch_and_delta(service, ident):
+    """Espera larga de sesiones con dos clientes, despertar rápido, clientes antiguos y snapshot incremental."""
+    features = service.call("status")["features"]
+    for feature in ("sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1"):
+        assert feature in features, feature
+    service.wait(lambda: service.snapshot(ident)["summary"]["status"] == "idle")
+    cursor = service.call("sessions_watch")["ok"]["cursor"]
+    # Cliente sin features: sin wait_ms responde al instante aunque no haya novedades.
+    started = time.monotonic()
+    quiet = service.call("sessions_watch", {"cursor": cursor})["ok"]
+    assert time.monotonic() - started < 0.5 and quiet["events"] == [] and not quiet["resync"]
+    assert "delta" not in service.snapshot(ident), "el snapshot completo no cambia sin parámetros nuevos"
+    # Sin novedades, la espera vence en el plazo pedido y devuelve el mismo cursor.
+    started = time.monotonic()
+    expired = service.call("sessions_watch", {"cursor": cursor, "wait_ms": 400})["ok"]
+    assert 0.35 <= time.monotonic() - started < 1.5 and expired["events"] == [] and expired["cursor"] == cursor
+    # Dos clientes en espera larga mientras el servicio sigue atendiendo a un tercero.
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        waiters = [pool.submit(timed, service, "sessions_watch", {"cursor": cursor, "wait_ms": 20000}, results, name)
+                   for name in ("a", "b")]
+        time.sleep(0.4)
+        assert not any(waiter.done() for waiter in waiters), "la espera debe quedar aparcada"
+        probe = time.monotonic()
+        service.call("status")
+        assert time.monotonic() - probe < 0.5, "una espera aparcada bloquea al servicio"
+        before_entries = service.snapshot(ident)["history"]["entries"]
+        sent = time.monotonic()
+        service.command("send", {"session": ident, "text": "Mensaje que despierta", "attachments": []})
+        returned = time.monotonic()
+        for waiter in waiters:
+            waiter.result(timeout=10)
+    for name in ("a", "b"):
+        woke = results[name]["done"] - returned
+        print(f"INFO: espera {name} despertó {max(woke, 0) * 1000:.0f} ms tras el comando "
+              f"({(results[name]['done'] - sent) * 1000:.0f} ms desde el envío)")
+        assert woke < 0.1, "la espera no despertó en cuanto el diario recibió el evento"
+        assert results[name]["reply"]["ok"]["events"], "debe entregar los eventos nuevos"
+    service.wait(lambda: any("Assistant" in item["item"] for item in service.snapshot(ident)["history"]["entries"][len(before_entries):]))
+    service.wait(lambda: service.snapshot(ident)["summary"]["status"] == "idle")
+    # Snapshot incremental: viejo + delta == completo, y los paneles solo viajan si cambiaron.
+    last = before_entries[-1]["sequence"]
+    delta = service.call("sessions_snapshot", {"session": ident, "after_sequence": last})["ok"]
+    full = service.snapshot(ident)
+    assert delta["delta"] is True and delta["history"]["entries"], "debe haber entradas nuevas"
+    assert all(entry["sequence"] > last for entry in delta["history"]["entries"])
+    merged = {entry["sequence"]: entry for entry in before_entries + delta["history"]["entries"]}
+    assert [merged[key] for key in sorted(merged)] == full["history"]["entries"]
+    assert "panels" in delta and delta["panels_rev"]
+    again = service.call("sessions_snapshot", {"session": ident, "after_sequence": full["history"]["entries"][-1]["sequence"],
+                                               "panels_rev": delta["panels_rev"]})["ok"]
+    assert again["history"]["entries"] == [] and "panels" not in again and again["streaming"] == full["streaming"]
+    stale = service.call("sessions_snapshot", {"session": ident, "after_sequence": 10 ** 9})["ok"]
+    assert stale["delta"] is False and stale["history"]["entries"] == full["history"]["entries"]
+
+
+def library_methods(service):
+    """Planes, documentación, uso, carpetas, GitHub y verificación de la instalación."""
+    root = service.root
+    (root / ".cursor/plans").mkdir(parents=True)
+    (root / ".cursor/plans/uno.plan.md").write_text("# Plan uno\n- [ ] fase\n")
+    (root / "docs").mkdir()
+    (root / "README.md").write_text("# Proyecto\n")
+    (root / "docs/guia.md").write_text("---\ntitle: Guía\n---\n# Cuerpo\n")
+    outside = Path(tempfile.mkdtemp(prefix="library-outside-"))
+    try:
+        (outside / "secreto.md").write_text("# secreto\n")
+        (root / "docs/fuga.md").symlink_to(outside / "secreto.md")
+        (root / "docs/carpeta").symlink_to(outside)
+        cwd = {"cwd": str(root)}
+        plans = service.call("plans_list", cwd)["ok"]["plans"]
+        assert any(plan["title"] == "Plan uno" for plan in plans)
+        path = str(root / ".cursor/plans/uno.plan.md")
+        assert "Plan uno" in service.call("plans_read", dict(cwd, path=path))["ok"]["markdown"]
+        docs = service.call("docs_list", cwd)["ok"]["docs"]
+        assert {"README.md", "docs/guia.md"} <= {doc["rel"] for doc in docs}
+        assert "docs/fuga.md" not in {doc["rel"] for doc in docs}
+        assert service.call("docs_read", dict(cwd, rel="docs/guia.md"))["ok"]["markdown"] == "# Cuerpo\n"
+        for method, params in [
+            ("docs_read", dict(cwd, rel="../afuera.md")), ("docs_read", dict(cwd, rel="docs/fuga.md")),
+            ("docs_read", dict(cwd, rel="docs/carpeta/secreto.md")), ("docs_read", dict(cwd, rel="/etc/passwd")),
+            ("plans_read", dict(cwd, path=str(outside / "secreto.md"))),
+            ("plans_read", dict(cwd, path=str(root / ".cursor/plans/../../docs/guia.md"))),
+            ("fs_dirs", {"path": str(root / "docs/..")}), ("github_repos", {"repository": "--upload-pack=x"}),
+        ]:
+            assert "error" in service.call(method, params), (method, params)
+        dirs = service.call("fs_dirs", {"path": str(root)})["ok"]
+        assert {"docs", ".cursor"} <= set(dirs["dirs"]) and dirs["path"] == str(root.resolve())
+        usage = service.call("usage_get")["ok"]
+        assert "claude" in usage and "claude_window" in usage
+        repo = service.call("github_repos", {"repository": "owner/repo"})["ok"]["repository"]
+        assert repo["url"] == "https://github.com/owner/repo.git" and repo["name"] == "repo"
+        state = {}
+        def verified():
+            state.update(service.call("startup_check")["ok"])
+            return state["ready"]
+        service.wait(verified)
+        assert len(state["steps"]) == 5 and state["failed"] is None, state
+    finally:
+        shutil.rmtree(outside, ignore_errors=True)
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="sessions-e2e-") as temporary:
         service = Service(binary, Path(temporary))
@@ -154,6 +265,8 @@ def run(binary):
                 views = list(pool.map(lambda _: service.snapshot(ident), range(24)))
             assert all(view["summary"]["id"] == ident for view in views)
             assert service.call("sessions_watch", {"cursor": before})["ok"]["events"]
+            long_watch_and_delta(service, ident)
+            library_methods(service)
             tui_pair(service, ident)
             assert (service.root / "starts.log").read_text().count("start") == 1
             (service.root / "require-permission").touch()

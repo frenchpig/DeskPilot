@@ -143,7 +143,7 @@ fn with_slash(path: &str) -> String {
 
 /// Nombres de las subcarpetas de `dir` (siguiendo enlaces), sin distinguir mayúsculas al ordenar.
 /// Si la carpeta no existe o no se puede leer devuelve una lista vacía.
-fn subdirs(dir: &Path) -> Vec<String> {
+pub(crate) fn subdirs(dir: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
