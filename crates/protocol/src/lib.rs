@@ -2,7 +2,12 @@
 
 pub mod bridge;
 pub mod journal;
+/// Recibos durables del servicio (permisos Unix 0600): el cliente de escritorio en Windows no los usa.
+#[cfg(unix)]
 pub mod receipts;
+/// Espejos de los tipos de `agent-team-core` solo para generar TypeScript (feature `ts`).
+#[cfg(feature = "ts")]
+pub mod ts_mirror;
 
 use agent_team_core::model::ChatItem;
 use serde::{Deserialize, Serialize};
@@ -14,12 +19,14 @@ pub const MAX_PAGE_SIZE: usize = 200;
 
 /// Identificador opaco estable; no contiene índices de pestañas ni rutas.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct SessionId(pub String);
 
 pub use agent_team_core::agent::BackendKind as AgentKind;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentCapabilities {
     pub compact: bool,
     pub permissions: bool,
@@ -31,6 +38,7 @@ pub struct AgentCapabilities {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SessionStatus {
     Starting,
@@ -42,11 +50,13 @@ pub enum SessionStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SessionSummary {
     pub id: SessionId,
     pub label: String,
     pub project: String,
     pub cwd: String,
+    #[cfg_attr(feature = "ts", ts(as = "ts_mirror::AgentKind"))]
     pub agent: AgentKind,
     pub status: SessionStatus,
     pub revision: u64,
@@ -54,12 +64,15 @@ pub struct SessionSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChatEntry {
     pub sequence: u64,
+    #[cfg_attr(feature = "ts", ts(as = "ts_mirror::ChatItem"))]
     pub item: ChatItem,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HistoryPage {
     pub entries: Vec<ChatEntry>,
     pub next_before: Option<u64>,
@@ -67,6 +80,7 @@ pub struct HistoryPage {
 
 /// La pregunta o permiso se resuelve por ID y revisión, nunca por posición visual.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Interaction {
     pub id: String,
     pub revision: u64,
@@ -75,6 +89,7 @@ pub struct Interaction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum InteractionKind {
     Permission,
@@ -83,6 +98,7 @@ pub enum InteractionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SessionSnapshot {
     pub summary: SessionSummary,
     pub history: HistoryPage,
@@ -100,6 +116,7 @@ pub struct SessionSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Cursor {
     /// Cambia al reiniciar el servicio: evita aceptar secuencias de otra ejecución.
     pub instance: String,
@@ -107,6 +124,7 @@ pub struct Cursor {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum SessionEvent {
     Upsert(SessionSummary),
@@ -117,12 +135,14 @@ pub enum SessionEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EventEnvelope {
     pub cursor: Cursor,
     pub event: SessionEvent,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum InteractionReply {
     Allow { updates: Vec<serde_json::Value> },
@@ -131,11 +151,14 @@ pub enum InteractionReply {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Command {
     Create {
+        #[cfg_attr(feature = "ts", ts(as = "ts_mirror::AgentKind"))]
         agent: AgentKind, cwd: String, config: Option<String>, resume: Option<String>,
         #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<ts_mirror::AgentCfg>"))]
         options: Option<agent_team_core::agent::AgentCfg>,
     },
     Rename { session: SessionId, label: String },
@@ -156,6 +179,7 @@ pub enum Command {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Request {
     pub version: u32,
     /// Se conserva al reintentar; identifica el resultado aun tras desconexión.
@@ -164,6 +188,7 @@ pub struct Request {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     InvalidRequest,
@@ -176,6 +201,7 @@ pub enum ErrorCode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProtocolError {
     pub code: ErrorCode,
     pub message: String,

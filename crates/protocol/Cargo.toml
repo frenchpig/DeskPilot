@@ -3,7 +3,12 @@ name = "agent-team-protocol"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Genera tipos TypeScript (ts-rs) de los tipos del contrato; solo lo activa el escritorio.
+ts = ["dep:ts-rs"]
+
 [dependencies]
 agent-team-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+ts-rs = { version = "12", optional = true, features = ["serde-json-impl", "no-serde-warnings"] }
