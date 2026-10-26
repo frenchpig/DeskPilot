@@ -31,6 +31,7 @@ mod remote_session;
 mod desktop_settings;
 mod desktop_projects;
 mod pathpick;
+mod panel_items;
 mod plans;
 mod robots;
 mod session;

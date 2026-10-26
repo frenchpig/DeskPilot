@@ -19,6 +19,7 @@ const PROTOCOL: u64 = 1;
 pub const FEATURES: &[&str] = &[
     "block", "resolve", "board_rev", agent_team_protocol::FEATURE,
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
+    "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -31,7 +32,7 @@ const SESSION_RETRY_AFTER: Duration = Duration::from_secs(1);
 const SESSION_METHODS: &[&str] = &[
     "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
     "sessions_search", "sessions_watch", "sessions_state", "sessions_attach", "sessions_attachment",
-    "sessions_detach", "sessions_delegate", "sessions_panel",
+    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list",
 ];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
@@ -297,6 +298,7 @@ fn serve() -> Result<()> {
     let mut workers = Vec::new();
     let mut stop = false;
     let mut library = service_library::Library::default();
+    let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     while !stop {
         workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
@@ -353,6 +355,10 @@ fn serve() -> Result<()> {
         }
         if !stop {
             runtime.tick(&mut store)?;
+            if published != Some(store.data.revision) {
+                published = Some(store.data.revision);
+                publish_teams(&store, &mut sessions)?;
+            }
             sessions.tick().map_err(|e| e.to_string())?;
             library.tick();
         }
@@ -410,6 +416,12 @@ fn park_limit(req: &Request, sessions: &Sessions) -> Duration {
     }
 }
 
+/// Entrega a las sesiones los equipos de las misiones abiertas para su panel `team`.
+fn publish_teams(store: &Store, sessions: &mut Sessions) -> Result<()> {
+    let views = store.data.missions.values().filter_map(crate::panel_items::TeamView::of_mission).collect();
+    sessions.set_team_views(views).map_err(|e| e.to_string())
+}
+
 /// Atiende una petición de sesiones y la envuelve como `{ok}` o `{error}`.
 fn sessions_reply(sessions: &mut Sessions, req: &Request) -> Value {
     match sessions.dispatch(&req.method, &req.params) {
@@ -463,7 +475,25 @@ fn board_mission(m: &Mission) -> Value {
             }
         }
     }
-    json!(light)
+    let mut out = json!(light);
+    for (task, wire) in m.tasks.iter().zip(out["tasks"].as_array_mut().into_iter().flatten()) {
+        wire["blocked_by"] = task_blocker(m, task);
+    }
+    out
+}
+
+/// Qué impide arrancar a una tarea en cola y necesita a la persona (`null` si nada): una dependencia
+/// detenida (`kind:"dependency"`) o una tarea de escritura sin conciliar en su carpeta (`kind:"folder"`).
+fn task_blocker(m: &Mission, task: &Task) -> Value {
+    use crate::missions_view::derive::{self, Blocker};
+    let Some(blocker) = derive::blocked_by(m, task) else { return Value::Null };
+    let other = blocker.task();
+    let kind = match blocker { Blocker::Dependency(_) => "dependency", Blocker::Folder(_) => "folder" };
+    json!({
+        "kind": kind, "task_id": other.id, "member_id": other.member_id,
+        "label": derive::task_label(other, 60), "state": derive::task_state_label(m, other),
+        "folder": crate::mission_runtime::folder(m, other),
+    })
 }
 
 fn import_teams(store: &mut Store) -> Result<()> {
@@ -1212,5 +1242,51 @@ mod tests {
         let again = f.call("mission_board", json!({"mission_id": mid, "mission_revision": rev})).unwrap();
         assert_eq!(again["mission_unchanged"], true);
         assert!(again.get("mission").is_none() && again["pending"].is_array());
+    }
+
+    #[test]
+    fn el_tablero_expone_el_bloqueo_por_dependencia_y_por_carpeta() {
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        let wire = board_mission(&m);
+        assert!(wire["tasks"].as_array().unwrap().iter().all(|t| t["blocked_by"].is_null()), "esperar en cola no bloquea");
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        let wire = board_mission(&m);
+        assert_eq!(wire["tasks"][client]["blocked_by"]["kind"], "dependency");
+        assert_eq!(wire["tasks"][client]["blocked_by"]["task_id"], m.tasks[api].id.as_str());
+        assert!(wire["tasks"][api]["blocked_by"].is_null());
+        m.tasks[client].dependencies.clear();
+        let wire = board_mission(&m);
+        let blocker = &wire["tasks"][client]["blocked_by"];
+        assert_eq!((blocker["kind"].as_str(), blocker["folder"].as_str()), (Some("folder"), Some("/tmp")));
+        assert_eq!(blocker["task_id"], m.tasks[api].id.as_str());
+    }
+
+    #[test]
+    fn mission_board_por_rpc_entrega_el_bloqueo_por_carpeta_sin_conciliar() {
+        let mut f = Fixture::new();
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        m.tasks[client].dependencies.clear();
+        let (mid, api_id) = (m.id.clone(), m.tasks[api].id.clone());
+        f.store.transaction(|db| { db.missions.insert(mid.clone(), m); Ok(()) }).unwrap();
+        let board = f.call("mission_board", json!({"mission_id": mid})).unwrap();
+        assert!(board["features"].as_array().unwrap().iter().any(|x| x == "task_blocker_v1"));
+        let blocked = &board["mission"]["tasks"][client]["blocked_by"];
+        assert_eq!((blocked["kind"].as_str(), blocked["task_id"].as_str(), blocked["folder"].as_str()), (Some("folder"), Some(api_id.as_str()), Some("/tmp")));
+        assert!(board["mission"]["tasks"][api]["blocked_by"].is_null());
+    }
+
+    #[test]
+    fn el_servicio_anuncia_las_capacidades_nuevas() {
+        for feature in ["panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1"] {
+            assert!(FEATURES.contains(&feature), "{feature}");
+        }
+        assert!(SESSION_METHODS.contains(&"models_list"));
     }
 }
