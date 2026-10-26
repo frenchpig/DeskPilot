@@ -2,12 +2,13 @@
   import { elapsed, ganttRows, shortTokens } from './calc.ts';
   import { clock } from './feed.svelte.ts';
   import Gantt from './Gantt.svelte';
-  import type { PanelData, SwarmAgent } from './model.ts';
+  import AgentInspector from './AgentInspector.svelte';
+  import { agentKey, type PanelData, type SwarmAgent } from './model.ts';
 
-  let { data, at }: { data: PanelData; /** Reloj local (ms) de la lectura de los paneles. */ at: number } = $props();
+  let { data, at, selected = $bindable('') }: { data: PanelData; at: number; selected?: string } = $props();
 
-  const STATUS: Record<string, string> = { completed: 'Terminado', killed: 'Detenido', stopped: 'Detenido' };
-  const MARK: Record<string, string> = { running: '◐', completed: '✓', killed: '■', stopped: '■' };
+  const STATUS: Record<string, string> = { completed: 'Terminado', killed: 'Detenido', stopped: 'Detenido', interrupted: 'Interrumpido', shutdown: 'Detenido', notFound: 'No disponible', errored: 'Falló', failed: 'Falló' };
+  const MARK: Record<string, string> = { running: '◐', completed: '✓', killed: '■', stopped: '■', interrupted: '■', shutdown: '■' };
 
   interface Round { n: number; agents: SwarmAgent[] }
   /** Rondas de la más reciente a la más antigua: la actual (si tiene agentes) y las pasadas. */
@@ -19,11 +20,17 @@
   const live = $derived(data.agents.some((a) => a.done === null));
   const sinceRead = $derived(live ? Math.max(0, clock.now - at) : 0);
   const state = (a: SwarmAgent): string => a.done ?? 'running';
+  const chosen = $derived(rounds.flatMap((r) => r.agents).find((a) => agentKey(a) === selected));
+  const events = $derived(chosen ? [...(data.agentActivity?.[chosen.toolUseId ?? ''] ?? []), ...(chosen.id !== chosen.toolUseId ? data.agentActivity?.[chosen.id] ?? [] : [])].filter((e) => !e.agentId || e.agentId === chosen.id).sort((a, b) => a.at - b.at) : []);
 
   $effect(() => (live ? clock.watch() : undefined));
 </script>
 
-{#if rounds.length === 0}
+{#if selected}
+  <button class="btn" type="button" onclick={() => (selected = '')}>← Volver a las rondas</button>
+  {#if chosen}{#key selected}<AgentInspector agent={chosen} {events} {at} />{/key}
+  {:else}<p class="box__empty">Este subagente ya no está en las rondas disponibles de la conversación.</p>{/if}
+{:else if rounds.length === 0}
   <p class="box__empty">Aún no se lanzaron subagentes en esta conversación.</p>
 {:else}
   {#each rounds as round (round.n)}
@@ -41,10 +48,11 @@
             <h4 class="entry__title"><span aria-hidden="true">{MARK[state(a)] ?? '✗'}</span> {a.kind} · {a.label}</h4>
             <p class="entry__meta num">{a.done === null ? 'Trabajando' : (STATUS[a.done] ?? 'Falló')} · {elapsed((a.elapsedMs + (a.done === null ? sinceRead : 0)) / 1000)} · {a.tools} tools · {shortTokens(a.tokens)} tokens</p>
             {#if a.done === null}
-              <p class="entry__detail">↳ {a.lastTool || 'arrancando…'}</p>
+              <p class="entry__detail">↳ {a.lastTool || 'El proveedor todavía no informa actividad detallada.'}</p>
             {:else if a.summary.trim()}
               <blockquote class="entry__detail">{a.summary.trim()}</blockquote>
             {/if}
+            <button class="btn inspect" type="button" aria-label="Inspeccionar {a.label}" onclick={() => (selected = agentKey(a))}>Inspeccionar subagente</button>
           </li>
         {/each}
       </ul>
@@ -64,6 +72,7 @@
     .entry[data-state='running'] .entry__title { color: var(--accent-text); }
     .entry[data-state='failed'] .entry__title { color: var(--danger); }
     .entry__meta { font-size: var(--fs-1); color: var(--fg-muted); }
+    .inspect { justify-self: start; margin-top: var(--space-2); }
     .entry__detail { margin: 0; padding-left: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; border-left: 1px solid var(--line-strong); }
   }
 </style>

@@ -122,6 +122,13 @@ type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
  */
 export class DraftStore {
   private drafts = new Map<string, string>();
+  private deleted = new Set<string>();
+
+  /** Descarta definitivamente el borrador e impide que un compositor desmontándose lo restaure. */
+  drop(session: string): void {
+    this.set(session, '');
+    this.deleted.add(session);
+  }
 
   constructor(private readonly storage: Storage | null = typeof localStorage === 'undefined' ? null : localStorage) {
     try {
@@ -143,6 +150,7 @@ export class DraftStore {
    * @param text contenido del compositor.
    */
   set(session: string, text: string): void {
+    if (this.deleted.has(session)) return;
     this.drafts.delete(session);
     if (text.trim()) this.drafts.set(session, text.slice(0, MAX_DRAFT_CHARS));
     while (this.drafts.size > MAX_DRAFTS) this.drafts.delete(this.drafts.keys().next().value as string);

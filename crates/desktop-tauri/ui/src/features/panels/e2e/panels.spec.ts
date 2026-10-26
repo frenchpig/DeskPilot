@@ -15,7 +15,11 @@ const PANELS: Record<Scenario, unknown> = { full: PANELS_FULL, extended: PANELS_
 /** Los reinicios de las ventanas son relativos al reloj real: si no, los fixtures caducan. */
 function freshLimits(panels: unknown): unknown {
   const now = Math.floor(Date.now() / 1000);
-  return { ...(panels as object), rate_limit: { five_hour: { utilization: 0.472, resets_at: now + 9000 }, seven_day: { utilization: 0.813, resets_at: now + 259_200 }, updated_at: now } };
+  return { ...(panels as object), agent_activity: { c1: [
+    { kind: 'assignment', text: 'Comprueba la recuperación tras cortes del puente.', at: now - 30 },
+    { kind: 'tool', text: 'Bash\n{"command":"cargo test"}', tool_id: 't1', tool_name: 'Bash', at: now - 20 },
+    { kind: 'error', text: 'Falló la prueba de reconexión.', tool_id: 't1', at: now - 10 },
+  ] }, rate_limit: { five_hour: { utilization: 0.472, resets_at: now + 9000 }, seven_day: { utilization: 0.813, resets_at: now + 259_200 }, updated_at: now } };
 }
 
 /** Uso de la cuenta con reinicios relativos al reloj real (el del simulado caduca). */
@@ -68,7 +72,7 @@ async function serious(page: Page, include?: string) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-const BOXES_FULL = ['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'];
+const BOXES_FULL = ['header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log'];
 
 for (const skin of SKINS) {
   test.describe(`piel ${skin}`, () => {
@@ -118,6 +122,31 @@ for (const skin of SKINS) {
       await expect(dialog.locator('.gantt')).toHaveCount(3);
       expect(await serious(page)).toEqual([]);
       await page.screenshot({ path: `${SHOTS}/swarm-${skin}.png` });
+      await dialog.getByRole('button', { name: 'Inspeccionar probar cortes', exact: true }).click();
+      await expect(dialog.getByRole('region', { name: 'Detalle del subagente' })).toBeVisible();
+      await expect(dialog.getByRole('searchbox', { name: 'Buscar en la actividad' })).toBeVisible();
+      await expect(dialog.locator('.trace')).toHaveCount(3);
+      await dialog.getByRole('combobox', { name: 'Mostrar', exact: true }).selectOption('error');
+      await expect(dialog.locator('.trace')).toHaveCount(1);
+      await expect(dialog.locator('.trace')).toContainText('Bash');
+      await dialog.getByRole('searchbox').fill('no existe');
+      await expect(dialog.getByText('No hay eventos que coincidan con estos filtros.')).toBeVisible();
+      await dialog.getByRole('searchbox').fill('');
+      await dialog.getByRole('combobox', { name: 'Mostrar', exact: true }).selectOption('all');
+      await dialog.getByText('Ver parámetros', { exact: true }).click();
+      await page.evaluate(() => {
+        const mock = (window as unknown as { __mockIpc: { data: Map<string, { panels: { agent_activity: Record<string, unknown[]> }; panelsRev: number }>; pushFull: (session: string) => void } }).__mockIpc;
+        const session = mock.data.get('s1')!;
+        session.panels.agent_activity.c1.push({ id: 'live-update', kind: 'message', text: 'Reintentando la prueba con el puente recuperado.', at: Math.floor(Date.now() / 1000) });
+        session.panelsRev++;
+        mock.pushFull('s1');
+      });
+      await expect(dialog.locator('.trace')).toHaveCount(4);
+      await expect(dialog.getByText('Ver parámetros', { exact: true }).locator('..')).toHaveAttribute('open', '');
+      expect(await serious(page)).toEqual([]);
+      await page.screenshot({ path: `${SHOTS}/agent-inspector-${skin}.png` });
+      await dialog.getByRole('button', { name: /Volver a las rondas/ }).click();
+      await expect(dialog.locator('.gantt')).toHaveCount(3);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
     });

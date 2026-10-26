@@ -7,7 +7,7 @@ const stub = (id: string, extra: Partial<ViewDef> = {}): ViewDef => ({ id, title
 describe('registro de vistas', () => {
   it('incluye las de serie ordenadas', () => {
     // Las de serie más las que aportan las features (misiones, ajustes, instalación), en el orden conocido de la navegación.
-    expect(allViews().map((v) => v.id)).toEqual(['chat', 'usage', 'missions', 'docs', 'settings', 'appearance', 'startup']);
+    expect(allViews().map((v) => v.id)).toEqual(['chat', 'conversations', 'usage', 'missions', 'docs', 'settings', 'appearance', 'startup']);
     expect(allViews().filter((v) => v.nav === false).map((v) => v.id)).toEqual(['startup']);
     expect(findView('chat')?.sideLoad).toBeTypeOf('function');
     expect(findView('nada')).toBeUndefined();

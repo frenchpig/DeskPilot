@@ -166,6 +166,7 @@ pub enum Command {
     Interrupt { session: SessionId },
     Restart { session: SessionId },
     Finish { session: SessionId },
+    Delete { session: SessionId, confirmation: String },
     Resolve { session: SessionId, interaction_id: String, expected_revision: u64, reply: InteractionReply },
     SetModel { session: SessionId, model: String },
     SetPermissionMode { session: SessionId, mode: String },
@@ -176,6 +177,8 @@ pub enum Command {
     PauseQueue { session: SessionId },
     ResumeQueue { session: SessionId },
     DiscardQueued { session: SessionId, entry: String },
+    EditQueued { session: SessionId, entry: String, text: String },
+    MoveQueued { session: SessionId, entry: String, before: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -257,9 +260,19 @@ impl Command {
                 session.validate()?;
                 required(path, "path", 4096)?;
             }
-            Self::DiscardQueued { session, entry } => {
+            Self::DiscardQueued { session, entry } | Self::MoveQueued { session, entry, .. } => {
                 session.validate()?;
                 required(entry, "entry", 128)?;
+                if let Self::MoveQueued { before: Some(before), .. } = self { required(before, "before", 128)?; }
+            }
+            Self::EditQueued { session, entry, text } => {
+                session.validate()?;
+                required(entry, "entry", 128)?;
+                if text.len() > MAX_MESSAGE_BYTES || text.contains('\0') { return Err(invalid("mensaje fuera de límites")); }
+            }
+            Self::Delete { session, confirmation } => {
+                session.validate()?;
+                if confirmation != &session.0 { return Err(invalid("confirma el identificador de la conversación que quieres eliminar")); }
             }
             Self::Send { session, text, attachments } => {
                 session.validate()?;

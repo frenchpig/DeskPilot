@@ -6,6 +6,7 @@
  */
 import { settings } from '../../lib/stores/index.ts';
 import { dialogs } from './feed.svelte.ts';
+import { agentKey, type SwarmAgent } from './model.ts';
 
 function showChatWithPanel(): void {
   settings.view = 'chat';
@@ -16,6 +17,14 @@ function showChatWithPanel(): void {
 /** Abre el historial del swarm (F12) de la sesión activa. */
 export function openSwarmHistory(): void {
   showChatWithPanel();
+  dialogs.agent = '';
+  dialogs.swarm = true;
+}
+
+/** Abre una ejecución concreta incluso si el usuario ocultó el panel lateral. */
+export function openAgentInspector(agent: SwarmAgent): void {
+  showChatWithPanel();
+  dialogs.agent = agentKey(agent);
   dialogs.swarm = true;
 }
 

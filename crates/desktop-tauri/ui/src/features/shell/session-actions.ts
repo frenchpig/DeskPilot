@@ -3,6 +3,10 @@ import { newRequestId, toIpcError, type IpcClient } from '../../lib/ipc/client.t
 import type { AgentCfg } from '../../lib/ipc/gen/AgentCfg.ts';
 import { palette, rt, sessions } from '../../lib/stores/index.ts';
 import type { AgentKind } from '../../lib/types.ts';
+import { drafts, histories } from '../chat/history.ts';
+import { feed } from '../panels/feed.svelte.ts';
+import { extras } from '../chat/extras.svelte.ts';
+import { attachments } from '../chat/attachments.svelte.ts';
 
 export interface CreateOptions {
   /** Id de la sesión anterior del proveedor que se retoma. */
@@ -76,6 +80,20 @@ export async function finishSession(session: string): Promise<boolean> {
   const ok = await rt().actions.run({ type: 'finish', data: { session } });
   if (ok) sessions.close(session);
   return ok;
+}
+
+/** Borra una conversación detenida de Agent Team y limpia sus datos locales tras la confirmación del servicio. */
+export async function deleteSession(session: string): Promise<boolean> {
+  const ok = await rt().actions.run({ type: 'delete', data: { session, confirmation: session } });
+  if (!ok) return false;
+  sessions.close(session);
+  sessions.set(sessions.list.filter((s) => s.id !== session));
+  drafts.drop(session);
+  histories.drop(session);
+  feed.drop(session);
+  extras.drop(session);
+  attachments.consumed(session);
+  return true;
 }
 
 /**

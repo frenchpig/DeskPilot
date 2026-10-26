@@ -44,5 +44,10 @@ export function visibleBoxes(i: LayoutInput): BoxId[] {
     recap: true,
     log: true,
   };
-  return BOX_ORDER.filter((id) => show[id]);
+  const order = BOX_ORDER.filter((id) => show[id]);
+  if (data.agents.some((a) => a.done === null)) {
+    order.splice(order.indexOf('swarm'), 1);
+    order.splice(1, 0, 'swarm');
+  }
+  return order;
 }

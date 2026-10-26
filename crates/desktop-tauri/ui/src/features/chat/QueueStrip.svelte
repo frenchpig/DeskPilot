@@ -2,13 +2,30 @@
   import Pause from 'phosphor-svelte/lib/Pause';
   import Play from 'phosphor-svelte/lib/Play';
   import X from 'phosphor-svelte/lib/X';
-  import { discardQueued, pauseQueue, resumeQueue } from './actions.ts';
   import { extras } from './extras.svelte.ts';
+  import { rt, connection } from '../../lib/stores/index.ts';
+  import type { SessionCommand } from '../../lib/ipc/types.ts';
 
   let { session }: { session: string } = $props();
 
   const queue = $derived(extras.of(session).queue);
   const uncertain = $derived(queue.items.some((i) => i.uncertain));
+  const editable = $derived(connection.status.features.includes('queue_edit_v1'));
+  let editing = $state<string | null>(null);
+  let text = $state('');
+  let busy = $state(false);
+  let error = $state('');
+
+  /** Ejecuta sobre la sesión capturada; conserva el editor si el servicio rechaza el cambio. */
+  async function change(command: SessionCommand): Promise<void> {
+    if (busy) return;
+    busy = true;
+    error = '';
+    try {
+      if (await rt().actions.run(command)) editing = null;
+      else error = rt().actions.lastError ?? 'No se pudo actualizar la cola.';
+    } finally { busy = false; }
+  }
 </script>
 
 {#if queue.items.length > 0 || queue.paused}
@@ -19,11 +36,14 @@
       {#if uncertain}<span class="chip" data-tone="danger">Revisa la entrega dudosa</span>{/if}
       <span class="queue__grow"></span>
       {#if queue.paused}
-        <button class="btn" type="button" title={uncertain ? 'Descarta o revisa el mensaje dudoso antes de reanudar' : 'Reanudar la entrega'} onclick={() => void resumeQueue()}><Play size={14} weight="fill" aria-hidden="true" />Reanudar</button>
+        <button class="btn" type="button" disabled={busy || !connection.online} title={uncertain ? 'Descarta o revisa el mensaje dudoso antes de reanudar' : 'Reanudar la entrega'} onclick={() => void change({ type: 'resume_queue', data: { session } })}><Play size={14} weight="fill" aria-hidden="true" />Reanudar</button>
       {:else}
-        <button class="btn" type="button" onclick={() => void pauseQueue()}><Pause size={14} weight="fill" aria-hidden="true" />Pausar</button>
+        <button class="btn" type="button" disabled={busy || !connection.online} onclick={() => void change({ type: 'pause_queue', data: { session } })}><Pause size={14} weight="fill" aria-hidden="true" />Pausar</button>
       {/if}
     </header>
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if !editable}<p class="queue__hint">Actualiza el servicio de Agent Team para editar y reordenar la cola.</p>
+    {:else if !queue.paused}<p class="queue__hint">Pausa la cola para editar o cambiar el orden antes del envío.</p>{/if}
     <ol class="queue__list">
       {#each queue.items as item, i (item.id)}
         <li class="queue__item" data-uncertain={item.uncertain}>
@@ -31,8 +51,20 @@
           <span class="queue__text" title={item.text}>{item.text || '(solo adjuntos)'}</span>
           {#if item.attachments.length > 0}<span class="chip">{item.attachments.length} adj.</span>{/if}
           {#if item.uncertain}<span class="chip" data-tone="danger">dudoso</span>{/if}
-          <button class="btn btn--icon queue__drop" type="button" aria-label="Descartar el mensaje {i + 1} de la cola" title="Descartar" onclick={() => void discardQueued(item.id)}><X size={12} weight="bold" aria-hidden="true" /></button>
+          {#if editable && queue.paused && !item.uncertain}
+            <button class="btn" disabled={busy || !connection.online} onclick={() => { editing = item.id; text = item.text; }}>Editar</button>
+            <button class="btn" aria-label="Subir mensaje {i + 1}" disabled={busy || uncertain || i === 0 || !connection.online} onclick={() => void change({ type: 'move_queued', data: { session, entry: item.id, before: queue.items[i - 1].id } })}>↑</button>
+            <button class="btn" aria-label="Bajar mensaje {i + 1}" disabled={busy || uncertain || i === queue.items.length - 1 || !connection.online} onclick={() => void change({ type: 'move_queued', data: { session, entry: item.id, before: queue.items[i + 2]?.id ?? null } })}>↓</button>
+          {/if}
+          <button class="btn btn--icon queue__drop" type="button" disabled={busy || !connection.online} aria-label="Descartar el mensaje {i + 1} de la cola" title="Descartar" onclick={() => void change({ type: 'discard_queued', data: { session, entry: item.id } })}><X size={12} weight="bold" aria-hidden="true" /></button>
         </li>
+        {#if editing === item.id}
+          <li class="queue__editor">
+            <textarea class="field" aria-label="Editar mensaje en cola" bind:value={text} disabled={busy}></textarea>
+            <button class="btn" disabled={busy || !queue.paused || !connection.online || (!text.trim() && item.attachments.length === 0)} onclick={() => void change({ type: 'edit_queued', data: { session, entry: item.id, text } })}>Guardar mensaje</button>
+            <button class="btn" disabled={busy} onclick={() => (editing = null)}>Cancelar edición</button>
+          </li>
+        {/if}
       {/each}
     </ol>
   </section>
@@ -44,7 +76,9 @@
     .queue__head { display: flex; align-items: center; gap: var(--space-2); }
     .queue__title { font-size: var(--fs-2); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .queue__grow { flex: 1; }
-    .queue__list { display: grid; gap: 2px; max-height: 120px; overflow-y: auto; }
+    .queue__list { display: grid; gap: 2px; max-height: 280px; overflow-y: auto; }
+    .queue__editor { display: grid; gap: var(--space-2); }
+    .queue__hint { color: var(--fg-muted); font-size: var(--fs-1); }
     .queue__item { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-2); }
     .queue__item[data-uncertain='true'] { color: var(--danger); }
     .queue__n { color: var(--fg-subtle); width: 1.5em; text-align: right; flex: none; }

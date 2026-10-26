@@ -4,6 +4,33 @@ use std::{fs, io::{BufRead, BufReader, Read, Write}, os::unix::fs::OpenOptionsEx
 
 const MAX_RECORD: u64 = 16 * 1024 * 1024;
 
+/// Elimina el historial local de una sesión validada; tolera reintentos tras una caída.
+pub fn remove(directory: &Path, id: &SessionId) -> Result<(), String> {
+    let archive = path(directory, id)?;
+    for name in ["sessions.pre-v1.json", "sessions.pre-v2.json"] {
+        let backup = directory.join(name);
+        let bytes = match fs::read(&backup) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let records = if value.get("schema_version").is_some() { &mut value["sessions"] } else { &mut value };
+        let records = records.as_object_mut().ok_or("copia de migración inválida")?;
+        if records.remove(&id.0).is_some() {
+            crate::store::write_atomic(&backup, &serde_json::to_string(&value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        }
+    }
+    for file in [archive.clone(), archive.with_extension("migration")] {
+        match fs::remove_file(file) {
+            Ok(()) => {},
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    fs::File::open(directory).and_then(|dir| dir.sync_all()).map_err(|e| e.to_string())
+}
+
 fn path(directory: &Path, id: &SessionId) -> Result<PathBuf, String> {
     if id.0.is_empty() || !id.0.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
         return Err("identificador de archivo inválido".into());

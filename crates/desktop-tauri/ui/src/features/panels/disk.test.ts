@@ -93,9 +93,9 @@ describe('items estructurados (panel_items_v1)', () => {
 describe('visibleBoxes', () => {
   const base = { agent: 'claude', busy: false, streaming: '', worktrees: null, flows: 0 };
 
-  it('sesión completa: las 13 cajas en el orden de config::MODULES', () => {
+  it('sesión completa: prioriza el swarm activo tras el encabezado', () => {
     const boxes = visibleBoxes({ ...base, data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
-    expect(boxes).toEqual(['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log']);
+    expect(boxes).toEqual(['header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log']);
   });
 
   it('sesión vacía: solo las cajas que siempre están', () => {
