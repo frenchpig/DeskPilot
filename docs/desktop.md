@@ -43,7 +43,14 @@ UI Svelte 5 ──Channel<SyncMsg>──▶ núcleo Tauri (Rust) ──stdio─�
 - Ampliaciones compatibles del servicio, anunciadas en `FEATURES`:
   `sessions_watch_wait_v1` (espera larga), `snapshot_delta_v1` (snapshot
   incremental) y `library_v1` (planes, docs, uso, carpetas, GitHub e inicio).
-  Con un servicio antiguo la app sondea cada 500 ms con snapshot completo.
+  Con un servicio antiguo es el núcleo quien sondea (snapshot completo, con reposo degradado).
+- Sincronización con una sola fuente: el núcleo Tauri sigue la sesión visible (`set_visible_session`) y es el único
+  que pide `sessions_snapshot`/`sessions_watch`; la UI solo recibe `SyncMsg` por el canal y nunca pide snapshots por su
+  cuenta (una respuesta propia desordenada con un empuje pisaba entradas ya recibidas). `sync_reset_follow` (IPC nuevo)
+  pide al núcleo reiniciar el seguimiento (cada cambio de sesión visible o reinicio incrementa una generación y fuerza un
+  `Follow` nuevo): la UI lo usa ante un delta sin copia local, con backoff exponencial (1 s a 30 s) si falla. El chat ignora
+  completos con revisión menor y solo conserva páginas anteriores si el completo se solapa con la copia; `VirtualList`
+  recalcula medidas con una firma (total, primera y última clave). El protocolo del servicio no cambia.
 - Campos aditivos para los paneles (los anteriores no cambian; sin la feature,
   el cliente los trata como ausentes). Los tiempos son marcas absolutas en
   epoch ms (`*_at_ms`, `at_ms`) y el cliente calcula la edad con su reloj; así
@@ -121,28 +128,43 @@ python3 tests/missions_e2e.py target/debug/agent-team-claude
 
 ## Desarrollo con hot reload
 
-`scripts/desktop/dev-windows.sh` evita cerrar y abrir la app en Windows con cada cambio de UI.
+`scripts/desktop/dev-windows.sh` evita cerrar y abrir la app en Windows con cada cambio de UI. Detalle en
+`crates/desktop-tauri/ui/README.md` (secciones «Desarrollo en Windows con recarga en caliente» y «Recargar sin perder progreso»).
 
 ```sh
-scripts/desktop/dev-windows.sh            # Vite + exe dev + lanzamiento
-scripts/desktop/dev-windows.sh --watch    # además recompila y relanza solo si cambia el Rust
-scripts/desktop/dev-windows.sh --stop     # detiene solo el Vite y la ventana dev de este script
+scripts/desktop/dev-windows.sh            # Vite (:5173) + exe dev + lanzarlo; Ctrl+C lo detiene todo
+scripts/desktop/dev-windows.sh --cdp      # además abre el depurador remoto de WebView2 (scripts/desktop/cdp-eval.sh)
 ```
 
-- **Qué es el perfil dev.** Un build de Tauri sin `custom-protocol`: la ventana carga `devUrl` (Vite en WSL, con HMR de
-  Svelte) en lugar de la UI embebida. El puerto de Vite es uno libre (o `--port`), la URL y el CSP de desarrollo se
-  inyectan con `TAURI_CONFIG` solo en este build, y el identificador es `me.wiwo.agent-team-desktop.dev`, así que convive
-  con la app instalada (su `desktop.json` se copia la primera vez para reutilizar la distro y el binario WSL).
-- **Qué se recarga.** Un cambio en `crates/desktop-tauri/ui/` se ve al instante en la ventana dev. El núcleo Rust sigue
-  vivo, así que el enlace con el puente no se reinicia. Un cambio de Rust (`src-tauri`, `core`, `protocol`, `client`)
-  recompila con `cargo xwin` solo si cambió su huella, reemplaza `agent-team-desktop-dev.exe` en
-  `C:\Users\auspo\Desktop\agent-desktop\` y lo relanza (con `--watch`, automáticamente).
-- **Qué no toca.** Nunca para ni reinicia el servicio habitual: lo único que cierra es el proceso `agent-team-desktop-dev`.
-  Si WSL no deja lanzar procesos de Windows desde el script, copia el exe igualmente y avisa para abrirlo a mano.
-- **Seguridad.** El origen de desarrollo existe solo en `build.devUrl` y `app.security.devCsp`. El CSP de producción y las
-  capacidades no lo mencionan: `src-tauri/tests/release_csp.rs` lo comprueba (`cargo test -p agent-team-desktop --test release_csp`).
-- **Si `localhost` no llega desde Windows.** WSL2 reenvía los puertos en 127.0.0.1; si el reenvío estuviera desactivado,
-  arranca Vite con `--host 0.0.0.0` y usa la IP de `hostname -I` en `devUrl`.
+- **Perfil dev.** Exe aparte (`agent-team-desktop-dev.exe`, identificador `me.wiwo.agent-team-desktop.dev`) compilado sin
+  `custom-protocol` con `src-tauri/tauri.dev.conf.json`: carga `build.devUrl` (Vite en WSL, HMR de Svelte) y usa
+  `app.security.devCsp`. Convive con la app instalada; el CSP de producción no lo menciona
+  (`cargo test -p agent-team-desktop --test release_csp` lo comprueba).
+- **Qué se recarga.** Un `.svelte` o un CSS se aplican por HMR sin tocar el puente. Un store, `main.ts` o `index.html`
+  recargan la página entera: el estado vuelve de `localStorage` (`lib/persist`) y el núcleo cierra el canal viejo y reabre
+  `sync_start`. El Rust solo se recompila (y el exe dev se relanza) si cambió.
+- **Recarga manual.** `Ctrl+Shift+R` o «Recargar interfaz» en la paleta recargan solo el webview, también en producción:
+  el núcleo, el puente y el servicio siguen vivos y se conservan vista, pestañas, sesión visible, scroll y borradores.
+- **Qué no toca.** Nunca para ni reinicia el servicio habitual: lo único que cierra es el proceso del exe dev.
+- **Si `localhost` no llega desde Windows.** Hace falta `localhostForwarding` de WSL2 (el script lo comprueba y falla con ese motivo).
+
+## Mascotas por piel
+
+Cada piel declara su mascota en el manifiesto (`mascot`) y `features/shell/Mascot.svelte` la carga bajo demanda:
+
+| Piel | Mascota | Dibujo |
+|---|---|---|
+| CRT | `terminal`: terminal VT100 ámbar | ASCII (`mascot.rs::TERMINAL`) |
+| TUI | `robot`: el robot de siempre (ahora componente, ya no CSS) | ASCII (`mascot.rs::ROBOT`) |
+| Glass | `orb`: orbe de cristal esmerilado con refracción | SVG original |
+| Aero | `drop`: gota de agua de cristal | SVG original |
+
+Los seis estados (inactiva, trabajando, esperando, terminada, error, detenida) salen de `mascotState` y el estado mostrado
+de una sesión es único (`features/shell/phase.ts`): con un permiso o una pregunta pendientes cabecera, pestaña,
+`StatusMark`, mascota y panel dicen «esperando», no «trabajando». Las poses de la herramienta en curso (buscar, editar,
+terminal, delegar, web, pensar) se ven en la cabecera del panel y en el último «mensaje» del chat mientras el turno
+está en curso (como la TUI). Solo se anima transform y opacity; se pausa sin foco o sin uso y se apaga con movimiento
+sutil o nulo o `prefers-reduced-motion`. Apariencia muestra los estados y poses de la piel activa.
 
 ## Matriz de paridad
 

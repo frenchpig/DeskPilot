@@ -43,7 +43,25 @@ En modo simulado, `window.__mockIpc.simulateOutage(ms)` provoca un corte del pue
 | `md/` | contrato `ast.ts`, parser de referencia `parse.ts`, `highlight.ts` (highlight.js core, lenguajes lazy, Worker), componentes `Markdown`, `CodeBlock`, `MarkdownViewer` |
 | `virtual/` | `VirtualList` sobre `@tanstack/virtual-core` (ancla al fondo, prepend sin salto) |
 | `motion/`, `theme/`, `dom/`, `ui/` | niveles de movimiento y muelles, registro de pieles y contraste, `IntersectionObserver`, `Skeleton` |
-| `persist/` | estado de la interfaz que sobrevive a recargar (`state.ts` esquema versionado, `controller.svelte.ts`, `scroll.ts`), `reload.ts` (Ctrl+Shift+R) y `flush.ts` |
+| `persist/` | estado de la interfaz que sobrevive a recargar (`state.ts` esquema versionado, `controller.svelte.ts` restaura antes de montar, `track.svelte.ts` guarda y se carga tras montar, `scroll.ts`), `reload.ts` (Ctrl+Shift+R) y `flush.ts` |
+
+## Mascotas por piel
+
+El manifiesto de cada piel fija su mascota (`mascot`) y `features/shell/Mascot.svelte` la carga bajo demanda (no cuenta en el JS inicial):
+
+| Piel | `mascot` | Componente | Dibujo |
+|---|---|---|---|
+| CRT | `terminal` | `AsciiMascot.svelte` | terminal VT100 (`mascot.rs::TERMINAL`) |
+| TUI | `robot` | `AsciiMascot.svelte` | robot de `mascot.rs::ROBOT`; es un componente, ya no pseudo-elementos de CSS (interrumpida = Killed `[;_;] ■`, terminada = Completed `[^_^] ✓`) |
+| Glass | `orb` | `GlassMascot.svelte` | orbe de cristal esmerilado con refracción, SVG original |
+| Aero | `drop` | `AeroMascot.svelte` | gota de agua de cristal, SVG original |
+
+- Estados (`mascot.ts::mascotState`): inactiva, trabajando, esperando, terminada, error y detenida. El estado de una sesión es único
+  (`features/shell/phase.ts`: con un permiso o una pregunta pendientes se muestra «esperando» en cabecera, pestaña, `StatusMark`, mascota y panel).
+- Poses: la herramienta en curso (`features/chat/activity.ts`, `POSE_OF_TOOL`) da buscar, editar, terminal, delegar, web o pensar. Se ven en la cabecera
+  del panel (`HeaderBox`) y en `WorkingRow`, el último «mensaje» del chat mientras el turno está en curso. Tamaños `md` (pie del árbol), `sm` (panel) y `xs` (chat; el ASCII pasa a una línea).
+- Movimiento: solo transform y opacity (lo vigila `motion-lint`). Las SVG se animan únicamente con movimiento completo, ventana activa y uso reciente
+  (`mascot-run.svelte.ts`); las ASCII alternan fotogramas con `steps()` y, sin movimiento, muestran solo el primero. Apariencia enseña los estados y poses de la piel activa.
 
 ## Desarrollo en Windows con recarga en caliente
 
@@ -109,10 +127,15 @@ Mientras no existan los tipos generados con `ts-rs` en `src/lib/ipc/gen/`, los p
   `history_instance`, `history`, `interactions`, `streaming`, `thinking`, `panels_rev` y `panels` (solo si cambió).
 - La UI fusiona por `sequence`: `delta:true` con la misma `history_instance` y `history_epoch` inserta o reemplaza; `delta:false`, otra instancia
   o un `/clear` reemplazan la copia. Una revisión menor que la conocida se ignora. Tope de 10 000 entradas por sesión y LRU de 8 sesiones.
-- `resync` (corte del puente, servicio reiniciado): la UI olvida la sesión y pide un snapshot completo (`after_rev: 0`).
-- Comandos: `set_visible_session`, `sessions_snapshot`, `sessions_history`, `session_command` (con `request_id`), `settings_get`,
+- **El núcleo es la única fuente de la sesión visible.** La UI no pide `sessions_snapshot` para seguirla (ni al cambiar de sesión ni tras un
+  corte ni con un servicio antiguo, donde sondea el núcleo): una respuesta propia desordenada con un empuje pisaría entradas ya recibidas.
+  `set_visible_session` le dice qué sesión seguir. Un delta sin copia local, o un completo sin solape, hace que la UI pida `sync_reset_follow`
+  (el núcleo reinicia el seguimiento y empuja un completo; con backoff de 1 s a 30 s si falla). El chat ignora completos con revisión menor y
+  solo conserva las páginas anteriores si el completo se solapa con la copia.
+- `resync` (por sesión, p. ej. servicio reiniciado): la UI olvida la copia de esa sesión y espera el completo que empuja el núcleo.
+- Comandos: `set_visible_session`, `sync_reset_follow`, `sessions_snapshot` (lo usan las bibliotecas, p. ej. leer un plan; no la sincronización), `sessions_history`, `session_command` (con `request_id`), `settings_get`,
   `plans_list/read`, `docs_list/read`, `usage_get`, `mission_board`. Los errores llegan como `{ code, message }`.
-- Servicio sin `snapshot_delta_v1`: la UI sondea la sesión visible cada 500 ms con snapshot completo y muestra un aviso informativo.
+- Servicio sin `snapshot_delta_v1`: el núcleo sondea la sesión visible con snapshot completo (reposo degradado) y la UI muestra un aviso informativo.
 
 ## Contrato del AST de Markdown (Fase 3 ↔ UI)
 
