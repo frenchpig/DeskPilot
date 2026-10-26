@@ -110,10 +110,10 @@ que el comportamiento ya lo cubren el servicio y sus pruebas E2E.
 | V01 | Panel | Header, plan, team, worktrees, diff, code y origin | Hecho en `features/panels` (vitest y Playwright en las 4 pieles); team espera `panels.team` del servicio |
 | V02 | Panel | Asked, said, flows, swarm, activity, recap y log | Hecho en `features/panels`; la franja de actividad, los tokens/costo del recap y el Gantt con inicios reales esperan campos del servicio |
 | V03 | Información | Costos, contexto, límites, gráficas, Gantt y alertas con datos reales | Hecho: `UsageView`, medidores con umbral y ritmo, sparklines, historial del swarm (F12) y worktrees (Alt+W); F12 y Alt+W esperan que `features/missions/commands.ts` llame a `openSwarmHistory`/`openWorktrees` |
-| M01 | Equipos | Crear/editar miembros, proyectos, proveedores y modelos con validación | Pendiente |
-| M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Pendiente |
-| M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Pendiente |
-| M04 | Misiones | Pausar, continuar, cancelar, reintentar, bloquear y resolver según disponibilidad | Pendiente |
+| M01 | Equipos | Crear/editar miembros, proyectos, proveedores y modelos con validación | Hecho y verificado con el servicio simulado (Playwright, axe ×4 pieles); falta servicio real en Windows |
+| M02 | Misiones | Crear, planificar, aprobar, pedir cambios y mostrar etapas | Hecho y verificado con el servicio simulado; incluye aceptar/continuar una revisión pausada (capacidad `followup`) |
+| M03 | Misiones | Carriles, dependencias, detalle, artefactos, eventos, permisos y preguntas | Hecho y verificado con el servicio simulado; el bloqueo por carpeta sin conciliar no llega en el tablero |
+| M04 | Misiones | Pausar, continuar, cancelar, reintentar, bloquear y resolver según disponibilidad | Hecho y verificado con el servicio simulado; falta servicio real en Windows |
 | S01 | Configuración | Buscar, editar, validar y restaurar; conservar comentarios y `--config` | Fase 7: Alt+S con el catálogo del servicio, vista previa, guardado por revisión y conflicto de revisión; `--config` y comentarios los conserva el servicio |
 | S02 | Configuración | Aplicación inmediata o en sesiones nuevas; confirmaciones sensibles | Fase 7: etiqueta «se aplica al momento» o «sesiones nuevas» y confirmación explícita del riesgo |
 | S03 | Integración | F1 documentación, planes, worktrees, verificación inicial y sync | Parcial: F1, planes y verificación inicial (`startup_check` planifica; aplicar exige confirmar) en Fase 7; worktrees y sync, pendientes |

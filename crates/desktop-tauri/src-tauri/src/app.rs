@@ -51,6 +51,8 @@ pub fn run() {
             commands::missions::mission_board,
             commands::missions::mission_artifact,
             commands::missions::mission_message,
+            commands::missions::mission_accept,
+            commands::missions::mission_followup,
             commands::missions::mission_pause,
             commands::missions::mission_resume,
             commands::missions::mission_cancel,
