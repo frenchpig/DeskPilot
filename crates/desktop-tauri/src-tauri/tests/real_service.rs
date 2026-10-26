@@ -36,15 +36,14 @@ fn service_binary() -> PathBuf {
     let profile_dir = exe.parent().unwrap().parent().unwrap();
     let binary = profile_dir.join("agent-team-claude");
     BUILD.call_once(|| {
-        if !binary.exists() {
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let status = Process::new(cargo)
-                .args(["build", "-p", "agent-team-claude", "--bin", "agent-team-claude"])
-                .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .status()
-                .expect("cargo build");
-            assert!(status.success(), "no se pudo compilar el servicio");
-        }
+        // Siempre se invoca cargo: es incremental y evita probar contra un binario viejo.
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = Process::new(cargo)
+            .args(["build", "-p", "agent-team-claude", "--bin", "agent-team-claude"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .status()
+            .expect("cargo build");
+        assert!(status.success(), "no se pudo compilar el servicio");
     });
     assert!(binary.exists(), "falta {}", binary.display());
     binary
@@ -345,23 +344,29 @@ async fn los_flujos_de_sesiones_y_chat_funcionan_contra_el_servicio_real() {
     // Índice de archivos para `@archivo` y sesiones anteriores de la carpeta.
     std::fs::write(service.root.path().join("LEEME.md"), "x").unwrap();
     let files = sessions::session_panel(&session.core, id.clone(), "file_index".into()).await.expect("índice");
-    assert!(files.as_array().is_some_and(|f| f.iter().any(|n| n == "LEEME.md")), "{files:?}");
+    assert!(files.content.as_array().is_some_and(|f| f.iter().any(|n| n == "LEEME.md")), "{files:?}");
+    assert!(files.items.is_none(), "el índice de archivos no trae items");
+    let models = sessions::models_list(&session.core, "claude".into(), Some(service.profile())).await.expect("modelos");
+    assert_eq!(models.agent, "claude");
+    assert!(models.models.iter().any(|m| m == "test"), "{models:?}");
+    let bad = sessions::models_list(&session.core, "nadie".into(), None).await.unwrap_err();
+    assert!(matches!(bad, CallError::InvalidRequest { .. }), "{bad:?}");
     let previous = sessions::sessions_previous(&session.core, service.cwd()).await.expect("anteriores");
     assert!(previous.len() <= 100);
 
     // Catálogo de proyectos con revisión: la edición obsoleta se rechaza y no pisa lo ajeno.
     let catalog = library::projects_get(&session.core).await.expect("catálogo");
-    let revision = catalog["revision"].as_str().unwrap().to_owned();
+    let revision = catalog.revision.clone();
     let added = library::projects_add(&session.core, revision.clone(), service.cwd(), Some("proyecto de prueba".into())).await.expect("añadir");
-    assert_eq!(added["projects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(added.projects.len(), 1);
     let stale_add = library::projects_add(&session.core, revision, service.cwd(), None).await.unwrap_err();
     assert!(stale_add.to_string().contains("el catálogo cambió"), "{stale_add}");
-    let fresh = added["revision"].as_str().unwrap().to_owned();
+    let fresh = added.revision.clone();
     let renamed = library::projects_rename(&session.core, fresh, service.cwd(), "otro nombre".into()).await.expect("renombrar");
-    assert_eq!(renamed["projects"][0]["name"], "otro nombre");
-    let rev = renamed["revision"].as_str().unwrap().to_owned();
+    assert_eq!(renamed.projects[0].name, "otro nombre");
+    let rev = renamed.revision.clone();
     let removed = library::projects_remove(&session.core, rev, service.cwd()).await.expect("quitar");
-    assert_eq!(removed["projects"].as_array().map(Vec::len), Some(0));
+    assert!(removed.projects.is_empty());
 
     // Finalizar la sesión la deja terminada sin tocar al servicio.
     session.core.session_command(Command::Finish { session: sid() }, Some("flow-finish".into())).await.expect("finalizar");

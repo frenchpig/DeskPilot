@@ -40,6 +40,7 @@ pub fn run() {
             commands::sessions::session_search,
             commands::sessions::session_command,
             commands::sessions::session_panel,
+            commands::sessions::models_list,
             commands::sessions::attachment_add_path,
             commands::sessions::attachment_add_bytes,
             commands::sessions::attachment_remove,

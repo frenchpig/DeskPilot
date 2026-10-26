@@ -36,7 +36,8 @@ pub const COMMANDS: &[Sig] = &[
     plain("sessions_history","{ session: string; before?: number | null; limit?: number | null }", "HistoryPage"),
     plain("session_search", "{ session: string; query: string }", "HistoryPage"),
     plain("session_command", "{ command: Command; request_id?: string | null }", "unknown"),
-    plain("session_panel", "{ session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }", "unknown"),
+    plain("session_panel", "{ session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }", "PanelReply"),
+    plain("models_list", "{ agent: 'claude' | 'codex' | 'cursor'; config?: string | null }", "ModelsList"),
     plain("attachment_add_path", "{ path: string }", "Attachment"),
     Sig { name: "attachment_add_bytes", args: "", ret: "Attachment", kind: Kind::RawBytes },
     plain("attachment_remove", "{ id: string }", "void"),
@@ -112,7 +113,7 @@ pub const COMMANDS: &[Sig] = &[
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
-    "MarkdownDoc", "MissionBoard", "PerfDump", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
+    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
     "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 

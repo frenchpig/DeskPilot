@@ -95,15 +95,54 @@ pub async fn session_command(core: CoreState<'_>, command: Command, request_id: 
     core.session_command(command, request_id).await
 }
 
+/// Contenido de un panel de disco: el texto (o la lista de `file_index`) y, con `panel_items_v1`, los `items`
+/// estructurados de `worktrees` y `flows`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct PanelReply {
+    pub content: Value,
+    /// Solo con un servicio que anuncia `panel_items_v1` y para `worktrees` y `flows`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub items: Option<Value>,
+}
+
 /// Contenido de un panel de disco (`worktrees`, `flows`, `file_index`, `documentation`).
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn session_panel(core: CoreState<'_>, session: String, panel: String) -> CmdResult<Value> {
+pub async fn session_panel(core: CoreState<'_>, session: String, panel: String) -> CmdResult<PanelReply> {
     require(&session, "session", 512)?;
     if !["worktrees", "flows", "file_index", "documentation"].contains(&panel.as_str()) {
         return Err(CallError::invalid("panel desconocido"));
     }
     let ready = poll_ready(inner(&core), "sessions_panel", json!({"session": session, "panel": panel}), true).await?;
-    Ok(ready["content"].clone())
+    Ok(PanelReply { content: ready["content"].clone(), items: ready.get("items").filter(|v| !v.is_null()).cloned() })
+}
+
+/// Modelos disponibles de un agente (`models_v1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ModelsList {
+    pub agent: String,
+    /// Ordenados y sin repetidos.
+    pub models: Vec<String>,
+    /// `true` si salen del catálogo que anuncian las sesiones activas; si no, de la configuración.
+    pub detected: bool,
+    /// Modelo por defecto de la configuración.
+    pub default: String,
+    /// Modelos en uso por las sesiones activas del agente.
+    pub current: Vec<String>,
+}
+
+/// Modelos que ofrece un agente (catálogo de sus sesiones activas o, si no hay, la configuración).
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn models_list(core: CoreState<'_>, agent: String, config: Option<String>) -> CmdResult<ModelsList> {
+    if !["claude", "codex", "cursor"].contains(&agent.as_str()) {
+        return Err(CallError::invalid("agent debe ser claude, codex o cursor"));
+    }
+    let mut params = json!({"agent": agent});
+    if let Some(config) = config {
+        require(&config, "config", 4096)?;
+        params["config"] = json!(config);
+    }
+    typed(core.session_rpc("models_list", params).await?)
 }
 
 /// Adjunta un archivo local (ruta de Windows o de Linux, hasta 16 MiB).

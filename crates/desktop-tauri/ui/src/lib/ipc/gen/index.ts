@@ -33,6 +33,8 @@ export type { LocalConfig } from './LocalConfig';
 export type { MarkdownDoc } from './MarkdownDoc';
 export type { MissionBoard } from './MissionBoard';
 export type { MissionSummary } from './MissionSummary';
+export type { ModelsList } from './ModelsList';
+export type { PanelReply } from './PanelReply';
 export type { PanelsMsg } from './PanelsMsg';
 export type { PerfDump } from './PerfDump';
 export type { PreviousSession } from './PreviousSession';

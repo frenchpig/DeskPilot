@@ -10,7 +10,7 @@ use agent_team_desktop::attachments::Attachment;
 use agent_team_desktop::commands::catalog;
 use agent_team_desktop::commands::library::{CloneJob, DirListing, GithubRepos, LibraryEntry, ProjectCatalog, UsageSnapshot};
 use agent_team_desktop::commands::system::WslPathResult;
-use agent_team_desktop::commands::sessions::PreviousSession;
+use agent_team_desktop::commands::sessions::{ModelsList, PanelReply, PreviousSession};
 use agent_team_desktop::commands::settings::SettingsDoc;
 use agent_team_desktop::config::LocalConfig;
 use agent_team_desktop::error::CallError;
@@ -40,7 +40,7 @@ fn export_all(cfg: &Config) {
         ts_mirror::ChatItem, ts_mirror::Kind, ts_mirror::ToolStatus, ts_mirror::AgentKind, ts_mirror::AgentCfg,
         CallError, LinkInfo, LinkState, SyncMsg, Attachment, PreviousSession, PerfDump, LatencyStats,
         LocalConfig, WslConfig, WindowEffect, MarkdownDoc, SnapshotDelta, LibraryEntry, UsageSnapshot, SettingsDoc,
-        DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult,
+        DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, PanelReply, ModelsList,
     );
 }
 
