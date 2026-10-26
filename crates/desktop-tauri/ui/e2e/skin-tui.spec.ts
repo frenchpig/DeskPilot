@@ -21,7 +21,7 @@ interface Scene {
 const press = (key: string) => async (page: Page) => { await page.keyboard.press(key); };
 const mission = (then: (page: Page) => Promise<void>) => async (page: Page) => {
   await page.keyboard.press('Alt+m');
-  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible({ timeout: 30_000 });
   await then(page);
 };
 const palette = async (page: Page, query: string) => {

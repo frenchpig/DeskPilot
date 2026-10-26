@@ -31,7 +31,7 @@
       border-radius: 0;
       box-shadow: none;
     }
-    .item[aria-current='true'], .menu__item[aria-current='true'], .palette__search:focus-within { box-shadow: none; }
+    .item[aria-current='true'], .menu__item[aria-current='true'], .palette__search:focus-within, .btn { box-shadow: none; }
     .palette__search:focus-within { border-bottom-color: var(--focus); }
 
     /* Barras de desplazamiento de bloque: pulgar macizo y carril punteado (░). */
