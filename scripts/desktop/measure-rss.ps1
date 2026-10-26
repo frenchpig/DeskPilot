@@ -3,7 +3,7 @@
   Mide la memoria privada (Working Set - Private) de agent-team-desktop.exe y de su árbol de msedgewebview2.
 
 .DESCRIPTION
-  Cada IntervalSec segundos suma el Working Set privado del proceso de la aplicación y de todos
+  Cada IntervalSec segundos suma el Working Set privado (clase CIM Win32_PerfFormattedData_PerfProc_Process) del proceso de la aplicación y de todos
   sus descendientes (WebView2 incluido), durante DurationSec segundos. Al final imprime p50, p95
   y máximo en MiB y guarda las muestras en CSV. Presupuesto del plan: 150 MiB p95 (TUI 120,
   CRT 130, Glass 140, Aero 145).
@@ -44,13 +44,11 @@ function Get-Descendants([int[]]$RootIds) {
 }
 
 function Get-PrivateMiB([System.Collections.Generic.HashSet[int]]$Ids) {
-  $samples = (Get-Counter '\Process V2(*)\Working Set - Private' -ErrorAction SilentlyContinue).CounterSamples
+  # La clase CIM no depende del idioma de Windows (los contadores de Get-Counter sí están localizados).
   $own = 0.0; $web = 0.0
-  foreach ($s in $samples) {
-    if ($s.InstanceName -notmatch ':(\d+)$') { continue }
-    $id = [int]$Matches[1]
-    if (-not $Ids.Contains($id)) { continue }
-    if ($s.InstanceName -like 'msedgewebview2*') { $web += $s.CookedValue } else { $own += $s.CookedValue }
+  foreach ($s in (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process)) {
+    if (-not $Ids.Contains([int]$s.IDProcess)) { continue }
+    if ($s.Name -like 'msedgewebview2*') { $web += [double]$s.WorkingSetPrivate } else { $own += [double]$s.WorkingSetPrivate }
   }
   return [pscustomobject]@{ Own = $own / 1MB; WebView = $web / 1MB }
 }
