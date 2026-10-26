@@ -19,8 +19,9 @@
     --danger: #ff5577;
     --info: #00d4ff;
 
-    --font-ui: 'Cascadia Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
-    --font-mono: 'Cascadia Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+    /* Cascadia Mono (Windows 11) primero; JetBrains Mono (subset latin, woff2) de respaldo; Consolas cubre los trazos de caja. */
+    --font-ui: 'Cascadia Mono', 'JetBrains Mono Variable', Consolas, ui-monospace, monospace;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono Variable', Consolas, ui-monospace, monospace;
     --fs-1: 12px;
     --fs-2: 13px;
     --fs-3: 14px;
@@ -72,12 +73,18 @@
     --tool-bg: transparent;
     --code-bg: #060a08;
 
-    --dur-fast-ms: 80;
+    /* Movimiento mecánico: lo inmediato es instantáneo; lo que entra o se mueve avanza por pasos de celda. */
+    --dur-fast-ms: 0;
     --dur-base-ms: 140;
     --dur-slow-ms: 200;
     --dur-view-ms: 160;
+    --ease-out: steps(3, end);
     --ease-enter: steps(3, end);
     --ease-move: steps(4, end);
+
+    /* Geometría de las cajas de línea: la fila del título cae sobre el borde (cf. `Block::title` de ratatui). */
+    --box-th: 25px;
+    --box-line: var(--line-strong);
     --anim-enter: enter-fade;
     --anim-pop: enter-fade;
     --view-in: vt-fade-in;
