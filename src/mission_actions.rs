@@ -122,22 +122,6 @@ impl Action {
         }
     }
 
-    /// Etiqueta de la línea de entrada mientras se escribe el texto de la acción.
-    pub fn input_label(self) -> Option<&'static str> {
-        match self {
-            Action::Followup => Some("indicación al coordinador (no replanifica)"),
-            Action::Message => Some("replanificar (cancela pendientes)"),
-            _ => None,
-        }
-    }
-}
-
-/// Revisión pausada con informe: la persona puede aceptar o indicar.
-pub fn review_paused(m: &Mission) -> bool {
-    m.stage == Stage::Reviewing
-        && m.paused
-        && m.report.as_ref().is_some_and(|r| !r.trim().is_empty())
-        && !m.canceled
 }
 
 /// Disponibilidad de una acción de misión.
@@ -275,14 +259,11 @@ mod tests {
         assert_eq!(Action::Open.method(), None);
         assert_eq!(Action::AcceptReview.method(), Some("mission_accept"));
         assert_eq!(Action::Followup.method(), Some("mission_followup"));
-        assert_eq!(Action::Followup.input_label(), Some("indicación al coordinador (no replanifica)"));
-        assert_eq!(Action::Message.input_label(), Some("replanificar (cancela pendientes)"));
     }
 
     #[test]
     fn accept_review_exige_revision_pausada_con_informe_y_sin_turnos() {
         let mut m = crate::mission_flow::tests::reviewing_incomplete();
-        assert!(review_paused(&m));
         assert!(mission_action(&m, Action::AcceptReview, false).allowed);
         assert_eq!(mission_action(&m, Action::AcceptReview, true).why, "espera que terminen sus turnos");
         assert!(mission_action(&m, Action::Followup, true).allowed, "followup admite turnos de miembros");
