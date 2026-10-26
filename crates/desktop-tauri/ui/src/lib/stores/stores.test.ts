@@ -232,7 +232,7 @@ describe('SessionsStore', () => {
     expect(s.activeId).toBe('a');
     expect(s.active?.id).toBe('a');
     expect(s.tabs.map((t) => t.id)).toEqual(['a', 'b', 'd']);
-    expect(s.projects.map((p) => [p.name, p.sessions.length])).toEqual([['p1', 3], ['p2', 1]]);
+    expect(s.projects.map((p) => [p.name, p.sessions.length])).toEqual([['p1', 2], ['p2', 1]]);
   });
 
   it('una actualización posterior no reabre pestañas cerradas y retira las que ya no existen', () => {
@@ -245,10 +245,12 @@ describe('SessionsStore', () => {
     empty.set([]);
     expect(empty.activeId).toBeNull();
     empty.set([summary('z', { status: 'ended' })]);
-    expect(empty.activeId).toBe('z');
+    expect(empty.activeId).toBeNull();
+    expect(empty.projects).toEqual([]);
   });
 
   it('open, close y cycleTab', () => {
+    s.upsert(summary('c', { status: 'interrupted' }));
     s.open('c');
     expect(s.openTabs).toContain('c');
     expect(s.activeId).toBe('c');
@@ -266,6 +268,34 @@ describe('SessionsStore', () => {
     const none = new SessionsStore();
     none.cycleTab(1);
     expect(none.activeId).toBeNull();
+  });
+
+  it('retira una sesión finalizada del árbol y las pestañas, también al reconectar', () => {
+    s.open('b');
+    const ended = summary('b', { status: 'ended' });
+    s.upsert(ended);
+    expect(s.activeId).toBe('d');
+    expect(s.openTabs).not.toContain('b');
+    expect(s.projects.flatMap((p) => p.sessions).map((item) => item.id)).not.toContain('b');
+    s.open('b');
+    expect(s.activeId).toBe('d');
+    s.set(list.map((item) => item.id === 'b' ? ended : item));
+    expect(s.openTabs).not.toContain('b');
+    expect(s.projects.flatMap((p) => p.sessions).map((item) => item.id)).not.toContain('b');
+    const restored = new SessionsStore();
+    restored.restore(['b', 'a'], 'b');
+    restored.set(s.list);
+    expect(restored.openTabs).toEqual(['a']);
+    expect(restored.activeId).toBe('a');
+  });
+
+  it('al finalizar la última sesión no queda una selección fantasma', () => {
+    const only = new SessionsStore();
+    only.restore([], null);
+    only.set([summary('a')]);
+    only.upsert(summary('a', { status: 'ended' }));
+    expect(only.activeId).toBeNull();
+    expect(only.projects).toEqual([]);
   });
 
   it('goto, cycleProject y upsert', () => {

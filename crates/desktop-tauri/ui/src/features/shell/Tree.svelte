@@ -5,6 +5,7 @@
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
+  import X from 'phosphor-svelte/lib/X';
   import { chat, connection, interactions, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import type { SessionSummary } from '../../lib/types.ts';
@@ -121,6 +122,9 @@
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
                   <PencilSimple size={12} aria-hidden="true" />
                 </button>
+                <button class="btn btn--icon sess__close" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
+                  <X size={12} aria-hidden="true" />
+                </button>
               </li>
             {/each}
             {#each missionsFor(sources, project.path) as m (m.id)}
@@ -166,7 +170,7 @@
     .proj__add { width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
     .proj__list { display: grid; gap: 1px; margin-top: 2px; }
     .sess-item { position: relative; display: flex; align-items: center; border-radius: var(--btn-radius); }
-    .sess { font-size: var(--fs-2); }
+    .sess { min-width: 0; font-size: var(--fs-2); }
     .mis { display: flex; }
     .mis__glyph { display: inline-grid; place-items: center; width: 20px; flex: none; color: var(--fg-muted); }
     .mis[data-tone='warn'] .mis__glyph { color: var(--warn); }
@@ -177,8 +181,9 @@
     .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
     .sess__act[data-status='waiting'] { color: var(--warn); }
     .sess[aria-current='true'] .sess__act { color: inherit; }
-    .sess__edit { position: absolute; right: 4px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
+    .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
+    .sess__close { flex: none; width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
     .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-top: 1px solid var(--line); }
     .tree__palette { width: 100%; justify-content: flex-start; }
     .tree__palette .kbd { margin-left: auto; }

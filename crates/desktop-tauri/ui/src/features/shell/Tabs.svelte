@@ -46,7 +46,7 @@
           <span class="tab__label" title={s.label}>{s.label}</span>
           <PendingBadge count={pending} />
         </button>
-        <button class="tab__close hv" type="button" aria-label="Ocultar la pestaña {s.label}" title="Ocultar pestaña (la sesión sigue en el servicio)" onclick={() => sessions.close(s.id)}>
+        <button class="tab__close hv" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
           <X size={12} weight="bold" aria-hidden="true" />
         </button>
       </li>

@@ -19,7 +19,7 @@ export class SessionsStore {
   active = $derived(this.list.find((s) => s.id === this.activeId) ?? null);
   /** Pestañas abiertas con su resumen, en el orden de apertura. */
   tabs = $derived(this.openTabs.flatMap((id) => this.list.filter((s) => s.id === id)));
-  projects = $derived(groupProjects(this.list));
+  projects = $derived(groupProjects(this.list.filter((s) => s.status !== 'ended')));
 
   /**
    * Recuerda las pestañas y la sesión activa de la ejecución anterior; se aplican con la primera lista, descartando
@@ -40,7 +40,7 @@ export class SessionsStore {
    */
   set(list: SessionSummary[]): void {
     this.list = list;
-    const ids = new Set(list.map((s) => s.id));
+    const ids = new Set(list.filter((s) => s.status !== 'ended').map((s) => s.id));
     if (!this.hydrated && list.length > 0) {
       this.hydrated = true;
       this.openTabs = this.firstTabs(list, ids);
@@ -49,7 +49,7 @@ export class SessionsStore {
     } else {
       this.openTabs = this.openTabs.filter((id) => ids.has(id));
     }
-    if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list[0]?.id ?? null;
+    if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list.find((s) => ids.has(s.id))?.id ?? null;
   }
 
   /** Pestañas de la primera lista: las recordadas que siguen existiendo; sin ninguna (o sin nada recordado), las vivas. */
@@ -63,6 +63,10 @@ export class SessionsStore {
   upsert(summary: SessionSummary): void {
     const exists = this.list.some((s) => s.id === summary.id);
     this.list = exists ? this.list.map((s) => (s.id === summary.id ? summary : s)) : [...this.list, summary];
+    if (summary.status === 'ended') {
+      this.close(summary.id);
+      if (this.activeId === summary.id) this.activeId = this.openTabs[0] ?? null;
+    }
   }
 
   setMeta(id: string, meta: SessionMeta): void {
@@ -73,7 +77,7 @@ export class SessionsStore {
 
   /** Abre (si hace falta) y activa una sesión. */
   open(id: string): void {
-    if (!this.list.some((s) => s.id === id)) return;
+    if (!this.list.some((s) => s.id === id && s.status !== 'ended')) return;
     if (!this.openTabs.includes(id)) this.openTabs = [...this.openTabs, id];
     this.activeId = id;
   }

@@ -62,6 +62,16 @@ describe('ciclo de vida de las sesiones', () => {
     expect(await finishSession('s3')).toBe(true);
     expect(sessions.openTabs).not.toContain('s3');
     await vi.waitFor(() => expect(sessions.list.find((s) => s.id === 's3')?.status).toBe('ended'));
+    expect(sessions.projects.flatMap((p) => p.sessions).some((s) => s.id === 's3')).toBe(false);
+  });
+
+  it('un cierre rechazado conserva la sesión y su pestaña', async () => {
+    sessions.open('s1');
+    vi.spyOn(rt().ipc, 'call').mockRejectedValueOnce(new Error('sin conexión'));
+    expect(await finishSession('s1')).toBe(false);
+    expect(sessions.openTabs).toContain('s1');
+    expect(sessions.projects.flatMap((p) => p.sessions).some((s) => s.id === 's1')).toBe(true);
+    expect(palette.notice).toBe('sin conexión');
   });
 
   it('salir fuera de la app avisa en lugar de cerrar', async () => {

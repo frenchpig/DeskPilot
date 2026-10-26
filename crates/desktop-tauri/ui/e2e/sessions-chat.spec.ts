@@ -119,11 +119,24 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     await expect(page.getByRole('navigation', { name: 'Proyectos y sesiones' })).toContainText('trabajo nuevo');
 
     await page.getByRole('navigation', { name: 'Proyectos y sesiones' }).getByRole('button', { name: /trabajo nuevo/ }).first().click();
-    await page.keyboard.press('Control+w');
-    await page.getByRole('dialog', { name: /Cerrar/ }).getByRole('button', { name: 'Finalizar sesión' }).click();
+    await page.locator('.tab[data-active="true"]').getByRole('button', { name: 'Cerrar sesión trabajo nuevo' }).click();
+    await page.getByRole('dialog', { name: /Cerrar/ }).getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('.tab')).toHaveCount(tabs - 1);
-    await expect(page.getByRole('navigation', { name: 'Proyectos y sesiones' }).getByText('Terminada').first()).toBeAttached();
+    await expect(page.getByRole('navigation', { name: 'Proyectos y sesiones' })).not.toContainText('trabajo nuevo');
+  });
+
+  test('la cruz del árbol permite cancelar o cerrar una sesión sin abrirla', async ({ page }) => {
+    const row = page.locator('.sess-item').first();
+    const label = await row.locator('.sess__label').innerText();
+    const count = await page.locator('.sess-item').count();
+    await row.getByRole('button', { name: `Cerrar sesión ${label}`, exact: true }).click();
+    await page.getByRole('dialog', { name: /Cerrar/ }).getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.locator('.sess-item')).toHaveCount(count);
+    await row.getByRole('button', { name: `Cerrar sesión ${label}`, exact: true }).click();
+    await page.getByRole('dialog', { name: /Cerrar/ }).getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await expect(page.locator('.sess-item')).toHaveCount(count - 1);
+    await expect(page.getByRole('navigation', { name: 'Proyectos y sesiones' }).locator('.sess__label').filter({ hasText: label })).toHaveCount(0);
   });
 
   test('F10 pide confirmación antes de salir', async ({ page }) => {
