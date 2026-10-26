@@ -14,7 +14,7 @@
   }
   let { rows, totalMs, placed = true, compact = false, label }: Props = $props();
 
-  const STATUS: Record<string, string> = { running: 'trabajando', completed: 'completado', failed: 'falló', killed: 'detenido', stopped: 'detenido' };
+  const STATUS: Record<string, string> = { running: 'trabajando', completed: 'completado', failed: 'falló', errored: 'falló', notFound: 'no disponible', killed: 'detenido', stopped: 'detenido', interrupted: 'interrumpido', shutdown: 'detenido' };
 </script>
 
 <div class="gantt" data-compact={compact} role="group" aria-label={label}>
@@ -45,8 +45,8 @@
     .gantt__track { container-type: inline-size; }
     .gantt__row[data-status='running'] .gantt__bar { background: var(--accent); }
     .gantt__row[data-status='running'] .gantt__name { color: var(--accent-text); }
-    .gantt__row[data-status='failed'] .gantt__bar { background: var(--danger); }
-    .gantt__row[data-status='killed'] .gantt__bar, .gantt__row[data-status='stopped'] .gantt__bar { background: var(--warn); }
+    .gantt__row:is([data-status='failed'], [data-status='errored'], [data-status='notFound']) .gantt__bar { background: var(--danger); }
+    .gantt__row:is([data-status='killed'], [data-status='stopped'], [data-status='interrupted'], [data-status='shutdown']) .gantt__bar { background: var(--warn); }
     .gantt__time { color: var(--fg-subtle); text-align: right; min-width: 4ch; }
     .gantt__axis { display: flex; justify-content: space-between; padding-left: calc(var(--gantt-name, 9ch) + var(--space-2)); font-size: 11px; color: var(--fg-subtle); }
   }

@@ -7,6 +7,17 @@ function memory(initial: Record<string, string> = {}) {
 }
 
 describe('historial del compositor', () => {
+  it('un borrador eliminado no reaparece al desmontar el compositor', () => {
+    const storage = memory();
+    const drafts = new DraftStore(storage);
+    drafts.set('deleted', 'privado');
+    drafts.set('keep', 'otro');
+    drafts.drop('deleted');
+    drafts.set('deleted', 'guardado tardío');
+    expect(drafts.get('deleted')).toBe('');
+    expect(new DraftStore(storage).get('deleted')).toBe('');
+    expect(new DraftStore(storage).get('keep')).toBe('otro');
+  });
   it('retrocede guardando el borrador y lo restaura al terminar', () => {
     const h = new ComposerHistory();
     h.push('uno');

@@ -3,7 +3,7 @@
  * Las 13 cajas del panel con fixtures de `panel_data` y el servidor simulado: orden, contenido (snapshot de texto),
  * plegado, aperturas de diálogos y diálogos con datos.
  */
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockIpc } from '../../lib/ipc/mock.ts';
 import { rt, sessions, settings, startRuntime } from '../../lib/stores/index.ts';
@@ -11,6 +11,9 @@ import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, PANELS_V2, WORK
 import { boxState, dialogs, disk, feed } from './feed.svelte.ts';
 import SidePanel from './SidePanel.svelte';
 import UsageView from './UsageView.svelte';
+import ToolRow from '../chat/ToolRow.svelte';
+import SwarmHistory from './SwarmHistory.svelte';
+import { agentKey, parsePanelData } from './model.ts';
 import { openSwarmHistory, openWorktrees } from './api.ts';
 
 /** Reloj fijo: los reinicios de las ventanas de uso y las duraciones de fase salen siempre igual. */
@@ -47,6 +50,50 @@ async function settle(root: ParentNode, expected: number): Promise<void> {
 
 let mock: MockIpc;
 const mounted: object[] = [];
+
+describe('identidad y actividad de subagentes', () => {
+  afterEach(clear);
+
+  it('un encargo muestra sus hijos de la ronda actual y anterior sin mezclar otro encargo', () => {
+    sessions.open('s1');
+    feed.set('s1', { agents: [
+      { id: 'a', tool_use_id: 'call-a', label: 'Hijo correcto', done: null },
+      { id: 'b', tool_use_id: 'call-b', label: 'Hijo ajeno', done: null },
+    ], past_rounds: [[{ id: 'old', tool_use_id: 'call-a', label: 'Hijo anterior', done: 'completed' }]] });
+    const target = document.body.appendChild(document.createElement('div'));
+    mounted.push(mount(ToolRow, { target, props: { id: 'call-a', name: 'Agent', label: 'Encargo', kind: 'Spawn', status: 'Running', detail: '' } }));
+    flushSync();
+    target.querySelector<HTMLButtonElement>('.tool__line')!.click();
+    flushSync();
+    expect(target.textContent).toContain('Hijo correcto');
+    expect(target.textContent).toContain('Hijo anterior');
+    expect(target.textContent).not.toContain('Hijo ajeno');
+  });
+
+  it('el inspector muestra herramientas, errores y resultado solo del hijo elegido', async () => {
+    const data = parsePanelData({ agents: [{ id: 'sibling', tool_use_id: 'call', label: 'Ajeno', done: null }, { id: 'child', tool_use_id: 'call', label: 'Revisar', done: 'errored', summary: 'Falló el comando' }], agent_activity: {
+      call: [{ kind: 'tool', text: 'cargo test', at: 1, tool_id: 't1', tool_name: 'Bash', file: '/repo/app.rs' }, { kind: 'error', text: 'test fallido', at: 2, tool_id: 't1' }, { kind: 'message', text: 'Ajeno', at: 3, agent_id: 'sibling' }],
+      other: [{ kind: 'message', text: 'Ajeno', at: 3 }],
+    } });
+    const target = document.body.appendChild(document.createElement('div'));
+    mounted.push(mount(SwarmHistory, { target, props: { data, at: NOW_MS, selected: agentKey(data.agents[1]) } }));
+    flushSync();
+    await tick();
+    expect(target.querySelectorAll('.trace')).toHaveLength(2);
+    expect(target.querySelector('.trace[data-error="true"]')?.textContent).toContain('test fallido');
+    expect(target.textContent).toContain('cargo test');
+    expect(target.textContent).not.toContain('Ajeno');
+    expect(target.textContent).toContain('Falló el comando');
+    expect(target.querySelector('.trace[data-error="true"]')?.textContent).toContain('Bash');
+    expect(target.textContent).toContain('/repo/app.rs');
+    const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'no existe';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(target.querySelectorAll('.trace')).toHaveLength(0);
+    expect(target.textContent).toContain('No hay eventos que coincidan');
+  });
+});
 
 beforeAll(async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
@@ -85,7 +132,7 @@ describe('SidePanel con la sesión completa', () => {
 
   it('muestra las 13 cajas en el orden de config::MODULES', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log',
+      'header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log',
     ]);
   });
 

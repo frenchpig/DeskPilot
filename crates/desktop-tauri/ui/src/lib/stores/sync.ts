@@ -64,7 +64,12 @@ export class SyncController {
     const { connection, sessions, missions, panels, chat } = this.s;
     switch (msg.type) {
       case 'status': connection.set(msg.data); break;
-      case 'sessions': sessions.set(msg.data); break;
+      case 'sessions': {
+        const ids = new Set(msg.data.map((s) => s.id));
+        for (const old of sessions.list) if (!ids.has(old.id)) chat.drop(old.id);
+        sessions.set(msg.data);
+        break;
+      }
       case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
       case 'panels': panels.set(msg.data.session, toPanels(msg.data.panels), msg.data.panels_rev, msg.data.panels); break;
       case 'missions': missions.set(msg.data); break;

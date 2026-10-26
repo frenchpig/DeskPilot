@@ -10,7 +10,8 @@
   import X from 'phosphor-svelte/lib/X';
   import { sessions } from '../../lib/stores/index.ts';
   import type { ToolKind, ToolStatus } from '../../lib/types.ts';
-  import { clock, dialogs, feed } from '../panels/feed.svelte.ts';
+  import { clock, feed } from '../panels/feed.svelte.ts';
+  import { openAgentInspector, openSwarmHistory } from '../panels/api.ts';
   import { durationText, observeTool } from './tool-timing.ts';
 
   interface Props { id?: string; name: string; label: string; kind: ToolKind; status: ToolStatus; detail: string }
@@ -28,7 +29,8 @@
   const duration = $derived(durationText(timing, clock.now));
 
   /** Los subagentes en marcha, con su propia acción, salen de la caja del swarm de la sesión. */
-  const subagents = $derived(kind === 'Spawn' ? (feed.entry(sessions.activeId)?.data.agents ?? []) : []);
+  const panel = $derived(feed.entry(sessions.activeId)?.data);
+  const subagents = $derived(kind === 'Spawn' && id ? [...(panel?.agents ?? []), ...(panel?.pastRounds.flat() ?? [])].filter((a) => a.toolUseId === id) : []);
   const live = $derived(subagents.filter((a) => a.done === null));
   const spawnSummary = $derived(kind === 'Spawn' && subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? 'subagente' : 'subagentes'}${live.length > 0 ? ` · ${live.length} en curso` : ''}` : '');
 
@@ -61,10 +63,11 @@
             <li class="tool__agent" data-live={a.done === null}>
               <span class="tool__agent-name">{a.label}</span>
               <span class="tool__agent-act" title={a.lastTool}>{a.done === null ? (a.lastTool || 'trabajando…') : a.done === 'completed' ? 'terminó' : a.done}</span>
+              <button class="btn" type="button" aria-label="Inspeccionar {a.label}" onclick={() => openAgentInspector(a)}>Ver actividad</button>
             </li>
           {/each}
         </ul>
-        <button class="btn tool__swarm" type="button" onclick={() => (dialogs.swarm = true)}>Ver el historial del swarm</button>
+        <button class="btn tool__swarm" type="button" onclick={openSwarmHistory}>Ver el historial del swarm</button>
       {/if}
     </div>
   {/if}

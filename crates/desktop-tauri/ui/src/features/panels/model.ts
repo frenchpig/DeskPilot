@@ -40,6 +40,7 @@ export interface DiffPreview { file: string; lines: (DiffLine | null)[]; added: 
 export interface Typing { file: string; text: string }
 export interface SwarmAgent {
   id: string;
+  toolUseId?: string;
   label: string;
   kind: string;
   /** `null` mientras trabaja; si no, cómo terminó (`completed`, `failed`, `killed`...). */
@@ -70,7 +71,13 @@ export interface LogEntry { kind: ActionKind; label: string; sub: boolean; ageMs
 export interface LimitWindow { utilization: number; resets_at: number }
 export interface RateLimit { five_hour: LimitWindow | null; seven_day: LimitWindow | null }
 
+export interface AgentActivity { id?: string; kind: string; text: string; at: number; toolId?: string; toolName?: string; file?: string; truncated?: boolean; agentId?: string }
+
+/** Identidad de una ejecución: una llamada puede lanzar varios hijos y un hijo puede participar en varias llamadas. */
+export function agentKey(agent: SwarmAgent): string { return JSON.stringify([agent.toolUseId ?? '', agent.id || agent.label]); }
+
 export interface PanelData {
+  agentActivity?: Record<string, AgentActivity[]>;
   origin: string;
   asked: string;
   said: string;
@@ -189,6 +196,7 @@ function agentOf(a: Obj, now: number): SwarmAgent {
   const reported = optNum(a.elapsed_ms);
   return {
     id: str(a.id ?? a.task_id),
+    toolUseId: str(a.tool_use_id),
     label: str(a.label),
     kind: str(a.kind),
     done: typeof a.done === 'string' ? a.done : a.done === true ? 'completed' : null,
@@ -233,6 +241,7 @@ export function parsePanelData(raw: unknown, now: number = Date.now()): PanelDat
     phases: list(p.phases).filter(isObj).map((ph) => phaseOf(ph, now)),
     diff: diffOf(p.diff),
     typing,
+    agentActivity: isObj(p.agent_activity) ? Object.fromEntries(Object.entries(p.agent_activity).map(([id, events]) => [id, list(events).filter(isObj).map((e) => ({ id: str(e.id), kind: str(e.kind), text: str(e.text), at: num(e.at), toolId: str(e.tool_id), toolName: str(e.tool_name), file: str(e.file), truncated: e.truncated === true, agentId: str(e.agent_id) }))])) : {},
     agents: list(p.agents).filter(isObj).map((a) => agentOf(a, now)),
     pastRounds: list(p.past_rounds).map((r) => list(r).filter(isObj).map((a) => agentOf(a, now))),
     stats: counts(p.stats, isKind),

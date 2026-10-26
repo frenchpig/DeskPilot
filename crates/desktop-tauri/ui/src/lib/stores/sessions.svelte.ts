@@ -39,8 +39,10 @@ export class SessionsStore {
    * @param list sesiones del servicio.
    */
   set(list: SessionSummary[]): void {
+    const closed = new Set(list.filter((s) => s.status === 'ended' && this.list.some((old) => old.id === s.id && old.status !== 'ended')).map((s) => s.id));
+    for (const id of closed) this.close(id);
     this.list = list;
-    const ids = new Set(list.filter((s) => s.status !== 'ended').map((s) => s.id));
+    const ids = new Set(list.map((s) => s.id));
     if (!this.hydrated && list.length > 0) {
       this.hydrated = true;
       this.openTabs = this.firstTabs(list, ids);
@@ -49,7 +51,7 @@ export class SessionsStore {
     } else {
       this.openTabs = this.openTabs.filter((id) => ids.has(id));
     }
-    if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list.find((s) => ids.has(s.id))?.id ?? null;
+    if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list.find((s) => s.status !== 'ended')?.id ?? null;
   }
 
   /** Pestañas de la primera lista: las recordadas que siguen existiendo; sin ninguna (o sin nada recordado), las vivas. */
@@ -61,9 +63,10 @@ export class SessionsStore {
 
   /** Actualiza el resumen de una sesión sin tocar el orden. */
   upsert(summary: SessionSummary): void {
-    const exists = this.list.some((s) => s.id === summary.id);
+    const previous = this.list.find((s) => s.id === summary.id);
+    const exists = !!previous;
     this.list = exists ? this.list.map((s) => (s.id === summary.id ? summary : s)) : [...this.list, summary];
-    if (summary.status === 'ended') {
+    if (summary.status === 'ended' && previous?.status !== 'ended') {
       this.close(summary.id);
       if (this.activeId === summary.id) this.activeId = this.openTabs[0] ?? null;
     }
@@ -77,7 +80,7 @@ export class SessionsStore {
 
   /** Abre (si hace falta) y activa una sesión. */
   open(id: string): void {
-    if (!this.list.some((s) => s.id === id && s.status !== 'ended')) return;
+    if (!this.list.some((s) => s.id === id)) return;
     if (!this.openTabs.includes(id)) this.openTabs = [...this.openTabs, id];
     this.activeId = id;
   }

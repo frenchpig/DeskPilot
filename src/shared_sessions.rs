@@ -89,6 +89,7 @@ impl HistoryRevs {
 struct SessionsOnDisk<'a> {
     schema_version: u32,
     sessions: &'a BTreeMap<SessionId, Saved>,
+    deleted: &'a std::collections::BTreeSet<SessionId>,
 }
 
 struct Live {
@@ -106,6 +107,7 @@ struct Live {
 pub struct Sessions {
     directory: PathBuf,
     saved: BTreeMap<SessionId, Saved>,
+    deleted: std::collections::BTreeSet<SessionId>,
     live: BTreeMap<SessionId, Live>,
     receipts: Receipts,
     journal: Journal,
@@ -133,12 +135,14 @@ impl Sessions {
     pub fn open(directory: &Path) -> Result<Self> {
         let path = directory.join("sessions.json");
         let mut schema = 0;
+        let mut deleted = std::collections::BTreeSet::<SessionId>::new();
         let mut saved: BTreeMap<SessionId, Saved> = match std::fs::read(&path) {
             Ok(bytes) => {
                 let mut value: Value = serde_json::from_slice(&bytes).map_err(unavailable)?;
                 if let Some(version) = value.get("schema_version") {
                     schema = version.as_u64().ok_or_else(|| unsupported("versión de almacenamiento inválida"))?;
                     if schema != 1 && schema != 2 { return Err(unsupported("versión de almacenamiento de sesiones incompatible")); }
+                    deleted = serde_json::from_value(value.get("deleted").cloned().unwrap_or_else(|| json!([]))).map_err(unavailable)?;
                     serde_json::from_value(value["sessions"].take()).map_err(unavailable)?
                 } else {
                     let records = serde_json::from_value(value).map_err(unavailable)?;
@@ -153,6 +157,10 @@ impl Sessions {
         if schema < 2 && path.exists() {
             let backup = directory.join("sessions.pre-v2.json");
             if !backup.exists() { std::fs::copy(&path, backup).map_err(unavailable)?; }
+        }
+        for id in &deleted {
+            saved.remove(id);
+            crate::session_archive::remove(directory, id).map_err(unavailable)?;
         }
         for (id, record) in &mut saved {
             if schema == 2 {
@@ -177,6 +185,7 @@ impl Sessions {
                 record.snapshot.summary.revision += 1;
             }
             record.snapshot.interactions.clear();
+            interrupt_saved_agents(record);
             if let Some(view) = record.view.as_mut() {
                 let start = record.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(record.visible_after);
                 view["chat"] = json!(record.transcript[start..].iter().map(|entry| &entry.item).collect::<Vec<_>>());
@@ -188,7 +197,7 @@ impl Sessions {
             }
         }
         let mut sessions = Self {
-            directory: directory.into(), saved, live: BTreeMap::new(),
+            directory: directory.into(), saved, deleted, live: BTreeMap::new(),
             receipts: Receipts::open(directory.join("session-commands.json"))?,
             journal: Journal::new(crate::missions::id().map_err(unavailable)?, 2048),
             uploads: BTreeMap::new(),
@@ -488,6 +497,11 @@ impl Sessions {
                                 saved.resume = None;
                                 saved.revs.reset();
                             }
+                            let task_parent = match &event {
+                                crate::event::Event::TaskDone { task_id, .. } => live.state.agents.iter().rev().find(|a| &a.task_id == task_id && a.done.is_none()).map(|a| a.tool_use_id.as_str()).filter(|id| !id.is_empty()),
+                                _ => None,
+                            };
+                            record_agent_activity(&mut self.saved.get_mut(&id).expect("sesión guardada").snapshot.panels, &event, task_parent);
                             live.state.apply(event);
                             self.usage_dirty |= self.usage.observe_window(self.saved[&id].snapshot.summary.agent, live.state.context_window);
                             if refresh_plan {
@@ -528,6 +542,7 @@ impl Sessions {
                 let saved = self.saved.get_mut(&id).expect("sesión guardada");
                 saved.snapshot.summary.status = SessionStatus::Interrupted;
                 saved.snapshot.interactions.clear();
+                interrupt_saved_agents(saved);
                 self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
             }
             if !exited && self.deliver_queued(&id)? { dirty = true; }
@@ -540,6 +555,10 @@ impl Sessions {
         if let Command::Create { agent, cwd, config, resume, options } = command {
             return self.create(agent, cwd, config, resume, options);
         }
+        if let Command::Delete { session, confirmation } = &command {
+            if confirmation != &session.0 { return Err(invalid("confirmación incorrecta")); }
+            return self.delete(session);
+        }
         let id = match &command {
             Command::Rename { session, .. } | Command::Send { session, .. } |
             Command::Interrupt { session } | Command::Restart { session } |
@@ -548,7 +567,8 @@ impl Sessions {
             Command::SetCollaborationMode { session, .. } | Command::Compact { session } |
             Command::LoadPlan { session, .. } | Command::ImplementPlan { session, .. } => session.clone(),
             Command::PauseQueue { session } | Command::ResumeQueue { session } |
-            Command::DiscardQueued { session, .. } => session.clone(),
+            Command::DiscardQueued { session, .. } | Command::EditQueued { session, .. } |
+            Command::MoveQueued { session, .. } | Command::Delete { session, .. } => session.clone(),
             Command::Create { .. } => unreachable!(),
         };
         if !self.saved.contains_key(&id) { return Err(not_found()); }
@@ -567,12 +587,21 @@ impl Sessions {
                     .ok_or_else(|| conflict("el mensaje ya no está en la cola"))?;
                 queue.items.remove(index);
             }
+            Command::EditQueued { entry, text, .. } => {
+                let queue = &mut self.saved.get_mut(&id).expect("sesión").queue;
+                queue.edit(&entry, text).map_err(conflict)?;
+            }
+            Command::MoveQueued { entry, before, .. } => {
+                let queue = &mut self.saved.get_mut(&id).expect("sesión").queue;
+                queue.move_before(&entry, before.as_deref()).map_err(conflict)?;
+            }
             Command::Finish { .. } => {
                 self.live.remove(&id);
                 self.saved.get_mut(&id).expect("sesión").queue.paused = true;
                 let snapshot = &mut self.saved.get_mut(&id).expect("sesión").snapshot;
                 snapshot.summary.status = SessionStatus::Ended;
                 snapshot.interactions.clear();
+                interrupt_saved_agents(self.saved.get_mut(&id).expect("sesión"));
             }
             Command::Restart { .. } => self.restart(&id)?,
             Command::Resolve { interaction_id, expected_revision, reply, .. } => {
@@ -589,6 +618,27 @@ impl Sessions {
         }
         self.persist()?;
         Ok(json!({"session":id,"revision":self.saved[&id].snapshot.summary.revision}))
+    }
+
+    /// Borra el registro y el historial de Agent Team. La marca durable permite terminar la limpieza tras una caída.
+    /// Requiere una sesión detenida; no elimina archivos ni historiales de los proveedores.
+    fn delete(&mut self, id: &SessionId) -> Result<Value> {
+        if self.live.contains_key(id) { return Err(conflict("cierra la sesión antes de eliminarla")); }
+        if self.deleted.contains(id) {
+            crate::session_archive::remove(&self.directory, id).map_err(unavailable)?;
+            return Ok(json!({"deleted":id}));
+        }
+        let saved = self.saved.remove(id).ok_or_else(not_found)?;
+        self.deleted.insert(id.clone());
+        if let Err(error) = self.persist() {
+            self.deleted.remove(id);
+            self.saved.insert(id.clone(), saved);
+            return Err(error);
+        }
+        self.panel_tasks.retain(|(session, _), _| session != id);
+        self.journal.push(SessionEvent::Removed { session: id.clone() });
+        crate::session_archive::remove(&self.directory, id).map_err(unavailable)?;
+        Ok(json!({"deleted":id}))
     }
 
     fn create(&mut self, agent: BackendKind, cwd: String, config: Option<String>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Value> {
@@ -899,7 +949,11 @@ impl Sessions {
         };
         snapshot.streaming.clone_from(&live.state.streaming);
         snapshot.thinking.clone_from(&live.state.thinking);
+        let activity = snapshot.panels.get("agent_activity").cloned().unwrap_or(json!({}));
+        let activity_seq = snapshot.panels.get("agent_activity_seq").cloned().unwrap_or(json!(0));
         snapshot.panels = panel_data(&live.state);
+        snapshot.panels["agent_activity"] = activity;
+        snapshot.panels["agent_activity_seq"] = activity_seq;
         snapshot.panels["history_epoch"] = json!(saved.visible_after);
         snapshot.panels["queue"] = saved.queue.view();
         snapshot.panels["rate_limit"] = json!(self.usage.of(snapshot.summary.agent));
@@ -956,7 +1010,7 @@ impl Sessions {
                 saved.archive_ready = true;
             }
         }
-        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved }).map_err(unavailable)?;
+        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
         crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)
     }
 }
@@ -1140,9 +1194,63 @@ fn panel_data(state: &State) -> Value {
 
 /// Un subagente de la ronda actual. `elapsed_ms` solo se informa al terminar (0 mientras corre):
 /// el cliente lo calcula con `started_at_ms` y su reloj.
+/// Marca como interrumpido el seguimiento de hijos al cerrar o recuperar una sesión sin proceso vivo.
+/// Actualiza tanto el panel persistido como la vista restaurable, sin afirmar un resultado del proveedor.
+fn interrupt_saved_agents(saved: &mut Saved) {
+    let sources = std::iter::once(&mut saved.snapshot.panels).chain(saved.view.iter_mut());
+    for agent in sources.filter_map(|source| source["agents"].as_array_mut()).flatten() {
+        if agent["done"].is_null() {
+            agent["done"] = json!("interrupted");
+            agent["summary"] = json!("Se interrumpió el seguimiento al cerrar la sesión. El proveedor no confirmó el resultado de este subagente.");
+        }
+    }
+}
+
+/// Conserva hasta 200 eventos por hijo y 128 hijos; limita cada texto para acotar disco y snapshots.
+/// Recibe los paneles persistidos y un evento del proveedor; ignora eventos sin identidad del hijo.
+fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_parent: Option<&str>) {
+    use crate::event::Event;
+    let (parent, kind, text): (&str, &str, String) = match event {
+        Event::AssistantText { parent: Some(parent), text } => (parent, "message", text.clone()),
+        Event::ToolUse { parent: Some(parent), tool } => (parent, "tool", format!("{}\n{}", tool.name, tool.input)),
+        Event::ToolResult { parent: Some(parent), text, is_error, .. } => (parent, if *is_error { "error" } else { "result" }, text.clone()),
+        Event::ToolUse { parent: None, tool } if matches!(tool.name.as_str(), "Agent" | "Task" | "spawn_agent") => (&tool.id, "assignment", tool.input.to_string()),
+        Event::TaskStarted { task_id, tool_use_id, description, .. } => (if tool_use_id.is_empty() { task_id.as_str() } else { tool_use_id.as_str() }, "started", description.clone()),
+        Event::TaskDone { task_id, status, summary } => (task_parent.unwrap_or(task_id), "finished", format!("{status}\n{summary}")),
+        _ => return,
+    };
+    if !panels["agent_activity"].is_object() { panels["agent_activity"] = json!({}); }
+    let sequence = panels["agent_activity_seq"].as_u64().unwrap_or(0).saturating_add(1);
+    panels["agent_activity_seq"] = json!(sequence);
+    let activity = panels["agent_activity"].as_object_mut().unwrap();
+    if activity.len() >= 128 && !activity.contains_key(parent) {
+        let oldest = activity.iter().min_by_key(|(_, events)| events.as_array().and_then(|events| events.last()).and_then(|event| event["at"].as_u64()).unwrap_or(0)).map(|(id, _)| id.clone());
+        if let Some(id) = oldest { activity.remove(&id); }
+    }
+    let events = activity.entry(parent.to_string()).or_insert_with(|| json!([]));
+    let Some(events) = events.as_array_mut() else { return; };
+    if events.len() >= 200 { events.remove(0); }
+    let (tool_id, tool_name, file) = match event {
+        Event::ToolUse { tool, .. } => (tool.id.as_str(), tool.name.as_str(), tool.input.get("file_path").or_else(|| tool.input.get("path")).and_then(Value::as_str).unwrap_or("")),
+        Event::ToolResult { id, .. } => (id.as_str(), "", ""),
+        _ => ("", "", ""),
+    };
+    let agent_id = match event { Event::TaskStarted { task_id, .. } | Event::TaskDone { task_id, .. } => task_id.as_str(), _ => "" };
+    events.push(json!({"id":sequence.to_string(),"kind":kind,"text":text.chars().take(4000).collect::<String>(),"at":crate::store::now_secs(),
+        "tool_id":tool_id.chars().take(256).collect::<String>(),"tool_name":tool_name.chars().take(128).collect::<String>(),
+        "file":file.chars().take(1024).collect::<String>(),"agent_id":agent_id,"truncated":text.chars().count() > 4000}));
+    // El límite global evita que un swarm grande haga crecer cada snapshot sin control.
+    while activity.values().filter_map(Value::as_array).map(Vec::len).sum::<usize>() > 512 {
+        let oldest = activity.iter().filter_map(|(id, entries)| {
+            entries.as_array()?.first().map(|entry| (id.clone(), entry["at"].as_u64().unwrap_or(0)))
+        }).min_by_key(|(_, at)| *at).map(|(id, _)| id);
+        if let Some(id) = oldest { activity.get_mut(&id).unwrap().as_array_mut().unwrap().remove(0); } else { break; }
+    }
+}
+
 fn agent_json(a: &crate::model::Agent) -> Value {
     json!({
-        "id":a.task_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
+        "id":a.task_id,"tool_use_id":a.tool_use_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
         "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,
         "elapsed_ms":a.ended.map_or(0, |ended| ended.saturating_duration_since(a.started).as_millis()),
         "started_at_ms":panel_items::instant_ms(a.started),"ended_at_ms":a.ended.map(panel_items::instant_ms),
@@ -1274,6 +1382,60 @@ mod tests {
             sessions.tick().unwrap();
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn deletion_requires_confirmation_and_survives_reopen() {
+        let f = Fixture::new();
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Claude);
+        assert!(command(&mut sessions, "delete-live", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).is_err());
+        sessions.saved.get_mut(&id).unwrap().snapshot.panels["agents"] = json!([{"id":"child","done":null},{"id":"finished","done":"completed"}]);
+        command(&mut sessions, "finish-delete", Command::Finish { session: id.clone() }).unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.panels["agents"][0]["done"], "interrupted");
+        assert_eq!(sessions.saved[&id].snapshot.panels["agents"][1]["done"], "completed");
+        let backup = f.dir.join("sessions.pre-v2.json");
+        std::fs::write(&backup, json!({"schema_version":1,"sessions":{id.0.clone():{"transcript":"privado"},"keep":{"transcript":"conservar"}}}).to_string()).unwrap();
+        assert!(command(&mut sessions, "delete-wrong", Command::Delete { session: id.clone(), confirmation: "wrong".into() }).is_err());
+        command(&mut sessions, "delete-valid", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).unwrap();
+        assert!(!sessions.saved.contains_key(&id));
+        assert!(!f.dir.join(format!("history-{}.jsonl", id.0)).exists());
+        let old: Value = serde_json::from_slice(&std::fs::read(&backup).unwrap()).unwrap();
+        assert!(old["sessions"].get(&id.0).is_none());
+        assert_eq!(old["sessions"]["keep"]["transcript"], "conservar");
+        // Simula una caída entre persistir la marca y retirar el archivo.
+        std::fs::write(f.dir.join(format!("history-{}.jsonl", id.0)), "remanente").unwrap();
+        drop(sessions);
+        let mut reopened = Sessions::open(&f.dir).unwrap();
+        assert!(!reopened.saved.contains_key(&id));
+        assert!(!f.dir.join(format!("history-{}.jsonl", id.0)).exists());
+        assert!(command(&mut reopened, "delete-again", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).is_ok());
+    }
+
+    #[test]
+    fn child_activity_is_bounded_and_isolated() {
+        let mut panels = json!({});
+        record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: None, text: "principal".into() }, None);
+        assert!(panels.get("agent_activity").is_none());
+        for _ in 0..205 {
+            record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some("child".into()), text: "ñ".repeat(5000) }, None);
+        }
+        assert_eq!(panels["agent_activity"]["child"].as_array().unwrap().len(), 200);
+        assert_eq!(panels["agent_activity"]["child"][0]["text"].as_str().unwrap().chars().count(), 4000);
+        assert_eq!(panels["agent_activity"]["child"][0]["truncated"], true);
+        record_agent_activity(&mut panels, &crate::event::Event::ToolUse { parent: Some("inspect".into()), tool: crate::event::ToolUse { id: "tool-1".into(), name: "Read".into(), input: json!({"file_path":"/repo/app.rs"}) } }, None);
+        record_agent_activity(&mut panels, &crate::event::Event::ToolResult { parent: Some("inspect".into()), id: "tool-1".into(), is_error: true, text: "sin permiso".into() }, None);
+        assert_eq!(panels["agent_activity"]["inspect"][0]["file"], "/repo/app.rs");
+        assert_eq!(panels["agent_activity"]["inspect"][0]["tool_id"], panels["agent_activity"]["inspect"][1]["tool_id"]);
+        assert_eq!(panels["agent_activity"]["inspect"][1]["kind"], "error");
+        record_agent_activity(&mut panels, &crate::event::Event::TaskStarted { task_id: "reused-child".into(), tool_use_id: "new-call".into(), description: "encargo".into(), agent_type: "worker".into() }, None);
+        record_agent_activity(&mut panels, &crate::event::Event::TaskDone { task_id: "reused-child".into(), status: "completed".into(), summary: "resultado".into() }, Some("new-call"));
+        assert_eq!(panels["agent_activity"]["new-call"].as_array().unwrap().len(), 2);
+        assert!(panels["agent_activity"].get("reused-child").is_none());
+        for child in 0..4 {
+            for _ in 0..200 { record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some(format!("child-{child}")), text: "avance".into() }, None); }
+        }
+        assert_eq!(panels["agent_activity"].as_object().unwrap().values().map(|v| v.as_array().unwrap().len()).sum::<usize>(), 512);
     }
 
     #[test]

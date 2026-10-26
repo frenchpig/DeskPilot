@@ -92,7 +92,25 @@ export function mockHandlers(): Record<string, MockHandler> {
     },
     attachment_remove: () => undefined,
     session_command: async (a, ctx, next) => {
-      const c = a.command as { type: string; data: { session: string; entry?: string; mode?: string } };
+      const c = a.command as { type: string; data: { session: string; entry?: string; mode?: string; text?: string; before?: string | null } };
+      if (c.type === 'edit_queued' || c.type === 'move_queued') {
+        const queue = extras.of(c.data.session).queue;
+        const index = queue.items.findIndex((i) => i.id === c.data.entry);
+        if (!queue.paused || index < 0 || queue.items[index].uncertain) throw new IpcError('conflict', 'Pausa y revisa la cola antes de cambiarla.');
+        const items = queue.items.map((i) => ({ ...i }));
+        if (c.type === 'edit_queued') {
+          if (!c.data.text?.trim() && items[index].attachments.length === 0) throw new IpcError('invalid_request', 'El mensaje no puede estar vacío.');
+          items[index].text = c.data.text ?? '';
+        } else {
+          if (items.some((i) => i.uncertain)) throw new IpcError('conflict', 'Revisa la entrega dudosa.');
+          const [item] = items.splice(index, 1);
+          const target = c.data.before == null ? items.length : items.findIndex((i) => i.id === c.data.before);
+          if (target < 0) throw new IpcError('not_found', 'El destino ya no existe.');
+          items.splice(target, 0, item);
+        }
+        extras.setQueue(c.data.session, { ...queue, items });
+        return { ok: true };
+      }
       if (c.type === 'pause_queue' || c.type === 'resume_queue') {
         const queue = extras.of(c.data.session).queue;
         if (c.type === 'resume_queue' && queue.items.some((i) => i.uncertain)) throw new IpcError('conflict', 'descarta o revisa el mensaje dudoso antes de reanudar');

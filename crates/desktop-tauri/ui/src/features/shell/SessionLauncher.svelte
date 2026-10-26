@@ -63,7 +63,7 @@
   async function launch(resume?: PreviousSession): Promise<void> {
     if (busy) return;
     busy = true;
-    const kind: AgentKind = resume ? (resume.provider === 'cursor' ? 'cursor' : 'claude') : agent;
+    const kind: AgentKind = resume ? (resume.provider === 'cursor' ? 'cursor' : resume.provider === 'codex' ? 'codex' : 'claude') : agent;
     const id = await createSession(kind, project.path, resume ? { resume: resume.id } : { options: picked() });
     busy = false;
     if (id) dialogs.close();
@@ -114,7 +114,7 @@
             {#each shown as p (p.id)}
               <li>
                 <button class="sl__prev-row hv" type="button" disabled={busy} onclick={() => void launch(p)}>
-                  <span class="agent-badge" aria-hidden="true">{agentLabel(p.provider === 'cursor' ? 'cursor' : 'claude')[0]}</span>
+                  <span class="agent-badge" aria-hidden="true">{agentLabel(p.provider === 'cursor' ? 'cursor' : p.provider === 'codex' ? 'codex' : 'claude')[0]}</span>
                   <span class="sl__prev-title">{p.label || 'Sin título'}</span>
                 </button>
               </li>

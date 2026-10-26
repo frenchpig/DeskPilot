@@ -22,6 +22,7 @@ pub const FEATURES: &[&str] = &[
     "block", "resolve", "board_rev", agent_team_protocol::FEATURE,
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
+    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);

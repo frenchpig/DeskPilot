@@ -17,6 +17,24 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('proyectos y sesiones (P01-P03)', () => {
+  test('catálogo permite consultar y eliminar una conversación cerrada con confirmación', async ({ page }, testInfo) => {
+    await page.getByRole('button', { name: 'Conversaciones', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Buscar', exact: true }).fill('migración de medios');
+    const row = page.locator('.conversations__list > li', { hasText: 'migración de medios' });
+    await expect(row).toHaveCount(1);
+    expect((await new AxeBuilder({ page }).include('.conversations').analyze()).violations).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath('conversaciones.png') });
+    await row.getByRole('button', { name: 'Eliminar…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Eliminar de Agent Team…' }).click();
+    await expect(dialog.getByRole('button', { name: 'Eliminar definitivamente' })).toBeDisabled();
+    await dialog.getByRole('textbox', { name: 'Confirmar eliminación' }).fill('migración de medios');
+    await dialog.getByRole('button', { name: 'Eliminar definitivamente' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: '0 conversaciones' })).toBeVisible();
+  });
+
   test('añadir una carpeta válida abre el lanzador del proyecto y crea una sesión de Codex', async ({ page }) => {
     await page.getByRole('button', { name: 'Proyectos' }).click();
     const picker = page.getByRole('dialog', { name: 'Proyectos' });
@@ -388,7 +406,8 @@ test.describe('agente y cola (A01-A05)', () => {
     await expect(page.getByRole('button', { name: 'Reiniciar', exact: true })).toHaveCount(0);
     await moreAction(page, 'Compactar el contexto');
     await expect(page.locator('.vlist').getByText('Contexto compactado.')).toBeVisible();
-    await page.locator('.sess', { hasText: 'migración de medios' }).click();
+    await page.getByRole('button', { name: 'Conversaciones', exact: true }).click();
+    await page.getByRole('button', { name: /migración de medios.*Cerrada/ }).click();
     await page.getByRole('button', { name: 'Reiniciar', exact: true }).click();
     await expect(page.locator('.vlist').getByText('Sesión reiniciada.')).toBeVisible();
   });
@@ -399,10 +418,17 @@ test.describe('agente y cola (A01-A05)', () => {
     await expect(queue).toContainText('primero en cola');
     await queue.getByRole('button', { name: 'Pausar' }).click();
     await expect(queue.getByText('En pausa')).toBeVisible();
+    await queue.getByRole('button', { name: 'Editar', exact: true }).first().click();
+    await queue.getByRole('textbox', { name: 'Editar mensaje en cola' }).fill('primero corregido');
+    await queue.getByRole('button', { name: 'Guardar mensaje' }).click();
+    await expect(queue).toContainText('primero corregido');
+    await queue.getByRole('button', { name: 'Bajar mensaje 1' }).click();
+    await expect(queue.locator('.queue__item').first()).toContainText('segundo en cola');
+    await queue.getByRole('button', { name: 'Subir mensaje 2' }).click();
     await queue.getByRole('button', { name: 'Reanudar' }).click();
     await expect(queue.getByText('En pausa')).toBeHidden();
     await queue.getByRole('button', { name: 'Descartar el mensaje 1 de la cola' }).click();
-    await expect(queue).not.toContainText('primero en cola');
+    await expect(queue).not.toContainText('primero corregido');
     await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[], p: boolean, u: boolean) => void } }).__chatMock.queue('s1', ['dudoso'], true, true));
     await expect(queue.getByText('Revisa la entrega dudosa')).toBeVisible();
     await queue.getByRole('button', { name: 'Reanudar' }).click();

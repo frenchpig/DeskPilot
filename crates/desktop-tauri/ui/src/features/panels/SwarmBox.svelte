@@ -5,7 +5,7 @@
   import { ganttRows } from './calc.ts';
   import { clock, dialogs } from './feed.svelte.ts';
   import Gantt from './Gantt.svelte';
-  import type { PanelData } from './model.ts';
+  import { agentKey, type PanelData } from './model.ts';
 
   let { data, at }: { data: PanelData; /** Reloj local (ms) de la lectura de los paneles. */ at: number } = $props();
 
@@ -16,7 +16,9 @@
   const rounds = $derived(data.pastRounds.length + (total > 0 ? 1 : 0));
   const sinceRead = $derived(working.length > 0 ? Math.max(0, clock.now - at) : 0);
   const gantt = $derived(ganttRows(data.agents.slice(0, ACTIVE_MAX + 4), sinceRead));
-  const finished = $derived(total - working.length);
+  const finished = $derived(data.agents.filter((a) => a.done === 'completed').length);
+  const stopped = $derived(data.agents.filter((a) => ['killed', 'stopped', 'interrupted', 'shutdown'].includes(a.done ?? '')).length);
+  const failed = $derived(total - working.length - finished - stopped);
 
   $effect(() => (working.length > 0 ? clock.watch() : undefined));
 </script>
@@ -27,7 +29,7 @@
   meta={total > 0 ? `${working.length} de ${total} · ronda ${data.pastRounds.length + 1}` : rounds > 0 ? `ronda ${data.pastRounds.length + 1}` : ''}
   tone={working.length > 0 ? 'live' : 'plain'}
 >
-  <button class="btn swarm__history" type="button" onclick={() => (dialogs.swarm = true)}>
+  <button class="btn swarm__history" type="button" onclick={() => { dialogs.agent = ''; dialogs.swarm = true; }}>
     <ListBullets size={14} aria-hidden="true" />Historial · rondas: {rounds}
     <span class="kbd">{settings.keymap.label('swarm')}</span>
   </button>
@@ -39,11 +41,14 @@
       {#each working.slice(0, ACTIVE_MAX) as a (a.id || a.label)}
         <li class="active__item">
           <p class="active__head"><span aria-hidden="true">◐</span> <span class="active__kind">{a.kind}</span> <span class="active__label">{a.label}</span></p>
-          <p class="active__tool">{a.lastTool || 'arrancando…'}</p>
+          <p class="active__tool">{a.lastTool || (a.tools > 0 ? 'Esperando nueva actividad…' : 'Sin actividad detallada del proveedor todavía')}</p>
+          <button class="btn" type="button" aria-label="Inspeccionar {a.label}" onclick={() => { dialogs.agent = agentKey(a); dialogs.swarm = true; }}>Ver actividad</button>
         </li>
       {/each}
     </ul>
     {#if finished > 0}<p class="swarm__note">✓ {finished} {finished === 1 ? 'terminado' : 'terminados'} en esta ronda.</p>{/if}
+    {#if stopped > 0}<p class="swarm__note">■ {stopped} detenidos.</p>{/if}
+    {#if failed > 0}<p class="swarm__note" role="status">✗ {failed} con error. Abre el historial para revisar el resultado.</p>{/if}
     {#if working.length > ACTIVE_MAX}<p class="swarm__note">+{working.length - ACTIVE_MAX} nodos más en el historial.</p>{/if}
   {/if}
 </Box>

@@ -165,7 +165,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -328,9 +328,17 @@ export class MockIpc implements IpcClient {
       case 'create': this.create(command.data); break;
       case 'rename': this.updateSummary(command.data.session, { label: command.data.label }); break;
       case 'finish': this.updateSummary(command.data.session, { status: 'ended' }); break;
+      case 'delete': {
+        const { session, confirmation } = command.data;
+        if (session !== confirmation || this.sessions.find((s) => s.id === session)?.status !== 'ended') throw new IpcError('conflict', 'Cierra y confirma la conversación antes de eliminarla.');
+        this.sessions = this.sessions.filter((s) => s.id !== session);
+        this.data.delete(session);
+        this.emit({ type: 'sessions', data: this.sessions });
+        break;
+      }
       case 'set_model': this.session(command.data.session).model = command.data.model; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
       case 'set_permission_mode': this.session(command.data.session).permissionMode = command.data.mode; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
-      case 'restart':
+      case 'restart': this.updateSummary(command.data.session, { status: 'idle' }); this.append(command.data.session, { Note: 'Sesión reiniciada.' }); break;
       case 'compact': this.append(command.data.session, { Note: command.type === 'compact' ? 'Contexto compactado.' : 'Sesión reiniciada.' }); break;
     }
     return { ok: true };

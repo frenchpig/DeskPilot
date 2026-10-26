@@ -270,7 +270,7 @@ describe('SessionsStore', () => {
     expect(none.activeId).toBeNull();
   });
 
-  it('retira una sesión finalizada del árbol y las pestañas, también al reconectar', () => {
+  it('retira la finalizada del árbol y permite reabrir su historial, incluso al reconectar', () => {
     s.open('b');
     const ended = summary('b', { status: 'ended' });
     s.upsert(ended);
@@ -278,15 +278,15 @@ describe('SessionsStore', () => {
     expect(s.openTabs).not.toContain('b');
     expect(s.projects.flatMap((p) => p.sessions).map((item) => item.id)).not.toContain('b');
     s.open('b');
-    expect(s.activeId).toBe('d');
+    expect(s.activeId).toBe('b');
     s.set(list.map((item) => item.id === 'b' ? ended : item));
-    expect(s.openTabs).not.toContain('b');
+    expect(s.openTabs).toContain('b');
     expect(s.projects.flatMap((p) => p.sessions).map((item) => item.id)).not.toContain('b');
     const restored = new SessionsStore();
     restored.restore(['b', 'a'], 'b');
     restored.set(s.list);
-    expect(restored.openTabs).toEqual(['a']);
-    expect(restored.activeId).toBe('a');
+    expect(restored.openTabs).toEqual(['b', 'a']);
+    expect(restored.activeId).toBe('b');
   });
 
   it('al finalizar la última sesión no queda una selección fantasma', () => {
