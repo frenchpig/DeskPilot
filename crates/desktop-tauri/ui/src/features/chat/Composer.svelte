@@ -3,7 +3,7 @@
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
   import Stop from 'phosphor-svelte/lib/Stop';
   import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/theme/prefs.svelte.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
 
   interface Props { busy: boolean; onsend: (text: string) => void; oninterrupt: () => void }
   let { busy, onsend, oninterrupt }: Props = $props();

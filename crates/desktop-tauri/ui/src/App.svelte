@@ -1,50 +1,61 @@
 <script lang="ts">
-  import { flushSync, onMount } from 'svelte';
-  import { app, type View } from './lib/app.svelte.ts';
+  import { onMount, untrack } from 'svelte';
   import ChatView from './features/chat/ChatView.svelte';
+  import DocsView from './features/library/DocsView.svelte';
   import CommandPalette from './features/palette/CommandPalette.svelte';
   import SidePanel from './features/panels/SidePanel.svelte';
   import AppearanceView from './features/settings/AppearanceView.svelte';
   import UsageView from './features/settings/UsageView.svelte';
+  import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
   import StatusBar from './features/shell/StatusBar.svelte';
   import Tabs from './features/shell/Tabs.svelte';
   import Tree from './features/shell/Tree.svelte';
-  import { prefs } from './lib/theme/prefs.svelte.ts';
+  import { startKeyboard } from './lib/stores/keyboard.ts';
+  import { chat, connection, palette, rt, sessions, settings } from './lib/stores/index.ts';
 
-  /** Cambia de vista con View Transition; `flushSync` deja el DOM listo dentro del callback. */
-  function setView(view: View): void {
-    if (view === app.view) return;
-    void prefs.switchView(() => flushSync(() => { app.view = view; }));
-  }
+  const ready = $derived(connection.online && sessions.activeId !== null && chat.has(sessions.activeId));
+  const showSide = $derived(settings.sideOpen && settings.view === 'chat');
 
+  /** La sesión visible manda: el núcleo empuja sus cambios y se pide su snapshot si falta. */
+  $effect(() => {
+    const id = sessions.activeId;
+    untrack(() => void rt().sync.show(id));
+  });
+
+  $effect(() => {
+    document.documentElement.dataset.ready = String(ready);
+  });
+
+  /** Ctrl+K abre la paleta; el resto de atajos los gestiona el keymap. */
   function onkeydown(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      app.paletteOpen = !app.paletteOpen;
+      palette.toggle();
     }
   }
 
-  onMount(() => {
-    document.documentElement.dataset.ready = 'true';
-  });
+  onMount(() => startKeyboard(window));
 </script>
 
 <svelte:window {onkeydown} />
 
 <h1 class="sr-only">Agent Team</h1>
-<div class="shell" data-side={app.sideOpen && app.view === 'chat'}>
-  <Tree onview={setView} onpalette={() => (app.paletteOpen = true)} />
+<div class="shell" data-side={showSide} data-tree={settings.treeOpen}>
+  {#if settings.treeOpen}<Tree />{/if}
   <main class="center pane">
     <Tabs />
-    {#if app.view === 'chat'}
+    <ConnectionBanner />
+    {#if settings.view === 'chat'}
       <ChatView />
-    {:else if app.view === 'usage'}
+    {:else if settings.view === 'usage'}
       <UsageView />
+    {:else if settings.view === 'docs'}
+      <DocsView />
     {:else}
       <AppearanceView />
     {/if}
   </main>
-  {#if app.sideOpen && app.view === 'chat'}<SidePanel />{/if}
+  {#if showSide}<SidePanel />{/if}
   <StatusBar />
 </div>
 <CommandPalette />
@@ -57,9 +68,14 @@
       grid-template-rows: minmax(0, 1fr) var(--status-h);
       grid-template-areas: 'tree center' 'status status';
     }
+    .shell[data-tree='false'] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'center' 'status'; }
     .shell[data-side='true'] {
       grid-template-columns: var(--tree-w) minmax(0, 1fr) var(--side-w);
       grid-template-areas: 'tree center side' 'status status status';
+    }
+    .shell[data-side='true'][data-tree='false'] {
+      grid-template-columns: minmax(0, 1fr) var(--side-w);
+      grid-template-areas: 'center side' 'status status';
     }
     .center { grid-area: center; margin-left: var(--collapse); overflow: hidden; }
     .shell :global(.side) { margin-left: var(--collapse); }

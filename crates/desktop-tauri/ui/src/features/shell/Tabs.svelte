@@ -1,34 +1,31 @@
 <script lang="ts">
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import X from 'phosphor-svelte/lib/X';
-  import { app } from '../../lib/app.svelte.ts';
   import { flip } from '../../lib/motion/flip.ts';
+  import { sessions, settings } from '../../lib/stores/index.ts';
   import StatusMark from './StatusMark.svelte';
-
-  const all = $derived(app.projects.flatMap((p) => p.sessions));
-  const tabs = $derived(app.openTabs.flatMap((id) => all.filter((s) => s.id === id)));
 </script>
 
 <div class="tabs">
-  <ul class="tabs__list" aria-label="Sesiones abiertas" use:flip={app.openTabs.join()}>
-    {#each tabs as s (s.id)}
-      <li class="tab" data-flip={s.id} data-active={app.activeSession === s.id}>
+  <ul class="tabs__list" aria-label="Sesiones abiertas" use:flip={sessions.openTabs.join()}>
+    {#each sessions.tabs as s (s.id)}
+      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id}>
         <button
           class="tab__main hv"
           type="button"
-          aria-current={app.activeSession === s.id ? 'true' : undefined}
-          onclick={() => app.openSession(s.id)}
+          aria-current={sessions.activeId === s.id ? 'true' : undefined}
+          onclick={() => sessions.open(s.id)}
         >
           <StatusMark status={s.status} compact />
           <span class="tab__label">{s.label}</span>
         </button>
-        <button class="tab__close hv" type="button" aria-label="Cerrar {s.label}" onclick={() => app.closeTab(s.id)}>
+        <button class="tab__close hv" type="button" aria-label="Cerrar {s.label}" onclick={() => sessions.close(s.id)}>
           <X size={12} weight="bold" aria-hidden="true" />
         </button>
       </li>
     {/each}
   </ul>
-  <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={app.sideOpen} onclick={() => (app.sideOpen = !app.sideOpen)}>
+  <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={settings.sideOpen} onclick={() => (settings.sideOpen = !settings.sideOpen)}>
     <SidebarSimple size={16} aria-hidden="true" />
   </button>
 </div>

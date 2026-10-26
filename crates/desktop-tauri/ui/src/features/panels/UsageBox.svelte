@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { app } from '../../lib/app.svelte.ts';
   import { formatReset, formatTokens } from '../../lib/format.ts';
+  import { library } from '../../lib/stores/index.ts';
   import type { UsagePanel } from '../../lib/types.ts';
   import Gauge from './Gauge.svelte';
 
@@ -14,12 +14,12 @@
     variant="arc"
     value={usage.five_hour.utilization}
     label="Ventana de 5 horas"
-    detail="Se renueva en {formatReset(usage.five_hour.resets_at - app.now)}"
+    detail="Se renueva en {formatReset(usage.five_hour.resets_at - library.now)}"
   />
   <Gauge
     value={usage.seven_day.utilization}
     label="Semana"
-    detail="Se renueva en {formatReset(usage.seven_day.resets_at - app.now)}"
+    detail="Se renueva en {formatReset(usage.seven_day.resets_at - library.now)}"
   />
   <Gauge
     value={ctx}

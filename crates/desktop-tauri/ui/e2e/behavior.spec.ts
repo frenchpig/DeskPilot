@@ -19,7 +19,7 @@ const MAX_MOUNTED_ROWS = 60;
 
 test.describe('lista virtualizada', () => {
   test('10 000 entradas montan como máximo 60 filas, también al subir', async ({ page }) => {
-    await openApp(page, { history: '10000', stream: 'off', motion: 'none' });
+    await openApp(page, { history: '10000', page: '10000', stream: 'off', motion: 'none' });
     const rows = () => page.locator('.vlist').getAttribute('data-rows').then(Number);
     expect(await rows()).toBeGreaterThan(0);
     expect(await rows()).toBeLessThanOrEqual(MAX_MOUNTED_ROWS);

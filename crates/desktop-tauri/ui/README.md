@@ -1,40 +1,97 @@
-# UI del escritorio (Fase 0: maquetas)
+# UI del escritorio (Vite + Svelte 5 + TypeScript)
 
-Vite + Svelte 5 (runes) + TypeScript. Las vistas se alimentan de fixtures con la forma de `SessionSnapshot` y `ChatItem`
-(`src/mocks/`); la conexión real con el servicio llega en fases posteriores (`src/lib/ipc`, `src/lib/stores`).
+Interfaz de la app Tauri. Corre contra el núcleo real por IPC o, en desarrollo y Playwright, contra un servidor simulado
+(`src/lib/ipc/mock.ts`) que reproduce la semántica del servicio: revisiones por entrada, `after_rev`, `delta:false`, páginas de 200,
+`request_id` deduplicado y empujes por el canal.
 
 ## Comandos
 
 | Comando | Qué hace |
 |---|---|
-| `pnpm dev` | servidor de desarrollo en el puerto 5173 |
+| `pnpm dev` | servidor de desarrollo (puerto 5173) con el servidor simulado |
 | `pnpm build` / `pnpm budget` | build y comprobación de los 180 KB gzip de JS inicial |
-| `pnpm test` | vitest: muelles, motor de movimiento, registro de pieles, contraste AA, lint de `transform`/`opacity`, markdown, fixtures, script anti-destello |
+| `pnpm test` | vitest (muelles, movimiento, pieles, contraste, keymap, stores, IPC, Markdown, resaltado) |
+| `pnpm test:cov` | vitest con cobertura de `src/lib/` (umbral 90 % en líneas, ramas, funciones y sentencias) |
 | `pnpm check` | `svelte-check` (usa TypeScript 6; `svelte-check` aún no soporta TS 7 sin tsgo) |
-| `pnpm e2e` | Playwright (Chromium): capturas 4 pieles x 3 movimientos x 2 resoluciones, axe, virtualización, paleta, anti-destello |
-| `node scripts/desktop/frame-probe.ts` (desde la raíz del repo) | p95 de coste de cuadro con streaming y scroll, y Long Animation Frames en reposo |
+| `pnpm e2e` | Playwright (Chromium): capturas, axe, keymap completo, virtualización, visor, conexión |
+| `node scripts/desktop/frame-probe.ts` (raíz del repo) | p95 de coste de cuadro con streaming y scroll |
+| `node scripts/csp-hash.mjs [index.html]` | hash CSP del script inline anti-destello |
 
-Si `PLAYWRIGHT_BROWSERS_PATH` apunta a una carpeta sin la revisión de Chromium que pide Playwright, `e2e/browser.ts`
-busca el navegador en `~/.cache/ms-playwright`.
+Las capturas de Playwright se escriben en `e2e/__screenshots__/` y **no están en git** (`.gitignore`): se regeneran con `pnpm e2e`.
+Si `PLAYWRIGHT_BROWSERS_PATH` apunta a una carpeta sin la revisión de Chromium que pide Playwright, `e2e/browser.ts` busca el
+navegador en `~/.cache/ms-playwright`.
 
 ## Parámetros de URL de la maqueta
 
-`?skin=crt|tui|glass|aero&motion=full|subtle|none&stream=live|frozen|off&view=chat|usage|appearance&q=1&palette=1&history=N`.
-Con `skin` o `motion` en la URL no se persiste la preferencia. Capturas: `stream=frozen`.
+`?skin=crt|tui|glass|aero&motion=full|subtle|none&view=chat|usage|docs|appearance&palette=1`
+y para el servidor simulado `&stream=live|frozen|off&history=N&page=N&q=1&latency=ms&legacy=1&ipc=mock|tauri`.
+Con `skin` o `motion` en la URL no se persiste la preferencia. Dentro de Tauri (`__TAURI_INTERNALS__`) se usa el cliente real salvo `?ipc=mock`.
+En modo simulado, `window.__mockIpc.simulateOutage(ms)` provoca un corte del puente.
 
-## Estructura
+## Estructura de `src/lib`
 
-- `src/styles/`: capas `reset, tokens, base, components, skin, effects`, movimiento y primitivas compartidas.
-- `src/themes/<piel>/`: `manifest.ts` (registro por `import.meta.glob`), `tokens.css`, `skin.css` y, si existen,
-  `effects.ts` cargado bajo demanda. Añadir una piel es añadir una carpeta y su id en `SKIN_ORDER`.
-- `src/lib/motion/`: niveles, muelles compilados a `linear()` (plugin de `vite.config.ts`), FLIP.
-- `src/lib/theme/`: preferencias, registro y utilidades de contraste.
-- `src/lib/virtual/VirtualList.svelte`: lista virtualizada con `@tanstack/virtual-core`.
-- `src/features/`: shell, chat, panels, palette y settings.
+| Carpeta | Contenido |
+|---|---|
+| `ipc/` | `IpcClient` tipado (`start` abre **un único** `Channel<SyncMsg>`, `call` invoca comandos), `tauri.ts`, `mock.ts`, `types.ts` |
+| `stores/` | `*.svelte.ts` con `$state.raw`: `connection`, `sessions`, `chat`, `interactions`, `panels`, `missions`, `library`, `settings`, `prefs`, `palette`; `sync.ts` (aplica `SyncMsg`), `actions.ts`, `keyboard.ts`, `nav.ts` |
+| `keys/` | `KeySpec` y `Keymap` (port de `src/keys.rs:57-232`), adaptador de `KeyboardEvent`, despachador, registro de comandos |
+| `md/` | contrato `ast.ts`, parser de referencia `parse.ts`, `highlight.ts` (highlight.js core, lenguajes lazy, Worker), componentes `Markdown`, `CodeBlock`, `MarkdownViewer` |
+| `virtual/` | `VirtualList` sobre `@tanstack/virtual-core` (ancla al fondo, prepend sin salto) |
+| `motion/`, `theme/`, `dom/`, `ui/` | niveles de movimiento y muelles, registro de pieles y contraste, `IntersectionObserver`, `Skeleton` |
+
+## Contrato IPC (Fase 3 ↔ UI)
+
+Mientras no existan los tipos generados con `ts-rs` en `src/lib/ipc/gen/`, los provisionales están en `src/lib/ipc/types.ts`
+(`SyncMsg`, `SnapshotDelta`, `IpcCommands`...); cuando aparezcan se reexportan desde ahí.
+
+- Un solo canal: `invoke('sync_start', { channel })` con un `Channel<SyncMsg>`; `invoke('sync_stop')` lo cierra.
+- `SyncMsg` usa etiqueta adyacente, igual que `protocol`: `{ type, data }` con `status | sessions | delta | panels | missions | resync`.
+- `delta` lleva la respuesta de `sessions_snapshot` (`snapshot_delta` de `src/shared_sessions.rs`): `delta`, `history_rev`, `history_epoch`,
+  `history_instance`, `history`, `interactions`, `streaming`, `thinking`, `panels_rev` y `panels` (solo si cambió).
+- La UI fusiona por `sequence`: `delta:true` con la misma `history_instance` y `history_epoch` inserta o reemplaza; `delta:false`, otra instancia
+  o un `/clear` reemplazan la copia. Una revisión menor que la conocida se ignora. Tope de 10 000 entradas por sesión y LRU de 8 sesiones.
+- `resync` (corte del puente, servicio reiniciado): la UI olvida la sesión y pide un snapshot completo (`after_rev: 0`).
+- Comandos: `set_visible_session`, `sessions_snapshot`, `sessions_history`, `session_command` (con `request_id`), `settings_get`,
+  `plans_list/read`, `docs_list/read`, `usage_get`, `mission_board`. Los errores llegan como `{ code, message }`.
+- Servicio sin `snapshot_delta_v1`: la UI sondea la sesión visible cada 500 ms con snapshot completo y muestra un aviso informativo.
+
+## Contrato del AST de Markdown (Fase 3 ↔ UI)
+
+Definido y documentado en `src/lib/md/ast.ts` (`MD_AST_VERSION = 1`). El núcleo convierte con `pulldown-cmark` (caché LRU) y envía
+`Block[]` como JSON; la UI nunca recibe HTML ni usa `{@html}`. Puntos clave para quien lo emite:
+
+- Bloques: `p`, `h` (1-6), `code` (`lang`, `text`, `closed?`), `list` (`ordered`, `start?`, `items: { c, task?, sub? }`), `table`, `quote`, `hr`.
+- En línea: `text`, `code`, `strong`, `em`, `del`, `link` (`href`, `title?`), `img` (`alt`, `src`; la UI solo muestra `alt`), `br`.
+- HTML crudo y saltos suaves se emiten como `text`; los enlaces con esquema no permitido, como `text` (la UI lo vuelve a comprobar con `isSafeHref`).
+- Mientras llega por streaming, un bloque de código sin cerrar lleva `closed:false` y no se resalta.
+- `setMarkdownProvider(fn)` (`md/provider.ts`) conecta el AST del núcleo; hasta entonces rige el parser local de `parse.ts`, que es la referencia ejecutable.
+
+## Teclado y comandos
+
+- `KeysCfg` y los valores por defecto replican `src/config.rs`; `KeySpec`/`Keymap` replican `src/keys.rs` y sus tests (`keys.test.ts`).
+- La app cancela `preventDefault` de **F1, F5, F7, F12, Ctrl+F, Ctrl+R y Ctrl+W** aunque no tengan comando (WebView2 se los quedaría);
+  el núcleo debe crear la ventana con `browser_accelerator_keys=false`.
+- Cada `src/features/<carpeta>/commands.ts` exporta `commands()`; `lib/keys/registry.ts` los reúne con
+  `import.meta.glob('/src/features/*/commands.ts')` para la paleta (Ctrl+K) y para el despachador. Un comando con `key` responde al atajo
+  configurado. Los comandos cuya pantalla llega en otras fases avisan en la barra de estado.
+
+## CSP: script inline anti-destello
+
+`index.html` aplica piel y movimiento guardados con un script inline antes del primer pintado. Para una CSP estricta en `tauri.conf.json`
+(`app.security.csp`) permite exactamente ese script por hash:
+
+```
+script-src 'self' 'sha256-GvyhoZn1mzSizUuX8JCpy6RhncEq69bCmnxtqOUntlg='
+```
+
+El hash es el de `dist/index.html` (Vite no toca el script) y coincide con el de origen. Si se edita el script, ejecuta
+`node scripts/csp-hash.mjs dist/index.html` y actualiza esta línea (un test de vitest falla si el README queda desfasado).
+Tauri también añade por sí mismo el hash de los scripts inline en producción; el que figura aquí es la referencia explícita.
+Los estilos usan `style-src 'self' 'unsafe-inline'` solo si se mantienen los atributos `style` de Svelte (`style:--p`, `style:width`).
 
 ## Reglas
 
 - Solo se animan `transform` y `opacity` (lo vigila `motion-lint.test.ts`).
 - Los estilos de componentes van dentro de `@layer components`; las pieles solo tocan tokens y la capa `skin`.
-- No hay `{@html}`: el markdown llega como AST.
-- El script inline de `index.html` espeja la lógica de `prefs.svelte.ts` y `engine.ts`; un test lo compara.
+- Las lecturas y escrituras de stores dentro de un `$effect` se envuelven en `untrack` cuando el efecto solo debe reaccionar a una señal.
+- `lib/` está congelado para las fases de paridad: las features lo consumen, no lo modifican.

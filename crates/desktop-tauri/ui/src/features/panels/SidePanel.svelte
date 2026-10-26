@@ -1,11 +1,12 @@
 <script lang="ts">
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
-  import { app } from '../../lib/app.svelte.ts';
+  import Skeleton from '../../lib/ui/Skeleton.svelte';
+  import { panels, sessions } from '../../lib/stores/index.ts';
   import DiffBox from './DiffBox.svelte';
   import PlanBox from './PlanBox.svelte';
   import UsageBox from './UsageBox.svelte';
 
-  const panels = $derived(app.snapshot.panels);
+  const data = $derived(panels.panels(sessions.activeId));
   let open = $state({ plan: true, diff: true, usage: true });
 
   const BOXES = [
@@ -26,9 +27,10 @@
       </h3>
       {#if open[box.id]}
         <div class="box__body" id="box-{box.id}">
-          {#if box.id === 'plan'}<PlanBox plan={panels.plan} />
-          {:else if box.id === 'diff'}<DiffBox diff={panels.diff} />
-          {:else}<UsageBox usage={panels.usage} />{/if}
+          {#if !data}<Skeleton lines={3} label="Cargando el panel" />
+          {:else if box.id === 'plan'}<PlanBox plan={data.plan} />
+          {:else if box.id === 'diff'}<DiffBox diff={data.diff} />
+          {:else}<UsageBox usage={data.usage} />{/if}
         </div>
       {/if}
     </section>

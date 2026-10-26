@@ -1,0 +1,357 @@
+/**
+ * Servidor simulado para desarrollo y Playwright. Reproduce la semántica del servicio real:
+ * revisiones por entrada, `after_rev` / `history_instance`, `delta:false` cuando el cliente debe
+ * reemplazar su copia, páginas de 200, `request_id` con deduplicación y empujes por el canal.
+ */
+import { DEFAULT_KEYS } from '../keys/config.ts';
+import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot } from '../../mocks/fixtures.ts';
+import { DOC_ENTRIES, DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
+import type { ChatEntry, Interaction, Panels, SessionSummary } from '../types.ts';
+import { IpcError, type IpcClient } from './client.ts';
+import type { HistoryRequest, InteractionReply, IpcCommandName, IpcCommands, SessionCommand, SnapshotDelta, SnapshotRequest, SyncMsg } from './types.ts';
+
+/** Tamaño máximo de página del servicio (`protocol::MAX_PAGE_SIZE`). */
+export const MAX_PAGE_SIZE = 200;
+/** Cadencia de entrega del streaming (el núcleo limita a 20 Hz). */
+export const STREAM_INTERVAL_MS = 50;
+const CHARS_PER_TICK = 14;
+const LOOP_PAUSE_MS = 4000;
+const REPLY_DELAY_MS = 350;
+/** Texto del guion en el que se congela el streaming para capturas deterministas. */
+const FROZEN_MARKER = 'Los tres comparten';
+
+export interface MockOptions {
+  /** Entradas sintéticas previas al guion de la sesión principal. */
+  history: number;
+  stream: 'live' | 'frozen' | 'off';
+  questionFirst: boolean;
+  /** Entradas por página; el servicio real usa 200. */
+  pageSize: number;
+  /** Latencia simulada de cada llamada. */
+  latencyMs: number;
+  /** Imita un servicio antiguo: sin `snapshot_delta_v1` y con snapshots siempre completos. */
+  legacy: boolean;
+}
+
+export const DEFAULT_MOCK_OPTIONS: Readonly<MockOptions> = { history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false };
+
+interface Stored { entry: ChatEntry; rev: number }
+
+interface SessionData {
+  transcript: Stored[];
+  rev: number;
+  instance: string;
+  epoch: number;
+  interactions: Interaction[];
+  panels: Panels;
+  panelsRev: number;
+  streaming: string;
+  model: string;
+  permissionMode: string;
+}
+
+/** Nota que deja el servicio en el chat al resolver una interacción. */
+function replyNote(reply: InteractionReply): string {
+  if (reply.type === 'deny') return 'Permiso denegado.';
+  if (reply.type === 'answers') return 'Respuestas enviadas al agente.';
+  return reply.data.updates.length > 0 ? 'Permiso concedido y recordado para esta sesión.' : 'Permiso concedido.';
+}
+
+const MAIN_SESSION = 's1';
+const EMPTY_PANELS: Panels = {
+  plan: { title: 'Sin plan', steps: [] },
+  diff: { files: [] },
+  usage: { five_hour: { utilization: 0, resets_at: MOCK_NOW }, seven_day: { utilization: 0, resets_at: MOCK_NOW }, context: { used: 0, window: 200_000 } },
+};
+
+export class MockIpc implements IpcClient {
+  readonly kind = 'mock' as const;
+  readonly opts: MockOptions;
+  private listener: ((msg: SyncMsg) => void) | null = null;
+  private sessions: SessionSummary[] = [];
+  private data = new Map<string, SessionData>();
+  private visible: string | null = null;
+  private streamTimer: ReturnType<typeof setInterval> | undefined;
+  private loopTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly seen = new Map<string, { ok: boolean }>();
+  private instanceCounter = 0;
+  /** Contador de llamadas por comando; lo usan las pruebas para comprobar qué viajó por IPC. */
+  readonly calls: { cmd: string; args: unknown }[] = [];
+
+  constructor(opts: Partial<MockOptions> = {}) {
+    this.opts = { ...DEFAULT_MOCK_OPTIONS, ...opts };
+    this.reset();
+  }
+
+  /** Restaura el estado inicial (también lo usa la paleta: «Reiniciar la conversación de ejemplo»). */
+  reset(): void {
+    this.stopStream();
+    this.seen.clear();
+    this.sessions = PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s })));
+    this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
+    this.instanceCounter += 1;
+    if (this.opts.stream === 'frozen') this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
+    if (this.listener) {
+      this.emit({ type: 'sessions', data: this.sessions });
+      this.emit({ type: 'resync', data: { session: null, reason: 'reinicio de la maqueta' } });
+      if (this.opts.stream === 'live') this.startReply(MAIN_SESSION, true);
+    }
+  }
+
+  async start(onMessage: (msg: SyncMsg) => void): Promise<() => void> {
+    this.listener = onMessage;
+    this.emit({ type: 'status', data: this.status('connecting') });
+    this.emit({ type: 'status', data: this.status('connected') });
+    this.emit({ type: 'sessions', data: this.sessions });
+    this.emit({ type: 'missions', data: MISSION_BOARD });
+    if (this.opts.stream === 'live') this.startReply(MAIN_SESSION, true);
+    return () => {
+      this.listener = null;
+      this.stopStream();
+    };
+  }
+
+  async call<K extends IpcCommandName>(cmd: K, args: IpcCommands[K]['args']): Promise<IpcCommands[K]['result']> {
+    this.calls.push({ cmd, args });
+    if (this.opts.latencyMs > 0) await new Promise((r) => setTimeout(r, this.opts.latencyMs));
+    const result = this.dispatch(cmd, args as never);
+    return result as IpcCommands[K]['result'];
+  }
+
+  /**
+   * Simula un corte del puente: el cliente ve `reconnecting` y luego un resync completo.
+   *
+   * @param holdMs milisegundos que dura el corte antes de recuperarse.
+   */
+  simulateOutage(holdMs = 0): void {
+    this.emit({ type: 'status', data: this.status('reconnecting', 1) });
+    const recover = (): void => {
+      this.instanceCounter += 1;
+      for (const d of this.data.values()) d.instance = `mock-${this.instanceCounter}`;
+      this.emit({ type: 'status', data: this.status('connected') });
+      this.emit({ type: 'resync', data: { session: null, reason: 'el servicio se reinició' } });
+    };
+    if (holdMs > 0) setTimeout(recover, holdMs);
+    else recover();
+  }
+
+  private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
+    return {
+      state, transport: 'mock' as const, attempt, message: null,
+      features: this.opts.legacy ? ['shared_sessions_v1'] : ['shared_sessions_v1', 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1'],
+      latency_ms: state === 'connected' ? 4 : null,
+    };
+  }
+
+  private emit(msg: SyncMsg): void {
+    this.listener?.(msg);
+  }
+
+  private mainData(): SessionData {
+    return this.data.get(MAIN_SESSION) as SessionData;
+  }
+
+  private createData(s: SessionSummary): SessionData {
+    const instance = `mock-${this.instanceCounter}`;
+    if (s.id === MAIN_SESSION) {
+      const snap = makeSnapshot({ history: this.opts.history, questionFirst: this.opts.questionFirst });
+      return {
+        transcript: snap.history.entries.map((entry) => ({ entry, rev: entry.sequence })),
+        rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: snap.interactions,
+        panels: snap.panels, panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
+      };
+    }
+    const entries = makeHistory(8);
+    return {
+      transcript: entries.map((entry) => ({ entry, rev: entry.sequence })), rev: entries.length, instance, epoch: 0,
+      interactions: [], panels: EMPTY_PANELS, panelsRev: 1, streaming: '', model: 'claude-opus-5-5', permissionMode: 'default',
+    };
+  }
+
+  private dispatch(cmd: IpcCommandName, args: Record<string, unknown>): unknown {
+    switch (cmd) {
+      case 'set_visible_session': return this.setVisible(args.session as string | null);
+      case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
+      case 'sessions_history': return this.history(args as unknown as HistoryRequest);
+      case 'session_command': return this.command(args.request_id as string, args.command as SessionCommand);
+      case 'settings_get': return { keys: { ...DEFAULT_KEYS } };
+      case 'plans_list': return PLAN_ENTRIES;
+      case 'docs_list': return DOC_ENTRIES;
+      case 'plans_read': return this.read(PLAN_FILES, args.path as string);
+      case 'docs_read': return this.read(DOC_FILES, args.path as string);
+      case 'usage_get': return { now: MOCK_NOW, agents: AGENT_USAGE };
+      case 'mission_board': return MISSION_BOARD;
+    }
+  }
+
+  private read(files: Record<string, { body: string }>, path: string): string {
+    const file = files[path];
+    if (!file) throw new IpcError('not_found', `no existe ${path}`);
+    return file.body;
+  }
+
+  private session(id: string): SessionData {
+    const data = this.data.get(id);
+    if (!data) throw new IpcError('not_found', `sesión desconocida: ${id}`);
+    return data;
+  }
+
+  private setVisible(session: string | null): null {
+    this.visible = session;
+    if (session) this.pushFull(session);
+    return null;
+  }
+
+  /** Entradas con revisión mayor que `after`, o `null` si el cliente debe reemplazar su copia. */
+  private entriesAfterRev(d: SessionData, after: number): ChatEntry[] | null {
+    if (after < 0 || after > d.rev) return null;
+    const changed = d.transcript.slice(d.epoch).filter((s) => s.rev > after).map((s) => s.entry);
+    return changed.length <= this.opts.pageSize ? changed : null;
+  }
+
+  private snapshot(req: SnapshotRequest): SnapshotDelta {
+    const d = this.session(req.session);
+    const summary = this.sessions.find((s) => s.id === req.session) as SessionSummary;
+    const sameRun = req.history_instance === undefined || req.history_instance === d.instance;
+    const tail = !this.opts.legacy && sameRun && req.after_rev !== undefined ? this.entriesAfterRev(d, req.after_rev) : null;
+    const visible = d.transcript.slice(d.epoch).map((s) => s.entry);
+    const page = visible.slice(-this.opts.pageSize);
+    const hasOlder = visible.length > page.length;
+    const panelsRev = String(d.panelsRev);
+    const out: SnapshotDelta = {
+      delta: tail !== null, history_rev: d.rev, history_epoch: d.epoch, history_instance: d.instance, summary,
+      history: tail !== null ? { entries: tail, next_before: null } : { entries: page, next_before: hasOlder ? page[0].sequence : null },
+      interactions: d.interactions, model: d.model, permission_mode: d.permissionMode, collaboration_mode: 'default',
+      streaming: d.streaming, thinking: '', panels_rev: panelsRev,
+    };
+    if (req.panels_rev !== panelsRev) out.panels = d.panels;
+    return out;
+  }
+
+  private history(req: HistoryRequest) {
+    const d = this.session(req.session);
+    const limit = Math.min(req.limit ?? this.opts.pageSize, this.opts.pageSize);
+    const older = d.transcript.slice(d.epoch).map((s) => s.entry).filter((e) => e.sequence < req.before);
+    const entries = older.slice(-limit);
+    return { entries, next_before: older.length > entries.length ? entries[0].sequence : null };
+  }
+
+  private pushFull(session: string): void {
+    this.emit({ type: 'delta', data: { session, snapshot: this.snapshot({ session }) } });
+  }
+
+  private pushDelta(session: string, afterRev: number): void {
+    if (session !== this.visible) return;
+    const d = this.session(session);
+    this.emit({ type: 'delta', data: { session, snapshot: this.snapshot({ session, after_rev: afterRev, history_instance: d.instance, panels_rev: String(d.panelsRev) }) } });
+  }
+
+  private append(session: string, item: ChatEntry['item']): number {
+    const d = this.session(session);
+    const before = d.rev;
+    const sequence = (d.transcript.at(-1)?.entry.sequence ?? 0) + 1;
+    d.rev += 1;
+    d.transcript.push({ entry: { sequence, item }, rev: d.rev });
+    this.pushDelta(session, before);
+    return before;
+  }
+
+  private command(requestId: string, command: SessionCommand): { ok: boolean } {
+    const known = this.seen.get(requestId);
+    if (known) return known;
+    const result = this.execute(command);
+    this.seen.set(requestId, result);
+    return result;
+  }
+
+  private execute(command: SessionCommand): { ok: boolean } {
+    switch (command.type) {
+      case 'send': {
+        this.append(command.data.session, { User: command.data.text });
+        this.startReply(command.data.session, false);
+        break;
+      }
+      case 'interrupt': this.interrupt(command.data.session); break;
+      case 'resolve': this.resolve(command.data); break;
+      case 'create': this.create(command.data); break;
+      case 'rename': this.updateSummary(command.data.session, { label: command.data.label }); break;
+      case 'finish': this.updateSummary(command.data.session, { status: 'ended' }); break;
+      case 'set_model': this.session(command.data.session).model = command.data.model; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
+      case 'set_permission_mode': this.session(command.data.session).permissionMode = command.data.mode; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
+      case 'restart':
+      case 'compact': this.append(command.data.session, { Note: command.type === 'compact' ? 'Contexto compactado.' : 'Sesión reiniciada.' }); break;
+    }
+    return { ok: true };
+  }
+
+  private resolve(data: { session: string; interaction_id: string; expected_revision: number; reply: InteractionReply }): void {
+    const d = this.session(data.session);
+    const item = d.interactions.find((i) => i.id === data.interaction_id);
+    if (!item) throw new IpcError('not_found', 'la interacción ya no existe');
+    if (item.revision !== data.expected_revision) throw new IpcError('conflict', 'la interacción cambió');
+    d.interactions = d.interactions.filter((i) => i.id !== data.interaction_id);
+    this.append(data.session, { Note: replyNote(data.reply) });
+  }
+
+  private create(data: { agent: string; cwd: string }): void {
+    const project = data.cwd.split('/').filter(Boolean).at(-1) ?? 'proyecto';
+    const id = `s${this.sessions.length + 1}`;
+    const summary: SessionSummary = {
+      id, label: 'sesión nueva', project, cwd: data.cwd, agent: data.agent as SessionSummary['agent'], status: 'idle',
+      revision: 1, capabilities: this.sessions[0].capabilities,
+    };
+    this.sessions = [...this.sessions, summary];
+    this.data.set(id, { ...this.createData(summary), transcript: [], rev: 0 });
+    this.emit({ type: 'sessions', data: this.sessions });
+  }
+
+  private updateSummary(session: string, patch: Partial<SessionSummary>): void {
+    this.sessions = this.sessions.map((s) => (s.id === session ? { ...s, ...patch, revision: s.revision + 1 } : s));
+    this.emit({ type: 'sessions', data: this.sessions });
+  }
+
+  private interrupt(session: string): void {
+    const d = this.session(session);
+    this.stopStream();
+    if (d.streaming) {
+      const text = d.streaming;
+      d.streaming = '';
+      this.append(session, { Assistant: text });
+    }
+    this.setStatus(session, 'idle');
+  }
+
+  private setStatus(session: string, status: SessionSummary['status']): void {
+    if (this.sessions.find((s) => s.id === session)?.status !== status) this.updateSummary(session, { status });
+  }
+
+  private stopStream(): void {
+    clearInterval(this.streamTimer);
+    clearTimeout(this.loopTimer);
+    this.streamTimer = undefined;
+  }
+
+  /** Responde con el guion a 20 Hz; con `loop` repite hasta que se interrumpa. */
+  private startReply(session: string, loop: boolean): void {
+    this.stopStream();
+    const begin = (): void => {
+      const d = this.session(session);
+      let at = 0;
+      this.setStatus(session, 'busy');
+      this.streamTimer = setInterval(() => {
+        at = Math.min(STREAM_SCRIPT.length, at + CHARS_PER_TICK);
+        if (at >= STREAM_SCRIPT.length) {
+          clearInterval(this.streamTimer);
+          d.streaming = '';
+          this.append(session, { Assistant: STREAM_SCRIPT });
+          this.setStatus(session, 'idle');
+          if (loop) this.loopTimer = setTimeout(begin, LOOP_PAUSE_MS);
+          return;
+        }
+        d.streaming = STREAM_SCRIPT.slice(0, at);
+        this.pushDelta(session, d.rev);
+      }, STREAM_INTERVAL_MS);
+    };
+    this.loopTimer = setTimeout(begin, REPLY_DELAY_MS);
+  }
+}

@@ -1,6 +1,7 @@
 /** El script anti-destello de index.html debe resolver piel y movimiento igual que el motor TS. */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { effectiveMotion, parseMotion } from '../motion/engine.ts';
@@ -25,6 +26,12 @@ describe('script anti-destello', () => {
   it('existe en index.html y va antes del módulo', () => {
     expect(script).toContain('atc.prefs');
     expect(html.indexOf('data-anti-flash')).toBeLessThan(html.indexOf('type="module"'));
+  });
+
+  it('el hash CSP documentado en el README coincide con el script', () => {
+    const hash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+    const readme = readFileSync(resolve(import.meta.dirname, '../../../README.md'), 'utf8');
+    expect(readme, 'actualiza el hash del README (node scripts/csp-hash.mjs)').toContain(hash);
   });
 
   const cases: [unknown, string, boolean][] = [

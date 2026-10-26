@@ -1,15 +1,35 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Copy from 'phosphor-svelte/lib/Copy';
-  import { highlightCode } from './highlight.ts';
+  import { visible } from '../dom/visible.ts';
+  import { highlighter, plainLines, type Token } from './highlight.ts';
 
   let { text, lang, closed = true }: { text: string; lang: string; closed?: boolean } = $props();
 
-  /** Solo se resaltan bloques cerrados: mientras llegan por streaming se muestran planos. */
-  const lines = $derived(closed ? highlightCode(text, lang) : text.split('\n').map((v) => [{ c: 'plain' as const, v }]));
-
+  /** Hasta que el bloque se ve y está cerrado, se muestra sin resaltar; el resaltado llega después. */
+  let onScreen = $state(false);
+  let highlighted = $state.raw<Token[][] | null>(null);
+  const lines = $derived(highlighted ?? plainLines(text));
   let status = $state<'idle' | 'copied' | 'failed'>('idle');
   let reset: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    const source = text;
+    const language = lang;
+    if (!closed || !onScreen) return;
+    let live = true;
+    highlighter.highlight(source, language).then(
+      (result) => {
+        if (live) highlighted = result;
+      },
+      () => {
+        if (live) highlighted = null;
+      },
+    );
+    return () => {
+      live = false;
+    };
+  });
 
   async function copy(): Promise<void> {
     try {
@@ -25,7 +45,7 @@
   onDestroy(() => clearTimeout(reset));
 </script>
 
-<figure class="code">
+<figure class="code" use:visible={{ onvisible: () => (onScreen = true) }}>
   <figcaption class="code__bar">
     <span class="code__lang">{lang || 'texto'}</span>
     <button class="code__copy hv" type="button" onclick={copy}>
@@ -34,7 +54,7 @@
     </button>
   </figcaption>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <pre class="code__pre" tabindex="0"><code>{#each lines as line, i}<span class="code__line">{#each line as t}<span class="tk tk--{t.c}">{t.v}</span>{/each}{#if i < lines.length - 1}{'\n'}{/if}</span>{/each}</code></pre>
+  <pre class="code__pre" tabindex="0" data-highlighted={highlighted !== null}><code>{#each lines as line, i}<span class="code__line">{#each line as t}<span class="tk tk--{t.c}">{t.v}</span>{/each}{#if i < lines.length - 1}{'\n'}{/if}</span>{/each}</code></pre>
 </figure>
 
 <style>

@@ -19,6 +19,16 @@ export type ChatItem =
 export interface ChatEntry { sequence: number; item: ChatItem }
 export interface HistoryPage { entries: ChatEntry[]; next_before: number | null }
 
+export interface AgentCapabilities {
+  compact: boolean;
+  permissions: boolean;
+  questions: boolean;
+  images: boolean;
+  model_selection: boolean;
+  collaboration_mode: boolean;
+  accepts_while_busy: boolean;
+}
+
 export interface SessionSummary {
   id: string;
   label: string;
@@ -27,7 +37,7 @@ export interface SessionSummary {
   agent: AgentKind;
   status: SessionStatus;
   revision: number;
-  capabilities: { plan: boolean; compact: boolean; queue: boolean };
+  capabilities: AgentCapabilities;
 }
 
 export type InteractionKind = 'permission' | 'question' | 'plan';

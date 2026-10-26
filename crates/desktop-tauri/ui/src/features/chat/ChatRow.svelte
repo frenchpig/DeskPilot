@@ -2,7 +2,7 @@
   import WarningOctagon from 'phosphor-svelte/lib/WarningOctagon';
   import Markdown from '../../lib/md/Markdown.svelte';
   import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/theme/prefs.svelte.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { itemKind, type ChatItem } from '../../lib/types.ts';
   import ToolRow from './ToolRow.svelte';
 

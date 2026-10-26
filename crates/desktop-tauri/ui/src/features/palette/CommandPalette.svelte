@@ -1,22 +1,23 @@
 <script lang="ts">
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
-  import { app } from '../../lib/app.svelte.ts';
-  import { buildCommands, filterCommands } from './commands.ts';
+  import { collectCommands, filterCommands } from '../../lib/keys/registry.ts';
+  import { palette, settings } from '../../lib/stores/index.ts';
+  import { runCommand } from '../../lib/stores/keyboard.ts';
 
   let dialog = $state<HTMLDialogElement>();
   let query = $state('');
   let active = $state(0);
 
-  const commands = buildCommands();
+  const commands = collectCommands();
   const results = $derived(filterCommands(commands, query));
 
   $effect(() => {
     if (!dialog) return;
-    if (app.paletteOpen && !dialog.open) {
+    if (palette.open && !dialog.open) {
       query = '';
       active = 0;
       dialog.showModal();
-    } else if (!app.paletteOpen && dialog.open) {
+    } else if (!palette.open && dialog.open) {
       dialog.close();
     }
   });
@@ -29,8 +30,8 @@
   function run(index: number): void {
     const cmd = results[index];
     if (!cmd) return;
-    app.paletteOpen = false;
-    cmd.run();
+    palette.open = false;
+    runCommand(cmd);
   }
 
   function onkeydown(e: KeyboardEvent): void {
@@ -42,7 +43,7 @@
   }
 </script>
 
-<dialog class="palette pop" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (app.paletteOpen = false)} onclick={(e) => { if (e.target === dialog) app.paletteOpen = false; }}>
+<dialog class="palette pop" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (palette.open = false)} onclick={(e) => { if (e.target === dialog) palette.open = false; }}>
   <div class="palette__search">
     <MagnifyingGlass size={16} aria-hidden="true" />
     <input
@@ -77,7 +78,10 @@
         onpointermove={() => { if (active !== i) active = i; }}
       >
         <span class="cmd__title">{cmd.title}</span>
-        <span class="cmd__group">{cmd.group}</span>
+        <span class="cmd__meta">
+          {#if cmd.key}<span class="kbd">{settings.keymap.label(cmd.key)}</span>{/if}
+          <span class="cmd__group">{cmd.group}</span>
+        </span>
       </li>
     {:else}
       <li class="palette__empty" role="presentation">Sin resultados para esa búsqueda.</li>
@@ -87,7 +91,7 @@
 
 <style>
   @layer components {
-    .palette { position: fixed; top: 14vh; margin: 0 auto; width: min(560px, calc(100vw - 32px)); padding: 0; color: var(--fg); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); overflow: hidden; }
+    .palette { position: fixed; top: 14vh; margin: 0 auto; width: min(600px, calc(100vw - 32px)); padding: 0; color: var(--fg); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); overflow: hidden; }
     .palette::backdrop { background: var(--scrim, rgba(0, 0, 0, 0.5)); }
     .palette__search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); color: var(--fg-muted); }
     .palette__search:focus-within { box-shadow: inset 0 -2px 0 var(--focus); }
@@ -96,6 +100,7 @@
     .palette__list { max-height: 50vh; overflow-y: auto; padding: var(--space-2); }
     .cmd { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); cursor: pointer; padding: 8px var(--space-3); border-radius: var(--btn-radius); font-size: var(--fs-3); }
     .cmd[data-active='true'] { background: var(--sel-row-bg, var(--accent-soft)); color: var(--sel-row-fg, var(--fg)); }
+    .cmd__meta { display: inline-flex; align-items: center; gap: var(--space-2); }
     .cmd__group { font-size: var(--fs-1); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .cmd[data-active='true'] .cmd__group { color: inherit; }
     .palette__empty { padding: var(--space-4); text-align: center; color: var(--fg-muted); font-size: var(--fs-2); }

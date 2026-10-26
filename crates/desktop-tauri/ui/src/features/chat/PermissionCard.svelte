@@ -1,8 +1,10 @@
+<script module lang="ts">
+  export type Decision = 'allow' | 'always' | 'deny';
+</script>
+
 <script lang="ts">
   import ShieldWarning from 'phosphor-svelte/lib/ShieldWarning';
   import type { Interaction, PermissionPayload } from '../../lib/types.ts';
-
-  export type Decision = 'allow' | 'always' | 'deny';
 
   interface Props { interaction: Interaction; pending: number; onresolve: (id: string, decision: Decision) => void }
   let { interaction, pending, onresolve }: Props = $props();

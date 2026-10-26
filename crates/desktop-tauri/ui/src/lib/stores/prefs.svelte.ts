@@ -1,6 +1,6 @@
 import { effectiveMotion, parseMotion, transitionView, type MotionLevel } from '../motion/engine.ts';
-import { DEFAULT_SKIN, parseSkin, themeById, type SkinId } from './registry.ts';
-import type { EffectContext } from './types.ts';
+import { DEFAULT_SKIN, parseSkin, themeById, type SkinId } from '../theme/registry.ts';
+import type { EffectContext } from '../theme/types.ts';
 
 /** Clave de `localStorage`; el script anti-destello de `index.html` lee la misma. */
 export const PREFS_KEY = 'atc.prefs';

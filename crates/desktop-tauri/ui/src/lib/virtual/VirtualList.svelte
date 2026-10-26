@@ -1,23 +1,28 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import {
     Virtualizer, elementScroll, observeElementOffset, observeElementRect, type VirtualItem,
   } from '@tanstack/virtual-core';
+  import { isNearBottom, prependedCount, type RowKey } from './anchor.ts';
 
   interface Props {
     count: number;
     /** Alto estimado de una fila aún sin medir. */
     estimate?: number;
     /** Clave estable de la fila `i` (no su posición). */
-    keyOf: (index: number) => string | number;
+    keyOf: (index: number) => RowKey;
     row: Snippet<[number]>;
     /** Si está activo, se ancla al fondo mientras el usuario no se haya alejado. */
     follow?: boolean;
     overscan?: number;
     label: string;
+    /** Se llama al acercarse al principio (para cargar historia anterior sin saltos). */
+    onreachtop?: () => void;
+    /** Distancia al principio (px) que dispara `onreachtop`. */
+    topThreshold?: number;
   }
 
-  let { count, estimate = 96, keyOf, row, follow = true, overscan = 6, label }: Props = $props();
+  let { count, estimate = 96, keyOf, row, follow = true, overscan = 6, label, onreachtop, topThreshold = 600 }: Props = $props();
 
   const NEAR_BOTTOM_PX = 48;
   const USER_SCROLL_WINDOW_MS = 400;
@@ -28,6 +33,7 @@
   let stuck = true;
   let lastUserInput = 0;
   let frame = 0;
+  let firstKey: RowKey | undefined;
 
   const virt = new Virtualizer<HTMLDivElement, HTMLElement>({
     count: 0,
@@ -63,8 +69,11 @@
   }
 
   function onScroll(): void {
-    if (!scroller || performance.now() - lastUserInput > USER_SCROLL_WINDOW_MS) return;
-    stuck = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
+    if (!scroller) return;
+    if (performance.now() - lastUserInput <= USER_SCROLL_WINDOW_MS) {
+      stuck = isNearBottom(scroller.scrollHeight, scroller.scrollTop, scroller.clientHeight, NEAR_BOTTOM_PX);
+    }
+    if (onreachtop && scroller.scrollTop < topThreshold) onreachtop();
   }
 
   onMount(() => {
@@ -80,9 +89,19 @@
     const n = count;
     const k = keyOf;
     untrack(() => {
+      const shifted = prependedCount(firstKey, n, k);
+      const before = virt.getTotalSize();
       virt.setOptions({ ...virt.options, count: n, getItemKey: k, overscan, estimateSize: () => estimate });
       virt._willUpdate();
       refresh();
+      firstKey = n > 0 ? k(0) : undefined;
+      if (shifted > 0 && !stuck) {
+        // Historia nueva por arriba: se desplaza lo mismo que creció el contenido para que lo leído no salte.
+        const grew = virt.getTotalSize() - before;
+        void tick().then(() => {
+          if (scroller) scroller.scrollTop += grew;
+        });
+      }
     });
   });
 </script>

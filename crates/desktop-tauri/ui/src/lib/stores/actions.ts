@@ -1,0 +1,112 @@
+import { newRequestId, toIpcError, type IpcClient } from '../ipc/client.ts';
+import type { InteractionReply, SessionCommand } from '../ipc/types.ts';
+import type { PermissionPayload } from '../types.ts';
+import type { PaletteStore } from './palette.svelte.ts';
+import type { SyncStores } from './sync.ts';
+import type { SyncController } from './sync.ts';
+
+export type PermissionDecision = 'allow' | 'always' | 'deny';
+
+/** Modos de permiso por los que cicla `perm_mode`. */
+export const PERMISSION_MODES = ['default', 'plan', 'force'] as const;
+
+/**
+ * Acciones del usuario sobre la sesión activa. Cada una es un `session_command` con `request_id`
+ * propio (el servicio lo deduplica si se reintenta); los errores salen como aviso, no como excepción.
+ */
+export class Actions {
+  constructor(
+    private readonly ipc: IpcClient,
+    private readonly s: SyncStores,
+    private readonly sync: SyncController,
+    private readonly palette: PaletteStore,
+  ) {}
+
+  private get session(): string | null {
+    return this.s.sessions.activeId;
+  }
+
+  /** Envía una orden; devuelve `true` si el servicio la aceptó. */
+  async run(command: SessionCommand): Promise<boolean> {
+    try {
+      await this.ipc.call('session_command', { request_id: newRequestId(), command });
+      return true;
+    } catch (e) {
+      this.palette.say(toIpcError(e).message);
+      return false;
+    }
+  }
+
+  async send(text: string): Promise<boolean> {
+    const clean = text.trim();
+    const session = this.session;
+    if (!clean || !session) return false;
+    return this.run({ type: 'send', data: { session, text: clean, attachments: [] } });
+  }
+
+  async interrupt(): Promise<boolean> {
+    const session = this.session;
+    return session ? this.run({ type: 'interrupt', data: { session } }) : false;
+  }
+
+  async restart(): Promise<boolean> {
+    const session = this.session;
+    return session ? this.run({ type: 'restart', data: { session } }) : false;
+  }
+
+  async compact(): Promise<boolean> {
+    const session = this.session;
+    return session ? this.run({ type: 'compact', data: { session } }) : false;
+  }
+
+  /** Cicla el modo de permisos de la sesión activa (`perm_mode`). */
+  async cyclePermissionMode(): Promise<boolean> {
+    const session = this.session;
+    if (!session) return false;
+    const current = this.s.sessions.meta[session]?.permissionMode ?? 'default';
+    const next = PERMISSION_MODES[(PERMISSION_MODES.indexOf(current as (typeof PERMISSION_MODES)[number]) + 1) % PERMISSION_MODES.length];
+    return this.run({ type: 'set_permission_mode', data: { session, mode: next } });
+  }
+
+  async createSession(agent: string, cwd: string): Promise<boolean> {
+    return this.run({ type: 'create', data: { agent, cwd, config: null, resume: null } });
+  }
+
+  /**
+   * Resuelve el permiso pendiente de la sesión activa.
+   *
+   * @param decision permitir una vez, permitir siempre (aplica las reglas sugeridas) o denegar.
+   * @returns `false` si no hay permiso pendiente o el servicio lo rechazó.
+   */
+  async resolvePermission(decision: PermissionDecision): Promise<boolean> {
+    const head = this.pending('permission');
+    if (!head) return false;
+    const payload = head.payload as PermissionPayload;
+    const reply: InteractionReply =
+      decision === 'deny'
+        ? { type: 'deny', data: { reason: 'Denegado desde el escritorio' } }
+        : { type: 'allow', data: { updates: decision === 'always' ? payload.suggestions : [] } };
+    return this.resolve(head.id, head.revision, reply);
+  }
+
+  /** Responde la pregunta pendiente de la sesión activa. */
+  async resolveAnswers(answers: Record<string, string[]>): Promise<boolean> {
+    const head = this.pending('question');
+    return head ? this.resolve(head.id, head.revision, { type: 'answers', data: { answers } }) : false;
+  }
+
+  private pending(kind: 'permission' | 'question') {
+    const head = this.s.interactions.head(this.session);
+    return head && head.kind === kind ? head : null;
+  }
+
+  /** Quita la interacción de inmediato y, si el servicio la rechaza, vuelve a pedir el estado real. */
+  private async resolve(id: string, revision: number, reply: InteractionReply): Promise<boolean> {
+    const session = this.session as string;
+    const before = this.s.interactions.list(session);
+    this.s.interactions.set(session, before.filter((i) => i.id !== id));
+    const ok = await this.run({ type: 'resolve', data: { session, interaction_id: id, expected_revision: revision, reply } });
+    if (!ok) await this.sync.fetch(session);
+    return ok;
+  }
+}

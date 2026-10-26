@@ -1,7 +1,7 @@
 <script lang="ts">
   import Play from 'phosphor-svelte/lib/Play';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
-  import { prefs } from '../../lib/theme/prefs.svelte.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { THEMES } from '../../lib/theme/registry.ts';
 
   const MOTION_COPY: Record<MotionLevel, { name: string; text: string }> = {

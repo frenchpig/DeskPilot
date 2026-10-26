@@ -1,12 +1,14 @@
 <script lang="ts">
+  import BookOpenText from 'phosphor-svelte/lib/BookOpenText';
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import CaretRight from 'phosphor-svelte/lib/CaretRight';
   import ChartDonut from 'phosphor-svelte/lib/ChartDonut';
   import ChatsCircle from 'phosphor-svelte/lib/ChatsCircle';
   import Command from 'phosphor-svelte/lib/Command';
   import Palette from 'phosphor-svelte/lib/Palette';
-  import { app, type View } from '../../lib/app.svelte.ts';
-  import { prefs } from '../../lib/theme/prefs.svelte.ts';
+  import { goToView } from '../../lib/stores/nav.ts';
+  import { palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import type { View } from '../../lib/stores/settings.svelte.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import type { AgentKind } from '../../lib/types.ts';
   import Mascot from './Mascot.svelte';
@@ -17,14 +19,14 @@
   const NAV: { view: View; label: string; icon: typeof ChatsCircle }[] = [
     { view: 'chat', label: 'Chat', icon: ChatsCircle },
     { view: 'usage', label: 'Uso', icon: ChartDonut },
+    { view: 'docs', label: 'Docs', icon: BookOpenText },
     { view: 'appearance', label: 'Apariencia', icon: Palette },
   ];
-
-  let { onview, onpalette }: { onview: (v: View) => void; onpalette: () => void } = $props();
 
   let collapsed = $state<Record<string, boolean>>({});
   const voice = $derived(themeById(prefs.skin).voice);
   const showMascot = $derived(prefs.skin === 'crt');
+  const busy = $derived(sessions.active?.status === 'busy');
 </script>
 
 <nav class="tree pane" aria-label="Proyectos y sesiones">
@@ -35,8 +37,8 @@
   <ul class="tree__nav" aria-label="Vistas">
     {#each NAV as n}
       <li>
-        <button class="navbtn hv" type="button" aria-current={app.view === n.view ? 'page' : undefined} onclick={() => onview(n.view)}>
-          <n.icon size={16} weight={app.view === n.view ? 'fill' : 'regular'} aria-hidden="true" />
+        <button class="navbtn hv" type="button" aria-current={settings.view === n.view ? 'page' : undefined} onclick={() => void goToView(n.view)}>
+          <n.icon size={16} weight={settings.view === n.view ? 'fill' : 'regular'} aria-hidden="true" />
           <span>{n.label}</span>
         </button>
       </li>
@@ -44,8 +46,8 @@
   </ul>
 
   <div class="tree__scroll">
-    {#if app.projects.length === 0}<p class="tree__empty">Sin proyectos. Abre la paleta con Ctrl K para añadir uno.</p>{/if}
-    {#each app.projects as project}
+    {#if sessions.projects.length === 0}<p class="tree__empty">Sin proyectos. Abre la paleta con Ctrl K para añadir uno.</p>{/if}
+    {#each sessions.projects as project}
       <section class="proj">
         <button
           class="proj__head hv"
@@ -64,8 +66,8 @@
                 <button
                   class="sess hv"
                   type="button"
-                  aria-current={app.activeSession === s.id && app.view === 'chat' ? 'true' : undefined}
-                  onclick={() => { app.openSession(s.id); onview('chat'); }}
+                  aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
+                  onclick={() => { sessions.open(s.id); void goToView('chat'); }}
                 >
                   <span class="agent-badge" title={AGENT_NAME[s.agent]}>{INITIAL[s.agent]}</span>
                   <span class="sess__label">{s.label}</span>
@@ -80,8 +82,8 @@
   </div>
 
   <div class="tree__foot">
-    {#if showMascot}<Mascot working={app.busy} />{/if}
-    <button class="btn tree__palette" type="button" onclick={onpalette}>
+    {#if showMascot}<Mascot working={busy} />{/if}
+    <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
   </div>

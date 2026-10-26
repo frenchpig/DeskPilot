@@ -17,7 +17,20 @@ function springsPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [springsPlugin(), svelte()],
-  build: { target: "es2022", sourcemap: false },
+  build: { target: 'es2022', sourcemap: false },
   server: { port: 5173, strictPort: true },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  // Svelte debe resolverse con la condición `browser` también en los tests (si no, `flushSync` es un no-op).
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/lib/**/*.ts'],
+      // Los componentes .svelte de lib/ (VirtualList, Markdown...) se verifican con Playwright; el Worker es solo cableado.
+      exclude: ['src/lib/**/*.test.ts', 'src/lib/**/*.worker.ts', 'src/lib/ipc/gen/**', 'src/lib/types.ts', 'src/lib/ipc/types.ts', 'src/lib/theme/types.ts'],
+      reporter: ['text-summary', 'text'],
+      thresholds: { lines: 90, functions: 90, statements: 90, branches: 90 },
+    },
+  },
 });

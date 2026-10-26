@@ -9,6 +9,7 @@ const SCENES: [string, Record<string, string>][] = [
   ['chat con movimiento completo', { motion: 'full' }],
   ['uso', { view: 'usage' }],
   ['apariencia', { view: 'appearance' }],
+  ['documentación', { view: 'docs' }],
   ['paleta', { palette: '1' }],
 ];
 

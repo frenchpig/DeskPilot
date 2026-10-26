@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemKind, type PermissionPayload, type QuestionPayload } from '../lib/types.ts';
 import { AGENT_USAGE, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot } from './fixtures.ts';
-import { startStream } from './stream.ts';
 
 describe('fixtures con la forma de SessionSnapshot', () => {
   const snap = makeSnapshot({ history: 40 });
@@ -55,24 +54,5 @@ describe('fixtures con la forma de SessionSnapshot', () => {
   it('el guion de streaming incluye código cerrado y tabla', () => {
     expect(STREAM_SCRIPT).toMatch(/```rust[\s\S]+```/);
     expect(STREAM_SCRIPT).toContain('| Caso |');
-  });
-});
-
-describe('startStream', () => {
-  it('emite deltas crecientes y termina con el guion completo', async () => {
-    const seen: number[] = [];
-    const done = await new Promise<string>((resolve) => {
-      startStream({ script: 'x'.repeat(100), charsPerTick: 40, onDelta: (t) => seen.push(t.length), onDone: resolve });
-    });
-    expect(seen).toEqual([40, 80]);
-    expect(done).toHaveLength(100);
-  });
-
-  it('se puede cancelar', async () => {
-    let calls = 0;
-    const stop = startStream({ script: 'abc', charsPerTick: 1, onDelta: () => calls++, onDone: () => calls++ });
-    stop();
-    await new Promise((r) => setTimeout(r, 120));
-    expect(calls).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/theme/prefs.svelte.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import type { SessionStatus } from '../../lib/types.ts';
 
   let { status, compact = false }: { status: SessionStatus; compact?: boolean } = $props();

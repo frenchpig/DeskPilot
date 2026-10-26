@@ -2,7 +2,7 @@ import type {
   ChatEntry, ChatItem, Interaction, ProjectNode, SessionSnapshot, SessionSummary, ToolKind,
 } from '../lib/types.ts';
 
-const CAPS = { plan: true, compact: true, queue: true };
+const CAPS = { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true };
 
 /** "Ahora" fijo de la maqueta (epoch en segundos) para que los reinicios de ventana sean deterministas. */
 export const MOCK_NOW = 1_791_991_960;
