@@ -22,6 +22,11 @@ pub const FEATURES: &[&str] = &[
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
+/// Esperas aparcadas simultáneas, con cupos independientes para que unas no dejen sin sitio a las otras.
+const MAX_MISSION_WATCHERS: usize = 32;
+const MAX_SESSION_WATCHERS: usize = 32;
+/// Reintento que se indica a un `sessions_watch` rechazado por falta de cupo.
+const SESSION_RETRY_AFTER: Duration = Duration::from_secs(1);
 /// Métodos atendidos por las sesiones compartidas.
 const SESSION_METHODS: &[&str] = &[
     "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
@@ -223,6 +228,9 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
         let (method, params) = decode_request(&line)?;
+        if service_library::OFFLOADED.contains(&method.as_str()) {
+            return Ok(json!({"version":PROTOCOL,"result":service_library::read(&method, &params)}));
+        }
         let (reply, rx) = mpsc::channel();
         tx.send(Request {
             method,
@@ -303,10 +311,23 @@ fn serve() -> Result<()> {
             }
         }
         for req in rx.try_iter().take(64) {
-            if parkable(&req, &store, &runtime, &sessions) && watchers.len() < 32 {
-                let deadline = Instant::now() + park_limit(&req, &sessions);
-                watchers.push((req, deadline));
-                continue;
+            if parkable(&req, &store, &runtime, &sessions) {
+                let is_session = req.method == "sessions_watch";
+                let (parked, cap) = if is_session {
+                    (watchers.iter().filter(|(w, _)| w.method == "sessions_watch").count(), MAX_SESSION_WATCHERS)
+                } else {
+                    (watchers.iter().filter(|(w, _)| w.method != "sessions_watch").count(), MAX_MISSION_WATCHERS)
+                };
+                if parked < cap {
+                    let deadline = Instant::now() + park_limit(&req, &sessions);
+                    watchers.push((req, deadline));
+                    continue;
+                }
+                if is_session {
+                    let busy = json!({"error":{"code":"unavailable","message":"demasiadas esperas de sesiones; reintenta","retry_after_ms":SESSION_RETRY_AFTER.as_millis() as u64}});
+                    let _ = req.reply.send(json!({"version":PROTOCOL,"result":busy}));
+                    continue;
+                }
             }
             let result = if req.method == "status" {
                 Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES}))

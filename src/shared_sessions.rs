@@ -38,6 +38,48 @@ struct Saved {
     archive_ready: bool,
     #[serde(default)]
     view: Option<Value>,
+    #[serde(skip)]
+    revs: HistoryRevs,
+}
+
+/// Revisión monótona por entrada del historial, para que los snapshots incrementales incluyan también
+/// las entradas modificadas en el sitio (p. ej. el resultado de una herramienta).
+///
+/// Las revisiones no se guardan: al arrancar el servicio todas valen `base` (milisegundos Unix, siempre
+/// mayor que cualquier revisión de una ejecución anterior) y `reset == base`, de modo que un cliente con
+/// una revisión anterior recibe un reemplazo completo.
+struct HistoryRevs {
+    base: u64,
+    current: u64,
+    /// Revisión del último `/clear` (o del arranque): un cliente anterior a ella debe reemplazar su copia.
+    reset: u64,
+    touched: BTreeMap<usize, u64>,
+}
+
+impl Default for HistoryRevs {
+    fn default() -> Self {
+        let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+        Self { base, current: base, reset: base, touched: BTreeMap::new() }
+    }
+}
+
+impl HistoryRevs {
+    /// Marca la entrada `index` como insertada o reemplazada.
+    fn touch(&mut self, index: usize) {
+        self.current += 1;
+        self.touched.insert(index, self.current);
+    }
+
+    /// Marca que el historial visible se reinició (`/clear`).
+    fn reset(&mut self) {
+        self.current += 1;
+        self.reset = self.current;
+    }
+
+    /// Revisión de la entrada `index`.
+    fn of(&self, index: usize) -> u64 {
+        self.touched.get(&index).copied().unwrap_or(self.base)
+    }
 }
 #[derive(Serialize)]
 struct SessionsOnDisk<'a> {
@@ -261,7 +303,7 @@ impl Sessions {
             "sessions_snapshot" => {
                 let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
                 let saved = self.saved.get(&id).ok_or_else(not_found)?;
-                if params.get("after_sequence").is_none() && params.get("panels_rev").is_none() {
+                if ["after_rev", "after_sequence", "panels_rev"].iter().all(|key| params.get(key).is_none()) {
                     return Ok(json!(saved.snapshot));
                 }
                 snapshot_delta(saved, params)
@@ -400,6 +442,7 @@ impl Sessions {
                                 let saved = self.saved.get_mut(&id).expect("sesión guardada");
                                 saved.visible_after = live.history_base as usize;
                                 saved.resume = None;
+                                saved.revs.reset();
                             }
                             live.state.apply(event);
                             self.usage_dirty |= self.usage.observe_window(self.saved[&id].snapshot.summary.agent, live.state.context_window);
@@ -537,7 +580,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None,
+            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -615,6 +658,7 @@ impl Sessions {
                     let saved = self.saved.get_mut(id).expect("sesión guardada");
                     saved.visible_after = live.history_base as usize;
                     saved.resume = None;
+                    saved.revs.reset();
                     live.state.apply(crate::event::Event::Reset);
                     return Ok(());
                 }
@@ -880,10 +924,15 @@ fn capture_history(saved: &mut Saved, live: &Live) {
         let position = live.history_base as usize + live.state.trimmed + index;
         let entry = ChatEntry { sequence: position as u64 + 1, item: item.clone() };
         if let Some(previous) = saved.transcript.get_mut(position) {
-            if *previous != entry { *previous = entry; saved.dirty_history.insert(position); }
+            if *previous != entry {
+                *previous = entry;
+                saved.dirty_history.insert(position);
+                saved.revs.touch(position);
+            }
         } else {
             saved.transcript.push(entry);
             saved.dirty_history.insert(position);
+            saved.revs.touch(position);
         }
     }
 }
@@ -909,33 +958,59 @@ fn panels_revision(panels: &Value) -> String {
     digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Snapshot incremental: solo las entradas posteriores a `after_sequence`, más el estado volátil
-/// (streaming, pensamiento, interacciones). Los paneles viajan solo si su huella difiere de `panels_rev`.
+/// Entradas visibles nuevas o modificadas desde la revisión `after_rev`; `None` si el cliente debe
+/// reemplazar su copia (revisión de otra ejecución, anterior a un `/clear`, futura o demasiado atrasada).
+fn entries_after_rev(saved: &Saved, after_rev: u64) -> Option<Vec<ChatEntry>> {
+    let revs = &saved.revs;
+    if after_rev < revs.reset || after_rev > revs.current { return None; }
+    let changed: Vec<ChatEntry> = (saved.visible_after..saved.transcript.len())
+        .filter(|index| revs.of(*index) > after_rev).map(|index| saved.transcript[index].clone()).collect();
+    (changed.len() <= agent_team_protocol::MAX_PAGE_SIZE).then_some(changed)
+}
+
+/// Entradas con `sequence > after`; `None` si `after` no cabe en el historial visible o el hueco excede una página.
+/// No ve las entradas modificadas en el sitio: es la vía de compatibilidad; usa `entries_after_rev`.
+fn entries_after_sequence(saved: &Saved, after: u64) -> Option<Vec<ChatEntry>> {
+    let last = saved.transcript.last().map_or(0, |entry| entry.sequence);
+    if after > last || after < saved.visible_after as u64 { return None; }
+    let start = saved.transcript.partition_point(|entry| entry.sequence <= after).max(saved.visible_after);
+    let tail = &saved.transcript[start..];
+    (tail.len() <= agent_team_protocol::MAX_PAGE_SIZE).then(|| tail.to_vec())
+}
+
+/// Snapshot incremental: solo las entradas nuevas o modificadas, más el estado volátil (streaming,
+/// pensamiento, interacciones). Los paneles viajan solo si su huella difiere de `panels_rev`.
 ///
-/// Si no hay `after_sequence`, no cabe en una página o no existe en el historial, devuelve el historial
-/// visible completo con `delta:false` para que el cliente reemplace su copia.
+/// El cliente sincroniza con `after_rev` (devuelta como `history_rev`): recibe las entradas con revisión
+/// mayor, que debe insertar o reemplazar por `sequence`. Con `after_rev: 0` obtiene el historial visible
+/// y su `history_rev` inicial. `after_sequence` se mantiene por compatibilidad y no ve modificaciones en el sitio.
+/// Si el cliente es anterior a un `/clear` o a un reinicio, la revisión no cabe, no existe o el hueco
+/// excede una página, devuelve el historial visible completo con `delta:false` para que reemplace su copia.
 ///
 /// @param saved sesión guardada.
-/// @param params `after_sequence` (u64) y `panels_rev` (cadena) opcionales.
+/// @param params `after_rev` (u64), `after_sequence` (u64) y `panels_rev` (cadena), todos opcionales.
 /// @throws `InvalidRequest` si algún parámetro tiene tipo incorrecto.
 fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
-    let after = params.get("after_sequence").filter(|v| !v.is_null())
-        .map(|v| v.as_u64().ok_or_else(|| invalid("after_sequence inválido"))).transpose()?;
+    let number = |key: &str| params.get(key).filter(|v| !v.is_null())
+        .map(|v| v.as_u64().ok_or_else(|| invalid(format!("{key} inválido")))).transpose();
+    let (after_rev, after) = (number("after_rev")?, number("after_sequence")?);
     let known = params.get("panels_rev").filter(|v| !v.is_null())
         .map(|v| v.as_str().ok_or_else(|| invalid("panels_rev inválido"))).transpose()?;
     let snapshot = &saved.snapshot;
-    let last = saved.transcript.last().map_or(0, |entry| entry.sequence);
-    let tail = after.filter(|after| *after <= last).map(|after| {
-        let start = saved.transcript.partition_point(|entry| entry.sequence <= after).max(saved.visible_after);
-        &saved.transcript[start..]
-    }).filter(|tail| tail.len() <= agent_team_protocol::MAX_PAGE_SIZE);
+    let tail = match (after_rev, after) {
+        (Some(rev), _) => entries_after_rev(saved, rev),
+        (None, Some(after)) => entries_after_sequence(saved, after),
+        (None, None) => None,
+    };
+    let delta = tail.is_some();
     let history = match tail {
-        Some(entries) => HistoryPage { entries: entries.to_vec(), next_before: None },
+        Some(entries) => HistoryPage { entries, next_before: None },
         None => snapshot.history.clone(),
     };
     let revision = panels_revision(&snapshot.panels);
     let mut out = json!({
-        "delta": tail.is_some(), "summary": snapshot.summary, "history": history,
+        "delta": delta, "history_rev": saved.revs.current, "history_epoch": saved.visible_after,
+        "summary": snapshot.summary, "history": history,
         "interactions": snapshot.interactions, "model": snapshot.model,
         "permission_mode": snapshot.permission_mode, "collaboration_mode": snapshot.collaboration_mode,
         "streaming": snapshot.streaming, "thinking": snapshot.thinking, "panels_rev": revision,
@@ -1313,7 +1388,8 @@ mod tests {
         assert!(changed["panels"].is_object() && changed["panels_rev"] != revision);
         sessions.saved.get_mut(&id).unwrap().visible_after = 9;
         let cleared = snapshot(&mut sessions, json!({"after_sequence":2}));
-        assert_eq!(cleared["history"]["entries"].as_array().unwrap().len(), 1, "no revela lo anterior a /clear");
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":9}))["delta"], true);
         let future = snapshot(&mut sessions, json!({"after_sequence":99}));
         assert_eq!(future["delta"], false);
         let only_panels = snapshot(&mut sessions, json!({"panels_rev":"x"}));
@@ -1321,9 +1397,52 @@ mod tests {
         sessions.saved.get_mut(&id).unwrap().visible_after = 0;
         sessions.saved.get_mut(&id).unwrap().transcript = (1..=1000).map(note).collect();
         assert_eq!(snapshot(&mut sessions, json!({"after_sequence":1}))["delta"], false, "un hueco mayor que una página pide reemplazo");
-        for bad in [json!({"after_sequence":"1"}), json!({"panels_rev":3})] {
-            let params = json!({"session":id,"after_sequence":bad.get("after_sequence"),"panels_rev":bad.get("panels_rev")});
+        for bad in [json!({"after_sequence":"1"}), json!({"panels_rev":3}), json!({"after_rev":-1})] {
+            let params = json!({"session":id,"after_sequence":bad.get("after_sequence"),"panels_rev":bad.get("panels_rev"),"after_rev":bad.get("after_rev")});
             assert_eq!(sessions.dispatch("sessions_snapshot", &params).unwrap_err().code, ErrorCode::InvalidRequest);
         }
+    }
+
+    #[test]
+    fn snapshot_delta_by_revision_sees_in_place_changes_and_clear() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let note = |sequence: u64, text: &str| ChatEntry { sequence, item: crate::model::ChatItem::Note(text.into()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript = (1..=10).map(|n| note(n, "antes")).collect();
+        let snapshot = |sessions: &mut Sessions, mut params: Value| {
+            params["session"] = json!(id);
+            sessions.dispatch("sessions_snapshot", &params).unwrap()
+        };
+        let start = snapshot(&mut sessions, json!({"after_rev":0}));
+        assert_eq!(start["delta"], false, "after_rev 0 entrega el historial y su revisión inicial");
+        let synced = start["history_rev"].as_u64().unwrap();
+        let sequences = |view: &Value| view["history"]["entries"].as_array().unwrap().iter().map(|e| e["sequence"].as_u64().unwrap()).collect::<Vec<_>>();
+        let nothing = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((nothing["delta"].clone(), sequences(&nothing)), (json!(true), vec![]));
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript[3] = note(4, "después");
+        saved.revs.touch(3);
+        saved.transcript.push(note(11, "nueva"));
+        saved.revs.touch(10);
+        let changed = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((changed["delta"].clone(), sequences(&changed)), (json!(true), vec![4, 11]), "ve la entrada reemplazada en el sitio");
+        let legacy = snapshot(&mut sessions, json!({"after_sequence":10}));
+        assert_eq!(sequences(&legacy), vec![11], "after_sequence sigue sin ver cambios en el sitio");
+        let current = changed["history_rev"].as_u64().unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.visible_after = 11;
+        saved.revs.reset();
+        let cleared = snapshot(&mut sessions, json!({"after_rev":current}));
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(cleared["history_epoch"], 11);
+        let resynced = snapshot(&mut sessions, json!({"after_rev":cleared["history_rev"]}));
+        assert_eq!((resynced["delta"].clone(), sequences(&resynced)), (json!(true), vec![]));
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":u64::MAX}))["delta"], false, "revisión futura");
+        drop(sessions);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut restarted = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(snapshot(&mut restarted, json!({"after_rev":current}))["delta"], false, "otra ejecución pide reemplazo");
     }
 }

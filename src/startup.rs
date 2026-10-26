@@ -1,5 +1,5 @@
 //! Verificación de la instalación al arrancar: estado de la pantalla de carga que muestra cada
-//! parte (skills, reglas, agentes, hooks, MCP) mientras `sync::verify` trabaja en otro hilo.
+//! parte (skills, reglas, agentes, hooks, MCP) mientras `sync::verify_mode` trabaja en otro hilo.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};

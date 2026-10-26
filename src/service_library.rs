@@ -8,6 +8,8 @@ use agent_team_protocol::{ErrorCode, ProtocolError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -20,11 +22,13 @@ use crate::{docs, pathpick, plans, store};
 
 type Result<T> = std::result::Result<T, ProtocolError>;
 
-/// Métodos que atiende `Library::dispatch`.
-pub const METHODS: &[&str] = &[
-    "plans_list", "plans_read", "docs_list", "docs_read", "usage_get", "fs_dirs",
-    "github_repos", "github_clone", "startup_check",
-];
+/// Métodos que atiende `Library::dispatch` en el bucle único del servicio (estado propio o procesos).
+pub const METHODS: &[&str] = &["usage_get", "github_clone", "startup_check"];
+/// Lecturas sin estado: se atienden en el hilo de la conexión (`read`) para no bloquear el bucle
+/// del servicio con disco lento.
+pub const OFFLOADED: &[&str] = &["plans_list", "plans_read", "docs_list", "docs_read", "fs_dirs", "github_repos"];
+/// Tiempo tras el que una verificación sin consultar se descarta y se relanza.
+const STARTUP_STALE: Duration = Duration::from_secs(10);
 /// Longitud máxima de una ruta recibida.
 const MAX_PATH: usize = 4096;
 /// Clonados simultáneos y entradas retenidas (en curso o terminadas sin recoger).
@@ -45,37 +49,60 @@ struct CloneEntry {
     at: Instant,
 }
 
+/// Verificación de la instalación en curso o terminada y sin recoger.
+struct StartupRun {
+    startup: Startup,
+    apply: bool,
+    /// Última consulta del cliente; una verificación abandonada caduca.
+    touched: Instant,
+}
+
 /// Estado del servicio para las operaciones largas de la biblioteca.
 #[derive(Default)]
 pub struct Library {
     clones: BTreeMap<String, CloneEntry>,
-    startup: Option<Startup>,
+    startup: Option<StartupRun>,
+}
+
+/// Envuelve un resultado como `{"ok":valor}` o `{"error":ProtocolError}`, como las sesiones compartidas.
+fn envelope(result: Result<Value>) -> Value {
+    match result {
+        Ok(value) => json!({"ok":value}),
+        Err(error) => json!({"error":error}),
+    }
+}
+
+/// Atiende una lectura sin estado (`OFFLOADED`); pensada para el hilo de la conexión.
+///
+/// @param method uno de `OFFLOADED`.
+/// @param params parámetros de la petición.
+/// @returns `{"ok":valor}` o `{"error":ProtocolError}`.
+pub fn read(method: &str, params: &Value) -> Value {
+    envelope(match method {
+        "plans_list" => plans_list(params),
+        "plans_read" => plans_read(params),
+        "docs_list" => docs_list(params),
+        "docs_read" => docs_read(params),
+        "fs_dirs" => fs_dirs(params),
+        "github_repos" => github_repos(params),
+        _ => Err(invalid("operación de biblioteca desconocida")),
+    })
 }
 
 impl Library {
-    /// Atiende un método de biblioteca.
+    /// Atiende un método de biblioteca con estado (`METHODS`) en el bucle del servicio.
     ///
     /// @param method uno de `METHODS`.
     /// @param params parámetros de la petición.
     /// @param usage uso de cuentas conocido por las sesiones.
-    /// @returns `{"ok":valor}` o `{"error":ProtocolError}`, como las sesiones compartidas.
+    /// @returns `{"ok":valor}` o `{"error":ProtocolError}`.
     pub fn dispatch(&mut self, method: &str, params: &Value, usage: &AccountUsage) -> Value {
-        let result = match method {
-            "plans_list" => plans_list(params),
-            "plans_read" => plans_read(params),
-            "docs_list" => docs_list(params),
-            "docs_read" => docs_read(params),
+        envelope(match method {
             "usage_get" => serde_json::to_value(usage).map_err(unavailable),
-            "fs_dirs" => fs_dirs(params),
-            "github_repos" => github_repos(params),
             "github_clone" => self.github_clone(params),
-            "startup_check" => self.startup_check(spawn_verification),
+            "startup_check" => startup_mode(params).and_then(|apply| self.startup_check(apply, spawn_verification)),
             _ => Err(invalid("operación de biblioteca desconocida")),
-        };
-        match result {
-            Ok(value) => json!({"ok":value}),
-            Err(error) => json!({"error":error}),
-        }
+        })
     }
 
     /// Avanza los clonados en curso y descarta resultados que nadie recogió.
@@ -134,37 +161,66 @@ impl Library {
     ///
     /// La primera llamada lanza la verificación con `spawn`; las siguientes devuelven el avance con
     /// `ready:false` hasta que termina. El resultado final se entrega una vez y libera el estado.
+    /// Una verificación que nadie consulta durante `STARTUP_STALE` se descarta y la siguiente llamada
+    /// la relanza, para no entregar un resultado viejo.
     ///
-    /// @param spawn crea el canal de avance; solo se invoca si no hay verificación en curso.
-    /// @throws `Unavailable` si no se puede preparar la verificación.
-    fn startup_check(&mut self, spawn: impl FnOnce() -> std::result::Result<Receiver<Progress>, String>) -> Result<Value> {
-        if self.startup.is_none() {
-            self.startup = Some(Startup::new(spawn().map_err(unavailable)?));
+    /// @param apply si es `false` solo planifica (`dry_run`); `true` aplica los cambios en `~/.claude`, `~/.codex` y `~/.cursor`.
+    /// @param spawn crea el canal de avance con el modo pedido; solo se invoca si no hay verificación vigente.
+    /// @throws `Conflict` si hay una verificación vigente con otro modo; `Unavailable` si no se puede preparar.
+    fn startup_check(&mut self, apply: bool, spawn: impl FnOnce(bool) -> std::result::Result<Receiver<Progress>, String>) -> Result<Value> {
+        if self.startup.as_ref().is_some_and(|run| run.touched.elapsed() > STARTUP_STALE) {
+            self.startup = None;
         }
-        let startup = self.startup.as_mut().expect("verificación creada");
-        startup.poll();
-        let view = startup_view(startup);
-        if startup.finished {
+        if self.startup.as_ref().is_some_and(|run| run.apply != apply) {
+            return Err(conflict("hay una verificación en curso con otro modo; espera a que termine"));
+        }
+        if self.startup.is_none() {
+            let startup = Startup::new(spawn(apply).map_err(unavailable)?);
+            self.startup = Some(StartupRun { startup, apply, touched: Instant::now() });
+        }
+        let run = self.startup.as_mut().expect("verificación creada");
+        run.touched = Instant::now();
+        run.startup.poll();
+        let view = startup_view(&run.startup, apply);
+        if run.startup.finished {
             self.startup = None;
         }
         Ok(view)
     }
 }
 
-/// Lanza `sync::verify` con la configuración `[sync]` del usuario.
-fn spawn_verification() -> std::result::Result<Receiver<Progress>, String> {
-    Ok(crate::sync::spawn_verify(crate::config::Config::load(None)?.sync))
+/// Modo de `startup_check`: solo aplica cambios con `apply:true` explícito; `dry_run` (por defecto `true`)
+/// no puede contradecirlo.
+///
+/// @returns `true` si debe aplicar.
+/// @throws `InvalidRequest` si `apply`/`dry_run` no son booleanos o piden `apply:true` con `dry_run:true`.
+fn startup_mode(params: &Value) -> Result<bool> {
+    let flag = |key: &str, default: bool| match params.get(key).filter(|v| !v.is_null()) {
+        None => Ok(default),
+        Some(value) => value.as_bool().ok_or_else(|| invalid(format!("{key} inválido"))),
+    };
+    let apply = flag("apply", false)?;
+    let dry_run = flag("dry_run", true)?;
+    if apply && dry_run && params.get("dry_run").is_some_and(|v| !v.is_null()) {
+        return Err(invalid("apply:true contradice dry_run:true"));
+    }
+    Ok(apply)
+}
+
+/// Lanza la verificación de `sync` con la configuración `[sync]` del usuario.
+fn spawn_verification(apply: bool) -> std::result::Result<Receiver<Progress>, String> {
+    Ok(crate::sync::spawn_verify_mode(crate::config::Config::load(None)?.sync, apply))
 }
 
 /// Proyecta el estado de la verificación a JSON, parte por parte.
-fn startup_view(startup: &Startup) -> Value {
+fn startup_view(startup: &Startup, apply: bool) -> Value {
     let steps: Vec<Value> = startup.steps.iter().zip(COMPONENTS).map(|(step, name)| match step {
         Step::Pending => json!({"name":name,"state":"pending"}),
         Step::Checking => json!({"name":name,"state":"checking"}),
         Step::Ok(applied) => json!({"name":name,"state":"ok","applied":applied}),
         Step::Issues { applied, foreign, errors } => json!({"name":name,"state":"issues","applied":applied,"foreign":foreign,"errors":errors}),
     }).collect();
-    json!({"ready":startup.finished,"steps":steps,"notes":startup.notes,"failed":startup.failed,"summary":startup.summary()})
+    json!({"ready":startup.finished,"dry_run":!apply,"steps":steps,"notes":startup.notes,"failed":startup.failed,"summary":startup.summary()})
 }
 
 /// Lee un parámetro de texto obligatorio, no vacío, de a lo sumo `MAX_PATH` bytes y sin NUL.
@@ -222,7 +278,19 @@ fn read_text_within(roots: &[PathBuf], path: &Path) -> Result<String> {
     if !is_within(roots, &real) {
         return Err(not_found("archivo fuera de las carpetas permitidas"));
     }
-    let file = std::fs::File::open(&real).map_err(unavailable)?;
+    if !std::fs::symlink_metadata(&real).is_ok_and(|meta| meta.is_file()) {
+        return Err(invalid("solo se leen archivos regulares"));
+    }
+    // O_NONBLOCK evita que una tubería sustituida tras la comprobación cuelgue la apertura;
+    // O_NOFOLLOW rechaza un enlace puesto en su lugar.
+    let file = std::fs::OpenOptions::new().read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(&real).map_err(unavailable)?;
+    // La ruta abierta debe seguir siendo la validada y estar dentro de las raíces (cierra la carrera
+    // entre canonicalizar y abrir).
+    let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(unavailable)?;
+    if opened != real || !is_within(roots, &opened) {
+        return Err(not_found("el archivo cambió mientras se abría"));
+    }
     let meta = file.metadata().map_err(unavailable)?;
     if !meta.is_file() || meta.len() > docs::MAX_OPEN_BYTES {
         return Err(invalid(format!("el archivo debe ser regular y de hasta {} KiB", docs::MAX_OPEN_BYTES / 1024)));
@@ -332,7 +400,28 @@ mod tests {
         value["error"]["code"].as_str().unwrap_or_else(|| panic!("se esperaba error: {value}")).to_owned()
     }
     fn call(method: &str, params: Value) -> Value {
+        if OFFLOADED.contains(&method) {
+            return read(method, &params);
+        }
         Library::default().dispatch(method, &params, &AccountUsage::default())
+    }
+
+    #[test]
+    fn una_tuberia_o_un_enlace_sustituido_no_cuelga_ni_se_lee() {
+        let project = Temp::new("fifo");
+        project.write("README.md", "# Proyecto\n");
+        let fifo = project.0.join("docs/tuberia.md");
+        std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
+        let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let cwd = project.0.to_str().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let params = json!({"cwd":cwd,"rel":"docs/tuberia.md"});
+        std::thread::spawn(move || { let _ = tx.send(call("docs_read", params)); });
+        let reply = rx.recv_timeout(Duration::from_secs(5)).expect("la lectura de una tubería no debe colgar");
+        assert_eq!(error_code(&reply), "invalid_request");
+        let listed = ok(call("docs_list", json!({"cwd":cwd})));
+        assert!(listed["docs"].as_array().unwrap().iter().all(|row| row["rel"] != "docs/tuberia.md"));
     }
 
     #[test]
@@ -451,19 +540,38 @@ mod tests {
     fn startup_check_avanza_en_segundo_plano_y_se_recoge_al_terminar() {
         let mut library = Library::default();
         let (tx, rx) = std::sync::mpsc::channel();
-        let first = library.startup_check(|| Ok(rx)).unwrap();
+        let first = library.startup_check(false, |_| Ok(rx)).unwrap();
         assert_eq!((first["ready"].clone(), first["steps"][0]["state"].clone()), (json!(false), json!("pending")));
+        assert_eq!(first["dry_run"], true);
         tx.send(Progress::Checking(0)).unwrap();
         tx.send(Progress::Done { index: 0, applied: 2, foreign: vec![], errors: vec![], notes: vec!["nota".into()] }).unwrap();
-        let running = library.startup_check(|| unreachable!("no relanza")).unwrap();
+        let running = library.startup_check(false, |_| unreachable!("no relanza")).unwrap();
         assert_eq!(running["ready"], false);
         assert_eq!((running["steps"][0]["state"].clone(), running["steps"][0]["applied"].clone()), (json!("ok"), json!(2)));
+        assert_eq!(library.startup_check(true, |_| unreachable!()).unwrap_err().code, ErrorCode::Conflict, "otro modo no se mezcla");
         tx.send(Progress::Finished).unwrap();
-        let finished = library.startup_check(|| unreachable!()).unwrap();
+        let finished = library.startup_check(false, |_| unreachable!()).unwrap();
         assert_eq!((finished["ready"].clone(), finished["notes"].clone()), (json!(true), json!(["nota"])));
         assert!(library.startup.is_none(), "el resultado se entrega una vez");
-        let failed = library.startup_check(|| Err("sin HOME".into()));
+        let failed = library.startup_check(false, |_| Err("sin HOME".into()));
         assert_eq!(failed.unwrap_err().code, ErrorCode::Unavailable);
+    }
+
+    #[test]
+    fn startup_check_relanza_una_verificacion_abandonada_y_no_aplica_por_defecto() {
+        let mut library = Library::default();
+        let (_tx, rx) = std::sync::mpsc::channel();
+        library.startup_check(false, |_| Ok(rx)).unwrap();
+        library.startup.as_mut().unwrap().touched -= STARTUP_STALE + Duration::from_secs(1);
+        let (_tx2, rx2) = std::sync::mpsc::channel();
+        let mut modes = Vec::new();
+        library.startup_check(true, |apply| { modes.push(apply); Ok(rx2) }).unwrap();
+        assert_eq!(modes, [true], "la verificación caducada se relanza con el modo pedido");
+        for (params, expected) in [(json!({}), Some(false)), (json!({"dry_run":true}), Some(false)), (json!({"apply":true}), Some(true)),
+            (json!({"apply":true,"dry_run":false}), Some(true)), (json!({"apply":true,"dry_run":true}), None),
+            (json!({"apply":"si"}), None), (json!({"dry_run":1}), None)] {
+            assert_eq!(startup_mode(&params).ok(), expected, "{params}");
+        }
     }
 
     #[test]

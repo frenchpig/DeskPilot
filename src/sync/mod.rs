@@ -413,30 +413,43 @@ pub enum Progress {
 /// Verifica la instalación parte por parte y sincroniza solo lo que difiere, contando el avance por `tx`.
 ///
 /// Lo ajeno nunca se toca aquí: se informa para hacerlo a mano con `agent-claude sync --force`.
+/// Con `apply_changes == false` solo planifica: no toma el candado, no escribe en `~/.claude`,
+/// `~/.codex` ni `~/.cursor`, y cada cambio pendiente se informa como aviso `pendiente: …`.
 ///
 /// @param cfg opciones `[sync]`.
 /// @param tx canal del avance; si se cierra, se sigue sin informar.
-pub fn verify(cfg: &SyncCfg, tx: &mpsc::Sender<Progress>) {
+/// @param apply_changes si es `true`, aplica lo pendiente (comportamiento de la pantalla de inicio).
+pub fn verify_mode(cfg: &SyncCfg, tx: &mpsc::Sender<Progress>, apply_changes: bool) {
     let send = |p: Progress| {
         let _ = tx.send(p);
     };
     let (Some(paths), Some(state)) = (Paths::from_env(), store::state_dir()) else {
         return send(Progress::Failed("sin HOME o sin directorio de estado".into()));
     };
-    let _lock = match Lock::acquire(&state) {
-        Ok(lock) => lock,
-        Err(e) => return send(Progress::Failed(e)),
+    let _lock = if apply_changes {
+        match Lock::acquire(&state) {
+            Ok(lock) => Some(lock),
+            Err(e) => return send(Progress::Failed(e)),
+        }
+    } else {
+        None
     };
     let backups = state.join("backups");
     let backup_dir = backups.join(store::now_secs().to_string());
     for index in 0..COMPONENTS.len() {
         send(Progress::Checking(index));
-        let plan = component_plan(index, &paths, cfg);
-        let report = if plan.actions.is_empty() { Report::default() } else { apply(&plan, &paths, &backup_dir) };
+        let mut plan = component_plan(index, &paths, cfg);
+        let report = if plan.actions.is_empty() || !apply_changes { Report::default() } else { apply(&plan, &paths, &backup_dir) };
         let foreign = plan.foreign.iter().map(|a| plan.describe(a, &paths)).collect();
+        if !apply_changes {
+            let pending: Vec<String> = plan.actions.iter().map(|a| format!("pendiente: {}", plan.describe(a, &paths))).collect();
+            plan.notes.extend(pending);
+        }
         send(Progress::Done { index, applied: report.applied.len(), foreign, errors: report.errors, notes: plan.notes });
     }
-    prune_backups(&backups);
+    if apply_changes {
+        prune_backups(&backups);
+    }
     send(Progress::Finished);
 }
 
@@ -444,8 +457,17 @@ pub fn verify(cfg: &SyncCfg, tx: &mpsc::Sender<Progress>) {
 ///
 /// @returns el receptor del avance.
 pub fn spawn_verify(cfg: SyncCfg) -> Receiver<Progress> {
+    spawn_verify_mode(cfg, true)
+}
+
+/// Lanza `verify_mode` en otro hilo.
+///
+/// @param cfg opciones `[sync]`.
+/// @param apply_changes si es `false`, solo planifica.
+/// @returns el receptor del avance.
+pub fn spawn_verify_mode(cfg: SyncCfg, apply_changes: bool) -> Receiver<Progress> {
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || verify(&cfg, &tx));
+    std::thread::spawn(move || verify_mode(&cfg, &tx, apply_changes));
     rx
 }
 

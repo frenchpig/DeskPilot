@@ -170,6 +170,30 @@ def long_watch_and_delta(service, ident):
     assert again["history"]["entries"] == [] and "panels" not in again and again["streaming"] == full["streaming"]
     stale = service.call("sessions_snapshot", {"session": ident, "after_sequence": 10 ** 9})["ok"]
     assert stale["delta"] is False and stale["history"]["entries"] == full["history"]["entries"]
+    # Por revisión: after_rev 0 entrega el historial y su revisión; después solo lo nuevo o modificado.
+    start = service.call("sessions_snapshot", {"session": ident, "after_rev": 0})["ok"]
+    assert start["delta"] is False and start["history"]["entries"] == full["history"]["entries"]
+    quiet = service.call("sessions_snapshot", {"session": ident, "after_rev": start["history_rev"]})["ok"]
+    assert quiet["delta"] is True and quiet["history"]["entries"] == [] and quiet["history_epoch"] == start["history_epoch"]
+    service.command("send", {"session": ident, "text": "Otro mensaje", "attachments": []})
+    service.wait(lambda: service.call("sessions_snapshot", {"session": ident, "after_rev": start["history_rev"]})["ok"]["history"]["entries"])
+    service.wait(lambda: service.snapshot(ident)["summary"]["status"] == "idle")
+    news = service.call("sessions_snapshot", {"session": ident, "after_rev": start["history_rev"]})["ok"]
+    assert news["delta"] is True and any("User" in entry["item"] for entry in news["history"]["entries"])
+    assert news["history_rev"] > start["history_rev"]
+    # Tope propio de esperas de sesiones: la siguiente recibe retry_after_ms, no una respuesta vacía.
+    cursor = service.call("sessions_watch")["ok"]["cursor"]
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        waiters = [pool.submit(timed, service, "sessions_watch", {"cursor": cursor, "wait_ms": 2500}, results, index)
+                   for index in range(32)]
+        time.sleep(0.6)
+        assert not any(waiter.done() for waiter in waiters)
+        busy = service.call("sessions_watch", {"cursor": cursor, "wait_ms": 2500})
+        assert busy["error"]["retry_after_ms"] > 0 and "events" not in busy, busy
+        for waiter in waiters:
+            waiter.result(timeout=10)
+    assert all(result["reply"]["ok"]["events"] == [] for result in results.values())
 
 
 def library_methods(service):
@@ -208,12 +232,27 @@ def library_methods(service):
         assert "claude" in usage and "claude_window" in usage
         repo = service.call("github_repos", {"repository": "owner/repo"})["ok"]["repository"]
         assert repo["url"] == "https://github.com/owner/repo.git" and repo["name"] == "repo"
-        state = {}
-        def verified():
-            state.update(service.call("startup_check")["ok"])
-            return state["ready"]
-        service.wait(verified)
-        assert len(state["steps"]) == 5 and state["failed"] is None, state
+        def installed():
+            return sorted(str(path) for base in (root / "claude", root / ".codex", root / ".cursor")
+                          for path in base.rglob("*") if "plans" not in path.parts)
+        def verify(params):
+            state = {}
+            def done():
+                state.update(service.call("startup_check", params)["ok"])
+                return state["ready"]
+            deadline = time.monotonic() + 40  # aplicar registra el MCP en Codex y Cursor: tarda segundos
+            while not done():
+                assert time.monotonic() < deadline, "la verificación no terminó"
+                time.sleep(0.1)
+            assert len(state["steps"]) == 5 and state["failed"] is None, state
+            return state
+        before = installed()
+        dry = verify({})
+        assert dry["dry_run"] is True and installed() == before, "startup_check sin apply no debe escribir"
+        assert [note for note in dry["notes"] if note.startswith("pendiente:")], dry
+        assert "error" in service.call("startup_check", {"apply": True, "dry_run": True})
+        applied = verify({"apply": True})
+        assert applied["dry_run"] is False and installed() != before, "apply:true debe instalar lo pendiente"
     finally:
         shutil.rmtree(outside, ignore_errors=True)
 
