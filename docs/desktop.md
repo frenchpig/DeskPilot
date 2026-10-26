@@ -45,16 +45,20 @@ UI Svelte 5 ──Channel<SyncMsg>──▶ núcleo Tauri (Rust) ──stdio─�
   incremental) y `library_v1` (planes, docs, uso, carpetas, GitHub e inicio).
   Con un servicio antiguo la app sondea cada 500 ms con snapshot completo.
 - Campos aditivos para los paneles (los anteriores no cambian; sin la feature,
-  el cliente los trata como ausentes). Todas las edades son milisegundos
-  medidos al generar el snapshot:
+  el cliente los trata como ausentes). Los tiempos son marcas absolutas en
+  epoch ms (`*_at_ms`, `at_ms`) y el cliente calcula la edad con su reloj; así
+  `panels_rev` no cambia mientras no haya novedades:
   - `panel_data_v2`: en `panels` de `sessions_snapshot`/`sessions_state`,
-    `log[].age_ms`; `recap[].tokens_in`, `tokens_out`, `cost_usd`;
-    `agents[].started_ms` (edad del inicio), `ended_ms` (edad del fin o
-    `null`) y `last_tool`; y `team` solo si la carpeta de la sesión pertenece a
+    `log[].at_ms`; `recap[].tokens_in`, `tokens_out`, `cost_usd`;
+    `agents[].started_at_ms`, `ended_at_ms` (`null` si corre) y `last_tool`;
+    `agents[].elapsed_ms` solo informa la duración al terminar (0 mientras
+    corre: usa `started_at_ms`). `phases[]` y `past_rounds[][]` también
+    cambian `started`/`ended` (edades) por `started_at_ms`/`ended_at_ms`. Y
+    `team` solo si la carpeta de la sesión pertenece a
     un miembro de una misión abierta (no cancelada ni en etapa `done`; si hay
     varias, la más reciente): `{team_id, team_name, mission_id, stage,
     members[{id, label, path, backend, model, busy, task_state, phase,
-    session}], log[{kind, text, task_id, age_ms}]}`. `session` es el id de la
+    session}], log[{kind, text, task_id, at_ms}]}`. `session` es el id de la
     sesión del servicio en esa carpeta (`null` si no hay) y `log` son hasta 20
     hitos de la misión, el más nuevo primero. El panel se refresca al cambiar
     la misión.

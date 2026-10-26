@@ -207,9 +207,14 @@ def panel_data_and_models(service, ident):
         assert {"n", "asked", "said", "tools", "ms", "failed"} <= turn.keys(), "los campos anteriores siguen"
         assert all(isinstance(turn[key], (int, float)) for key in ("tokens_in", "tokens_out", "cost_usd")), turn
     for entry in panels["log"]:
-        assert isinstance(entry["age_ms"], int) and {"kind", "label", "sub"} <= entry.keys(), entry
+        assert entry["at_ms"] > 10 ** 12 and "age_ms" not in entry and {"kind", "label", "sub"} <= entry.keys(), entry
     for agent in panels["agents"]:
-        assert {"started_ms", "ended_ms", "last_tool", "elapsed_ms"} <= agent.keys(), agent
+        assert {"started_at_ms", "ended_at_ms", "last_tool", "elapsed_ms"} <= agent.keys(), agent
+        assert "started_ms" not in agent and "ended_ms" not in agent, agent
+    # Sin novedades la huella de los paneles es estable aunque pase el tiempo.
+    first = service.call("sessions_snapshot", {"session": ident, "after_rev": 0})["ok"]["panels_rev"]
+    time.sleep(0.3)
+    assert service.call("sessions_snapshot", {"session": ident, "after_rev": 0})["ok"]["panels_rev"] == first
     assert "team" not in panels, "sin misión no hay panel de equipo"
 
     def panel(name):

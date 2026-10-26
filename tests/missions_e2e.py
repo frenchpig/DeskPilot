@@ -95,7 +95,7 @@ def run(binary):
                 assert (team["team_id"], team["team_name"]) == ("test", "Test"), team
                 assert [m["id"] for m in team["members"]] == ["a", "b", "c"]
                 assert team["members"][0]["session"] == session and team["members"][1]["session"] is None, team["members"]
-                assert team["log"] and all(isinstance(e["age_ms"], int) and e["text"] for e in team["log"]), team["log"]
+                assert team["log"] and all(isinstance(e["at_ms"], int) and e["at_ms"] > 10 ** 12 and e["text"] and "age_ms" not in e for e in team["log"]), team["log"]
                 approve ={"mission_id": mid, "version": planned["version"], "fingerprint": planned["fingerprint"]}
                 rpc("mission_approve", dict(approve, version=999), error=True)
                 assert rpc("mission_get", {"mission_id": mid})["mission"]["stage"] == "approval"

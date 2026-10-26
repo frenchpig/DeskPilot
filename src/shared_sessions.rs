@@ -829,7 +829,7 @@ impl Sessions {
     fn team_panel(&self, id: &SessionId) -> Option<Value> {
         let cwd = &self.saved.get(id)?.snapshot.summary.cwd;
         let view = panel_items::team_for(&self.team_views, cwd)?;
-        Some(view.to_json(panel_items::now_secs(), |path| self.session_in(path)))
+        Some(view.to_json(|path| self.session_in(path)))
     }
 
     /// Sesión del servicio que trabaja en una carpeta; prefiere una activa.
@@ -1103,8 +1103,8 @@ fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
     Ok(out)
 }
 
-/// Proyecta los paneles sin enviar relojes monotónicos (solo edades en ms, `age_ms` y similares,
-/// medidas al generar el snapshot) ni decisiones visuales.
+/// Proyecta los paneles sin decisiones visuales. Los tiempos viajan como marcas absolutas en epoch ms
+/// (`at_ms`, `started_at_ms`, `ended_at_ms`) y nunca como edades: así la huella no cambia si no hay novedades.
 fn panel_data(state: &State) -> Value {
     json!({
         "origin":state.origin,"asked":state.asked,"said":state.said,"thought":state.thought,
@@ -1112,21 +1112,45 @@ fn panel_data(state: &State) -> Value {
         "files":state.files,"added":state.added,"removed":state.removed,"stats":state.stats,
         "turns":state.turns,"cost_usd":state.cost_usd,"context_tokens":state.context_tokens,
         "context_window":state.context_window,"available_models":state.available_models,
-        "diff":state.diff,"code":state.typing,"phases":state.phases,"past_rounds":state.past_rounds,
+        "diff":state.diff,"code":state.typing,"phases":phases_json(&state.phases),"past_rounds":past_rounds_json(&state.past_rounds),
         "plan_path":state.plan_path,"plan_markdown":state.plan_markdown,
         "plan":state.plan.iter().map(|p| json!({"title":p.text,"status":format!("{:?}",p.status)})).collect::<Vec<_>>(),
-        "agents":state.agents.iter().map(|a| json!({
-            "id":a.task_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
-            "tokens":a.tokens,"summary":a.summary,"elapsed_ms":a.ended.unwrap_or_else(std::time::Instant::now).duration_since(a.started).as_millis(),
-            "started_ms":a.started.elapsed().as_millis(),"ended_ms":a.ended.map(|ended| ended.elapsed().as_millis()),
-            "last_tool":a.last_tool
-        })).collect::<Vec<_>>(),
-        "log":state.log.iter().map(|l| json!({"kind":l.kind,"label":l.label,"sub":l.sub,"age_ms":l.at.elapsed().as_millis()})).collect::<Vec<_>>(),
+        "agents":state.agents.iter().map(agent_json).collect::<Vec<_>>(),
+        "log":state.log.iter().map(|l| json!({"kind":l.kind,"label":l.label,"sub":l.sub,"at_ms":panel_items::instant_ms(l.at)})).collect::<Vec<_>>(),
         "recap":state.recap.iter().map(|r| json!({
             "n":r.n,"asked":r.asked,"said":r.said,"tools":r.tools,"ms":r.ms,"failed":r.failed,
             "tokens_in":r.tokens_in,"tokens_out":r.tokens_out,"cost_usd":r.cost_usd
         })).collect::<Vec<_>>()
     })
+}
+
+/// Un subagente de la ronda actual. `elapsed_ms` solo se informa al terminar (0 mientras corre):
+/// el cliente lo calcula con `started_at_ms` y su reloj.
+fn agent_json(a: &crate::model::Agent) -> Value {
+    json!({
+        "id":a.task_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
+        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,
+        "elapsed_ms":a.ended.map_or(0, |ended| ended.saturating_duration_since(a.started).as_millis()),
+        "started_at_ms":panel_items::instant_ms(a.started),"ended_at_ms":a.ended.map(panel_items::instant_ms),
+    })
+}
+
+/// Rondas anteriores del swarm; cada agente cambia `started`/`ended` (edades) por marcas absolutas.
+fn past_rounds_json(rounds: &[Vec<crate::model::Agent>]) -> Vec<Value> {
+    rounds.iter().map(|round| round.iter().map(|agent| {
+        let mut value = json!(agent);
+        panel_items::absolute_times(&mut value, Some(agent.started), agent.ended);
+        value
+    }).collect()).map(Value::Array).collect()
+}
+
+/// Fases del plan; cada una cambia `started`/`ended` (edades) por marcas absolutas.
+fn phases_json(phases: &[crate::model::PhaseWork]) -> Vec<Value> {
+    phases.iter().map(|phase| {
+        let mut value = json!(phase);
+        panel_items::absolute_times(&mut value, phase.started, phase.ended);
+        value
+    }).collect()
 }
 
 /// Lee integraciones de disco en un hilo separado, únicamente cuando un cliente abre el panel.
@@ -1582,17 +1606,61 @@ mod tests {
             task_id: "t2".into(), tool_use_id: "u2".into(), label: "M".into(), kind: "k".into(), done: None,
             tools: 0, tokens: 0, last_tool: String::new(), last_kind: None, summary: String::new(), started, ended: None,
         });
+        state.past_rounds.push(vec![state.agents[0].clone()]);
+        state.phases.push(crate::model::PhaseWork {
+            title: "fase".into(), status: crate::insights::PlanStatus::InProgress, started: Some(started), ended: None,
+            tools: 1, kinds: Default::default(), files: Default::default(), added: 0, removed: 0, agents: Vec::new(),
+        });
         let panels = panel_data(&state);
-        assert!(panels["log"][0]["age_ms"].as_u64().unwrap() >= 1500);
+        let at = |value: &Value| value.as_u64().unwrap();
+        let now_ms = panel_items::instant_ms(Instant::now());
+        assert!((1_400..2_500).contains(&(now_ms - at(&panels["log"][0]["at_ms"]))));
         assert_eq!(panels["log"][0]["label"], "a.rs", "los campos anteriores siguen");
+        assert!(panels["log"][0].get("age_ms").is_none());
         let recap = &panels["recap"][0];
         assert_eq!((recap["tokens_in"].clone(), recap["tokens_out"].clone(), recap["cost_usd"].clone()), (json!(100), json!(40), json!(0.25)));
         let (done, running) = (&panels["agents"][0], &panels["agents"][1]);
-        assert!(done["started_ms"].as_u64().unwrap() >= 10_000);
-        assert!((5_900..9_000).contains(&done["ended_ms"].as_u64().unwrap()));
-        assert_eq!(done["last_tool"], "Read");
-        assert!(running["ended_ms"].is_null() && running["elapsed_ms"].as_u64().unwrap() >= 10_000);
+        assert!((9_900..11_000).contains(&(now_ms - at(&done["started_at_ms"]))));
+        assert_eq!(at(&done["ended_at_ms"]) - at(&done["started_at_ms"]), 4_000);
+        assert_eq!((done["last_tool"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!(4_000)));
+        assert!(running["ended_at_ms"].is_null() && running["elapsed_ms"] == 0, "lo que corre no lleva duración: la calcula el cliente");
+        assert!(done.get("started_ms").is_none() && done.get("ended_ms").is_none());
+        let (round, phase) = (&panels["past_rounds"][0][0], &panels["phases"][0]);
+        assert_eq!(at(&round["started_at_ms"]), at(&done["started_at_ms"]));
+        assert!(round.get("started").is_none() && round.get("ended").is_none());
+        assert_eq!((at(&phase["started_at_ms"]), phase["ended_at_ms"].is_null()), (at(&done["started_at_ms"]), true));
+        assert!(phase.get("started").is_none());
+        std::thread::sleep(Duration::from_millis(25));
+        assert_eq!(panel_data(&state), panels, "sin novedades los paneles no cambian con el tiempo");
         assert!(panels.get("team").is_none(), "sin misión no hay panel de equipo");
+    }
+
+    #[test]
+    fn panels_rev_no_cambia_si_nada_cambio() {
+        use crate::model::{Agent, Kind, LogEntry};
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let started = Instant::now() - Duration::from_secs(3);
+        let state = &mut sessions.live.get_mut(&id).unwrap().state;
+        state.log.push(LogEntry { kind: Kind::Shell, label: "ls".into(), sub: false, at: started });
+        state.agents.push(Agent {
+            task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: None,
+            tools: 1, tokens: 2, last_tool: "Read".into(), last_kind: None, summary: String::new(), started, ended: None,
+        });
+        sessions.refresh(&id).unwrap();
+        let snapshot = |sessions: &mut Sessions| sessions.dispatch("sessions_snapshot", &json!({"session":id,"after_rev":0})).unwrap();
+        let first = snapshot(&mut sessions);
+        assert!(first["panels_rev"].is_string(), "la huella existe");
+        std::thread::sleep(Duration::from_millis(30));
+        sessions.refresh(&id).unwrap();
+        let second = snapshot(&mut sessions);
+        assert_eq!(first["panels_rev"], second["panels_rev"]);
+        let known = sessions.dispatch("sessions_snapshot", &json!({"session":id,"panels_rev":first["panels_rev"]})).unwrap();
+        assert!(known.get("panels").is_none(), "el cliente que ya tiene la huella no recibe los paneles");
+        sessions.live.get_mut(&id).unwrap().state.log.push(LogEntry { kind: Kind::Edit, label: "b".into(), sub: false, at: Instant::now() });
+        sessions.refresh(&id).unwrap();
+        assert_ne!(snapshot(&mut sessions)["panels_rev"], first["panels_rev"], "una novedad sí cambia la huella");
     }
 
     #[test]
@@ -1608,7 +1676,7 @@ mod tests {
                 id: "a".into(), label: "A".into(), path: path.into(), backend: "claude".into(), model: "sonnet".into(),
                 busy: true, task_state: Some(crate::missions::State::Working), phase: Some("api".into()),
             }],
-            log: vec![panel_items::LogView { at: panel_items::now_secs(), kind: "note", text: "hola".into(), task_id: None }],
+            log: vec![panel_items::LogView { at: 1_700_000_000, kind: "note", text: "hola".into(), task_id: None }],
         };
         let before = sessions.saved[&id].snapshot.summary.revision;
         sessions.set_team_views(vec![view("m1", "/otra")]).unwrap();
@@ -1619,7 +1687,7 @@ mod tests {
         assert_eq!((team["team_id"].clone(), team["mission_id"].clone(), team["team_name"].clone()), (json!("eq"), json!("m1"), json!("Equipo")));
         assert_eq!(team["members"][0]["session"], json!(id.0), "enlaza el miembro con su sesión");
         assert_eq!(team["members"][0]["busy"], true);
-        assert!(team["log"][0]["age_ms"].as_u64().unwrap() < 5_000);
+        assert_eq!(team["log"][0]["at_ms"], 1_700_000_000_000u64);
         let refreshed = sessions.saved[&id].snapshot.summary.revision;
         assert!(refreshed > before);
         sessions.set_team_views(vec![view("m1", &cwd)]).unwrap();

@@ -1,7 +1,8 @@
 //! Proyecciones JSON estructuradas de los paneles de sesión: worktrees, flujos y equipo.
 //! Los clientes nuevas las leen en `items` / `panels.team`; el texto plano anterior no cambia.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -116,11 +117,10 @@ impl TeamView {
         self.members.iter().any(|m| m.path == cwd)
     }
 
-    /// JSON del panel `team`: el log va del más nuevo al más viejo, con edades respecto de `now`.
+    /// JSON del panel `team`: el log va del más nuevo al más viejo, con marcas absolutas (`at_ms`, epoch ms).
     ///
-    /// @param now epoch actual en segundos.
     /// @param session_of devuelve el id de la sesión del servicio que trabaja en una carpeta.
-    pub fn to_json(&self, now: u64, session_of: impl Fn(&str) -> Option<String>) -> Value {
+    pub fn to_json(&self, session_of: impl Fn(&str) -> Option<String>) -> Value {
         json!({
             "team_id": self.team_id, "team_name": self.team_name, "mission_id": self.mission_id,
             "stage": self.stage,
@@ -130,7 +130,7 @@ impl TeamView {
             })).collect::<Vec<_>>(),
             "log": self.log.iter().map(|l| json!({
                 "kind": l.kind, "text": l.text, "task_id": l.task_id,
-                "age_ms": now.saturating_sub(l.at).saturating_mul(1000),
+                "at_ms": l.at.saturating_mul(1000),
             })).collect::<Vec<_>>(),
         })
     }
@@ -144,9 +144,35 @@ pub fn team_for<'a>(views: &'a [TeamView], cwd: &str) -> Option<&'a TeamView> {
     views.iter().filter(|v| v.includes(cwd)).max_by_key(|v| v.created_at)
 }
 
-/// Segundos desde epoch del reloj del sistema.
-pub fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+/// Milisegundos desde epoch del reloj del sistema.
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Marca absoluta (epoch ms) de un instante monotónico. Se ancla una sola vez por proceso, así que el
+/// mismo instante da siempre el mismo valor y los paneles no cambian de huella sin novedades.
+///
+/// @param instant instante tomado con `Instant::now()` (o reconstruido desde una edad).
+pub fn instant_ms(instant: Instant) -> u64 {
+    static ANCHOR: OnceLock<(Instant, u64)> = OnceLock::new();
+    let (origin, origin_ms) = *ANCHOR.get_or_init(|| (Instant::now(), now_ms()));
+    match instant.checked_duration_since(origin) {
+        Some(after) => origin_ms.saturating_add(after.as_millis() as u64),
+        None => origin_ms.saturating_sub(origin.duration_since(instant).as_millis() as u64),
+    }
+}
+
+/// Sustituye `started`/`ended` (edades que serializa el modelo) por `started_at_ms`/`ended_at_ms` absolutas.
+///
+/// @param value objeto JSON de una fase o un subagente.
+/// @param started inicio, si consta.
+/// @param ended fin, si consta.
+pub fn absolute_times(value: &mut Value, started: Option<Instant>, ended: Option<Instant>) {
+    let Some(object) = value.as_object_mut() else { return };
+    object.remove("started");
+    object.remove("ended");
+    object.insert("started_at_ms".into(), json!(started.map(instant_ms)));
+    object.insert("ended_at_ms".into(), json!(ended.map(instant_ms)));
 }
 
 /// Tipo y texto corto de un evento de misión para el log.
@@ -184,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn la_vista_incluye_miembros_y_log_con_edad() {
+    fn la_vista_incluye_miembros_y_log_con_marcas_absolutas() {
         let mut m = mission(Stage::Executing, false);
         m.log(None, crate::missions::EventKind::Note { text: "hola".into() }, 100);
         m.log(None, crate::missions::EventKind::Tool { label: "Read".into() }, 105);
@@ -193,13 +219,36 @@ mod tests {
         m.tasks[0].stage = Stage::Executing;
         let view = TeamView::of_mission(&m).unwrap();
         assert!(view.includes("/tmp") && !view.includes("/otra"));
-        let json = view.to_json(110, |path| (path == "/tmp").then(|| "s1".to_string()));
+        let json = view.to_json(|path| (path == "/tmp").then(|| "s1".to_string()));
         assert_eq!(json["team_id"], "team");
         assert_eq!(json["members"][0]["session"], "s1");
         assert_eq!(json["members"][0]["busy"], true);
         assert_eq!(json["log"][0]["text"], "Read");
-        assert_eq!(json["log"][0]["age_ms"], 5000);
-        assert_eq!(json["log"][1]["age_ms"], 10000);
+        assert_eq!(json["log"][0]["at_ms"], 105_000);
+        assert_eq!(json["log"][1]["at_ms"], 100_000);
+        assert!(json["log"][0].get("age_ms").is_none());
+    }
+
+    #[test]
+    fn instant_ms_es_estable_y_respeta_el_orden() {
+        let now = Instant::now();
+        let earlier = now - std::time::Duration::from_millis(1500);
+        assert_eq!(instant_ms(now), instant_ms(now), "el mismo instante da la misma marca");
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        assert_eq!(instant_ms(earlier), instant_ms(earlier));
+        assert!((1499..=1500).contains(&(instant_ms(now) - instant_ms(earlier))), "la resta de ms trunca como mucho 1");
+        let delta = instant_ms(now).abs_diff(now_ms());
+        assert!(delta < 5_000, "cerca del reloj del sistema: {delta}");
+    }
+
+    #[test]
+    fn absolute_times_reemplaza_las_edades() {
+        let mut value = json!({"title":"f","started":12,"ended":3});
+        let start = Instant::now();
+        absolute_times(&mut value, Some(start), None);
+        assert!(value.get("started").is_none() && value.get("ended").is_none());
+        assert_eq!(value["started_at_ms"], instant_ms(start));
+        assert!(value["ended_at_ms"].is_null());
     }
 
     #[test]

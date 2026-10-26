@@ -1265,6 +1265,24 @@ mod tests {
     }
 
     #[test]
+    fn mission_board_por_rpc_entrega_el_bloqueo_por_carpeta_sin_conciliar() {
+        let mut f = Fixture::new();
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        m.tasks[client].dependencies.clear();
+        let (mid, api_id) = (m.id.clone(), m.tasks[api].id.clone());
+        f.store.transaction(|db| { db.missions.insert(mid.clone(), m); Ok(()) }).unwrap();
+        let board = f.call("mission_board", json!({"mission_id": mid})).unwrap();
+        assert!(board["features"].as_array().unwrap().iter().any(|x| x == "task_blocker_v1"));
+        let blocked = &board["mission"]["tasks"][client]["blocked_by"];
+        assert_eq!((blocked["kind"].as_str(), blocked["task_id"].as_str(), blocked["folder"].as_str()), (Some("folder"), Some(api_id.as_str()), Some("/tmp")));
+        assert!(board["mission"]["tasks"][api]["blocked_by"].is_null());
+    }
+
+    #[test]
     fn el_servicio_anuncia_las_capacidades_nuevas() {
         for feature in ["panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1"] {
             assert!(FEATURES.contains(&feature), "{feature}");
