@@ -5,7 +5,10 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
+
+pub mod transport;
 
 pub const SERVICE_VERSION: u32 = 1;
 pub const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
@@ -69,16 +72,29 @@ impl Client {
     /// intercambio es `OutcomeUnknown`. Los rechazos explícitos son `Remote`.
     pub fn call(&self, method: &str, params: Value) -> Result<Value, Error> {
         let bytes = encode(method, params)?;
+        decode(&self.exchange(&bytes)?, self.response_limit)
+    }
+
+    /// Envía una petición ya codificada (una línea terminada en `\n`) y devuelve la línea
+    /// de respuesta cruda, con su `\n`, sin interpretarla.
+    ///
+    /// Aplica los mismos límites y la misma clasificación de errores que `call`: antes de
+    /// escribir es `Unavailable`; después, `OutcomeUnknown`; una respuesta mayor que el
+    /// límite es `InvalidResponse`.
+    pub fn exchange(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let mut stream = UnixStream::connect(&self.socket).map_err(|e| Error::Unavailable(e.to_string()))?;
         stream.set_read_timeout(Some(self.timeout))
             .and_then(|()| stream.set_write_timeout(Some(self.timeout)))
             .map_err(|e| Error::Unavailable(e.to_string()))?;
-        stream.write_all(&bytes).map_err(|e| Error::OutcomeUnknown(e.to_string()))?;
+        stream.write_all(request).map_err(|e| Error::OutcomeUnknown(e.to_string()))?;
         let mut line = Vec::new();
         BufReader::new(stream.take((self.response_limit + 1) as u64))
             .read_until(b'\n', &mut line)
             .map_err(|e| Error::OutcomeUnknown(e.to_string()))?;
-        decode(&line, self.response_limit)
+        if line.len() > self.response_limit {
+            return Err(Error::InvalidResponse("respuesta demasiado grande".into()));
+        }
+        Ok(line)
     }
 
     /// Anuncia capacidades reales antes de que un cliente muestre nuevas acciones.
@@ -109,11 +125,25 @@ impl Client {
 
 /// Serializa una llamada delimitada por salto de línea; rechaza tamaño o método inválidos.
 fn encode(method: &str, params: Value) -> Result<Vec<u8>, Error> {
+    seal(method, serde_json::to_vec(&json!({"version":SERVICE_VERSION,"method":method,"params":params})))
+}
+
+/// Como `encode`, pero reenvía `params` literal (sin reserializar); lo usa el puente.
+pub fn encode_raw(method: &str, params: &RawValue) -> Result<Vec<u8>, Error> {
+    #[derive(serde::Serialize)]    struct Frame<'a> {
+        version: u32,
+        method: &'a str,
+        params: &'a RawValue,
+    }
+    seal(method, serde_json::to_vec(&Frame { version: SERVICE_VERSION, method, params }))
+}
+
+/// Valida el método, añade el delimitador y aplica el límite de tamaño.
+fn seal(method: &str, encoded: serde_json::Result<Vec<u8>>) -> Result<Vec<u8>, Error> {
     if method.trim().is_empty() || method.len() > 128 || method.contains('\0') {
         return Err(Error::InvalidRequest("método vacío o inválido".into()));
     }
-    let mut bytes = serde_json::to_vec(&json!({"version":SERVICE_VERSION,"method":method,"params":params}))
-        .map_err(|e| Error::InvalidRequest(e.to_string()))?;
+    let mut bytes = encoded.map_err(|e| Error::InvalidRequest(e.to_string()))?;
     bytes.push(b'\n');
     if bytes.len() > MAX_REQUEST_BYTES {
         return Err(Error::InvalidRequest("petición demasiado grande".into()));
@@ -200,6 +230,16 @@ mod tests {
         });
         assert!(matches!(Client::new(endpoint.socket()).call("mission_start", json!({})), Err(Error::OutcomeUnknown(_))));
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn encode_raw_conserva_params_y_aplica_los_mismos_limites() {
+        let params = RawValue::from_string("{ \"a\" :  1 }".into()).unwrap();
+        assert_eq!(encode_raw("status", &params).unwrap(), b"{\"version\":1,\"method\":\"status\",\"params\":{ \"a\" :  1 }}\n");
+        assert!(encode_raw("", &params).is_err());
+        assert!(encode_raw(&"m".repeat(129), &params).is_err());
+        let big = RawValue::from_string(format!("\"{}\"", "x".repeat(MAX_REQUEST_BYTES))).unwrap();
+        assert!(encode_raw("send", &big).is_err());
     }
 
     #[test]

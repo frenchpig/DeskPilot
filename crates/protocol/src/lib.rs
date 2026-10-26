@@ -1,5 +1,6 @@
 //! Contrato de sesiones compartidas. No contiene estado de ventanas ni tipos de UI.
 
+pub mod bridge;
 pub mod journal;
 pub mod receipts;
 

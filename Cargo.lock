@@ -33,6 +33,7 @@ name = "agent-team-client"
 version = "0.1.0"
 dependencies = [
  "agent-team-protocol",
+ "serde",
  "serde_json",
 ]
 

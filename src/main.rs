@@ -1,6 +1,7 @@
 mod app;
 use agent_team_platform::attach;
 mod backend;
+mod bridge;
 use agent_team_platform::clipboard;
 mod codex;
 mod cursor;
@@ -179,6 +180,7 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
         Some("sync") => return sync::run_cli(&argv[1..]),
+        Some("bridge") => return bridge::run_cli(&argv[1..]),
         Some("mcp") => return mcp::serve(),
         Some("service" | "mission") => return service::run_cli(&argv),
         _ => {}
