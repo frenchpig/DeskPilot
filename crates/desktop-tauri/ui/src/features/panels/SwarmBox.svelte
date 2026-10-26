@@ -1,0 +1,62 @@
+<script lang="ts">
+  import ListBullets from 'phosphor-svelte/lib/ListBullets';
+  import { settings } from '../../lib/stores/index.ts';
+  import Box from './Box.svelte';
+  import { ganttRows } from './calc.ts';
+  import { clock, dialogs } from './feed.svelte.ts';
+  import Gantt from './Gantt.svelte';
+  import type { PanelData } from './model.ts';
+
+  let { data, at }: { data: PanelData; /** Reloj local (ms) de la lectura de los paneles. */ at: number } = $props();
+
+  /** Subagentes activos con detalle en el panel; el resto se ve en el historial. */
+  const ACTIVE_MAX = 6;
+  const working = $derived(data.agents.filter((a) => a.done === null));
+  const total = $derived(data.agents.length);
+  const rounds = $derived(data.pastRounds.length + (total > 0 ? 1 : 0));
+  const sinceRead = $derived(working.length > 0 ? Math.max(0, clock.now - at) : 0);
+  const gantt = $derived(ganttRows(data.agents.slice(0, ACTIVE_MAX + 4), sinceRead));
+  const finished = $derived(total - working.length);
+
+  $effect(() => (working.length > 0 ? clock.watch() : undefined));
+</script>
+
+<Box
+  id="swarm"
+  title="Swarm"
+  meta={total > 0 ? `${working.length} de ${total} · ronda ${data.pastRounds.length + 1}` : rounds > 0 ? `ronda ${data.pastRounds.length + 1}` : ''}
+  tone={working.length > 0 ? 'live' : 'plain'}
+>
+  <button class="btn swarm__history" type="button" onclick={() => (dialogs.swarm = true)}>
+    <ListBullets size={14} aria-hidden="true" />Historial · rondas: {rounds}
+    <span class="kbd">{settings.keymap.label('swarm')}</span>
+  </button>
+  {#if total === 0}
+    <p class="box__empty">Sin nodos activos{rounds > 0 ? ` · ${rounds} en el historial` : ''}.</p>
+  {:else}
+    <Gantt compact rows={gantt.rows} totalMs={gantt.totalMs} placed={gantt.placed} label="Subagentes de la ronda actual" />
+    <ul class="active">
+      {#each working.slice(0, ACTIVE_MAX) as a (a.id || a.label)}
+        <li class="active__item">
+          <p class="active__head"><span aria-hidden="true">◐</span> <span class="active__kind">{a.kind}</span> <span class="active__label">{a.label}</span></p>
+          <p class="active__tool">{a.lastTool || 'arrancando…'}</p>
+        </li>
+      {/each}
+    </ul>
+    {#if finished > 0}<p class="swarm__note">✓ {finished} {finished === 1 ? 'terminado' : 'terminados'} en esta ronda.</p>{/if}
+    {#if working.length > ACTIVE_MAX}<p class="swarm__note">+{working.length - ACTIVE_MAX} nodos más en el historial.</p>{/if}
+  {/if}
+</Box>
+
+<style>
+  @layer components {
+    .swarm__history { height: 28px; justify-self: start; font-size: var(--fs-1); }
+    .active { display: grid; gap: var(--space-2); }
+    .active__item { display: grid; gap: 1px; font-size: var(--fs-1); }
+    .active__head { display: flex; gap: 6px; min-width: 0; color: var(--accent-text); }
+    .active__kind { font-weight: 600; }
+    .active__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+    .active__tool { padding-left: 2ch; font-family: var(--font-mono); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .swarm__note { font-size: var(--fs-1); color: var(--fg-muted); }
+  }
+</style>

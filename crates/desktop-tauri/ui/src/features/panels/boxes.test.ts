@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+/**
+ * Las 14 cajas del panel con fixtures de `panel_data` y el servidor simulado: orden, contenido (snapshot de texto),
+ * plegado, aperturas de diálogos y diálogos con datos.
+ */
+import { flushSync, mount, unmount } from 'svelte';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { MockIpc } from '../../lib/ipc/mock.ts';
+import { rt, sessions, settings, startRuntime } from '../../lib/stores/index.ts';
+import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, WORKTREES_TEXT } from './fixtures.ts';
+import { boxState, dialogs, disk, feed } from './feed.svelte.ts';
+import SidePanel from './SidePanel.svelte';
+import UsageView from './UsageView.svelte';
+import { openSwarmHistory, openWorktrees } from './api.ts';
+
+/** Reloj fijo: los reinicios de las ventanas de uso y las duraciones de fase salen siempre igual. */
+const NOW_MS = 1_792_000_000_000;
+
+interface Patchable { data: Map<string, { panels: unknown; panelsRev: number }>; dispatch: (cmd: string, args: Record<string, unknown>) => unknown }
+
+/** Sustituye los paneles de `s1` y atiende `session_panel` con los textos de fixture. */
+function feedMock(mock: MockIpc, panels: unknown, disk: { worktrees: string; flows: string } = { worktrees: WORKTREES_TEXT, flows: FLOWS_TEXT }): void {
+  const m = mock as unknown as Patchable;
+  const s1 = m.data.get('s1');
+  if (!s1) throw new Error('el mock no tiene s1');
+  s1.panels = panels;
+  s1.panelsRev += 1;
+  const dispatch = m.dispatch.bind(m);
+  m.dispatch = (cmd, args) => (cmd === 'session_panel' ? disk[args.panel as 'worktrees' | 'flows'] : dispatch(cmd, args));
+}
+
+const text = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+function boxes(root: ParentNode): Record<string, string> {
+  return Object.fromEntries([...root.querySelectorAll('[data-box]')].map((el) => [el.getAttribute('data-box') as string, text(el.querySelector('.box__body'))]));
+}
+
+async function settle(root: ParentNode, expected: number): Promise<void> {
+  await vi.waitFor(() => expect(root.querySelectorAll('[data-box]').length).toBe(expected), { timeout: 3000 });
+}
+
+let mock: MockIpc;
+const mounted: object[] = [];
+
+beforeAll(async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+  mock = new MockIpc({ stream: 'off', history: 5 });
+  feedMock(mock, PANELS_FULL);
+  await startRuntime(mock);
+  await rt().sync.show('s1');
+});
+
+/** Desmonta lo montado y deja el DOM y los paneles de `s1` como al principio. */
+function clear(): void {
+  for (const app of mounted.splice(0)) void unmount(app);
+  document.body.replaceChildren();
+  feed.drop('s1');
+  disk.clear();
+}
+
+afterAll(() => {
+  clear();
+  vi.restoreAllMocks();
+});
+
+function render(component: typeof SidePanel | typeof UsageView): HTMLElement {
+  const target = document.body.appendChild(document.createElement('div'));
+  mounted.push(mount(component as typeof SidePanel, { target }));
+  return target;
+}
+
+describe('SidePanel con la sesión completa', () => {
+  let side: HTMLElement;
+  beforeAll(async () => {
+    side = render(SidePanel);
+    await settle(side, 14);
+  });
+  afterAll(clear);
+
+  it('muestra las 14 cajas en el orden de config::MODULES', () => {
+    expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
+      'header', 'plan', 'team', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log',
+    ]);
+  });
+
+  it('contenido de cada caja (snapshot de texto)', () => {
+    expect(boxes(side)).toMatchSnapshot();
+  });
+
+  it('los medidores del encabezado llevan umbrales y marca de ritmo', () => {
+    const meters = [...side.querySelectorAll('[data-box="header"] [role="meter"]')];
+    expect(meters.map((m) => [m.getAttribute('aria-label'), m.getAttribute('aria-valuenow')])).toEqual([['Contexto', '69'], ['Semana', '81'], ['Ventana de 5 horas', '47']]);
+    expect(meters[0].querySelectorAll('.mark[data-kind="threshold"]')).toHaveLength(2);
+    expect(meters[1].querySelectorAll('.mark[data-kind="pace"]')).toHaveLength(1);
+    expect(meters[1].getAttribute('aria-valuetext')).toContain('sobre ritmo');
+    expect(meters[2].querySelectorAll('.mark[data-kind="pace"]')).toHaveLength(1);
+  });
+
+  it('plegar una caja oculta su cuerpo y la recuerda', () => {
+    const toggle = side.querySelector<HTMLButtonElement>('[data-box="plan"] .box__toggle') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    toggle.click();
+    flushSync();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(side.querySelector('#box-plan')?.hasAttribute('hidden')).toBe(true);
+    expect(boxState.isOpen('plan')).toBe(false);
+    toggle.click();
+    flushSync();
+    expect(side.querySelector('#box-plan')?.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('los botones de swarm y worktrees abren sus diálogos y api los abre aunque el panel esté oculto', () => {
+    side.querySelector<HTMLButtonElement>('[data-box="swarm"] .swarm__history')?.click();
+    expect(dialogs.swarm).toBe(true);
+    dialogs.swarm = false;
+    side.querySelector<HTMLButtonElement>('[data-box="worktrees"] .wt__open')?.click();
+    expect(dialogs.worktrees).toBe(true);
+    dialogs.worktrees = false;
+    settings.sideOpen = false;
+    settings.view = 'usage';
+    openSwarmHistory();
+    expect([settings.sideOpen, settings.view as string, dialogs.swarm]).toEqual([true, 'chat', true]);
+    dialogs.swarm = false;
+    openWorktrees();
+    expect(dialogs.worktrees).toBe(true);
+    dialogs.worktrees = false;
+  });
+
+  it('los diálogos muestran las rondas del swarm y los worktrees', async () => {
+    dialogs.swarm = true;
+    dialogs.worktrees = true;
+    await vi.waitFor(() => expect(side.ownerDocument.querySelectorAll('dialog[open]').length).toBeGreaterThanOrEqual(0));
+    flushSync();
+    const swarm = [...document.querySelectorAll('dialog')].find((d) => text(d).startsWith('Historial del swarm'));
+    expect(text(swarm ?? null)).toMatchSnapshot('swarm');
+    await vi.waitFor(() => expect(text(document.querySelector('.wt__table'))).toContain('feat/misiones-cierre'));
+    expect(text(document.querySelector('.wt__table'))).toMatchSnapshot('worktrees');
+    dialogs.swarm = false;
+    dialogs.worktrees = false;
+  });
+});
+
+describe('SidePanel en otros estados', () => {
+  afterEach(clear);
+
+  it('sesión vacía: solo las cajas que siempre están, con sus mensajes vacíos', async () => {
+    feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
+    const side = render(SidePanel);
+    await settle(side, 6);
+    const b = boxes(side);
+    expect(Object.keys(b)).toEqual(['header', 'team', 'swarm', 'activity', 'recap', 'log']);
+    expect(b).toMatchSnapshot();
+  });
+
+  it('con los campos extendidos: equipo, franja con tiempos, tokens y costo en el recap', async () => {
+    feedMock(mock, PANELS_EXTENDED);
+    const side = render(SidePanel);
+    await settle(side, 14);
+    const b = boxes(side);
+    expect({ team: b.team, activity: b.activity, recap: b.recap, swarm: b.swarm }).toMatchSnapshot();
+    expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
+    expect(side.querySelectorAll('[data-box="recap"] .trend')).toHaveLength(4);
+  });
+
+  it('sin sesión activa', () => {
+    const previous = sessions.activeId;
+    sessions.activeId = null;
+    const side = render(SidePanel);
+    expect(text(side.querySelector('aside'))).toBe('Sin sesión activa.');
+    sessions.activeId = previous;
+  });
+});
+
+describe('UsageView', () => {
+  it('medidores por agente con ritmo y contexto', async () => {
+    const view = render(UsageView);
+    await vi.waitFor(() => expect(view.querySelectorAll('[role="meter"]').length).toBeGreaterThan(0));
+    expect(text(view.querySelector('h2'))).toBe('Uso de la cuenta');
+    expect(view.querySelectorAll('section.agent')).toHaveLength(3);
+    expect([...view.querySelectorAll('[role="meter"]')].map((m) => m.getAttribute('aria-label'))).toContain('Contexto');
+  });
+});
