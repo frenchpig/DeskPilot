@@ -44,7 +44,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io
 pulldown-cmark = { version = "0.13", default-features = false }
 lru = "0.16"
 ts-rs = { version = "12", features = ["serde-json-impl"] }
-tauri = { version = "2", optional = true }
+tauri = { version = "2", features = [], optional = true }
 tauri-plugin-opener = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-clipboard-manager = { version = "2", optional = true }
