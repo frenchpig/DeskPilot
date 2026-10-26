@@ -1,13 +1,15 @@
 import type { Command } from '../../lib/keys/registry.ts';
-import { library, rt, sessions } from '../../lib/stores/index.ts';
+import { library } from '../../lib/stores/index.ts';
+import type { LibraryKind } from '../../lib/stores/library.svelte.ts';
 import { goToView } from '../../lib/stores/nav.ts';
 
-/** Documentación (F1) y planes (F8). */
+/** Documentación (F1) y planes (F8): una sola vista, Biblioteca, con dos pestañas que cargan lo suyo al montarse. */
 export function commands(): Command[] {
-  const open = (kind: 'docs' | 'plans') => (): void => {
-    library.openKind = kind;
-    library.setScope(sessions.active?.cwd);
-    void (kind === 'docs' ? library.loadDocs(rt().ipc) : library.loadPlans(rt().ipc));
+  const open = (kind: LibraryKind) => (): void => {
+    if (library.openKind !== kind) {
+      library.openKind = kind;
+      library.openPath = null;
+    }
     void goToView('docs');
   };
   return [
