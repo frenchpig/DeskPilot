@@ -187,10 +187,9 @@ impl App {
             .map(list_plans_for_cwd)
             .unwrap_or_else(list_all_plans);
         let mut modal = PlansModal::new(items);
-        if let Some(s) = self.sessions.get(self.active) {
-            if let Some(text) = s.active_plan_text() {
-                modal.viewing = Some((text, 0));
-            }
+        if let Some(s) = self.sessions.get(self.active)
+            && let Some(text) = s.active_plan_text() {
+            modal.viewing = Some((text, 0));
         }
         self.modal = Some(Modal::Plans(modal));
     }

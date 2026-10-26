@@ -141,7 +141,8 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
 }
 
 /// Diálogo de aprobación de plan; solo ofrece las teclas de los modos disponibles (`modes`).
-fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, themes: (&Theme, &MdTheme)) {
+    let (t, md) = themes;
     let Some(req) = &state.pending else { return };
     let rect = Rect { x: area.x + PLAN_MARGIN, y: area.y + PLAN_MARGIN / 2, width: area.width.saturating_sub(PLAN_MARGIN * 2), height: area.height.saturating_sub(PLAN_MARGIN) };
     let inner_w = rect.width.saturating_sub(2).max(1) as usize;
@@ -191,12 +192,13 @@ fn draw_reason(f: &mut Frame, area: Rect, req: &PermissionRequest, t: &Theme) {
 /// @param state estado de la sesión activa.
 /// @param modes modos de Claude disponibles (`claude.mode_cycle`), para las teclas de aprobar un plan.
 /// @param ui estado de vista (desplazamiento del plan y modo «motivo»).
-pub fn draw(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+pub fn draw(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, themes: (&Theme, &MdTheme)) {
+    let (t, _) = themes;
     let Some(req) = &state.pending else { return };
     if ui.deny_draft.is_some() {
         draw_reason(f, area, req, t);
     } else if req.is_plan() {
-        draw_plan(f, area, state, backend, modes, ui, t, md);
+        draw_plan(f, area, state, backend, modes, ui, themes);
     } else {
         draw_tool(f, area, req, state, ui, t);
     }

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 const PROTOCOL: u64 = 1;
 /// Capacidades aditivas del protocolo 1; un cliente nuevo oculta lo que un servicio antiguo no anuncia.
-pub const FEATURES: &[&str] = &["block", "resolve", "board_rev"];
+pub const FEATURES: &[&str] = &["block", "resolve", "board_rev", agent_team_protocol::FEATURE];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(50);
@@ -118,30 +118,9 @@ pub fn directory() -> Result<PathBuf> {
 
 /// RPC local acotado; propaga errores de protocolo y del servicio sin aparentar éxito.
 pub fn call(method: &str, params: Value) -> Result<Value> {
-    let mut stream = UnixStream::connect(directory()?.join("service.sock"))
-        .map_err(|e| format!("servicio no disponible: {e}"))?;
-    stream
-        .set_read_timeout(Some(IO_TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
-        .map_err(|e| e.to_string())?;
-    writeln!(
-        stream,
-        "{}",
-        json!({"version":PROTOCOL,"method":method,"params":params})
-    )
-    .map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    BufReader::new(stream.take(32 * MAX_REQUEST))
-        .read_line(&mut line)
-        .map_err(|e| e.to_string())?;
-    let mut response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-    if let Some(error) = response["error"].as_str() {
-        return Err(error.into());
-    }
-    if response["version"] != PROTOCOL {
-        return Err("protocolo de servicio incompatible".into());
-    }
-    Ok(response["result"].take())
+    agent_team_client::Client::new(directory()?.join("service.sock"))
+        .call(method, params)
+        .map_err(|e| e.to_string())
 }
 
 /// Arranca una instancia desacoplada. El lock del servidor resuelve arranques simultáneos.
@@ -290,6 +269,7 @@ fn serve() -> Result<()> {
     store.recover()?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
+    let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
     let mut workers = Vec::new();
@@ -297,13 +277,13 @@ fn serve() -> Result<()> {
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     while !stop {
         workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
-        if workers.len() < 64 {
+        for _ in workers.len()..64 {
             match listener.accept() {
                 Ok((stream, _)) => {
                     let tx = tx.clone();
                     workers.push(std::thread::spawn(move || receive(stream, tx)));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) => return Err(e.to_string()),
             }
         }
@@ -317,6 +297,15 @@ fn serve() -> Result<()> {
             } else if req.method == "stop" {
                 stop = true;
                 Ok(json!({"stopping":true}))
+            } else if matches!(req.method.as_str(), "settings_get" | "settings_preview" | "settings_save") {
+                crate::desktop_settings::dispatch(&req.method, &req.params)
+            } else if matches!(req.method.as_str(), "projects_get" | "projects_add" | "projects_rename" | "projects_remove") {
+                crate::desktop_projects::dispatch(&req.method, &req.params)
+            } else if matches!(req.method.as_str(), "session_command" | "sessions_list" | "sessions_previous" | "sessions_snapshot" | "sessions_history" | "sessions_search" | "sessions_watch" | "sessions_state" | "sessions_attach" | "sessions_attachment" | "sessions_detach" | "sessions_delegate" | "sessions_panel") {
+                Ok(match sessions.dispatch(&req.method, &req.params) {
+                    Ok(value) => json!({"ok":value}),
+                    Err(error) => json!({"error":error}),
+                })
             } else {
                 dispatch(&mut store, &mut runtime, &req.method, &req.params)
             };
@@ -328,6 +317,7 @@ fn serve() -> Result<()> {
         }
         if !stop {
             runtime.tick(&mut store)?;
+            sessions.tick().map_err(|e| e.to_string())?;
         }
         let mut remaining = Vec::new();
         for (req, since) in watchers.drain(..) {

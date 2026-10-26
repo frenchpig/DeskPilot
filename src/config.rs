@@ -7,7 +7,7 @@ use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
 
 /// Ventana de contexto con la que arranca una sesión hasta que Claude informa la real.
-pub const DEFAULT_CONTEXT_WINDOW: u64 = 1_000_000;
+pub use agent_team_core::DEFAULT_CONTEXT_WINDOW;
 
 /// Cajas del panel lateral que existen, en su orden por defecto.
 pub const MODULES: [&str; 14] = ["header", "plan", "team", "worktrees", "diff", "code", "origin", "asked", "said", "flows", "swarm", "activity", "recap", "log"];
@@ -257,76 +257,7 @@ impl Default for TeamsCfg {
 }
 
 /// Cómo se lanza otro agente principal (Codex o Cursor Agent). Un campo vacío toma el valor por defecto de ese agente.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(default)]
-pub struct AgentCfg {
-    pub bin: String,
-    /// Vacío = el predeterminado del CLI.
-    pub model: String,
-    /// Codex: política de aprobación (`untrusted`, `on-request`, `never`). Cursor: `ask`, `plan`, `default` o `force`.
-    pub permission_mode: String,
-    pub mode_cycle: Vec<String>,
-    pub model_cycle: Vec<String>,
-    /// Solo Codex: `read-only`, `workspace-write` o `danger-full-access`.
-    pub sandbox: String,
-    /// Codex: colaboración independiente de las aprobaciones (`default` o `plan`).
-    pub collaboration_mode: String,
-    /// Codex: vacío conserva el esfuerzo elegido por el servidor.
-    pub reasoning_effort: String,
-    /// Cursor: antepone al prompt un pedido de bloque ```plan``` (respaldo si no usa CreatePlan).
-    pub plan_prompt: bool,
-    pub extra_args: Vec<String>,
-}
-
-impl AgentCfg {
-    /// Completa los campos vacíos con los de `base`.
-    fn or(&self, base: AgentCfg) -> AgentCfg {
-        let s = |own: &String, def: String| if own.is_empty() { def } else { own.clone() };
-        let v = |own: &Vec<String>, def: Vec<String>| if own.is_empty() { def } else { own.clone() };
-        AgentCfg {
-            bin: s(&self.bin, base.bin),
-            model: s(&self.model, base.model),
-            permission_mode: s(&self.permission_mode, base.permission_mode),
-            mode_cycle: v(&self.mode_cycle, base.mode_cycle),
-            model_cycle: v(&self.model_cycle, base.model_cycle),
-            sandbox: s(&self.sandbox, base.sandbox),
-            collaboration_mode: s(&self.collaboration_mode, base.collaboration_mode),
-            reasoning_effort: s(&self.reasoning_effort, base.reasoning_effort),
-            plan_prompt: self.plan_prompt || base.plan_prompt,
-            extra_args: v(&self.extra_args, base.extra_args),
-        }
-    }
-
-    fn codex() -> AgentCfg {
-        AgentCfg {
-            bin: "codex".into(),
-            model: String::new(),
-            permission_mode: "on-request".into(),
-            mode_cycle: ["untrusted", "on-request", "never"].map(String::from).to_vec(),
-            model_cycle: Vec::new(),
-            sandbox: "workspace-write".into(),
-            collaboration_mode: "default".into(),
-            reasoning_effort: String::new(),
-            plan_prompt: false,
-            extra_args: Vec::new(),
-        }
-    }
-
-    fn cursor() -> AgentCfg {
-        AgentCfg {
-            bin: "cursor-agent".into(),
-            model: String::new(),
-            permission_mode: "plan".into(),
-            mode_cycle: ["ask", "plan", "default", "force"].map(String::from).to_vec(),
-            model_cycle: ["auto", "composer-2.5"].map(String::from).to_vec(),
-            sandbox: String::new(),
-            collaboration_mode: String::new(),
-            reasoning_effort: String::new(),
-            plan_prompt: true,
-            extra_args: Vec::new(),
-        }
-    }
-}
+pub use agent_team_core::agent::AgentCfg;
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]

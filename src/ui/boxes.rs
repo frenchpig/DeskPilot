@@ -12,7 +12,7 @@ use crate::config::{Config, Theme};
 use crate::insights::{PlanStatus, elapsed, fold_lines, long_elapsed, meter, short_path, short_tokens, typed_window, typing_progress, typing_steps};
 use crate::markdown::{MdTheme, wrap_spans};
 use crate::model::{FRESH, Kind, State};
-use crate::robots::{Art, RobotStatus, action_art, activity_bar, mini_robot, noise, robot_art, status_label};
+use crate::robots::{Art, RobotStatus, action_art, activity_bar, mini_robot, noise, robot_art};
 use crate::usage::{Limits, Window};
 use crate::workflows::WorkflowRun;
 use crate::worktrees::{self, Worktree};

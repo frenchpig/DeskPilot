@@ -234,27 +234,28 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "list_sessions",
-            "description": "Pestañas abiertas en la TUI de agent-team-claude (requiere instancia en marcha).",
+            "description": "Sesiones compartidas del servicio local; disponibles sin una TUI abierta.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "send_to_session",
-            "description": "Encola un mensaje en otra pestaña de la TUI (el agente de esa pestaña ejecuta con sus permisos).",
+            "description": "Envía un mensaje a una sesión compartida con sus permisos. Reutiliza request_id si necesitas consultar el resultado de un intento.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "key": { "type": "string", "description": "Clave de pestaña, p. ej. tab:0 (ver list_sessions)." },
+                    "key": { "type": "string", "description": "Clave estable session:ID obtenida con list_sessions; tab:N conserva compatibilidad con la TUI." },
                     "prompt": { "type": "string", "description": "Mensaje para el agente de esa pestaña." },
+                    "request_id": { "type": "string", "description": "ID estable del envío para evitar duplicados al reintentar." },
                 },
                 "required": ["key", "prompt"],
             },
         },
         {
             "name": "session_snapshot",
-            "description": "Estado breve de una pestaña de la TUI (ocupación, plan, última respuesta).",
+            "description": "Estado breve de una sesión compartida (ocupación, plan, última respuesta).",
             "inputSchema": {
                 "type": "object",
-                "properties": { "key": { "type": "string", "description": "Clave tab:N." } },
+                "properties": { "key": { "type": "string", "description": "Clave session:ID o tab:N." } },
                 "required": ["key"],
             },
         },
@@ -291,15 +292,15 @@ fn call_tool(params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
         "list_agents" => Ok(list_agents(&ctx.config)),
         "ask_agent" => ask_agent(args, ctx),
         "memory_path" => memory_path(args),
-        "list_sessions" => Ok(tui_tool("list_sessions", json!({}))),
+        "list_sessions" => shared_tool("list_sessions", &json!({}), ctx),
         "send_to_session" => {
             let key = args["key"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta key".into()))?;
             let prompt = args["prompt"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta prompt".into()))?;
-            Ok(tui_tool("send_to_session", json!({ "key": key, "prompt": prompt })))
+            shared_tool("send_to_session", &json!({ "key": key, "prompt": prompt, "request_id":args["request_id"] }), ctx)
         }
         "session_snapshot" => {
             let key = args["key"].as_str().filter(|s| !s.is_empty()).ok_or((INVALID_PARAMS, "falta key".into()))?;
-            Ok(tui_tool("session_snapshot", json!({ "key": key })))
+            shared_tool("session_snapshot", &json!({ "key": key }), ctx)
         }
         _ => return Err((INVALID_PARAMS, format!("herramienta desconocida: {name}"))),
     };
@@ -331,6 +332,47 @@ fn agent_entry(cfg: &Config, kind: BackendKind) -> (String, String) {
 /// Delega en el socket de la TUI; devuelve JSON en texto.
 fn tui_tool(method: &str, params: Value) -> String {
     crate::tui_rpc::call(method, params).map(|v| v.to_string()).unwrap_or_else(|e| json!({ "error": e }).to_string())
+}
+
+/// Usa IDs estables del servicio; conserva `tab:N` para clientes antiguos.
+/// Aplica las mismas raíces permitidas a lectura y delegación.
+fn shared_tool(method: &str, params: &Value, ctx: &Ctx) -> Result<String, String> {
+    let key = params["key"].as_str().unwrap_or_default();
+    if key.starts_with("tab:") { return Ok(tui_tool(method, params.clone())); }
+    let client = agent_team_client::Client::new(crate::service::directory()?.join("service.sock"));
+    let value = client.session_call("sessions_list", json!({})).map_err(|e| e.to_string())?;
+    let sessions: Vec<agent_team_protocol::SessionSummary> = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let roots = ctx.roots.clone().unwrap_or_else(allowed_roots);
+    let sessions: Vec<_> = sessions.into_iter().filter(|s| {
+        std::fs::canonicalize(&s.cwd).ok().is_some_and(|path| roots.iter().any(|root| path.starts_with(root)))
+    }).collect();
+    if method == "list_sessions" {
+        let rows: Vec<_> = sessions.iter().map(|s| json!({
+            "key":format!("session:{}",s.id.0),"label":s.label,"cwd":s.cwd,"backend":s.agent.as_str(),
+            "busy":matches!(s.status,agent_team_protocol::SessionStatus::Busy|agent_team_protocol::SessionStatus::Waiting),
+            "mission_id":null,"plan_summary":null,"last_assistant":null
+        })).collect();
+        return Ok(json!({"sessions":rows}).to_string());
+    }
+    let id = key.strip_prefix("session:").ok_or("key inválida; usa list_sessions")?;
+    let summary = sessions.iter().find(|s| s.id.0 == id).ok_or("sesión desconocida o cwd no permitido")?;
+    if method == "send_to_session" {
+        let request_id = match params["request_id"].as_str() { Some(id) => id.to_owned(), None => crate::missions::id()? };
+        client.session_call("sessions_delegate", json!({"session":id,"prompt":params["prompt"],"request_id":request_id}))
+            .map_err(|e| e.to_string())?;
+        return Ok(json!({"ok":true,"key":key,"request_id":request_id}).to_string());
+    }
+    let value = client.session_call("sessions_snapshot", json!({"session":id})).map_err(|e| e.to_string())?;
+    let snapshot: agent_team_protocol::SessionSnapshot = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let last = snapshot.history.entries.iter().rev().find_map(|entry| match &entry.item {
+        crate::model::ChatItem::Assistant(text) => Some(text.chars().take(400).collect::<String>()),
+        _ => None,
+    });
+    let plan = snapshot.panels["plan"].as_array().filter(|items| !items.is_empty())
+        .map(|items| items.iter().map(|item| item["title"].as_str().unwrap_or_default()).collect::<Vec<_>>().join(" · "));
+    Ok(json!({"key":key,"label":summary.label,"cwd":summary.cwd,"backend":summary.agent.as_str(),
+        "busy":matches!(summary.status,agent_team_protocol::SessionStatus::Busy|agent_team_protocol::SessionStatus::Waiting),
+        "mission_id":null,"plan_summary":plan,"last_assistant":last}).to_string())
 }
 
 /// `list_agents`: los agentes cuyo binario está disponible, en JSON.

@@ -223,7 +223,7 @@ impl App {
     }
 }
 
-fn extract_mission_id(prompt: &str) -> Option<String> {
+pub(crate) fn extract_mission_id(prompt: &str) -> Option<String> {
     prompt
         .lines()
         .next()

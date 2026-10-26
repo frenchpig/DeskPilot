@@ -212,10 +212,9 @@ fn plan_items_from_args(args: &Value) -> Option<Vec<PlanItem>> {
 }
 
 fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanItem>> {
-    if let Some(path) = plan_path_from_result(result) {
-        if let Some(items) = plan_items_from_file(&path) {
-            return Some(items);
-        }
+    if let Some(path) = plan_path_from_result(result)
+        && let Some(items) = plan_items_from_file(&path) {
+        return Some(items);
     }
     plan_items_from_args(args)
 }
@@ -633,7 +632,7 @@ impl Drop for CursorHost {
         if let Ok(mut slot) = self.child.lock()
             && let Some(mut c) = slot.take()
         {
-            if self.cfg.managed_mission.is_some() { crate::backend::kill_mission_group(c.id()); }
+            if self.cfg.managed_mission.is_some() || self.cfg.service_owned { crate::backend::kill_mission_group(c.id()); }
             let _ = c.kill();
             let _ = c.wait();
         }

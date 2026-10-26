@@ -41,7 +41,6 @@ const WHEEL_STEP: usize = 3;
 pub(crate) const PAGE_STEP: usize = 8;
 /// Cada cuánto se mira si `config.toml` cambió para recargarlo en caliente.
 const CONFIG_POLL: Duration = Duration::from_secs(1);
-const IMPLEMENT_PLAN_TEXT: &str = "Implementa el plan guardado en";
 
 /// Ventana modal abierta.
 pub enum Modal {
@@ -342,7 +341,7 @@ impl App {
         if self.sessions.len() >= self.cfg.claude.max_sessions {
             return Err(format!("límite de {} sesiones abiertas", self.cfg.claude.max_sessions));
         }
-        let mut session = Session::spawn(&self.cfg, kind, name, project, cwd, resume)?;
+        let mut session = Session::spawn_with_profile(&self.cfg, kind, name, project, cwd, resume, self.config_path.as_deref())?;
         let fallback = match kind {
             BackendKind::Cursor => crate::cursor::infer_context_window(&session.state.model, ""),
             _ => crate::usage::AccountUsage::default_fallback(kind, self.cfg.claude.context_window),
@@ -588,8 +587,7 @@ impl App {
                 alerts.push((s.name.clone(), what));
                 changed = true;
             }
-            if i == self.active && s.plan_review_pending && !s.is_busy() && self.modal.is_none() {
-                s.plan_review_pending = false;
+            if i == self.active && self.modal.is_none() && s.take_plan_review_pending() {
                 open_plan_viewer = true;
             }
             if i != self.active {
@@ -1022,13 +1020,11 @@ impl App {
                 }
             }
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => {
-                if matches!(key.code, KeyCode::Char('i') | KeyCode::Char('y')) {
-                    if let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited) {
-                        if s.active_plan_path().is_some() || s.active_plan_markdown.is_some() {
-                            s.implement_active_plan(&self.cfg);
-                            return true;
-                        }
-                    }
+                if matches!(key.code, KeyCode::Char('i') | KeyCode::Char('y'))
+                    && let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited)
+                    && (s.active_plan_path().is_some() || s.active_plan_markdown.is_some()) {
+                    s.implement_active_plan(&self.cfg);
+                    return true;
                 }
                 self.editor_key(key);
             }
@@ -1278,10 +1274,9 @@ impl App {
                 let arg = arg.trim();
                 if arg.is_empty() {
                     self.open_teams_modal();
-                } else if let Err(e) = self.activate_team(arg) {
-                    if let Some(s) = self.sessions.get_mut(self.active) {
-                        s.state.chat.push(crate::model::ChatItem::Note(e));
-                    }
+                } else if let Err(e) = self.activate_team(arg)
+                    && let Some(s) = self.sessions.get_mut(self.active) {
+                    s.state.chat.push(crate::model::ChatItem::Note(e));
                 }
                 return;
             }

@@ -214,23 +214,6 @@ pub fn plan_items_from_file(path: &Path) -> Option<Vec<PlanItem>> {
     plan_items_from_markdown(&text)
 }
 
-/// Plan `.md` más reciente entre las carpetas dadas.
-pub fn newest_plan(dirs: &[(PathBuf, PlanSource)]) -> Option<PlanFile> {
-    list_plans_from(dirs).into_iter().next()
-}
-
-/// Plan Cursor más reciente del proyecto; si no hay, el de `~/.cursor/plans`.
-pub fn newest_plan_for_cwd(cwd: &Path) -> Option<PlanFile> {
-    if let Some(p) = list_plans_in(&project_cursor_plans_dir(cwd), PlanSource::Cursor).first() {
-        return Some(p.clone());
-    }
-    let mut dirs = Vec::new();
-    if let Some(h) = store::home_dir() {
-        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
-    }
-    newest_plan(&dirs)
-}
-
 /// Metadatos de un `.plan.md` concreto (para enlazarlo a la sesión sin listar carpetas globales).
 pub fn plan_file_at(path: &Path, source: PlanSource) -> Option<PlanFile> {
     if !path.is_file() {
@@ -244,13 +227,6 @@ pub fn plan_file_at(path: &Path, source: PlanSource) -> Option<PlanFile> {
 /// Lee el markdown de un plan para el visor F8.
 pub fn read_plan_text(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("no se pudo leer {}: {e}", path.display()))
-}
-
-/// Abre el visor: metadatos + texto.
-pub fn open_plan_text(path: &Path) -> Result<(PlanFile, String), String> {
-    let meta = plan_file_at(path, PlanSource::Cursor).ok_or_else(|| format!("no existe el plan {}", path.display()))?;
-    let text = read_plan_text(path)?;
-    Ok((meta, text))
 }
 
 /// Estado del selector/visor de planes.

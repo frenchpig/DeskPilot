@@ -2,27 +2,7 @@
 
 use crate::theme::{Bar, Mascot};
 
-/// Estado de un agente, para elegir la figura.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RobotStatus {
-    Running,
-    Waiting,
-    Completed,
-    Failed,
-    Killed,
-}
-
-/// Lo que el personaje está haciendo, una animación por tipo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pose {
-    Search,
-    Edit,
-    Shell,
-    Spawn,
-    Web,
-    Think,
-    Ready,
-}
+pub use agent_team_core::robots::{Pose, RobotStatus};
 
 /// Tres líneas de arte.
 pub type Art = [String; 3];

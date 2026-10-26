@@ -542,7 +542,7 @@ pub fn draw(f: &mut Frame, s: &Screen, ui: &mut SessionUi) -> Drawn {
         None => hints_line(s.hints, r.footer.width as usize, s.theme),
     };
     f.render_widget(Paragraph::new(footer), r.footer);
-    permission::draw(f, area, s.state, s.backend, &s.cfg.claude.mode_cycle, ui, s.theme, &md);
+    permission::draw(f, area, s.state, s.backend, &s.cfg.claude.mode_cycle, ui, (s.theme, &md));
     drawn
 }
 

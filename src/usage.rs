@@ -17,26 +17,7 @@ pub const DEFAULT_CODEX_WINDOW: u64 = 258_400;
 /// Ventana típica de Cursor (Composer/Auto) si aún no se infirió otra del modelo.
 pub const DEFAULT_CURSOR_WINDOW: u64 = crate::cursor::DEFAULT_CURSOR_WINDOW;
 
-/// Una ventana de límite: fracción usada (0-1) y cuándo se reinicia (epoch en segundos).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct Window {
-    pub utilization: f64,
-    pub resets_at: u64,
-}
-
-impl Window {
-    /// Porcentaje usado, 0-100.
-    pub fn percent(&self) -> f64 {
-        (self.utilization * 100.0).clamp(0.0, 100.0)
-    }
-}
-
-/// Lo que trae un `rate_limit_event` del stream.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct RateLimit {
-    pub five_hour: Option<Window>,
-    pub seven_day: Option<Window>,
-}
+pub use agent_team_core::usage::{RateLimit, Window};
 
 /// Últimos límites conocidos de la cuenta de un agente.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

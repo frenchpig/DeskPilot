@@ -24,65 +24,7 @@ use crate::model::PermissionReply;
 const ATTACH_DIR: &str = "adjuntos";
 const ATTACH_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
-/// Con qué CLI habla una pestaña.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BackendKind {
-    #[default]
-    Claude,
-    Codex,
-    Cursor,
-}
-
-impl BackendKind {
-    pub const ALL: [BackendKind; 3] = [BackendKind::Claude, BackendKind::Codex, BackendKind::Cursor];
-
-    /// Agente por su nombre exacto (`claude`, `codex`, `cursor`).
-    pub fn from_name(name: &str) -> Option<BackendKind> {
-        BackendKind::ALL.into_iter().find(|k| k.as_str() == name)
-    }
-
-    /// Nombre guardado en `sessions.toml`; vacío o desconocido = Claude (sesiones antiguas).
-    pub fn parse(name: &str) -> BackendKind {
-        BackendKind::from_name(name).unwrap_or_default()
-    }
-
-    /// Modo de permisos y sandbox con los que el agente solo puede leer: Claude `plan`,
-    /// Codex aprobación `never` con sandbox `read-only`, Cursor `ask`.
-    pub fn readonly_mode(self) -> (&'static str, &'static str) {
-        match self {
-            BackendKind::Claude => ("plan", ""),
-            BackendKind::Codex => ("never", "read-only"),
-            BackendKind::Cursor => ("ask", ""),
-        }
-    }
-
-    /// Si acepta un mensaje con el turno en marcha (Claude lo encola él; Codex y Cursor no).
-    pub fn accepts_while_busy(self) -> bool {
-        self == BackendKind::Claude
-    }
-
-    /// Si el agente sabe compactar su contexto con `/compact`.
-    pub fn can_compact(self) -> bool {
-        matches!(self, BackendKind::Claude | BackendKind::Codex)
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BackendKind::Claude => "claude",
-            BackendKind::Codex => "codex",
-            BackendKind::Cursor => "cursor",
-        }
-    }
-
-    /// Nombre visible.
-    pub fn label(self) -> &'static str {
-        match self {
-            BackendKind::Claude => "Claude",
-            BackendKind::Codex => "Codex",
-            BackendKind::Cursor => "Cursor",
-        }
-    }
-}
+pub use agent_team_core::agent::BackendKind;
 
 /// Proceso del agente de una pestaña.
 pub enum Backend {
@@ -237,7 +179,7 @@ pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildStdin, Chil
 
 /// `spawn_piped` envuelto en `ChildProc` (para hijos que viven lo que la sesión).
 pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, ChildStdout, ChildStderr)> {
-    let managed = command.get_envs().any(|(k, v)| k == "AGENT_TEAM_MANAGED_MISSION" && v.is_some());
+    let managed = command.get_envs().any(|(k, v)| (k == "AGENT_TEAM_MANAGED_MISSION" || k == "AGENT_TEAM_SERVICE_OWNED") && v.is_some());
     let (child, stdin, stdout, stderr) = spawn_piped(command)?;
     Ok((ChildProc(child, managed), stdin, stdout, stderr))
 }
@@ -422,7 +364,7 @@ mod tests {
     fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> TurnOutcome {
         let dir = std::env::temp_dir().join(format!("atc-live-{}-{}", kind.as_str(), std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { managed_mission: None, bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { service_owned: false, managed_mission: None, bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         run_turn(kind, &cfg, "Responde solo con la palabra: hola", Duration::from_secs(180)).expect("turno")
     }
 
@@ -445,7 +387,7 @@ mod tests {
     fn codex_aprobacion_de_verdad() {
         let dir = std::env::temp_dir().join(format!("atc-live-aprobacion-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { managed_mission: None, bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { service_owned: false, managed_mission: None, bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         let (mut backend, rx) = spawn(BackendKind::Codex, &cfg).expect("arranca");
         backend.send_user("Ejecuta `ls -la` con tu herramienta de shell y dime cuántas entradas hay. Sé breve.", &[]).expect("envía");
         let (mut asked, mut done) = (false, None);
