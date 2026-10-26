@@ -15,13 +15,13 @@
 
   const view = $derived(permissionView(interaction));
   const modes = $derived(offeredModes(extras.of(session).permissionModes));
-  const approveMode = $derived(view.approveMode ?? modes[0] ?? null);
-  /** Cursor solo muestra el plan: se aprueba desde su propio flujo (Planes, F8). */
-  const canApprove = $derived(agent !== 'cursor');
+  const approveMode = $derived(view.approveMode ?? modes[0] ?? (agent === 'cursor' ? 'default' : null));
+  const canApprove = $derived(true);
   const titleId = $derived(`plan-${interaction.id}`);
 
   function approve(mode: string | null): void {
     if (mode) void resolvePermission(interaction, { kind: 'plan', mode });
+    else void resolvePermission(interaction, { kind: 'allow' });
   }
 
   function reject(): void {

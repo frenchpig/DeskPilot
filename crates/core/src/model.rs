@@ -15,6 +15,8 @@ const MAX_RECAP: usize = 12;
 const MAX_ROUNDS: usize = 40;
 const SUMMARY_MAX_CHARS: usize = 4_000;
 const LABEL_MAX: usize = 60;
+const MAX_AGENT_STEPS: usize = 80;
+const AGENT_TEXT_MAX: usize = 400;
 const SAID_MAX_CHARS: usize = 20_000;
 const ASKED_MAX_CHARS: usize = 1_000;
 const TYPING_MAX_CHARS: usize = 2_000;
@@ -71,6 +73,14 @@ pub enum ToolStatus {
     Failed,
 }
 
+/// Un paso del subagente: herramienta o texto que dijo.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AgentStep {
+    Tool { id: String, label: String, kind: Kind, status: ToolStatus, detail: String },
+    Text { text: String },
+}
+
 /// Subagente lanzado con la herramienta Agent.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Agent {
@@ -84,6 +94,10 @@ pub struct Agent {
     pub last_tool: String,
     pub last_kind: Option<Kind>,
     pub summary: String,
+    #[serde(default)]
+    pub trace: VecDeque<AgentStep>,
+    #[serde(default)]
+    pub streaming: String,
     #[serde(with = "crate::wire_time")]
     pub started: Instant,
     #[serde(with = "crate::wire_time::optional")]
@@ -91,6 +105,49 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Recorta la cola de actividad.
+    fn trim_trace(&mut self) {
+        while self.trace.len() > MAX_AGENT_STEPS {
+            self.trace.pop_front();
+        }
+    }
+
+    /// Añade o sustituye el último texto en curso.
+    fn push_text(&mut self, text: &str) {
+        let text = clip(text, AGENT_TEXT_MAX);
+        if text.is_empty() {
+            return;
+        }
+        if let Some(AgentStep::Text { text: last }) = self.trace.back_mut() {
+            *last = text;
+        } else {
+            self.trace.push_back(AgentStep::Text { text });
+        }
+        self.trim_trace();
+    }
+
+    /// Abre una herramienta en curso.
+    fn push_tool(&mut self, id: String, label: String, kind: Kind) {
+        self.trace.push_back(AgentStep::Tool { id, label, kind, status: ToolStatus::Running, detail: String::new() });
+        self.trim_trace();
+    }
+
+    /// Cierra la herramienta `id` si está en el rastro.
+    fn finish_tool(&mut self, id: &str, is_error: bool, output: &str) {
+        let status = if is_error { ToolStatus::Failed } else { ToolStatus::Done };
+        for step in self.trace.iter_mut().rev() {
+            if let AgentStep::Tool { id: tid, status: s, detail, .. } = step
+                && tid == id
+            {
+                *s = status;
+                if is_error {
+                    *detail = tail_excerpt(output, DETAIL_LINES, DETAIL_MAX_CHARS);
+                }
+                return;
+            }
+        }
+    }
+
     /// Estado del robot según cómo terminó (o si sigue trabajando).
     pub fn status(&self) -> RobotStatus {
         match self.done.as_deref() {
@@ -280,6 +337,9 @@ pub struct State {
     pub plan_path: Option<std::path::PathBuf>,
     #[serde(default)]
     pub plan_markdown: Option<String>,
+    /// Hay un plan de CreatePlan esperando aceptar o rechazar en la GUI.
+    #[serde(default)]
+    pub plan_review: bool,
     pub phases: Vec<PhaseWork>,
     /// Aviso temporal (alertas de contexto y turno largo).
     #[serde(skip)]
@@ -346,6 +406,7 @@ impl Default for State {
             plan: Vec::new(),
             plan_path: None,
             plan_markdown: None,
+            plan_review: false,
             phases: Vec::new(),
             notice: None,
             ship_armed: None,
@@ -572,6 +633,7 @@ impl State {
                     agent.tools += 1;
                     agent.last_tool = clip(&label, LABEL_MAX);
                     agent.last_kind = Some(kind);
+                    agent.push_tool(tool.id, clip(&label, LABEL_MAX), kind);
                 }
             }
             None => self.chat.push(ChatItem::Tool { id: tool.id, name: tool.name, label, kind, status: ToolStatus::Running, detail: String::new() }),
@@ -590,6 +652,30 @@ impl State {
                     *detail = tail_excerpt(output, DETAIL_LINES, DETAIL_MAX_CHARS);
                 }
                 break;
+            }
+        }
+        for agent in &mut self.agents {
+            agent.finish_tool(id, is_error, output);
+        }
+    }
+
+    /// Texto o delta de un subagente (`parent` = `tool_use_id` del spawn).
+    fn agent_text(&mut self, parent: &str, text: &str, done: bool) {
+        let Some(agent) = self.agent_by_tool_use(parent) else { return };
+        if done {
+            let mut full = std::mem::take(&mut agent.streaming);
+            if !text.is_empty() {
+                if !full.is_empty() {
+                    full.push_str(text);
+                } else {
+                    full = text.to_string();
+                }
+            }
+            agent.push_text(&full);
+        } else {
+            agent.streaming.push_str(text);
+            if agent.streaming.len() > SAID_MAX_CHARS {
+                agent.streaming = agent.streaming.chars().skip(agent.streaming.len() - SAID_MAX_CHARS).collect();
             }
         }
     }
@@ -638,6 +724,10 @@ impl State {
     fn task_done(&mut self, task_id: &str, status: String, summary: String) {
         let Some(agent) = self.agents.iter_mut().find(|a| a.task_id == task_id && a.done.is_none()) else { return };
         let tool_use_id = agent.tool_use_id.clone();
+        if !agent.streaming.is_empty() {
+            let leftover = std::mem::take(&mut agent.streaming);
+            agent.push_text(&leftover);
+        }
         agent.done = Some(status);
         agent.summary = summary.chars().take(SUMMARY_MAX_CHARS).collect();
         agent.ended = Some(Instant::now());
@@ -820,8 +910,8 @@ impl State {
             Event::CollaborationMode(mode) => self.collaboration_mode = mode,
             Event::ModelCatalog(models) => self.available_models = models,
             Event::PlanUpdated(plan) => self.sync_phases(plan),
-            Event::PlanFile { path } => { self.plan_path = Some(path); self.plan_markdown = None; }
-            Event::PlanDraft { markdown, .. } => { self.plan_path = None; self.plan_markdown = Some(markdown); }
+            Event::PlanFile { path } => { self.plan_path = Some(path); self.plan_markdown = None; self.plan_review = true; }
+            Event::PlanDraft { markdown, .. } => { self.plan_path = None; self.plan_markdown = Some(markdown); self.plan_review = true; }
             // El `init` solo trae nombres: no pisa la lista con descripciones de `initialize`.
             Event::SlashCommands(commands) => {
                 if self.slash_commands.is_empty() || commands.iter().any(|c| !c.description.is_empty()) {
@@ -836,6 +926,7 @@ impl State {
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
+            Event::TextDelta { parent: Some(parent), text } => self.agent_text(&parent, &text, false),
             Event::TextDelta { parent: None, text } => {
                 self.thinking.clear();
                 self.streaming.push_str(&text);
@@ -845,6 +936,7 @@ impl State {
                     self.thinking.push_str(&text);
                 }
             }
+            Event::AssistantText { parent: Some(parent), text } => self.agent_text(&parent, &text, true),
             Event::AssistantText { parent: None, text } => self.assistant_text_after_stream(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
             Event::AssistantUsage { parent: None, usage } => {
@@ -852,6 +944,7 @@ impl State {
                 self.usage_this_turn = true;
             }
             Event::RateLimit(limit) => self.rate_limit = Some(limit),
+            Event::ToolResult { parent: Some(_), id, is_error, text } => self.tool_result(&id, is_error, &text),
             Event::ToolResult { parent: None, id, is_error, text } => self.tool_result(&id, is_error, &text),
             Event::TurnError(message) => self.turn_error = Some(message),
             Event::ControlCancel { request_id } => self.cancel_request(&request_id),
@@ -871,6 +964,8 @@ impl State {
                 last_tool: String::new(),
                 last_kind: None,
                 summary: String::new(),
+                trace: VecDeque::new(),
+                streaming: String::new(),
                 started: Instant::now(),
                 ended: None,
             }),
@@ -878,7 +973,8 @@ impl State {
                 if let Some(a) = self.agents.iter_mut().find(|a| a.task_id == task_id && a.done.is_none()) {
                     a.tokens = tokens;
                     a.tools = a.tools.max(tool_uses);
-                    if !last_tool.is_empty() {
+                    if !last_tool.is_empty() && a.last_tool != last_tool {
+                        a.push_tool(format!("prog-{}", a.tools), last_tool.clone(), Kind::Other);
                         a.last_tool = last_tool;
                     }
                 }
@@ -893,7 +989,7 @@ impl State {
             Event::TurnResult { cost_usd, is_error, stop_reason, duration_ms, context_window, usage } => self.turn_result(cost_usd, is_error, &stop_reason, duration_ms, context_window, usage),
             Event::Status(msg) if msg == "requesting" => self.requesting = true,
             Event::Status(msg) if !msg.is_empty() => self.push_status(msg),
-            Event::Status(_) | Event::ControlOk { .. } | Event::TextDelta { .. } | Event::AssistantText { .. } | Event::AssistantUsage { .. } | Event::ToolResult { .. } | Event::UserText { .. } => {}
+            Event::Status(_) | Event::ControlOk { .. } | Event::AssistantUsage { .. } | Event::UserText { .. } => {}
         }
         self.trim();
     }
@@ -1325,5 +1421,21 @@ mod tests {
         }
         s.apply(Event::Status(String::new()));
         assert_eq!(s.trimmed, 7);
+    }
+
+    #[test]
+    fn el_subagente_acumula_herramientas_y_texto() {
+        let mut s = State::default();
+        s.apply(Event::TaskStarted { task_id: "t1".into(), tool_use_id: "tu-t1".into(), description: "explorar".into(), agent_type: "explore".into() });
+        s.apply(Event::ToolUse { parent: Some("tu-t1".into()), tool: tool("Read", serde_json::json!({"file_path": "/a.rs"})) });
+        s.apply(Event::ToolResult { parent: Some("tu-t1".into()), id: "id-Read".into(), is_error: false, text: "ok".into() });
+        s.apply(Event::AssistantText { parent: Some("tu-t1".into()), text: "encontré el módulo".into() });
+        s.apply(Event::PlanDraft { markdown: "# Plan\n- [ ] A".into(), name: "p".into() });
+        let a = &s.agents[0];
+        assert_eq!(a.trace.len(), 2);
+        assert!(matches!(&a.trace[0], AgentStep::Tool { label, status: ToolStatus::Done, .. } if label.contains("a.rs") || label.contains("Read")));
+        assert!(matches!(&a.trace[1], AgentStep::Text { text } if text.contains("módulo")));
+        assert!(s.plan_review);
+        assert_eq!(s.plan_markdown.as_deref(), Some("# Plan\n- [ ] A"));
     }
 }

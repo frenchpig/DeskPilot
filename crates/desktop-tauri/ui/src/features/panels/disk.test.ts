@@ -108,5 +108,6 @@ describe('visibleBoxes', () => {
     expect(visibleBoxes({ ...base, busy: true, data: d })).toContain('said');
     expect(visibleBoxes({ ...base, busy: true, streaming: 'x', data: parsePanelData({}) })).toContain('said');
     expect(visibleBoxes({ ...base, busy: false, data: d })).not.toContain('said');
+    expect(visibleBoxes({ ...base, data: parsePanelData({ plan_markdown: '# Plan' }) })).toContain('plan');
   });
 });

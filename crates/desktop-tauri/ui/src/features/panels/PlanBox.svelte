@@ -9,7 +9,7 @@
   import KindMark from './KindMark.svelte';
   import { KINDS, type PanelData, type StepStatus } from './model.ts';
 
-  let { data, at, cursor = false }: { data: PanelData; /** Reloj local (ms) de la lectura de los paneles. */ at: number; /** Sesión de Cursor: el plan se ve con F8. */ cursor?: boolean } = $props();
+  let { data, at, cursor = false }: { data: PanelData; /** Reloj local (ms) de la lectura de los paneles. */ at: number; /** Sesión de Cursor: F8 abre la biblioteca si no hay borrador. */ cursor?: boolean } = $props();
 
   const STATUS_TEXT: Record<StepStatus, string> = { done: 'hecho', active: 'en curso', pending: 'pendiente' };
   const total = $derived(data.plan.length);
@@ -28,8 +28,11 @@
 </script>
 
 <Box id="plan" title="Plan" meta={total > 0 ? `${done} de ${total}` : ''} tone={running ? 'live' : 'plain'}>
-  {#if total === 0}
+  {#if total === 0 && !data.planMarkdown}
     <p class="box__empty">{cursor ? 'Cursor: ' : ''}<span class="kbd">{settings.keymap.label('plans')}</span> abre los planes de este proyecto.</p>
+  {:else if total === 0}
+    <div class="plan__md">{data.planMarkdown}</div>
+    {#if data.planReview}<p class="box__empty">Revisa la tarjeta del chat para aceptar o rechazar.</p>{/if}
   {:else}
     <div class="plan__bar bar" role="presentation" style:--p={done / total}><div class="plan__fill bar__fill"></div></div>
     <ol class="steps">
@@ -93,5 +96,6 @@
     .step__agent[data-done='false'] .step__agent-head { color: var(--accent-text); }
     .step__agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .step__said { color: var(--fg-subtle); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .plan__md { font-size: var(--fs-2); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
   }
 </style>

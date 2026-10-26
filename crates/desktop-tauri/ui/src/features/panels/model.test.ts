@@ -70,7 +70,23 @@ describe('parsePanelData tolerante', () => {
     expect(d.diff).toBeNull();
     expect(d.typing).toBeNull();
     expect(d.agents).toEqual([]);
+    expect(d.planMarkdown).toBe('');
+    expect(d.planReview).toBe(false);
     expect(d.contextWindow).toBe(200_000);
+  });
+
+  it('lee el borrador del plan y el rastro del subagente', () => {
+    const d = parsePanelData({
+      plan_markdown: '# Plan\n- [ ] A',
+      plan_review: true,
+      agents: [{ id: 't1', label: 'explorar', last_tool: 'Read', streaming: '…', trace: [{ type: 'tool', label: 'Read a.rs', status: 'Running' }, { type: 'text', text: 'hallé' }] }],
+    });
+    expect(d.planMarkdown).toContain('# Plan');
+    expect(d.planReview).toBe(true);
+    expect(d.agents[0].trace).toEqual([
+      { kind: 'tool', label: 'Read a.rs', status: 'running', detail: '' },
+      { kind: 'text', label: 'hallé', status: null, detail: '' },
+    ]);
   });
 
   it('descarta valores de tipo equivocado', () => {

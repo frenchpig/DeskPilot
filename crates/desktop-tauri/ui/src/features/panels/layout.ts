@@ -31,7 +31,7 @@ export function visibleBoxes(i: LayoutInput): BoxId[] {
   const { data } = i;
   const show: Record<BoxId, boolean> = {
     header: true,
-    plan: data.plan.length > 0 || i.agent === 'cursor',
+    plan: data.plan.length > 0 || data.planMarkdown !== '' || i.agent === 'cursor',
     worktrees: (i.worktrees ?? 0) >= 2,
     diff: data.diff !== null,
     code: data.typing !== null,

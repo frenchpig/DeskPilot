@@ -45,6 +45,12 @@
     {#if agent.done === null}<p>Actividad actual: {agent.lastTool || 'El proveedor no informa una herramienta activa.'}</p>{/if}
   </header>
   {#if agent.summary}<section aria-label="Resultado del subagente"><h4>Resultado</h4><p class="result">{agent.summary}</p></section>{/if}
+  {#if agent.streaming}<section aria-label="Mensaje en curso"><h4>Mensaje en curso</h4><p class="result">{agent.streaming}</p></section>{/if}
+  {#if agent.trace.length > 0}
+    <details><summary>Registro del proveedor ({agent.trace.length})</summary><ol class="timeline">
+      {#each agent.trace as step, i (i)}<li class="trace" data-error={step.status === 'failed'}><strong>{step.label}</strong>{#if step.detail}<pre>{step.detail}</pre>{/if}</li>{/each}
+    </ol></details>
+  {/if}
   {#if files.length > 0}<details><summary>Archivos mencionados por herramientas ({files.length})</summary><ul>{#each files as file (file)}<li><code>{file}</code></li>{/each}</ul><p class="meta">Una mención puede corresponder a lectura o edición; no implica que el archivo haya cambiado.</p></details>{/if}
   <div class="filters">
     <label>Buscar en la actividad<input class="field" type="search" bind:value={query} placeholder="Comando, archivo o mensaje" /></label>
