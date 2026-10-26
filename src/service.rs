@@ -4,6 +4,8 @@ use crate::missions::*;
 use crate::shared_sessions::Sessions;
 #[path = "service_library.rs"]
 mod service_library;
+#[path = "service_path.rs"]
+mod service_path;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -199,10 +201,13 @@ fn ensure_at(dir: &std::path::Path) -> Result<()> {
         .mode(0o600)
         .open(dir.join("service.log"))
         .map_err(|e| e.to_string())?;
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME no definido")?);
     let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     command
         .args(["service", "run"])
         .env("AGENT_TEAM_SERVICE_DIR", dir)
+        .env("PATH", service_path::service_path(&home))
+        .current_dir(&home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
