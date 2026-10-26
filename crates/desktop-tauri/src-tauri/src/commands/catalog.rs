@@ -104,6 +104,7 @@ pub const COMMANDS: &[Sig] = &[
     plain("sync_select_mission", "{ mission: string | null }", "void"),
     plain("sync_set_paused", "{ paused: boolean }", "void"),
     plain("sync_kick", "", "void"),
+    plain("sync_reset_follow", "", "void"),
     plain("sync_stop", "", "void"),
     Sig { name: "sync_start", args: "", ret: "void", kind: Kind::Channel },
     plain("app_version", "", "string"),

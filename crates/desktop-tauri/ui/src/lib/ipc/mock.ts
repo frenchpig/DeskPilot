@@ -192,6 +192,7 @@ export class MockIpc implements IpcClient {
   private dispatch(cmd: CallableName, args: Record<string, unknown>): unknown {
     switch (cmd) {
       case 'set_visible_session': return this.setVisible(args.session as string | null);
+      case 'sync_reset_follow': return this.setVisible(this.visible);
       case 'sessions_list': return this.sessions;
       case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
       case 'sessions_history': return this.history(args as unknown as HistoryRequest);

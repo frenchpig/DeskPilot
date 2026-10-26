@@ -521,6 +521,48 @@ async fn pausar_detiene_el_delta_y_kick_lo_adelanta() {
     assert_eq!(h.fake.calls_of("sessions_snapshot").len(), polls + 1, "kick fuerza un sondeo inmediato");
 }
 
+/// Parámetros de cada `sessions_snapshot` pedido a partir de la llamada número `skip`.
+fn snapshot_params_after(fake: &Fake, skip: usize) -> Vec<Value> {
+    fake.calls_of("sessions_snapshot").into_iter().skip(skip).map(|(p, _)| p).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn un_cambio_rapido_a_b_a_reinicia_el_seguimiento() {
+    let mut h = harness(&all_features());
+    h.hub.select_session(Some(SESSION.into()));
+    h.fake.chat("uno");
+    h.fake.chat("dos");
+    h.run(Duration::from_millis(300)).await;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    // Sin ceder el control entre medias, el `watch` solo entrega A: la sesión no parece haber cambiado.
+    h.hub.select_session(Some("otra".into()));
+    h.hub.select_session(Some(SESSION.into()));
+    let msgs = h.run(Duration::from_millis(300)).await;
+    let params = snapshot_params_after(&h.fake, before);
+    assert!(params[0].get("after_rev").is_none(), "tras A→B→A se pide la página completa: {}", params[0]);
+    let first = deltas(&msgs).into_iter().next().expect("empuja la copia nueva");
+    assert!(!first.snapshot.delta, "la UI recibe un historial completo, no un delta sin base");
+    assert_eq!(sequences(&msgs), vec![1, 2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reset_follow_vuelve_a_enviar_la_ultima_pagina_completa() {
+    let mut h = harness(&all_features());
+    h.hub.select_session(Some(SESSION.into()));
+    h.fake.chat("uno");
+    h.run(Duration::from_millis(300)).await;
+    h.run(Duration::from_secs(10)).await;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    h.hub.reset_follow();
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, before);
+    assert!(params[0].get("after_rev").is_none() && params[0].get("history_instance").is_none(), "{}", params[0]);
+    let first = deltas(&msgs).into_iter().next().expect("reenvía la sesión");
+    assert!(!first.snapshot.delta && first.snapshot.panels.is_some());
+    assert_eq!(sequences(&msgs), vec![1]);
+    assert!(!msgs.iter().any(|m| matches!(m, SyncMsg::Resync(_))), "no es un resync: la UI conserva sus páginas antiguas");
+}
+
 #[tokio::test(start_paused = true)]
 async fn si_nadie_escucha_la_sincronizacion_se_detiene() {
     let h = harness(&all_features());

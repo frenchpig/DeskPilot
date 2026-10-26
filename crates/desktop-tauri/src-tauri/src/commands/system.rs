@@ -79,6 +79,13 @@ pub async fn sync_kick(core: CoreState<'_>) -> CmdResult<()> {
     Ok(())
 }
 
+/// Descarta el seguimiento de la sesión visible: el siguiente empuje es la última página completa.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn sync_reset_follow(core: CoreState<'_>) -> CmdResult<()> {
+    core.sync.reset_follow();
+    Ok(())
+}
+
 /// Detiene la sincronización (el enlace y el servicio siguen).
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn sync_stop(core: CoreState<'_>) -> CmdResult<()> {
