@@ -110,7 +110,7 @@ pub async fn session_panel(core: CoreState<'_>, session: String, panel: String) 
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn attachment_add_path(core: CoreState<'_>, path: String) -> CmdResult<Attachment> {
     require(&path, "path", 4096)?;
-    attachments::add_path(inner(&core),std::path::Path::new(&path)).await
+    attachments::add_path(inner(&core), std::path::Path::new(&path)).await
 }
 
 /// Adjunta bytes recibidos por IPC binario: la UI envía el cuerpo crudo y el nombre en la cabecera
