@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use tauri::Manager;
+use tauri::webview::PageLoadEvent;
 
 use crate::commands;
 use crate::config::LocalConfig;
@@ -30,6 +31,11 @@ pub fn run() {
                 let _ = window_fx::disable_browser_accelerators(&window);
             }
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                stop_sync_on_navigation(webview.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::sessions::sessions_list,
@@ -106,6 +112,15 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Una página nueva (recarga de la interfaz, recarga completa de Vite en desarrollo) deja huérfano el
+/// `Channel` de la anterior: se detiene la sincronización y la página nueva la reanuda con `sync_start`,
+/// que vuelve a empujar el estado completo. El enlace con el servicio no se toca.
+fn stop_sync_on_navigation(app: &tauri::AppHandle) {
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        core.sync.stop();
+    }
 }
 
 fn focus_main_window(app: &tauri::AppHandle) {

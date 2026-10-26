@@ -535,3 +535,35 @@ async fn si_nadie_escucha_la_sincronizacion_se_detiene() {
     drop(hub);
     link.shutdown();
 }
+
+/// Recargar la interfaz repite `sync_start` con un canal nuevo: el anterior deja de recibir y el nuevo
+/// parte de un estado completo (estado del enlace y lista de sesiones), sin tareas duplicadas.
+#[tokio::test(start_paused = true)]
+async fn recargar_la_interfaz_sustituye_el_canal_sin_duplicar_suscripciones() {
+    let mut h = harness(&all_features());
+    h.run(Duration::from_millis(100)).await;
+    let watchers = h.fake.calls_of("sessions_watch").len();
+
+    let (tx, mut reloaded) = mpsc::unbounded_channel();
+    let sink: Sink = Arc::new(move |msg| tx.send(msg).is_ok());
+    h.hub.start(h.link.clone(), Arc::new(Perf::default()), sink, Tuning::default(), &tokio::runtime::Handle::current());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let mut fresh = Vec::new();
+    while let Ok(msg) = reloaded.try_recv() {
+        fresh.push(msg);
+    }
+    assert!(fresh.iter().any(|m| matches!(m, SyncMsg::Status(s) if s.state == ConnState::Connected)), "{fresh:?}");
+    assert!(matches!(&lists(&fresh)[..], [list] if list.len() == 1), "el canal nuevo recibe la lista completa: {fresh:?}");
+
+    h.fake.set_status(SessionStatus::Busy);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(h.rx.try_recv().is_err(), "el canal anterior ya no recibe nada");
+    let mut after = Vec::new();
+    while let Ok(msg) = reloaded.try_recv() {
+        after.push(msg);
+    }
+    assert!(matches!(&lists(&after)[..], [list] if list[0].status == SessionStatus::Busy), "{after:?}");
+    let watchers_now = h.fake.calls_of("sessions_watch").len();
+    assert!(watchers_now <= watchers + 3, "una sola suscripción activa: {watchers} -> {watchers_now}");
+}
