@@ -54,12 +54,15 @@ struct HistoryRevs {
     /// Revisión del último `/clear` (o del arranque): un cliente anterior a ella debe reemplazar su copia.
     reset: u64,
     touched: BTreeMap<usize, u64>,
+    /// Identificador único de esta ejecución: un cliente de otra ejecución nunca comparte revisiones con esta.
+    instance: String,
 }
 
 impl Default for HistoryRevs {
     fn default() -> Self {
         let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
-        Self { base, current: base, reset: base, touched: BTreeMap::new() }
+        let instance = crate::missions::id().unwrap_or_else(|_| format!("{base:x}"));
+        Self { base, current: base, reset: base, touched: BTreeMap::new(), instance }
     }
 }
 
@@ -984,11 +987,13 @@ fn entries_after_sequence(saved: &Saved, after: u64) -> Option<Vec<ChatEntry>> {
 /// El cliente sincroniza con `after_rev` (devuelta como `history_rev`): recibe las entradas con revisión
 /// mayor, que debe insertar o reemplazar por `sequence`. Con `after_rev: 0` obtiene el historial visible
 /// y su `history_rev` inicial. `after_sequence` se mantiene por compatibilidad y no ve modificaciones en el sitio.
-/// Si el cliente es anterior a un `/clear` o a un reinicio, la revisión no cabe, no existe o el hueco
-/// excede una página, devuelve el historial visible completo con `delta:false` para que reemplace su copia.
+/// Si el cliente es anterior a un `/clear` o a un reinicio, envía un `history_instance` de otra ejecución,
+/// la revisión no cabe, no existe o el hueco excede una página, devuelve el historial visible completo
+/// con `delta:false` para que reemplace su copia.
 ///
 /// @param saved sesión guardada.
-/// @param params `after_rev` (u64), `after_sequence` (u64) y `panels_rev` (cadena), todos opcionales.
+/// @param params `after_rev` (u64), `after_sequence` (u64), `history_instance` (cadena devuelta antes) y
+///   `panels_rev` (cadena), todos opcionales.
 /// @throws `InvalidRequest` si algún parámetro tiene tipo incorrecto.
 fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
     let number = |key: &str| params.get(key).filter(|v| !v.is_null())
@@ -996,8 +1001,12 @@ fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
     let (after_rev, after) = (number("after_rev")?, number("after_sequence")?);
     let known = params.get("panels_rev").filter(|v| !v.is_null())
         .map(|v| v.as_str().ok_or_else(|| invalid("panels_rev inválido"))).transpose()?;
+    let instance = params.get("history_instance").filter(|v| !v.is_null())
+        .map(|v| v.as_str().ok_or_else(|| invalid("history_instance inválido"))).transpose()?;
     let snapshot = &saved.snapshot;
+    let same_run = instance.is_none_or(|instance| instance == saved.revs.instance);
     let tail = match (after_rev, after) {
+        _ if !same_run => None,
         (Some(rev), _) => entries_after_rev(saved, rev),
         (None, Some(after)) => entries_after_sequence(saved, after),
         (None, None) => None,
@@ -1010,6 +1019,7 @@ fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
     let revision = panels_revision(&snapshot.panels);
     let mut out = json!({
         "delta": delta, "history_rev": saved.revs.current, "history_epoch": saved.visible_after,
+        "history_instance": saved.revs.instance,
         "summary": snapshot.summary, "history": history,
         "interactions": snapshot.interactions, "model": snapshot.model,
         "permission_mode": snapshot.permission_mode, "collaboration_mode": snapshot.collaboration_mode,
@@ -1440,9 +1450,20 @@ mod tests {
         let resynced = snapshot(&mut sessions, json!({"after_rev":cleared["history_rev"]}));
         assert_eq!((resynced["delta"].clone(), sequences(&resynced)), (json!(true), vec![]));
         assert_eq!(snapshot(&mut sessions, json!({"after_rev":u64::MAX}))["delta"], false, "revisión futura");
+        let instance = resynced["history_instance"].as_str().unwrap().to_owned();
+        let rev = resynced["history_rev"].clone();
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":instance}))["delta"], true);
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":"otra"}))["delta"], false, "instancia ajena");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":11,"history_instance":"otra"}))["delta"], false);
+        let bad = json!({"session":id,"after_rev":rev,"history_instance":3});
+        assert_eq!(sessions.dispatch("sessions_snapshot", &bad).unwrap_err().code, ErrorCode::InvalidRequest);
         drop(sessions);
         std::thread::sleep(Duration::from_millis(20));
         let mut restarted = Sessions::open(&fixture.dir).unwrap();
+        let renewed = snapshot(&mut restarted, json!({"after_rev":0}));
+        assert_ne!(renewed["history_instance"], json!(instance), "cada arranque tiene su instancia");
+        let forged = json!({"after_rev":renewed["history_rev"],"history_instance":instance});
+        assert_eq!(snapshot(&mut restarted, forged)["delta"], false, "una revisión que coincide por azar de otra ejecución no sirve");
         assert_eq!(snapshot(&mut restarted, json!({"after_rev":current}))["delta"], false, "otra ejecución pide reemplazo");
     }
 }
