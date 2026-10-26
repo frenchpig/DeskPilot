@@ -9,7 +9,8 @@ use crate::config::{APPROVE_MODES, MODULES};
 use crate::keys::KeySpec;
 
 /// Secciones en el orden en que se muestran, con su nombre visible.
-pub const SECTIONS: [(&str, &str); 7] = [
+pub const SECTIONS: [(&str, &str); 8] = [
+    ("sessions", "Sesiones"),
     ("claude", "Claude"),
     ("codex", "Codex"),
     ("cursor", "Cursor"),
@@ -37,7 +38,7 @@ const DANGEROUS_VALUES: &[(&str, &str, &str)] = &[
 ];
 
 /// Argumentos que por sí solos saltan permisos o sandbox si se pasan en `extra_args`.
-const DANGEROUS_FLAGS: &[&str] = &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--force", "-f"];
+const DANGEROUS_FLAGS: &[&str] = &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--force", "-f", "--approve-mcps"];
 
 /// Opciones con valor (`--opción valor` o `--opción=valor`) que fijan un modo o sandbox.
 const MODE_FLAGS: &[&str] = &["--permission-mode", "--sandbox", "-s", "--ask-for-approval", "-a"];
@@ -148,6 +149,7 @@ const MODES_HELP: &str = "modos disponibles: el atajo de modo rota solo entre el
 
 /// Todas las opciones editables.
 const OPTIONS: &[OptionMeta] = &[
+    opt("sessions", "orchestrator", "activa la skill orquestador en sesiones normales de Claude, Codex y Cursor; Misiones conserva team-coordinator").new_sessions(),
     // Comunes a los tres agentes.
     opt(AGENT, "bin", "programa del agente que se lanza: nombre en el PATH o ruta").new_sessions().check(Check::Command),
     opt(AGENT, "model_cycle", "modelos por los que rota el atajo de modelo, en orden, separados por comas"),
@@ -177,7 +179,7 @@ const OPTIONS: &[OptionMeta] = &[
     opt("cursor", "model", "vacío = auto; lista con `cursor-agent models`").new_sessions(),
     opt("cursor", "permission_mode", "ask solo lectura · plan planifica · default lo que diga cli-config.json · force ejecuta todo; solo entre los disponibles").new_sessions().choices(CURSOR_MODES),
     opt("cursor", "mode_cycle", MODES_HELP).set(CURSOR_MODES),
-    opt("cursor", "plan_prompt", "antepone al prompt un bloque ```plan``` si CreatePlan no se usa (modo plan)").new_sessions(),
+    opt("cursor", "plan_prompt", "pide un bloque ```plan``` si CreatePlan no se usa; se aplica en todos los modos").new_sessions(),
     opt("cursor", "sandbox", "").hidden(),
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
@@ -444,5 +446,6 @@ mod tests {
         assert!(found(&["-c", "approval_policy=never"]));
         assert!(found(&["-f"]));
         assert!(!found(&["--add-dir", "/ruta", "--permission-mode", "plan"]));
+        assert!(found(&["--approve-mcps"]));
     }
 }

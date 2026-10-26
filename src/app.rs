@@ -41,13 +41,13 @@ const WHEEL_STEP: usize = 3;
 pub(crate) const PAGE_STEP: usize = 8;
 /// Cada cuánto se mira si `config.toml` cambió para recargarlo en caliente.
 const CONFIG_POLL: Duration = Duration::from_secs(1);
-
 /// Ventana modal abierta.
 pub enum Modal {
     /// Lista de proyectos con buscador: `query` filtra, `sel` indexa las filas visibles (la última es «agregar»).
     Projects { query: String, sel: usize },
     /// Agregar proyecto: ruta escrita a mano o elegida en el selector de carpetas desde `~`.
     AddPath(PathPicker),
+    Github(crate::github::GithubImport),
     Rename { index: usize, editor: Editor },
     /// Renombrar la pestaña activa (índice en `sessions`).
     RenameSession { tab: usize, editor: Editor },
@@ -576,6 +576,7 @@ impl App {
     /// La animación (`frame`, `startup_frame`) va en [`advance_motion_if_due`], no aquí.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = self.poll_previous() | self.poll_copy() | self.poll_sync() | self.poll_config() | self.poll_worktrees(now);
+        changed |= self.poll_github();
         changed |= self.poll_missions(now);
         self.poll_rpc();
         let mut alerts = Vec::new();
@@ -1020,12 +1021,6 @@ impl App {
                 }
             }
             Some(Cmd::PermAllow | Cmd::PermDeny) | None => {
-                if matches!(key.code, KeyCode::Char('i') | KeyCode::Char('y'))
-                    && let Some(s) = self.sessions.get_mut(self.active).filter(|s| !s.exited)
-                    && (s.active_plan_path().is_some() || s.active_plan_markdown.is_some()) {
-                    s.implement_active_plan(&self.cfg);
-                    return true;
-                }
                 self.editor_key(key);
             }
         }
@@ -1384,6 +1379,7 @@ impl App {
         match &mut self.modal {
             None if self.main == MainView::Missions => self.missions.paste(text),
             Some(Modal::AddPath(picker)) => picker.insert_str(text),
+            Some(Modal::Github(form)) if !form.busy() && form.completed.is_none() => form.paste(text),
             Some(Modal::Rename { editor, .. } | Modal::RenameSession { editor, .. }) => editor.insert_str(text),
             Some(Modal::Settings(SettingsModal { editing: Some(Editing::Text(editor)), .. })) => editor.insert_str(text),
             Some(_) => return false,
@@ -1408,6 +1404,9 @@ impl App {
 
     /// Texto del pie que reemplaza a los atajos en situaciones especiales (motivo de denegación); vacío si no hay.
     fn footer(&self) -> String {
+        if self.sessions.get(self.active).is_some_and(|s| s.state.pending_ask.is_some() && self.main == MainView::Session) {
+            return "esperando tu respuesta · Enter envía · Esc cancela".into();
+        }
         match self.sessions.get(self.active).filter(|s| s.ui.deny_draft.is_some() && s.state.pending.is_some()) {
             Some(s) => {
                 let what = if s.state.pending.as_ref().is_some_and(|r| r.is_plan()) { "qué cambiar del plan" } else { "el motivo" };
@@ -1506,7 +1505,8 @@ impl App {
         if let Some(Modal::Plans(m)) = &mut self.modal {
             let title = m.selected().map(|p| p.title.clone()).unwrap_or_default();
             if let Some((text, scroll)) = &mut m.viewing {
-                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, Some(("y", "aceptar · n rechazar")), "Esc lista", &theme);
+                let pending = self.sessions.get(self.active).is_some_and(|s| s.active_plan.is_some() || s.active_plan_markdown.is_some());
+                ui::plans::draw(f, &format!("PLAN · {title}"), text, scroll, pending.then_some(("y", "aceptar · n rechazar")), "Esc lista", &theme);
             }
         }
         if let Some(Modal::Docs(m)) = &mut self.modal {
@@ -2263,6 +2263,64 @@ mod tests {
         assert!(app.modal.is_none());
     }
 
+    fn chat_blob(app: &App) -> String {
+        let Some(s) = app.sessions.get(app.active) else { return String::new() };
+        s.state
+            .chat
+            .iter()
+            .map(|c| match c {
+                crate::model::ChatItem::User(t) | crate::model::ChatItem::Note(t) | crate::model::ChatItem::Assistant(t) | crate::model::ChatItem::Error(t) => t.as_str(),
+                crate::model::ChatItem::Tool { .. } => "",
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn aceptar_borrador_no_manda_un_plan_ajeno_de_la_lista() {
+        let proj = temp("proj-plan-draft");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan de esta sesión\n- [ ] A\n".into(), "draft".into());
+        let alien = temp("alien-plan");
+        std::fs::write(alien.join("procasa.md"), "# Plan · ProCasa T7\n").expect("ajeno");
+        let mut modal = PlansModal::new(list_plans(&alien));
+        modal.view_text("# Plan de esta sesión\n- [ ] A\n".into(), None);
+        app.modal = Some(Modal::Plans(modal));
+        press(&mut app, KeyCode::Char('y'));
+        let chat = chat_blob(&app);
+        assert!(chat.contains("Implementa el plan que acabas de proponer"), "{chat}");
+        assert!(!chat.contains("procasa") && !chat.contains("ProCasa"), "{chat}");
+    }
+
+    #[test]
+    fn s_en_el_visor_no_acepta_el_plan() {
+        let proj = temp("proj-plan-s");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan\n".into(), "draft".into());
+        let mut modal = PlansModal::new(Vec::new());
+        modal.view_text("# Plan\n".into(), None);
+        app.modal = Some(Modal::Plans(modal));
+        press(&mut app, KeyCode::Char('s'));
+        assert!(matches!(&app.modal, Some(Modal::Plans(m)) if m.viewing.is_some()), "s no cierra el visor");
+        assert!(!chat_blob(&app).contains("Implementa el plan"));
+    }
+
+    #[test]
+    fn y_en_el_chat_no_implementa_un_borrador_enlazado() {
+        let proj = temp("proj-plan-y");
+        let mut app = app_with_cat(None);
+        app.projects.add(&proj.to_string_lossy(), None).expect("proyecto");
+        app.open_project(0, None);
+        app.sessions[0].bind_plan_draft("# Plan\n".into(), "draft".into());
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(app.sessions[0].editor.text(), "y");
+        assert!(!chat_blob(&app).contains("Implementa el plan"));
+    }
+
     #[test]
     fn f1_abre_los_docs_del_proyecto_activo() {
         let mut app = app_with_cat(None);
@@ -2524,7 +2582,7 @@ mod tests {
         app.sessions[0].state.apply(crate::event::Event::Ask { request_id: "r".into(), input });
         assert_eq!(app.sessions[0].tab_info().status, ui::TabStatus::Permission);
         let s = screen(&mut app, 120, 40);
-        assert!(s.contains("INPUT REQUERIDO") && s.contains("Rojo"));
+        assert!(s.contains("Pregunta") && s.contains("Rojo"));
         app.on_key(key(KeyCode::Enter));
         app.on_key(key(KeyCode::Down));
         app.on_key(key(KeyCode::Down));
@@ -2579,6 +2637,33 @@ mod tests {
         assert!(matches!(app.modal, Some(Modal::Sessions { .. })), "Enter en la fila 0 agrega el proyecto");
         assert!(app.projects.projects.iter().any(|p| p.path.ends_with("/vacio")));
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn github_selector_valida_y_registra_con_reintento() {
+        let dir = temp("github-registro");
+        let repo = dir.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let mut app = app_with_cat(None);
+        app.on_key(key(KeyCode::F(2)));
+        assert!(screen(&mut app, 100, 30).contains("clonar desde GitHub"));
+        app.on_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+        assert!(matches!(app.modal, Some(Modal::Github(_))));
+        app.on_paste("https://evil.com/owner/repo");
+        app.on_key(key(KeyCode::Enter));
+        assert!(screen(&mut app, 80, 24).contains("Repositorio inválido"));
+        if let Some(Modal::Github(form)) = &mut app.modal {
+            form.completed = Some(repo.clone());
+        }
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.projects.projects.is_empty(), "un fallo al guardar no registra en memoria");
+        assert!(matches!(&app.modal, Some(Modal::Github(form)) if form.error.as_ref().unwrap().contains("no se pudo registrar")));
+        app.state_dir = Some(dir.clone());
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(Modal::Sessions { .. })));
+        assert_eq!(Projects::load(&dir).unwrap().projects[0].path, repo.to_string_lossy());
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

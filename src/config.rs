@@ -262,6 +262,7 @@ pub use agent_team_core::agent::AgentCfg;
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
+    pub sessions: SessionsCfg,
     pub claude: ClaudeCfg,
     /// `[codex]` tal como se escribió; usar `Config::codex()`.
     codex: AgentCfg,
@@ -276,6 +277,17 @@ pub struct Config {
     /// Avisos de la carga (valores que se corrigieron o ignoraron); no se guardan.
     #[serde(skip)]
     pub warnings: Vec<String>,
+}
+
+/// Comportamiento común de las pestañas normales; Misiones usa su propio coordinador.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SessionsCfg {
+    pub orchestrator: bool,
+}
+
+impl Default for SessionsCfg {
+    fn default() -> Self { Self { orchestrator: true } }
 }
 
 /// Opciones de la línea de comandos que mandan sobre el archivo durante esta ejecución.

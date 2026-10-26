@@ -155,7 +155,7 @@ fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, mod
     lines.resize(visible, Line::from(""));
     let can_approve = backend != BackendKind::Cursor && APPROVE_MODES.iter().any(|m| mode_offered(modes, m));
     let mut keys = if backend == BackendKind::Cursor {
-        key_hint("Esc", "cerrar (Cursor no usa ExitPlanMode)", t.dim)
+        key_hint("Esc", "cerrar", t.dim)
     } else if can_approve {
         key_hint("y/Enter", "aprobar", t.accent)
     } else {
@@ -169,8 +169,13 @@ fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, mod
     }
     lines.push(Line::from(""));
     lines.push(Line::from(keys));
-    let mut deny = key_hint("d", "pedir cambios", t.warn);
-    deny.extend(key_hint("n/Esc", "rechazar", t.error));
+    let mut deny = if backend == BackendKind::Cursor {
+        key_hint("n", "rechazar", t.error)
+    } else {
+        let mut d = key_hint("d", "pedir cambios", t.warn);
+        d.extend(key_hint("n/Esc", "rechazar", t.error));
+        d
+    };
     deny.extend(key_hint("↑↓ PgUp/PgDn", "desplazar", t.dim));
     lines.push(Line::from(deny));
     let more = if max_scroll > 0 { format!(" · {}/{}", ui.perm_scroll, max_scroll) } else { String::new() };

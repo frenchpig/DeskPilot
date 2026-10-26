@@ -129,7 +129,8 @@ fn load_history_async(path: PathBuf) -> Task<History> {
 /// Argumentos de lanzamiento de una sesión según su agente (a Claude se le añaden sus plugins y el pedido de plan por fases).
 ///
 /// El modo de arranque se ajusta al primero disponible si `permission_mode` no está en `mode_cycle`.
-fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> HostConfig {
+/// Devuelve error si la skill local de orquestación está vacía o no puede leerse.
+fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String>) -> Result<HostConfig, String> {
     let mut agent = cfg.agent(kind);
     // Solo se arranca en un modo disponible.
     agent.permission_mode = crate::config::start_mode(&agent.permission_mode, &agent.mode_cycle);
@@ -141,7 +142,11 @@ fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String
         || (kind == BackendKind::Cursor && cfg.cursor().plan_prompt) {
         hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
     }
-    hc
+    if cfg.sessions.orchestrator {
+        let orchestrator = crate::orchestration::prompt(crate::store::home_dir().as_deref())?;
+        hc.system_prompt = format!("{orchestrator}\n\n{}", hc.system_prompt);
+    }
+    Ok(hc)
 }
 
 /// Modos y modelos por los que rotan los atajos, según el agente.
@@ -194,7 +199,7 @@ impl Session {
             _ => None,
         };
         let resumed_from = resume.clone();
-        let hc = host_config(cfg, kind, cwd, resume);
+        let hc = host_config(cfg, kind, cwd, resume)?;
         // Las pruebas unitarias históricas usan procesos efímeros; producción usa el servicio.
         let (host, rx) = if remote.is_none() {
             let (host, rx) = backend::spawn(kind, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
@@ -208,6 +213,7 @@ impl Session {
         if kind == BackendKind::Cursor {
             state.context_inferred = true;
             state.context_window = crate::cursor::infer_context_window(&state.model, "");
+            state.ask_illegible_as_note = true;
         }
         let models_task = if kind == BackendKind::Cursor && remote.is_none() {
             let bin = hc.bin.clone();
@@ -465,7 +471,7 @@ impl Session {
         }
         // Si cayó antes de su `init`, retoma la conversación con la que se abrió la pestaña.
         let resume = self.claude_id().or_else(|| self.resumed_from.clone());
-        let mut hc = host_config(cfg, self.backend, &self.cwd, resume);
+        let mut hc = host_config(cfg, self.backend, &self.cwd, resume)?;
         if self.backend == BackendKind::Codex {
             hc.collaboration_mode = self.state.collaboration_mode.clone();
             hc.permission_mode = self.state.permission_mode.clone();
@@ -526,19 +532,23 @@ impl Session {
             self.implement_plan_at(&path, cfg);
             return;
         }
-        if let Some(md) = self.active_plan_markdown.clone() {
+        if self.active_plan_markdown.is_some() {
             self.leave_plan_mode(cfg);
-            self.send(&format!("Implementa este plan aceptado:\n\n{md}"));
+            // El CLI ya aceptó el CreatePlan (`planUri` vacío): no reinyectar el markdown.
+            self.send("Implementa el plan que acabas de proponer.");
             self.plan_review_pending = false;
             return;
         }
         self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
     }
 
-    /// Rechaza el plan en revisión: cierra sin implementar.
+    /// Rechaza el plan en revisión: cierra sin implementar y, en Cursor, avisa al agente.
     pub fn reject_active_plan(&mut self) {
         self.plan_review_pending = false;
         self.state.chat.push(ChatItem::Note("plan rechazado · no se implementará".into()));
+        if self.backend == BackendKind::Cursor {
+            self.send("Rechacé el plan propuesto. No lo implementes.");
+        }
     }
 
     /// Sale del modo `plan` hacia el primer modo del ciclo que no sea plan.
@@ -1016,19 +1026,28 @@ impl Session {
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).
     pub fn answer_ask(&mut self, send: bool) {
-        let Some(form) = self.state.pending_ask.as_ref() else { return };
-        if send && !form.is_complete() {
-            return;
+        let (request_id, response) = {
+            let Some(form) = self.state.pending_ask.as_ref() else { return };
+            if send && !form.is_complete() {
+                return;
+            }
+            let request_id = form.request_id.clone();
+            let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
+            (request_id, response)
+        };
+        if self.backend == BackendKind::Cursor
+            && let Ok(text) = crate::ask::cursor_follow_up_text(&response)
+        {
+            self.state.user_sent(&text);
         }
-        let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
         if let Some(remote) = &self.remote {
-            if let Err(error) = remote.question(&form.request_id, response) {
+            if let Err(error) = remote.question(&request_id, response) {
                 self.state.chat.push(ChatItem::Error(error.to_string()));
             }
             return;
         }
         let Some(host) = self.host.as_mut() else { return };
-        if let Err(e) = host.respond(&form.request_id, response) {
+        if let Err(e) = host.respond(&request_id, response) {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
             return;
         }
@@ -1119,6 +1138,38 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn orquestador_por_defecto_en_todos_los_proveedores_y_al_retomar() {
+        let cfg = Config::default();
+        for kind in BackendKind::ALL {
+            for resume in [None, Some("sesion-anterior".to_string())] {
+                let hc = host_config(&cfg, kind, "/tmp", resume.clone()).unwrap();
+                assert!(hc.system_prompt.contains("ORQUESTADOR DE SESIÓN"), "{kind:?}");
+                assert_eq!(hc.resume, resume);
+                assert_eq!(hc.model, cfg.agent(kind).model);
+                assert!(hc.managed_mission.is_none());
+                if kind == BackendKind::Claude {
+                    let args = crate::host::build_args(&hc);
+                    assert!(args.windows(2).any(|w| w[0] == "--append-system-prompt" && w[1].contains("ORQUESTADOR DE SESIÓN")));
+                }
+                let mission_host = HostConfig::from_agent(cfg.agent(kind), Some("/tmp".into()), None);
+                assert!(mission_host.system_prompt.is_empty(), "Misiones no hereda el orquestador normal");
+            }
+        }
+    }
+
+    #[test]
+    fn orquestador_se_puede_desactivar_sin_quitar_el_plan() {
+        let cfg = Config::parse("[sessions]\norchestrator = false\n").unwrap();
+        assert!(!cfg.sessions.orchestrator);
+        assert!(Config::parse("").unwrap().sessions.orchestrator);
+        for kind in BackendKind::ALL {
+            let hc = host_config(&cfg, kind, "/tmp", None).unwrap();
+            assert!(!hc.system_prompt.contains("ORQUESTADOR DE SESIÓN"));
+        }
+        assert!(host_config(&cfg, BackendKind::Claude, "/tmp", None).unwrap().system_prompt.contains(crate::plans::PLAN_PROMPT));
+    }
 
     #[test]
     fn rota_los_modos_en_orden() {

@@ -12,6 +12,7 @@ use crate::theme::Weight;
 use crate::markdown::wrap_spans;
 
 const MAX_WIDTH: u16 = 100;
+const OTHER_OPTIONAL: &str = "✎ otra (opcional)";
 
 fn fg(color: ratatui::style::Color) -> Style {
     Style::default().fg(color)
@@ -31,19 +32,25 @@ fn push_wrapped(lines: &mut Vec<Line<'static>>, hits: &mut Vec<(usize, usize)>, 
 ///
 /// Las preguntas y opciones largas se envuelven; si no cabe todo, se desplaza para que la fila elegida se vea.
 pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
-    let area = f.area();
+    let full = f.area();
+    let area = Rect { x: full.x, y: full.y, width: full.width, height: full.height.saturating_sub(1) };
     let width = MAX_WIDTH.min(area.width.saturating_sub(4)).max(24);
     let text_w = width.saturating_sub(2) as usize;
     let rows = form.rows();
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut hit_lines: Vec<(usize, usize)> = Vec::new();
     let mut row_index = 0;
+    let total_q = form.questions.len();
     for (q, question) in form.questions.iter().enumerate() {
         if q > 0 {
             lines.push(Line::from(""));
         }
+        if total_q > 1 {
+            push_wrapped(&mut lines, &mut hit_lines, format!("Pregunta {}/{total_q}", q + 1), fg(t.dim), text_w, None);
+        }
         let header = if question.header.is_empty() { String::new() } else { format!("[{}] ", question.header) };
-        push_wrapped(&mut lines, &mut hit_lines, format!("{header}{}", question.question), fg(t.accent).add_modifier(Modifier::BOLD), text_w, None);
+        let multi = if question.multi { " · varias" } else { "" };
+        push_wrapped(&mut lines, &mut hit_lines, format!("{header}{}{multi}", question.question), fg(t.accent).add_modifier(Modifier::BOLD), text_w, None);
         for (o, option) in question.options.iter().enumerate() {
             let on = form.picks[q].contains(&option.label);
             let mark = match (question.multi, on) {
@@ -63,7 +70,8 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
         let typing = if selected { "█" } else { "" };
         let style = if selected { fg(t.info).add_modifier(Modifier::REVERSED) } else { fg(t.info) };
         let answer = if question.secret { "•".repeat(form.others[q].chars().count()) } else { form.others[q].clone() };
-        push_wrapped(&mut lines, &mut hit_lines, format!("  {}: {answer}{typing}", AskForm::other_label()), style, text_w, Some(row_index));
+        let other = if question.secret { "secreto" } else { OTHER_OPTIONAL };
+        push_wrapped(&mut lines, &mut hit_lines, format!("  {other}: {answer}{typing}"), style, text_w, Some(row_index));
         row_index += 1;
     }
     lines.push(Line::from(""));
@@ -75,7 +83,7 @@ pub fn draw(f: &mut Frame, form: &AskForm, t: &Theme) -> Vec<(Rect, usize)> {
 
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + area.height.saturating_sub(height) / 2, width, height };
-    let block = t.block(Weight::Modal, "!! INPUT REQUERIDO", t.warn, true);
+    let block = t.block(Weight::Modal, "Pregunta", t.info, true);
     let inner = block.inner(rect);
     let offset = scroll_for_cursor(&hit_lines, form.cursor, inner.height as usize, lines.len());
     f.render_widget(Clear, rect);
@@ -115,7 +123,7 @@ mod tests {
     #[test]
     fn dibuja_preguntas_opciones_otra_y_enviar() {
         let (s, hits) = render(&form());
-        for expected in ["INPUT REQUERIDO", "[Color] ¿Color?", "( ) Rojo — cálido", "( ) Azul", "✎ otra", "ENVIAR"] {
+        for expected in ["Pregunta", "[Color] ¿Color?", "( ) Rojo — cálido", "( ) Azul", "✎ otra (opcional)", "ENVIAR"] {
             assert!(s.contains(expected), "falta {expected}");
         }
         assert_eq!(hits.len(), 4, "dos opciones, otra y enviar");
@@ -158,6 +166,6 @@ mod tests {
         f.cursor = 2;
         f.type_other(0, 'h');
         let (s, _) = render(&f);
-        assert!(s.contains("✎ otra: h█") && s.contains("( ) Azul"));
+        assert!(s.contains("✎ otra (opcional): h█") && s.contains("( ) Azul"));
     }
 }

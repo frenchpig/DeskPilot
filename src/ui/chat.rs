@@ -227,6 +227,8 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
             out.extend(detail.lines().map(|line| truncate_line(Line::from(vec![Span::styled(format!("{indent}   ▏ "), fg(t.error)), Span::styled(line.to_string(), fg(t.dim))]), width)));
             out
         }
+        // Compatibilidad con historiales que guardaban el estado transitorio como nota.
+        ChatItem::Note(text) if text == "requesting" => Vec::new(),
         ChatItem::Note(text) => vec![Line::from(Span::styled(format!("· {text}"), fg(t.warn)))],
         ChatItem::Error(text) => text
             .lines()
@@ -328,7 +330,8 @@ fn tail_lines(state: &State, mode: ChatMode, t: &Theme, md: &MdTheme, width: usi
             Some(mascot) => mini_robot(mascot, m.step(state.frame), state.current_action().is_some()),
             None => m.spin(state.frame).to_string(),
         };
-        return vec![Line::from(vec![Span::styled(format!("{robot} "), fg(t.accent)), Span::styled("trabajando…", fg(t.dim).add_modifier(Modifier::ITALIC))])];
+        let label = if state.requesting { "consultando modelo…" } else { "trabajando…" };
+        return vec![Line::from(vec![Span::styled(format!("{robot} "), fg(t.accent)), Span::styled(label, fg(t.dim).add_modifier(Modifier::ITALIC))])];
     }
     if state.chat.is_empty() { welcome(state, t) } else { Vec::new() }
 }
@@ -464,5 +467,37 @@ mod tests {
         s.chat.push(ChatItem::Assistant("fin".into()));
         lines(&s, ChatMode::Original, &t, &md, 60, &mut cache);
         assert!(cache.stream.is_none(), "al cerrar el turno se suelta");
+    }
+
+    #[test]
+    fn requesting_es_un_indicador_temporal_sin_notas_amarillas() {
+        use crate::event::Event;
+        let t = Theme::mono();
+        let md = super::super::md_theme(&t);
+        for mode in [ChatMode::Zen, ChatMode::Marcos, ChatMode::Original] {
+            let mut s = State::default();
+            s.user_sent("hola");
+            s.chat.push(ChatItem::Note("requesting".into()));
+            s.chat.push(ChatItem::Note("aviso importante".into()));
+            let count = s.chat.len();
+            for _ in 0..10 { s.apply(Event::Status("requesting".into())); }
+            assert_eq!(s.chat.len(), count, "no acumula estados en el historial");
+            let mut cache = ChatCache::default();
+            let pending = view(&s, mode, &t, &md, 60, &mut cache);
+            assert!(!text_of(&pending.body).contains("requesting"));
+            assert!(text_of(&pending.body).contains("aviso importante"));
+            assert_eq!(pending.tail.len(), 1);
+            assert!(text_of(&pending.tail).contains("consultando modelo…"));
+            assert_eq!(pending.tail[0].spans.last().unwrap().style.fg, Some(t.dim));
+            s.apply(Event::TextDelta { parent: None, text: "Respuesta".into() });
+            assert!(!s.requesting);
+            let streaming = view(&s, mode, &t, &md, 60, &mut cache);
+            assert!(!text_of(&streaming.tail).contains("consultando modelo"));
+            assert!(text_of(&streaming.tail).contains("Respuesta"));
+            s.apply(Event::Status("requesting".into()));
+            s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "end_turn".into(), duration_ms: 0, context_window: 0, usage: Default::default() });
+            assert!(!s.requesting);
+            assert!(view(&s, mode, &t, &md, 60, &mut cache).tail.is_empty());
+        }
     }
 }

@@ -17,7 +17,7 @@ Claude, Cursor y Codex deben exponer la **misma superficie** (Ask, Plan con acep
 
 | Capacidad | Claude | Cursor | Codex | Notas |
 |-----------|--------|--------|-------|-------|
-| Ask (formulario TUI) | `AskUserQuestion` por control | `askQuestionToolCall` / `interaction_query` si el CLI lo emite | app-server ask | En Cursor `-p` (2026.10.18) AskQuestion a menudo **no está en el catálogo de tools**; si no llega el evento, el TUI no puede inventarlo. |
+| Ask (formulario TUI) | `AskUserQuestion` por control | `askQuestionToolCall` / `interaction_query` si el CLI lo emite | app-server ask | En Cursor `-p` (2026.10.18) AskQuestion a menudo **no está en el catálogo de tools**. Un Ask por `call_id`. Si el turno habla de una pregunta y no llega `Event::Ask`, hay una nota (sin inventar opciones). |
 | Plan en caja PLAN | bloque \`\`\`plan / ExitPlanMode | CreatePlan + `interaction_query` createPlanRequestQuery + todos/markdown | collaboration plan | |
 | Aceptar / Rechazar plan | `y`/`n` en permiso ExitPlanMode | Visor: `y` aceptar · `n`/Esc rechazar | mismo visor | Cursor `-p` auto-responde el `interaction_query`; el TUI muestra el plan al terminar el turno. |
 | `/clear` | nativo (`conversation_reset`) | **local** (olvida `--resume` + `Event::Reset`) | **local** (`Event::Reset`) | |
@@ -28,9 +28,9 @@ Claude, Cursor y Codex deben exponer la **misma superficie** (Ask, Plan con acep
 | Mecanismo | Comportamiento |
 |-----------|----------------|
 | **CreatePlan** | `createPlanToolCall` y/o `interaction_query` `createPlanRequestQuery`. Fases desde `todos` o markdown. Si hay `planUri`/`path` → `PlanFile`; si no → `PlanDraft` en memoria. |
-| **Visor** | Al terminar el turno abre el plan; **y** aceptar (implementar), **n**/Esc rechazar. No hace falta escribir «ejecuta el plan» en el chat. |
+| **Visor** | Al terminar el turno abre el plan de **esta** sesión; **y** aceptar (implementar ese borrador o archivo), **n**/Esc rechazar. `y`/`i` en el chat no implementan. |
 | **Bloque \`\`\`plan\`\`\`** | Si `[cursor] plan_prompt = true`, se antepone al prompt. |
-| **F8** | Plan enlazado o lista en disco. |
+| **F8** | Plan enlazado o lista del proyecto. No mezcla `~/.claude/plans` de otros cwd. |
 | **Config recomendada** | `permission_mode = "plan"` para que CreatePlan y el prompt de fases tengan sentido. |
 
 ## AskQuestion
