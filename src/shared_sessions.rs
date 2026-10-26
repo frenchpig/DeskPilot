@@ -840,10 +840,7 @@ impl Sessions {
         let interaction = self.saved[id].snapshot.interactions.iter()
             .find(|i| i.id == interaction_id).ok_or_else(|| conflict("interacción ya resuelta o retirada"))?;
         let live = self.live.get_mut(id).ok_or_else(|| conflict("sesión interrumpida"))?;
-        let same_pending = live.state.pending_ask.as_ref().is_some_and(|f| f.request_id == interaction_id)
-            || live.state.pending.as_ref().is_some_and(|p| p.request_id == interaction_id)
-            || (interaction_id == PLAN_REVIEW_ID && live.state.plan_review);
-        if interaction.revision != revision && !same_pending {
+        if interaction.revision != revision {
             return Err(conflict("revisión de interacción obsoleta"));
         }
         if live.state.plan_review
