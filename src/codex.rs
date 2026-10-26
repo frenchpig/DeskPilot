@@ -53,6 +53,10 @@ pub struct Translator {
     models: Vec<String>,
     /// Ids de nuestras peticiones `thread/start` o `thread/resume`.
     pub thread_requests: HashSet<u64>,
+    /// Thread principal: los eventos de subagentes no pertenecen al chat de esta sesión.
+    root_thread_id: Option<String>,
+    /// Hijos que aún trabajan; permite abrir otra ronda al reanudar uno terminado.
+    active_agents: HashSet<String>,
     /// Ids de peticiones cuya respuesta confirma un cambio (`ControlOk`).
     pub control_requests: HashSet<u64>,
     /// Ids de nuestras peticiones `turn/start` (su respuesta trae el id del turno).
@@ -104,6 +108,10 @@ fn tool_of(item: &Value) -> Option<ToolUse> {
             ("Edit".to_string(), json!({ "file_path": path, "changes": item["changes"] }))
         }
         "mcpToolCall" => (format!("mcp__{}__{}", text(item, "server"), text(item, "tool")), item["arguments"].clone()),
+        "collabAgentToolCall" => {
+            let name = if item["tool"] == "spawnAgent" { "Task".into() } else { format!("Agent {}", text(item, "tool")) };
+            (name, json!({ "description": item["prompt"], "model": item["model"], "receiver_thread_ids": item["receiverThreadIds"] }))
+        }
         "webSearch" => ("WebSearch".to_string(), json!({ "query": item["query"] })),
         _ => return None,
     };
@@ -114,8 +122,38 @@ fn tool_of(item: &Value) -> Option<ToolUse> {
 fn tool_result(item: &Value) -> Option<Event> {
     tool_of(item)?;
     let status = text(item, "status");
-    let failed = matches!(status.as_str(), "failed" | "declined") || item["exitCode"].as_i64().is_some_and(|c| c != 0);
+    let failed = matches!(status.as_str(), "failed" | "declined" | "interrupted") || item["exitCode"].as_i64().is_some_and(|c| c != 0);
     Some(Event::ToolResult { parent: None, id: text(item, "id"), is_error: failed, text: text(item, "aggregatedOutput") })
+}
+
+/// Traduce IDs y estados de la llamada de colaboración del thread principal al panel de agentes.
+///
+/// @param item `collabAgentToolCall` completo del app-server.
+/// @param active hijos actualmente activos de este thread.
+/// @returns inicios de hijos creados o reanudados y cierres confirmados por `agentsStates`.
+fn collab_agent_events(item: &Value, active: &mut HashSet<String>) -> Vec<Event> {
+    let mut events = Vec::new();
+    if item["status"] == "completed" {
+        for child in item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id| !id.is_empty()) {
+            let starts = matches!(item["tool"].as_str(), Some("spawnAgent" | "resumeAgent" | "followupTask" | "sendInput"))
+                || matches!(item["agentsStates"][child]["status"].as_str(), Some("running" | "pendingInit"));
+            if starts && active.insert(child.into()) {
+                events.push(Event::TaskStarted {
+                    task_id: child.into(), tool_use_id: text(item, "id"),
+                    description: text(item, "prompt"), agent_type: text(item, "model"),
+                });
+            }
+        }
+    }
+    if let Some(states) = item["agentsStates"].as_object() {
+        for (child, state) in states {
+            let status = text(state, "status");
+            if matches!(status.as_str(), "completed" | "errored" | "interrupted" | "shutdown" | "notFound") && active.remove(child) {
+                events.push(Event::TaskDone { task_id: child.clone(), status, summary: text(state, "message") });
+            }
+        }
+    }
+    events
 }
 
 /// Ventanas de `rateLimits` (primaria y secundaria) según su duración.
@@ -189,6 +227,7 @@ impl Translator {
         } else if self.thread_requests.remove(&id) {
             fx.resolved_effort = r["reasoningEffort"].as_str().map(str::to_string);
             let thread = text(&r["thread"], "id");
+            self.root_thread_id = Some(thread.clone());
             let mode = r["approvalPolicy"].as_str().map(str::to_string).unwrap_or_else(|| r["approvalPolicy"].to_string());
             fx.events.push(Event::Init { session_id: thread.clone(), model: text(r, "model"), permission_mode: mode });
             fx.thread_id = Some(thread);
@@ -235,6 +274,14 @@ impl Translator {
     }
 
     fn notification(&mut self, method: &str, p: &Value, fx: &mut Effects) {
+        if let (Some(root), Some(thread)) = (self.root_thread_id.as_deref(), p["threadId"].as_str())
+            && thread != root {
+            return;
+        }
+        if p["item"]["type"] == "collabAgentToolCall"
+            && self.root_thread_id.as_deref().is_some_and(|root| p["item"]["senderThreadId"].as_str().is_some_and(|sender| sender != root)) {
+            return;
+        }
         match method {
             "serverRequest/resolved" => {
                 let id = p["requestId"].to_string();
@@ -266,7 +313,12 @@ impl Translator {
                 fx.events.extend(tool.map(|tool| Event::ToolUse { parent: None, tool }));
             }
             "item/completed" if matches!(p["item"]["type"].as_str(), Some("agentMessage" | "plan")) => fx.events.push(Event::AssistantText { parent: None, text: text(&p["item"], "text") }),
-            "item/completed" => fx.events.extend(tool_result(&p["item"])),
+            "item/completed" => {
+                fx.events.extend(tool_result(&p["item"]));
+                if p["item"]["type"] == "collabAgentToolCall" {
+                    fx.events.extend(collab_agent_events(&p["item"], &mut self.active_agents));
+                }
+            }
             "thread/tokenUsage/updated" => {
                 let usage = &p["tokenUsage"];
                 self.window = usage["modelContextWindow"].as_u64().unwrap_or(self.window);
@@ -684,6 +736,51 @@ mod tests {
         drop(inner);
         drop(host);
         std::fs::remove_file(script).unwrap();
+    }
+
+    #[test]
+    fn eventos_del_thread_hijo_no_cierran_ni_mezclan_la_respuesta_raiz() {
+        let mut translator = Translator::default();
+        translator.thread_requests.insert(1);
+        translator.translate(&json!({ "id": 1, "result": { "thread": { "id": "root" }, "model": "codex", "approvalPolicy": "never" } }));
+        let child = translator.translate(&json!({ "method": "item/agentMessage/delta", "params": { "threadId": "child", "delta": "respuesta hija" } }));
+        assert!(child.events.is_empty());
+        let child = translator.translate(&json!({ "method": "turn/completed", "params": { "threadId": "child", "turn": { "status": "completed" } } }));
+        assert!(child.events.is_empty() && child.turn.is_none());
+        let root = translator.translate(&json!({ "method": "item/agentMessage/delta", "params": { "threadId": "root", "delta": "respuesta raíz" } }));
+        assert!(matches!(&root.events[..], [Event::TextDelta { parent: None, text }] if text == "respuesta raíz"));
+    }
+
+    #[test]
+    fn llamada_de_colaboracion_anuncia_y_cierra_al_subagente() {
+        let mut translator = Translator::default();
+        let item = json!({ "type": "collabAgentToolCall", "id": "call-1", "tool": "spawnAgent", "senderThreadId": "root", "receiverThreadIds": ["child"], "prompt": "Investiga el fallo", "model": "codex", "status": "inProgress", "agentsStates": {} });
+        let started = translator.translate(&json!({ "method": "item/started", "params": { "threadId": "root", "item": item } }));
+        assert!(started.events.iter().any(|event| matches!(event, Event::ToolUse { tool, .. } if tool.name == "Task" && tool.id == "call-1")));
+        let completed = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-1", "tool": "spawnAgent", "senderThreadId": "root", "receiverThreadIds": ["child"], "prompt": "Investiga el fallo", "status": "completed", "agentsStates": { "child": { "status": "running", "message": null } } } } }));
+        assert!(completed.events.iter().any(|event| matches!(event, Event::TaskStarted { task_id, tool_use_id, .. } if task_id == "child" && tool_use_id == "call-1")));
+        let waited = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-2", "tool": "wait", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "completed", "message": "Informe entregado" } } } } }));
+        assert!(waited.events.iter().any(|event| matches!(event, Event::TaskDone { task_id, status, summary } if task_id == "child" && status == "completed" && summary == "Informe entregado")));
+        let resumed = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-3", "tool": "followupTask", "senderThreadId": "root", "receiverThreadIds": ["child"], "prompt": "Revisa una segunda causa", "status": "completed", "agentsStates": { "child": { "status": "running", "message": null } } } } }));
+        assert!(resumed.events.iter().any(|event| matches!(event, Event::TaskStarted { task_id, tool_use_id, .. } if task_id == "child" && tool_use_id == "call-3")));
+        let waited_again = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-4", "tool": "wait", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "completed", "message": "Segunda respuesta" } } } } }));
+        assert!(waited_again.events.iter().any(|event| matches!(event, Event::TaskDone { task_id, summary, .. } if task_id == "child" && summary == "Segunda respuesta")));
+        let resumed_again = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-6", "tool": "resumeAgent", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "running", "message": null } } } } }));
+        assert!(resumed_again.events.iter().any(|event| matches!(event, Event::TaskStarted { task_id, tool_use_id, .. } if task_id == "child" && tool_use_id == "call-6")));
+        let finished = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-7", "tool": "wait", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "completed", "message": "Tercera respuesta" } } } } }));
+        let sent = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-9", "tool": "sendInput", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "running", "message": null } } } } }));
+        assert!(sent.events.iter().any(|event| matches!(event, Event::TaskStarted { task_id, .. } if task_id == "child")));
+        let finished_again = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-10", "tool": "wait", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "completed", "agentsStates": { "child": { "status": "completed", "message": "Cuarta respuesta" } } } } }));
+        let mut state = crate::model::State::default();
+        for effects in [started, completed, waited, resumed, waited_again, resumed_again, finished, sent, finished_again] {
+            for event in effects.events { state.apply(event); }
+        }
+        assert_eq!(state.past_rounds.len(), 4);
+        assert_eq!(state.working_agents(), 0);
+        let interrupted = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-5", "tool": "wait", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "interrupted", "agentsStates": {} } } }));
+        assert!(interrupted.events.iter().any(|event| matches!(event, Event::ToolResult { id, is_error: true, .. } if id == "call-5")));
+        let failed = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "root", "item": { "type": "collabAgentToolCall", "id": "call-8", "tool": "followupTask", "senderThreadId": "root", "receiverThreadIds": ["child"], "status": "failed", "agentsStates": {} } } }));
+        assert!(!failed.events.iter().any(|event| matches!(event, Event::TaskStarted { .. })));
     }
 
     fn inner(cfg: HostConfig) -> (Inner, Receiver<Option<String>>) {
