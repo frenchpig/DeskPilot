@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import ChatView from './features/chat/ChatView.svelte';
   import DocsView from './features/library/DocsView.svelte';
+  import MissionsView from './features/missions/MissionsView.svelte';
   import CommandPalette from './features/palette/CommandPalette.svelte';
   import SidePanel from './features/panels/SidePanel.svelte';
   import AppearanceView from './features/settings/AppearanceView.svelte';
@@ -51,6 +52,8 @@
       <UsageView />
     {:else if settings.view === 'docs'}
       <DocsView />
+    {:else if (settings.view as string) === 'missions'}
+      <MissionsView />
     {:else}
       <AppearanceView />
     {/if}
