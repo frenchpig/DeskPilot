@@ -12,10 +12,19 @@
     --shell-pad: 0px;
     --popover-bg: var(--bg);
     --scrim: rgba(0, 0, 0, 0.7);
+    /* Líneas de barrido: una sola definición para la capa de efectos, los diálogos y sus fondos (capa superior). */
+    --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.16) 3px);
+    --glow-soft: 0 0 4px rgba(255, 176, 0, 0.35);
   }
 
-  /* Glow solo en acentos. */
+  /* Pantallas de 125-175 %: un barrido de 4 px cae en píxeles físicos enteros y evita el muaré. */
+  @media (min-resolution: 1.25dppx) and (max-resolution: 1.8dppx) {
+    :root[data-skin='crt'] { --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 3px, rgba(0, 0, 0, 0.16) 4px); }
+  }
+
+  /* Glow solo en acentos y cabeceras; el texto corriente no brilla. */
   :root[data-skin='crt'] :is(.tree__brand, .pane__label, .msg--assistant .msg__who, .tab[data-active='true'] .tab__label, .caret, .card__tool, .gauge__big) { text-shadow: var(--glow); }
+  :root[data-skin='crt'] h2[class$='__title'] { text-shadow: var(--glow-soft); }
   :root[data-skin='crt'] .caret { box-shadow: var(--glow); }
 
   /* Títulos de caja sobre el borde, como en la TUI. */
@@ -26,7 +35,7 @@
   }
   :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Proyectos' var(--title-post); }
   :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
-  :root[data-skin='crt'] .tabs { padding-top: 0.5em; }
+  :root[data-skin='crt'] .tabs { padding-top: 0.9em; }
   :root[data-skin='crt'] .shell { padding-top: 0.8em; }
   :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
 
@@ -47,5 +56,36 @@
   :root[data-skin='crt'] .gauge__bar-fill { background: repeating-linear-gradient(90deg, var(--gauge-color) 0 7px, transparent 7px 9px); }
 
   :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
-  :root[data-skin='crt'] :is(.palette, .dlg, .menu__list, .suggest) { border-width: 2px; border-color: var(--accent); box-shadow: var(--glow); }
+
+  /* Marco doble de los modales; sin halo (el glow se reserva para acentos). Las líneas de barrido se repiten
+     dentro del diálogo y en su fondo porque la capa superior queda por encima de la capa de efectos. */
+  :root[data-skin='crt'] :is(.palette, .dlg, .menu__list, .suggest) { border: 4px double var(--accent); box-shadow: none; }
+  :root[data-skin='crt'] :is(.palette, .dlg)::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; background: var(--scanlines); }
+  :root[data-skin='crt'] :is(.palette, .dlg)::backdrop { background: var(--scanlines), var(--scrim); }
+
+  @media (forced-colors: active) {
+    :root[data-skin='crt'] :is(.palette, .dlg)::after { display: none; }
+    :root[data-skin='crt'] :is(.palette, .dlg)::backdrop { background: var(--scrim); }
+  }
+
+  /* Controles nativos: bloque de fósforo en lugar del azul del navegador. */
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {
+    appearance: none; flex: none; display: inline-grid; place-content: center; width: 1.1em; height: 1.1em; margin-block: 0.15em 0; margin-inline: 0;
+    vertical-align: -0.2em; background: var(--field-bg); border: 1px solid var(--line-strong); border-radius: 0; cursor: pointer;
+  }
+  :root[data-skin='crt'] input[type='radio']:not(.sr-only) { border-radius: 50%; }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):is(:hover, :checked) { border-color: var(--accent); }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):checked::before { content: ''; width: 0.56em; height: 0.56em; background: var(--accent); }
+  :root[data-skin='crt'] input[type='radio']:not(.sr-only):checked::before { border-radius: 50%; }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):disabled { cursor: default; opacity: 0.6; }
+
+  /* Listas ordenadas: el marcador «1.» de una monoespaciada necesita más sangría que el valor general. */
+  :root[data-skin='crt'] .md__list--ol { padding-left: 2.4em; }
+
+  /* Mascota ASCII (`mascot.rs::TERMINAL`): más grande, con el halo de pantalla; sin movimiento muestra un solo fotograma. */
+  :root[data-skin='crt'] .mascot { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
+  :root[data-motion='none'][data-skin='crt'] .mascot__f--b { display: none; }
+
+  /* Persistencia de fósforo al cambiar de vista: lo anterior se apaga en ≤90 ms y lo nuevo enciende con parpadeo. */
+  :root[data-skin='crt']::view-transition-old(root) { animation-duration: calc(90ms * var(--ms)); animation-timing-function: linear; }
 }
