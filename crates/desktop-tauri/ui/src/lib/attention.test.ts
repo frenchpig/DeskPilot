@@ -6,8 +6,8 @@ const s = (id: string, status: SessionSummary['status']): SessionSummary => ({ i
 
 describe('señales de atención', () => {
   it('el título lleva el contador solo si alguien espera', () => {
-    expect(titleFor(0)).toBe('Agent Team');
-    expect(titleFor(2)).toBe('(2) esperando · Agent Team');
+    expect(titleFor(0)).toBe('DeskPilot');
+    expect(titleFor(2)).toBe('(2) esperando · DeskPilot');
   });
 
   it('separa las sesiones que esperan y las que acaban de empezar a esperar', () => {

@@ -14,7 +14,7 @@ const crt: ThemeManifest = {
   ramBudgetMiB: 130,
   mascot: 'terminal',
   voice: {
-    brand: '[ AGENT-TEAM ]',
+    brand: '[ DESKPILOT ]',
     prompt: '> ',
     assistant: '> AGENT',
     user: '>',

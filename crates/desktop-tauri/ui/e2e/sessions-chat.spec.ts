@@ -26,7 +26,7 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     await page.screenshot({ path: testInfo.outputPath('conversaciones.png') });
     await row.getByRole('button', { name: 'Eliminar…' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Eliminar de Agent Team…' }).click();
+    await dialog.getByRole('button', { name: 'Eliminar de DeskPilot…' }).click();
     await expect(dialog.getByRole('button', { name: 'Eliminar definitivamente' })).toBeDisabled();
     await dialog.getByRole('textbox', { name: 'Confirmar eliminación' }).fill('migración de medios');
     await dialog.getByRole('button', { name: 'Eliminar definitivamente' }).click();
@@ -159,7 +159,7 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
 
   test('F10 pide confirmación antes de salir', async ({ page }) => {
     await page.keyboard.press('F10');
-    const quit = page.getByRole('dialog', { name: 'Salir de Agent Team' });
+    const quit = page.getByRole('dialog', { name: 'Salir de DeskPilot' });
     await expect(quit).toContainText('siguen en el servicio');
     await quit.getByRole('button', { name: 'Salir' }).click();
     await expect(page.locator('.notice')).toContainText('no hay ventana que cerrar');

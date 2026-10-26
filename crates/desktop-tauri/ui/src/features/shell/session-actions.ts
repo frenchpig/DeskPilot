@@ -82,7 +82,7 @@ export async function finishSession(session: string): Promise<boolean> {
   return ok;
 }
 
-/** Borra una conversación detenida de Agent Team y limpia sus datos locales tras la confirmación del servicio. */
+/** Borra una conversación detenida de DeskPilot y limpia sus datos locales tras la confirmación del servicio. */
 export async function deleteSession(session: string): Promise<boolean> {
   const ok = await rt().actions.run({ type: 'delete', data: { session, confirmation: session } });
   if (!ok) return false;

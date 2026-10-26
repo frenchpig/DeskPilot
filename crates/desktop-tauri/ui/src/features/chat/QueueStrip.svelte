@@ -42,7 +42,7 @@
       {/if}
     </header>
     {#if error}<p role="alert">{error}</p>{/if}
-    {#if !editable}<p class="queue__hint">Actualiza el servicio de Agent Team para editar y reordenar la cola.</p>
+    {#if !editable}<p class="queue__hint">Actualiza el servicio de DeskPilot para editar y reordenar la cola.</p>
     {:else if !queue.paused}<p class="queue__hint">Pausa la cola para editar o cambiar el orden antes del envío.</p>{/if}
     <ol class="queue__list">
       {#each queue.items as item, i (item.id)}

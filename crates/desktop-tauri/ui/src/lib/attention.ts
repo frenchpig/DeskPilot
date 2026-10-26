@@ -4,13 +4,13 @@
  */
 import type { SessionSummary } from './types.ts';
 
-export const APP_TITLE = 'Agent Team';
+export const APP_TITLE = 'DeskPilot';
 
 /**
  * Título de la ventana.
  *
  * @param waiting sesiones que esperan a la persona.
- * @returns «Agent Team» o «(N) esperando · Agent Team».
+ * @returns «DeskPilot» o «(N) esperando · DeskPilot».
  */
 export function titleFor(waiting: number): string {
   return waiting > 0 ? `(${waiting}) esperando · ${APP_TITLE}` : APP_TITLE;

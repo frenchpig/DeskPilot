@@ -48,9 +48,9 @@
     <p class="cl__text"><strong>Cerrar sesión</strong> detiene al agente y la quita del árbol y de las pestañas. Puedes consultar o eliminar su historial desde «Conversaciones».</p>
   {/if}
   {#if error}<p role="alert" class="cl__text">{error}</p>{/if}
-  {#if ended && !canDelete}<p class="cl__text">Actualiza el servicio de Agent Team para eliminar conversaciones definitivamente.</p>{/if}
+  {#if ended && !canDelete}<p class="cl__text">Actualiza el servicio de DeskPilot para eliminar conversaciones definitivamente.</p>{/if}
   {#if deleting}
-    <p class="cl__text">Se eliminarán el historial, la cola y los datos de esta conversación guardados por Agent Team. No se puede deshacer. Los archivos del proyecto y el historial independiente del proveedor se conservan.</p>
+    <p class="cl__text">Se eliminarán el historial, la cola y los datos de esta conversación guardados por DeskPilot. No se puede deshacer. Los archivos del proyecto y el historial independiente del proveedor se conservan.</p>
     <label>Escribe «{current?.label}» para confirmar<input class="field" aria-label="Confirmar eliminación" bind:value={confirmation} autocomplete="off" /></label>
   {/if}
   {#snippet footer()}
@@ -59,7 +59,7 @@
     {#if !ended}<button id="close-finish" class="btn btn--danger" type="button" disabled={closing || !connection.online} onclick={() => void finish()}>{closing ? 'Cerrando…' : 'Cerrar sesión'}</button>{/if}
     {#if ended}
       {#if deleting}<button class="btn btn--danger" type="button" disabled={closing || !connection.online || confirmation !== current?.label} onclick={() => void erase()}>{closing ? 'Eliminando…' : 'Eliminar definitivamente'}</button>
-      {:else}<button class="btn btn--danger" type="button" disabled={!connection.online || !canDelete} onclick={() => (deleting = true)}>Eliminar de Agent Team…</button>{/if}
+      {:else}<button class="btn btn--danger" type="button" disabled={!connection.online || !canDelete} onclick={() => (deleting = true)}>Eliminar de DeskPilot…</button>{/if}
     {/if}
   {/snippet}
 </Dialog>

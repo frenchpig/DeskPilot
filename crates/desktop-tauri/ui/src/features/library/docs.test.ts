@@ -7,7 +7,7 @@ const doc = (path: string, title: string, extra: Partial<LibraryEntry> = {}): Li
 const DOCS = [
   doc('docs/misiones/flujo.md', 'Flujo de misiones', { group: 'misiones', order: 2, description: 'Cómo avanza una misión' }),
   doc('docs/uso.md', 'Uso', { order: 3 }),
-  doc('README.md', 'Agent Team'),
+  doc('README.md', 'DeskPilot'),
   doc('docs/misiones/equipos.md', 'Equipos', { group: 'misiones', order: 1 }),
   doc('docs/arquitectura.md', 'Arquitectura', { order: 1, description: 'Servicio, puente y escritorio' }),
   doc('docs/notas.md', 'Notas'),

@@ -33,7 +33,7 @@ trap cleanup EXIT
 
 if [[ ! -f "$ui_dist/index.html" ]]; then
   stub="$(mktemp -d)"
-  printf '<!doctype html><meta charset="utf-8"><title>Agent Team</title><body>UI pendiente de compilar</body>\n' >"$stub/index.html"
+  printf '<!doctype html><meta charset="utf-8"><title>DeskPilot</title><body>UI pendiente de compilar</body>\n' >"$stub/index.html"
   args+=(--config "{\"build\":{\"frontendDist\":\"$stub\"}}")
   echo "aviso: no existe $ui_dist; se usa una página mínima de prueba" >&2
 fi

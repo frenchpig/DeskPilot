@@ -74,7 +74,7 @@
 
 <svelte:window {onkeydown} />
 
-<h1 class="sr-only">Agent Team</h1>
+<h1 class="sr-only">DeskPilot</h1>
 <div class="shell" data-side={showSide} data-tree={settings.treeOpen}>
   {#if settings.treeOpen}<Tree />{/if}
   <main class="center pane" data-view={current.id}>

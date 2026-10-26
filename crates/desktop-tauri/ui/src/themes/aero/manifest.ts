@@ -13,7 +13,7 @@ const aero: ThemeManifest = {
   ramBudgetMiB: 145,
   mascot: 'drop',
   voice: {
-    brand: 'Agent Team',
+    brand: 'DeskPilot',
     prompt: '› ',
     assistant: 'Orquestador',
     user: '›',

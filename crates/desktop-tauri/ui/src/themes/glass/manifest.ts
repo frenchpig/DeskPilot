@@ -13,7 +13,7 @@ const glass: ThemeManifest = {
   ramBudgetMiB: 140,
   mascot: 'orb',
   voice: {
-    brand: 'agent team',
+    brand: 'deskpilot',
     prompt: '› ',
     assistant: 'Orquestador',
     user: '›',

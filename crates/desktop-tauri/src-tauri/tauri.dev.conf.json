@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Team (dev)",
+  "productName": "DeskPilot (dev)",
   "identifier": "me.wiwo.agent-team-desktop.dev",
   "build": {
     "devUrl": "http://localhost:5173"
@@ -9,7 +9,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Agent Team (dev)",
+        "title": "DeskPilot (dev)",
         "width": 1280,
         "height": 800,
         "minWidth": 900,

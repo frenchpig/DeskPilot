@@ -12,7 +12,7 @@ const tui: ThemeManifest = {
   ramBudgetMiB: 120,
   mascot: 'robot',
   voice: {
-    brand: '▓▒░ AGENT://TEAM ░▒▓',
+    brand: '▓▒░ DESK://PILOT ░▒▓',
     prompt: 'root@orquestador:~$ ',
     assistant: '◀ orquestador ::',
     user: '❯',

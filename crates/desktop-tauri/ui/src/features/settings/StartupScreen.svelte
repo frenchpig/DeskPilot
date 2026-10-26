@@ -60,7 +60,7 @@
   <header class="startup__head">
     <div>
       <h3 id="startup-title" class="startup__title">Instalación compartida</h3>
-      <p class="startup__lead">Skills, reglas, agentes, hooks y el MCP de Agent Team que comparten Claude, Codex y Cursor.</p>
+      <p class="startup__lead">Skills, reglas, agentes, hooks y el MCP de DeskPilot que comparten Claude, Codex y Cursor.</p>
     </div>
     <button class="btn" type="button" disabled={working} onclick={() => void run(false)}><ArrowsClockwise size={14} aria-hidden="true" />Volver a verificar</button>
   </header>

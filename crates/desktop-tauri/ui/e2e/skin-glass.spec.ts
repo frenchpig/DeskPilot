@@ -90,7 +90,7 @@ const SCENES: Scene[] = [
   },
   {
     name: 'salir',
-    open: async (page) => { await page.keyboard.press('F10'); await expect(page.getByRole('dialog', { name: 'Salir de Agent Team' })).toBeVisible(); },
+    open: async (page) => { await page.keyboard.press('F10'); await expect(page.getByRole('dialog', { name: 'Salir de DeskPilot' })).toBeVisible(); },
   },
 ];
 

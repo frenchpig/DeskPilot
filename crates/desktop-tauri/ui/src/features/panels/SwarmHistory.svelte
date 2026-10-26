@@ -54,7 +54,7 @@
                 {/each}
               </ul>
             {:else if a.done === null}
-              <p class="entry__detail">↳ {a.lastTool || 'arrancando…'}</p>
+              <p class="entry__detail">↳ {a.lastTool || 'El proveedor todavía no informa actividad detallada.'}</p>
             {:else if a.summary.trim()}
               <blockquote class="entry__detail">{a.summary.trim()}</blockquote>
             {/if}

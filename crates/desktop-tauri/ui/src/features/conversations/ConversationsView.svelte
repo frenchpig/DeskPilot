@@ -1,4 +1,4 @@
-<!-- Catálogo de conversaciones conservadas por Agent Team. Usado por el shell; no importa ni borra historiales externos. -->
+<!-- Catálogo de conversaciones conservadas por DeskPilot. Usado por el shell; no importa ni borra historiales externos. -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { connection, rt, sessions } from '../../lib/stores/index.ts';

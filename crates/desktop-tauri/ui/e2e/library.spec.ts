@@ -18,7 +18,7 @@ test('F1 abre la documentación y F8 los planes', async ({ page }) => {
 });
 
 test('abre el primer archivo, muestra el índice y salta a una sección', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Agent Team', level: 3 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'DeskPilot', level: 3 })).toBeVisible();
   await page.getByRole('button', { name: /Arquitectura/ }).click();
   const toc = page.getByRole('navigation', { name: 'Índice del documento' });
   await expect(toc).toBeVisible();

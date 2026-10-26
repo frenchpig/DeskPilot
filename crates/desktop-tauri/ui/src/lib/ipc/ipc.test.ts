@@ -289,7 +289,7 @@ describe('MockIpc', () => {
     await boot();
     expect((await ipc.call('docs_list', {})).length).toBeGreaterThan(0);
     expect((await ipc.call('plans_list', {})).length).toBeGreaterThan(0);
-    expect(await ipc.call('docs_read', { path: 'docs/index.md' })).toContain('# Agent Team');
+    expect(await ipc.call('docs_read', { path: 'docs/index.md' })).toContain('# DeskPilot');
     expect(await ipc.call('plans_read', { path: 'plans/transporte-y-supervisor.md' })).toContain('Plan');
     await expect(ipc.call('docs_read', { path: 'no/existe.md' })).rejects.toMatchObject({ code: 'not_found' });
     expect((await ipc.call('usage_get')).agents).toHaveLength(3);

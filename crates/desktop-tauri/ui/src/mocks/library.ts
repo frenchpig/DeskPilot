@@ -19,7 +19,7 @@ export const DOC_FILES: Record<string, MockFile> = {
     modified: 1_791_900_000,
     description: 'Cómo se organiza esta guía',
     order: 1,
-    body: `# Agent Team
+    body: `# DeskPilot
 
 Orquesta agentes **Claude**, **Codex** y **Cursor** desde una sola interfaz. Esta página resume cómo se organiza la documentación.
 
