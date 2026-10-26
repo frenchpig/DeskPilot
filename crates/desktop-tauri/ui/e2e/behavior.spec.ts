@@ -165,6 +165,10 @@ test.describe('interacciones del chat', () => {
     await page.getByLabel('Mensaje para el agente').fill('');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('y');
+    // Con el foco fuera de la tarjeta las teclas no actúan; con el foco en ella, Y concede el permiso.
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
+    await page.locator('.chat__dock').focus();
+    await page.keyboard.press('y');
     await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeHidden();
     await expect(page.locator('.vlist').getByText('Permiso concedido.')).toBeVisible();
   });

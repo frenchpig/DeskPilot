@@ -38,6 +38,9 @@ test.describe('actividad en vivo', () => {
     await expect(pill).toContainText('Esperando tu permiso');
     await expect(pill).toContainText('Bash');
     await page.locator('.chat__dock').getByRole('button', { name: /^Permitir/ }).first().click();
+    // Tras el permiso queda la pregunta del mock: mientras siga pendiente la píldora sigue esperando a la persona.
+    await expect(pill).toContainText('Esperando tu respuesta');
+    await page.locator('.chat__dock').getByRole('button', { name: /^Cancelar/ }).click();
     await expect(page.locator('.chat__dock')).toHaveCount(0);
     await expect(pill).toContainText('Ejecutando');
     await expect(pill).toContainText('cargo test -p desktop-tauri supervisor');
@@ -106,7 +109,9 @@ test.describe('tarjeta de permiso', () => {
     await expect(page.locator('.chat__dock')).toHaveCount(1);
     await page.locator('.chat__dock').focus();
     await page.keyboard.press('y');
-    await expect(page.locator('.chat__dock')).toHaveCount(0);
+    // El permiso se resuelve y le sigue la pregunta del mock: el dock sigue, ya sin la tarjeta de permiso.
+    await expect(page.locator('.chat__dock .card')).toHaveCount(0);
+    await expect(page.locator('.chat__dock .qform')).toHaveCount(1);
   });
 
   test('un rechazo del servicio deja la tarjeta y avisa con un error que no desaparece solo', async ({ page }) => {
@@ -150,6 +155,12 @@ test.describe('envío y conexión', () => {
   });
 
   test('Interrumpir muestra «Interrumpiendo…» y queda deshabilitado', async ({ page }) => {
+    // El servicio simulado interrumpe al instante: se retrasa la orden para ver el estado intermedio.
+    await page.evaluate(() => {
+      const ipc = (window as unknown as { __mockIpc: { call: (cmd: string, ...a: unknown[]) => Promise<unknown> } }).__mockIpc;
+      const original = ipc.call.bind(ipc);
+      ipc.call = (cmd, ...args) => (cmd === 'session_command' ? new Promise((done) => setTimeout(() => done(original(cmd, ...args)), 2000)) : original(cmd, ...args));
+    });
     const stop = page.getByRole('button', { name: 'Interrumpir al agente' });
     await expect(stop).toBeVisible();
     await stop.click();
@@ -228,7 +239,7 @@ test.describe('mascota de la piel Aero', () => {
   test('la gota refleja el estado de la sesión y se queda quieta sin movimiento', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openApp(page, { skin: 'aero', stream: 'off', motion: 'full' });
-    const drop = page.locator('svg.am');
+    const drop = page.locator('.tree__foot svg.am');
     await expect(drop).toBeVisible();
     await expect(drop).toHaveAttribute('data-state', 'waiting');
     await expect(drop).toHaveAttribute('data-run', 'true');
@@ -242,17 +253,16 @@ test.describe('mascota de la piel Aero', () => {
   test('con movimiento sutil o nulo no se anima', async ({ page }) => {
     for (const motion of ['subtle', 'none']) {
       await openApp(page, { skin: 'aero', stream: 'off', motion });
-      await expect(page.locator('svg.am')).toHaveAttribute('data-run', 'false');
+      await expect(page.locator('.tree__foot svg.am')).toHaveAttribute('data-run', 'false');
     }
   });
 
-  test('CRT sigue con la terminal ASCII y TUI y Glass sin mascota de componente', async ({ page }) => {
-    await openApp(page, { skin: 'crt', stream: 'off', motion: 'none' });
-    await expect(page.locator('.mascot')).toHaveCount(1);
-    await expect(page.locator('svg.am')).toHaveCount(0);
-    for (const skin of ['tui', 'glass']) {
+  test('cada piel trae su mascota: terminal (CRT), robot (TUI), orbe (Glass) y gota (Aero)', async ({ page }) => {
+    const kinds = { crt: '.mascot[data-kind="terminal"]', tui: '.mascot[data-kind="robot"]', glass: 'svg.gm', aero: 'svg.am' } as const;
+    for (const [skin, selector] of Object.entries(kinds)) {
       await openApp(page, { skin, stream: 'off', motion: 'none' });
-      await expect(page.locator('.mascot, svg.am')).toHaveCount(0);
+      await expect(page.locator(`.tree__foot ${selector}`), skin).toHaveCount(1);
+      for (const other of Object.values(kinds).filter((s) => s !== selector)) await expect(page.locator(`.tree__foot ${other}`), `${skin} sin ${other}`).toHaveCount(0);
     }
   });
 });

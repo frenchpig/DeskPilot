@@ -168,6 +168,9 @@ test.describe('burbujas', () => {
    */
   test('en reposo con las burbujas en marcha el hilo principal no trabaja', async ({ page }) => {
     await openApp(page, { skin: 'aero', motion: 'full', stream: 'off' });
+    // Reposo de verdad: una sesión inactiva (la píldora de actividad de una con trabajo o permiso pendiente cuenta segundos).
+    await page.locator('.sess', { hasText: 'revisión del servicio' }).click();
+    await expect(page.locator('.act')).toHaveCount(0);
     await expect(host(page)).toHaveAttribute('data-run', 'true');
     expect(await playing(page)).toBeGreaterThanOrEqual(24);
     await page.waitForTimeout(2500);

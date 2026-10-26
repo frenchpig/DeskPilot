@@ -54,16 +54,21 @@ test.describe('servicio simulado', () => {
 });
 
 test.describe('mascota del terminal', () => {
-  test('con movimiento completo alterna dos fotogramas y refleja el estado de la sesión', async ({ page }) => {
+  test('con movimiento completo alterna dos fotogramas al trabajar y espera con un permiso pendiente', async ({ page }) => {
     await openApp(page, { skin: 'crt', motion: 'full', stream: 'off' });
-    const mascot = page.locator('.mascot');
+    const mascot = page.locator('.tree__foot .mascot');
+    await expect(mascot).toHaveAttribute('data-state', 'waiting');
+    await expect(mascot.locator('.mascot__f')).toHaveCount(1);
+    const dock = page.locator('.chat__dock');
+    await dock.getByRole('button', { name: /^Permitir/ }).first().click();
+    await dock.getByRole('button', { name: /^Cancelar/ }).click();
     await expect(mascot).toHaveAttribute('data-state', 'running');
     await expect(mascot.locator('.mascot__f')).toHaveCount(2);
   });
 
   test('sin movimiento queda un solo fotograma, sin superponer el B', async ({ page }) => {
     await openApp(page, { skin: 'crt', motion: 'none', stream: 'off' });
-    const frames = page.locator('.mascot__f');
+    const frames = page.locator('.tree__foot .mascot__f');
     const visible = await frames.evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== 'none').length);
     expect(visible).toBe(1);
   });
@@ -140,10 +145,16 @@ test.describe('navegación completa por teclado', () => {
     test(`${skin}: Tab recorre la interfaz sin perder el foco y cada parada es visible`, async ({ page }) => {
       await openApp(page, { skin, motion: 'none', stream: 'off' });
       const seen = new Set<string>();
+      // El foco arranca en la tarjeta pendiente (a mitad del documento): al final de la página el recorrido sale al
+      // navegador (body) una sola vez y vuelve al principio, sin saltarse nada ni quedarse atrapado.
+      let exits = 0;
       for (let i = 0; i < 70; i++) {
         await page.keyboard.press('Tab');
         const info = await focusInfo(page);
-        expect(info.tag, `parada ${i}`).not.toBe('body');
+        if (info.tag === 'body') {
+          expect(++exits, `parada ${i}: salida del documento`).toBeLessThanOrEqual(1);
+          continue;
+        }
         expect(info.inView, `parada ${i} (${info.name})`).toBe(true);
         expect(info.visible, `parada ${i} (${info.name})`).toBe(true);
         seen.add(`${info.tag}:${info.name}`);

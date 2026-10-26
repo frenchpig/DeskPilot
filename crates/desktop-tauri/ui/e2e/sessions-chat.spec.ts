@@ -131,7 +131,7 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     const quit = page.getByRole('dialog', { name: 'Salir de Agent Team' });
     await expect(quit).toContainText('siguen en el servicio');
     await quit.getByRole('button', { name: 'Salir' }).click();
-    await expect(page.getByRole('contentinfo').getByRole('status')).toContainText('no hay ventana que cerrar');
+    await expect(page.locator('.notice')).toContainText('no hay ventana que cerrar');
   });
 });
 
@@ -322,7 +322,7 @@ test.describe('chat (C03, C06)', () => {
     await boxes.nth(1).check();
     await expect(page.getByText('2 seleccionados')).toBeVisible();
     await page.getByRole('button', { name: 'Copiar selección' }).click();
-    await expect(page.getByRole('contentinfo').getByRole('status')).toContainText('2 mensajes copiados');
+    await expect(page.locator('.notice')).toContainText('2 mensajes copiados');
     expect((await page.evaluate(() => navigator.clipboard.readText())).length).toBeGreaterThan(10);
   });
 
@@ -339,7 +339,7 @@ test.describe('chat (C03, C06)', () => {
     const row = page.locator('.row[data-kind="Assistant"]').first();
     await row.hover();
     await row.getByRole('button', { name: 'Copiar el mensaje' }).click();
-    await expect(page.getByRole('contentinfo').getByRole('status')).toContainText('Mensaje copiado');
+    await expect(page.locator('.notice')).toContainText('Mensaje copiado');
   });
 });
 
@@ -393,7 +393,7 @@ test.describe('agente y cola (A01-A05)', () => {
     await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[], p: boolean, u: boolean) => void } }).__chatMock.queue('s1', ['dudoso'], true, true));
     await expect(queue.getByText('Revisa la entrega dudosa')).toBeVisible();
     await queue.getByRole('button', { name: 'Reanudar' }).click();
-    await expect(page.getByRole('contentinfo').getByRole('status')).toContainText('dudoso');
+    await expect(page.locator('.notice')).toContainText('dudoso');
     await queue.getByRole('button', { name: /Descartar el mensaje 1/ }).click();
     // Vacía pero en pausa sigue visible para poder reanudarla.
     await expect(queue.getByText('En pausa')).toBeVisible();
