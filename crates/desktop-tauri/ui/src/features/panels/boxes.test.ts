@@ -33,7 +33,7 @@ function feedMock(mock: MockIpc, panels: unknown, disk: { worktrees: string; flo
 function text(el: Element | null): string {
   if (!el) return '';
   const copy = el.cloneNode(true) as Element;
-  for (const figure of copy.querySelectorAll('.mascot, .am, .gm')) figure.remove();
+  for (const figure of copy.querySelectorAll('.mascot, .am, .gm, .cm, .ca, .ca-cq')) figure.remove();
   return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -83,9 +83,9 @@ describe('SidePanel con la sesión completa', () => {
   });
   afterAll(clear);
 
-  it('muestra las 13 cajas en el orden de config::MODULES', () => {
+  it('muestra las 13 cajas y, con el turno en curso, el orquestador bajo el agente', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log',
+      'header', 'said', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'swarm', 'activity', 'recap', 'log',
     ]);
   });
 

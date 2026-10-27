@@ -95,9 +95,9 @@ export const PANELS_FULL = {
     { title: 'WslStdioTransport para Windows', status: 'Pending' },
   ],
   agents: [
-    { id: 'c1', label: 'probar cortes', kind: 'Test', done: null, tools: 5, tokens: 12_600, summary: '', elapsed_ms: 94_000 },
-    { id: 'c2', label: 'revisar errores', kind: 'Review', done: null, tools: 2, tokens: 5_300, summary: '', elapsed_ms: 41_000 },
-    { id: 'c3', label: 'buscar usos', kind: 'Explore', done: 'completed', tools: 9, tokens: 22_000, summary: 'Cuatro llamadas a request().', elapsed_ms: 38_000 },
+    { id: 'c1', label: 'probar cortes', kind: 'Test', done: null, tools: 5, tokens: 12_600, summary: '', elapsed_ms: 94_000, last_tool: 'Bash cargo test', last_kind: 'Shell' },
+    { id: 'c2', label: 'revisar errores', kind: 'Review', done: null, tools: 2, tokens: 5_300, summary: '', elapsed_ms: 41_000, last_tool: 'Read supervisor.rs', last_kind: 'Search' },
+    { id: 'c3', label: 'buscar usos', kind: 'Explore', done: 'completed', tools: 9, tokens: 22_000, summary: 'Cuatro llamadas a request().', elapsed_ms: 38_000, last_tool: 'Grep request', last_kind: 'Search' },
   ],
   log: [
     { kind: 'Search', label: 'Grep request_id', sub: false },

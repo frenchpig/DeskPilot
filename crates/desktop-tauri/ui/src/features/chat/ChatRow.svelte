@@ -6,6 +6,7 @@
   import { themeById } from '../../lib/theme/registry.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { itemKind, type ChatItem } from '../../lib/types.ts';
+  import Mascot from '../shell/Mascot.svelte';
   import { entryText } from './search.svelte.ts';
   import ToolRow from './ToolRow.svelte';
 
@@ -43,7 +44,11 @@
   {/if}
   {#if streaming !== undefined}
     <article class="msg msg--assistant" aria-label="Respuesta en curso">
-      <header class="msg__head"><span class="msg__who">{voice.assistant}</span><span class="chip" data-tone="accent">{voice.live}</span></header>
+      <header class="msg__head">
+        <Mascot mood="running" pose="edit" size="xs" />
+        <span class="msg__who">{voice.assistant}</span>
+        <span class="chip" data-tone="accent">{voice.live}</span>
+      </header>
       <Markdown source={streaming} caret />
     </article>
   {:else if item && 'User' in item}
@@ -53,7 +58,10 @@
     </article>
   {:else if item && 'Assistant' in item}
     <article class="msg msg--assistant">
-      <header class="msg__head"><span class="msg__who">{voice.assistant}</span></header>
+      <header class="msg__head">
+        <Mascot mood="ok" pose="ready" size="xs" />
+        <span class="msg__who">{voice.assistant}</span>
+      </header>
       <Markdown source={item.Assistant} />
     </article>
   {:else if item && 'Tool' in item}
@@ -80,6 +88,7 @@
     .row:hover .row__copy, .row__copy:focus-visible { opacity: 1; }
     .msg { margin: 0 var(--space-5); }
     .msg__head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 4px; font-size: var(--fs-1); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .msg__head :global(svg), .msg__head :global(.ca-cq) { flex: none; }
     .msg--assistant .msg__who { color: var(--accent-text); }
     .msg__text { white-space: pre-wrap; line-height: 1.6; max-width: 78ch; }
     .msg--user { padding: var(--space-2) var(--space-3); background: var(--bubble-user-bg); border: var(--bubble-user-border); border-radius: var(--pane-radius); width: fit-content; max-width: min(78ch, 100%); }

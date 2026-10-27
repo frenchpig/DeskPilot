@@ -58,7 +58,23 @@
 
   :root[data-skin='aero'] .row[data-kind='User'] .msg--user { margin-left: auto; }
   :root[data-skin='aero'] .msg--user { border-radius: var(--r-3) var(--r-3) 4px var(--r-3); box-shadow: inset 0 1px 0 #ffffff, 0 2px 6px rgba(8, 60, 100, 0.18); }
-  :root[data-skin='aero'] .msg--assistant { padding: var(--space-3) var(--space-4); background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.85); border-radius: var(--r-3) var(--r-3) var(--r-3) 4px; box-shadow: 0 1px 4px rgba(8, 60, 100, 0.16); }
+  :root[data-skin='aero'] .msg--assistant {
+    padding: var(--space-3) var(--space-4);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(214, 237, 250, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: var(--r-3) var(--r-3) var(--r-3) 4px;
+    box-shadow: inset 0 1px 0 #ffffff, 0 4px 14px rgba(8, 60, 100, 0.16);
+  }
+  :root[data-skin='aero'] .msg--assistant .msg__who { font-size: var(--fs-2); }
+  :root[data-skin='aero'] .orch, :root[data-skin='aero'] .slive {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(210, 236, 250, 0.78) 100%);
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow: inset 0 1px 0 #ffffff, 0 6px 18px rgba(8, 60, 100, 0.18);
+  }
+  :root[data-skin='aero'] .box[data-box='said'][data-tone='live'] {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(210, 236, 250, 0.86) 100%);
+    box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(8, 60, 100, 0.12);
+  }
   :root[data-skin='aero'] .tool { background: rgba(255, 255, 255, 0.55); border-color: var(--line); }
   :root[data-skin='aero'] .err { background: rgba(255, 255, 255, 0.7); }
 
