@@ -109,13 +109,16 @@ pub const COMMANDS: &[Sig] = &[
     Sig { name: "sync_start", args: "", ret: "void", kind: Kind::Channel },
     plain("app_version", "", "string"),
     plain("window_effect_set", "{ effect: WindowEffect }", "boolean"),
+    // terminal de la persona (no pasa por el agente)
+    plain("shell_run", "{ cwd: string; command: string; job?: string | null }", "ShellResult"),
+    plain("shell_cancel", "{ job: string }", "boolean"),
 ];
 
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
     "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
-    "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
+    "ShellResult", "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

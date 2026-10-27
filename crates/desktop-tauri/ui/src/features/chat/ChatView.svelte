@@ -21,6 +21,8 @@
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
   import ThinkingRow from './ThinkingRow.svelte';
   import { chatView } from './view.svelte.ts';
+  import TerminalDock from './TerminalDock.svelte';
+  import { terminal } from './terminal.svelte.ts';
   import WorkingRow from './WorkingRow.svelte';
 
   const STREAM_KEY = 'streaming';
@@ -189,6 +191,7 @@
   {#if session !== null && summary}
     <ActivityPill {activity} />
     <QueueStrip {session} />
+    {#if terminal.open}<TerminalDock {session} cwd={summary.cwd} />{/if}
     <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />
   {/if}
   {#if dragOver}<div class="chat__drop" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}

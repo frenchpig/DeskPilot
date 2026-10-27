@@ -8,6 +8,7 @@
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
   import ShieldCheck from 'phosphor-svelte/lib/ShieldCheck';
   import Stop from 'phosphor-svelte/lib/Stop';
+  import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { untrack } from 'svelte';
   import { rt, settings } from '../../lib/stores/index.ts';
   import type { SessionSummary } from '../../lib/types.ts';
@@ -20,6 +21,7 @@
   import Menu, { type MenuItem } from './Menu.svelte';
   import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
   import { search } from './search.svelte.ts';
+  import { terminal } from './terminal.svelte.ts';
   import { chatView, COLLAB_LABELS, LAYOUT_LABELS, modeLabel } from './view.svelte.ts';
 
   interface Props { summary: SessionSummary; model: string; mode: string; collaboration: string; busy: boolean }
@@ -45,6 +47,7 @@
   /** Acciones de uso menos frecuente, agrupadas para que la barra quepa en una sola fila. */
   const moreActions = $derived<ActionItem[]>([
     { id: 'search', label: 'Buscar en la conversación', icon: MagnifyingGlass, hint: hint('search'), pressed: search.open, run: () => search.toggle() },
+    { id: 'terminal', label: terminal.open ? 'Cerrar la terminal' : 'Abrir la terminal', icon: TerminalWindow, pressed: terminal.open, run: () => terminal.toggle() },
     { id: 'export', label: 'Exportar a Markdown', icon: DownloadSimple, run: () => (chatView.exportOpen = true) },
     { id: 'layout', label: `Disposición del chat: ${LAYOUT_LABELS[chatView.layout]}`, icon: Columns, hint: hint('chat_mode'), run: () => chatView.cycleLayout() },
     {

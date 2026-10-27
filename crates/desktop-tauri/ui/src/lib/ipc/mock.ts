@@ -220,6 +220,8 @@ export class MockIpc implements IpcClient {
       case 'link_status': return this.status('connected');
       case 'link_reconnect': this.emit({ type: 'status', data: this.status('connected') }); return undefined;
       case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';
+      case 'shell_run': return this.shellRun(args);
+      case 'shell_cancel': return true;
       default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
     }
   }
@@ -375,6 +377,21 @@ export class MockIpc implements IpcClient {
 
   private setStatus(session: string, status: SessionSummary['status']): void {
     if (this.sessions.find((s) => s.id === session)?.status !== status) this.updateSummary(session, { status });
+  }
+
+  /** Disparo simulado: no ejecuta nada; `fail` o vacio se rechazan como el núcleo. */
+  private shellRun(args: Record<string, unknown>): {
+    job: string; cwd: string; command: string; stdout: string; stderr: string;
+    exit_code: number | null; canceled: boolean; timed_out: boolean; truncated: boolean; duration_ms: number;
+  } {
+    const command = String(args.command ?? '').trim();
+    const cwd = String(args.cwd ?? '').trim();
+    if (!command || !cwd) throw new IpcError('invalid_request', 'cwd o command vacío o demasiado largo');
+    const job = String(args.job ?? 'mock-sh');
+    if (command === 'fail') {
+      return { job, cwd, command, stdout: '', stderr: 'boom\n', exit_code: 1, canceled: false, timed_out: false, truncated: false, duration_ms: 1 };
+    }
+    return { job, cwd, command, stdout: `${command}\n`, stderr: '', exit_code: 0, canceled: false, timed_out: false, truncated: false, duration_ms: 1 };
   }
 
   private stopStream(): void {

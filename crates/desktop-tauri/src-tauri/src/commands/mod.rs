@@ -9,6 +9,7 @@ pub mod library;
 pub mod missions;
 pub mod sessions;
 pub mod settings;
+pub mod shell;
 pub mod system;
 
 use std::sync::Arc;
