@@ -4,6 +4,7 @@
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import ActivityBox from './ActivityBox.svelte';
   import CodeBox from './CodeBox.svelte';
+  import { turnAssistant } from '../chat/orchestrator.ts';
   import { flowsOf, worktreesOf } from './disk.ts';
   import DiffBox from './DiffBox.svelte';
   import { disk, feed } from './feed.svelte.ts';
@@ -27,6 +28,7 @@
   const data = $derived(entry?.data ?? null);
   const session = $derived(sessions.active);
   const slice = $derived(id ? chat.slice(id) : null);
+  const lastAssistant = $derived(slice ? turnAssistant(slice.entries, slice.streaming) : '');
   const worktrees = $derived(worktreesOf(disk.entry(id, 'worktrees')));
   const flows = $derived(flowsOf(disk.entry(id, 'flows')));
   const hasWorktrees = $derived(disk.entry(id, 'worktrees')?.status === 'ready');
@@ -34,7 +36,7 @@
     data
       ? visibleBoxes({
           data, agent: session?.agent, busy: session?.status === 'busy', streaming: slice?.streaming ?? '',
-          worktrees: hasWorktrees ? worktrees.items.length : null, flows: flows.runs.length,
+          lastAssistant, worktrees: hasWorktrees ? worktrees.items.length : null, flows: flows.runs.length,
         })
       : [],
   );
@@ -80,7 +82,7 @@
       {:else if box === 'code' && data.typing}<CodeBox code={data.typing} />
       {:else if box === 'origin'}<TextBox id="origin" title="Origen" text={data.origin} lines={4} />
       {:else if box === 'asked'}<TextBox id="asked" title="Usuario" text={data.asked} lines={6} />
-      {:else if box === 'said'}<SaidBox said={data.said} streaming={slice?.streaming ?? ''} busy={session?.status === 'busy'} />
+      {:else if box === 'said'}<SaidBox said={data.said} streaming={slice?.streaming ?? ''} {lastAssistant} busy={session?.status === 'busy'} />
       {:else if box === 'flows'}<FlowsBox runs={flows.runs} />
       {:else if box === 'swarm'}<SwarmBox {data} at={entry.at} />
       {:else if box === 'activity'}<ActivityBox {data} />

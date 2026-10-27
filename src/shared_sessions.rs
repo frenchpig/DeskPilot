@@ -20,6 +20,9 @@ use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::mpsc::Receiver};
 
 type Result<T> = std::result::Result<T, ProtocolError>;
 
+/// Interacción de un CreatePlan sin `ExitPlanMode`.
+const PLAN_REVIEW_ID: &str = "plan-review";
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
     snapshot: SessionSnapshot,
@@ -502,7 +505,12 @@ impl Sessions {
                                 _ => None,
                             };
                             record_agent_activity(&mut self.saved.get_mut(&id).expect("sesión guardada").snapshot.panels, &event, task_parent);
+                            let pause_cursor_ask = matches!(&event, crate::event::Event::Ask { .. })
+                                && self.saved[&id].snapshot.summary.agent == BackendKind::Cursor;
                             live.state.apply(event);
+                            if pause_cursor_ask {
+                                let _ = live.host.interrupt();
+                            }
                             self.usage_dirty |= self.usage.observe_window(self.saved[&id].snapshot.summary.agent, live.state.context_window);
                             if refresh_plan {
                                 if let Some(path) = live.state.plan_path.as_ref() {
@@ -741,6 +749,7 @@ impl Sessions {
                 let text = format!("Implementa este plan aceptado:\n\n{markdown}");
                 live.host.send_user(&text, &[]).map_err(uncertain)?;
                 live.state.user_sent(&text);
+                live.state.plan_review = false;
             }
             Command::Send { text, attachments, .. } => {
                 if text.trim() == "/clear" && attachments.is_empty() && agent != BackendKind::Claude {
@@ -830,21 +839,50 @@ impl Sessions {
     fn resolve(&mut self, id: &SessionId, interaction_id: &str, revision: u64, reply: InteractionReply) -> Result<()> {
         let interaction = self.saved[id].snapshot.interactions.iter()
             .find(|i| i.id == interaction_id).ok_or_else(|| conflict("interacción ya resuelta o retirada"))?;
-        if interaction.revision != revision { return Err(conflict("revisión de interacción obsoleta")); }
         let live = self.live.get_mut(id).ok_or_else(|| conflict("sesión interrumpida"))?;
+        let same_pending = live.state.pending_ask.as_ref().is_some_and(|f| f.request_id == interaction_id)
+            || live.state.pending.as_ref().is_some_and(|p| p.request_id == interaction_id)
+            || (interaction_id == PLAN_REVIEW_ID && live.state.plan_review);
+        if interaction.revision != revision && !same_pending {
+            return Err(conflict("revisión de interacción obsoleta"));
+        }
+        if live.state.plan_review
+            && (interaction_id == PLAN_REVIEW_ID || matches!(interaction.kind, InteractionKind::Plan))
+            && live.state.pending.as_ref().is_none_or(|p| !p.is_plan())
+        {
+            match reply {
+                InteractionReply::Deny { .. } => {
+                    live.state.plan_review = false;
+                    live.state.chat.push(crate::model::ChatItem::Note("plan rechazado · no se implementará".into()));
+                    return Ok(());
+                }
+                InteractionReply::Allow { updates } => {
+                    let mode = updates.iter().find_map(|u| u.get("mode").and_then(Value::as_str).filter(|m| !m.is_empty())).unwrap_or("default");
+                    if live.state.permission_mode == "plan" || live.state.collaboration_mode == "plan" {
+                        live.host.set_permission_mode(mode).map_err(uncertain)?;
+                        live.state.permission_mode = mode.to_string();
+                    }
+                    let markdown = live.state.plan_markdown.as_deref().filter(|t| !t.trim().is_empty())
+                        .ok_or_else(|| conflict("no hay un plan abierto"))?;
+                    let text = format!("Implementa este plan aceptado:\n\n{markdown}");
+                    live.host.send_user(&text, &[]).map_err(uncertain)?;
+                    live.state.user_sent(&text);
+                    live.state.plan_review = false;
+                    return Ok(());
+                }
+                InteractionReply::Answers { .. } => return Err(invalid("un plan no acepta respuestas de formulario")),
+            }
+        }
         if let Some(form) = live.state.pending_ask.as_ref().filter(|f| f.request_id == interaction_id) {
             let response = match reply {
                 InteractionReply::Deny { .. } => crate::ask::cancelled_response(),
                 InteractionReply::Answers { answers } => {
                     let answers = answers.as_object().ok_or_else(|| invalid("answers debe ser un objeto"))?;
-                    if answers.len() != form.questions.len() { return Err(invalid("responde todas las preguntas")); }
                     let mut completed = form.clone();
                     for (index, question) in form.questions.iter().enumerate() {
-                        let key = if question.id.is_empty() { &question.question } else { &question.id };
-                        let text = answers.get(key).and_then(Value::as_str)
-                            .filter(|s| !s.trim().is_empty() && !s.contains('\0'))
-                            .ok_or_else(|| invalid("respuesta vacía o inválida"))?;
-                        completed.others[index] = text.to_owned();
+                        let text = answer_text_for(question, answers)
+                            .ok_or_else(|| invalid("responde todas las preguntas"))?;
+                        completed.others[index] = text;
                     }
                     json!({"behavior":"allow","updatedInput":completed.updated_input()})
                 }
@@ -938,6 +976,16 @@ impl Sessions {
                 kind: if permission.is_plan() { InteractionKind::Plan } else { InteractionKind::Permission },
                 payload: json!({"tool":permission.tool,"input":permission.input,"suggestions":permission.suggestions,"description":permission.description,"approve_mode":live.approve_mode}),
             });
+        } else if live.state.plan_review {
+            if let Some(markdown) = live.state.plan_markdown.as_deref().filter(|t| !t.trim().is_empty()) {
+                let revision = previous.iter().find(|i| i.id == PLAN_REVIEW_ID)
+                    .map_or(snapshot.summary.revision, |i| i.revision);
+                snapshot.interactions.push(Interaction {
+                    id: PLAN_REVIEW_ID.into(), revision,
+                    kind: InteractionKind::Plan,
+                    payload: json!({"tool":"CreatePlan","input":{"plan":markdown},"suggestions":[],"description":"Plan propuesto","approve_mode":live.approve_mode}),
+                });
+            }
         }
         snapshot.model.clone_from(&live.state.model);
         snapshot.permission_mode.clone_from(&live.state.permission_mode);
@@ -1171,6 +1219,35 @@ fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Texto de una respuesta: string, lista de strings, o la primera clave que coincida (id, pregunta, etiqueta).
+fn answer_text_for(question: &crate::ask::AskQuestion, answers: &serde_json::Map<String, Value>) -> Option<String> {
+    let mut keys = vec![question.id.as_str(), question.question.as_str()];
+    keys.extend(question.options.iter().map(|o| o.label.as_str()));
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(text) = answers.get(key).and_then(value_as_answer) {
+            return Some(text);
+        }
+    }
+    if answers.len() == 1 {
+        return answers.values().next().and_then(value_as_answer);
+    }
+    None
+}
+
+fn value_as_answer(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() && !s.contains('\0') => Some(s.clone()),
+        Value::Array(items) => {
+            let parts: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).filter(|s| !s.trim().is_empty()).collect();
+            (!parts.is_empty()).then(|| parts.join(", "))
+        }
+        _ => None,
+    }
+}
+
 /// Proyecta los paneles sin decisiones visuales. Los tiempos viajan como marcas absolutas en epoch ms
 /// (`at_ms`, `started_at_ms`, `ended_at_ms`) y nunca como edades: así la huella no cambia si no hay novedades.
 fn panel_data(state: &State) -> Value {
@@ -1181,7 +1258,7 @@ fn panel_data(state: &State) -> Value {
         "turns":state.turns,"cost_usd":state.cost_usd,"context_tokens":state.context_tokens,
         "context_window":state.context_window,"available_models":state.available_models,
         "diff":state.diff,"code":state.typing,"phases":phases_json(&state.phases),"past_rounds":past_rounds_json(&state.past_rounds),
-        "plan_path":state.plan_path,"plan_markdown":state.plan_markdown,
+        "plan_path":state.plan_path,"plan_markdown":state.plan_markdown,"plan_review":state.plan_review,
         "plan":state.plan.iter().map(|p| json!({"title":p.text,"status":format!("{:?}",p.status)})).collect::<Vec<_>>(),
         "agents":state.agents.iter().map(agent_json).collect::<Vec<_>>(),
         "log":state.log.iter().map(|l| json!({"kind":l.kind,"label":l.label,"sub":l.sub,"at_ms":panel_items::instant_ms(l.at)})).collect::<Vec<_>>(),
@@ -1251,7 +1328,8 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
 fn agent_json(a: &crate::model::Agent) -> Value {
     json!({
         "id":a.task_id,"tool_use_id":a.tool_use_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
-        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,
+        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,"last_kind":a.last_kind,
+        "streaming":a.streaming,"trace":a.trace,
         "elapsed_ms":a.ended.map_or(0, |ended| ended.saturating_duration_since(a.started).as_millis()),
         "started_at_ms":panel_items::instant_ms(a.started),"ended_at_ms":a.ended.map(panel_items::instant_ms),
     })
@@ -1813,12 +1891,14 @@ mod tests {
         let started = Instant::now() - Duration::from_secs(10);
         state.agents.push(Agent {
             task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: Some("completed".into()),
-            tools: 3, tokens: 9, last_tool: "Read".into(), last_kind: None, summary: "s".into(),
+            tools: 3, tokens: 9, last_tool: "Read".into(), last_kind: Some(Kind::Search), summary: "s".into(),
+            trace: Default::default(), streaming: String::new(),
             started, ended: Some(started + Duration::from_secs(4)),
         });
         state.agents.push(Agent {
             task_id: "t2".into(), tool_use_id: "u2".into(), label: "M".into(), kind: "k".into(), done: None,
-            tools: 0, tokens: 0, last_tool: String::new(), last_kind: None, summary: String::new(), started, ended: None,
+            tools: 0, tokens: 0, last_tool: String::new(), last_kind: None, summary: String::new(),
+            trace: Default::default(), streaming: String::new(), started, ended: None,
         });
         state.past_rounds.push(vec![state.agents[0].clone()]);
         state.phases.push(crate::model::PhaseWork {
@@ -1836,7 +1916,7 @@ mod tests {
         let (done, running) = (&panels["agents"][0], &panels["agents"][1]);
         assert!((9_900..11_000).contains(&(now_ms - at(&done["started_at_ms"]))));
         assert_eq!(at(&done["ended_at_ms"]) - at(&done["started_at_ms"]), 4_000);
-        assert_eq!((done["last_tool"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!(4_000)));
+        assert_eq!((done["last_tool"].clone(), done["last_kind"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!("Search"), json!(4_000)));
         assert!(running["ended_at_ms"].is_null() && running["elapsed_ms"] == 0, "lo que corre no lleva duración: la calcula el cliente");
         assert!(done.get("started_ms").is_none() && done.get("ended_ms").is_none());
         let (round, phase) = (&panels["past_rounds"][0][0], &panels["phases"][0]);
@@ -1860,7 +1940,8 @@ mod tests {
         state.log.push(LogEntry { kind: Kind::Shell, label: "ls".into(), sub: false, at: started });
         state.agents.push(Agent {
             task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: None,
-            tools: 1, tokens: 2, last_tool: "Read".into(), last_kind: None, summary: String::new(), started, ended: None,
+            tools: 1, tokens: 2, last_tool: "Read".into(), last_kind: None, summary: String::new(),
+            trace: Default::default(), streaming: String::new(), started, ended: None,
         });
         sessions.refresh(&id).unwrap();
         let snapshot = |sessions: &mut Sessions| sessions.dispatch("sessions_snapshot", &json!({"session":id,"after_rev":0})).unwrap();
@@ -1960,5 +2041,52 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(docs.get("items").is_none(), "los paneles de texto no cambian");
+    }
+
+    #[test]
+    fn create_plan_sin_archivo_abre_tarjeta() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.apply(crate::event::Event::PlanDraft {
+            markdown: "# Plan\n- [ ] A".into(), name: "p".into(),
+        });
+        sessions.refresh(&id).unwrap();
+        let found = sessions.saved[&id].snapshot.interactions.iter().find(|i| i.id == PLAN_REVIEW_ID)
+            .expect("CreatePlan sin path abre la tarjeta");
+        assert_eq!(found.kind, InteractionKind::Plan);
+        let revision = found.revision;
+        assert_eq!(sessions.saved[&id].snapshot.panels["plan_review"], json!(true));
+        command(&mut sessions, "reject", Command::Resolve {
+            session: id.clone(), interaction_id: PLAN_REVIEW_ID.into(),
+            expected_revision: revision,
+            reply: InteractionReply::Deny { reason: "no".into() },
+        }).unwrap();
+        sessions.refresh(&id).unwrap();
+        assert!(sessions.saved[&id].snapshot.interactions.iter().all(|i| i.id != PLAN_REVIEW_ID));
+        assert_eq!(sessions.saved[&id].snapshot.panels["plan_review"], json!(false));
+    }
+
+    #[test]
+    fn ask_abre_formulario_y_acepta_clave_alternativa() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.apply(crate::event::Event::Ask {
+            request_id: "ask-1".into(),
+            input: json!({"questions":[{"id":"donde","question":"¿Dónde?","options":[{"label":"A"}]}]}),
+        });
+        sessions.refresh(&id).unwrap();
+        assert!(sessions.saved[&id].snapshot.interactions.iter().any(|i| i.id == "ask-1" && i.kind == InteractionKind::Question));
+        let q = crate::ask::AskQuestion {
+            id: "donde".into(), secret: false, question: "¿Dónde?".into(), header: String::new(),
+            multi: false, options: vec![crate::ask::AskOption { label: "A".into(), description: String::new() }],
+        };
+        let mut answers = serde_json::Map::new();
+        answers.insert("¿Dónde?".into(), json!("A"));
+        assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("A"));
+        answers.clear();
+        answers.insert("x".into(), json!("única"));
+        assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("única"));
     }
 }

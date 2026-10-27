@@ -341,8 +341,16 @@ fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanI
 }
 
 fn plan_draft_from_args(args: &Value) -> Option<Event> {
-    let markdown = args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
     let name = args.get("name").and_then(Value::as_str).unwrap_or("plan").to_string();
+    let plan = args.get("plan").and_then(Value::as_str).unwrap_or("");
+    let overview = args.get("overview").and_then(Value::as_str).unwrap_or("");
+    let markdown = if !plan.is_empty() {
+        plan.to_string()
+    } else if !overview.is_empty() {
+        overview.to_string()
+    } else {
+        return None;
+    };
     Some(Event::PlanDraft { markdown, name })
 }
 
@@ -1031,6 +1039,19 @@ mod tests {
         assert!(plan_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "CreatePlan")));
         assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanUpdated(items) if items.len() == 2)));
         assert!(plan_ev.iter().any(|e| matches!(e, Event::PlanFile { path } if path.ends_with("spike.plan.md"))));
+    }
+
+    #[test]
+    fn create_plan_sin_path_usa_plan_o_overview() {
+        assert!(matches!(
+            plan_draft_from_args(&json!({ "plan": "# Plan\n- [ ] A", "name": "p" })),
+            Some(Event::PlanDraft { markdown, name }) if markdown.contains("# Plan") && name == "p"
+        ));
+        assert!(matches!(
+            plan_draft_from_args(&json!({ "overview": "Resumen del plan" })),
+            Some(Event::PlanDraft { markdown, .. }) if markdown == "Resumen del plan"
+        ));
+        assert!(plan_draft_from_args(&json!({ "name": "vacío" })).is_none());
     }
 
     #[test]

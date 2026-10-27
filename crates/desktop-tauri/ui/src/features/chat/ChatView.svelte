@@ -13,9 +13,13 @@
   import ExportDialog from './ExportDialog.svelte';
   import { jumpToSequence } from './jump.ts';
   import { liveActivity } from './live-activity.ts';
+  import { turnAssistant } from './orchestrator.ts';
+  import OrchestratorDock from './OrchestratorDock.svelte';
+  import SwarmLive from './SwarmLive.svelte';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
   import QuestionForm from './QuestionForm.svelte';
+  import { feed } from '../panels/feed.svelte.ts';
   import QueueStrip from './QueueStrip.svelte';
   import SearchBar from './SearchBar.svelte';
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
@@ -44,6 +48,8 @@
   const older = $derived(session !== null && chat.loadingOlder.has(session));
   /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
   const activity = $derived(liveActivity(session));
+  const orchText = $derived(turnAssistant(slice.entries, slice.streaming));
+  const swarmWorking = $derived(feed.entry(session)?.data.agents.filter((a) => a.done === null) ?? []);
   /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
   const working = $derived(activity !== null && !hasStream && !hasThink);
   const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
@@ -187,6 +193,8 @@
     </div>
   {/if}
   {#if session !== null && summary}
+    {#if busy}<OrchestratorDock text={orchText} {busy} working={swarmWorking.length} pose={activity?.pose ?? (swarmWorking.length > 0 ? 'spawn' : 'think')} />{/if}
+    {#if swarmWorking.length > 0}<SwarmLive agents={swarmWorking} />{/if}
     <ActivityPill {activity} />
     <QueueStrip {session} />
     <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />

@@ -72,7 +72,7 @@ async function serious(page: Page, include?: string) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-const BOXES_FULL = ['header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log'];
+const BOXES_FULL = ['header', 'said', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log'];
 
 for (const skin of SKINS) {
   test.describe(`piel ${skin}`, () => {
@@ -201,6 +201,20 @@ test.describe('comportamiento', () => {
     await expect(page.locator('#box-plan')).toBeHidden();
     await toggle.click();
     await expect(page.locator('#box-plan')).toBeVisible();
+  });
+
+  test('Aero: el orquestador queda anclado y los subagentes muestran mascota', async ({ page }) => {
+    await openPanels(page, 'full', 'aero', { motion: 'full' });
+    const dock = page.locator('.orch');
+    await expect(dock).toBeVisible();
+    await expect(dock).toContainText('Orquestador');
+    await expect(dock.locator('svg, .ca-cq')).toBeVisible();
+    await expect(page.locator('.slive')).toBeVisible();
+    await expect(page.locator('.slive .sa[data-live="true"]')).toHaveCount(2);
+    await expect(page.locator('[data-box="swarm"] .sa[data-live="true"]')).toHaveCount(2);
+    await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'live');
+    await expect(page.locator('.side [data-box]').first()).toHaveAttribute('data-box', 'header');
+    await expect(page.locator('.side [data-box]').nth(1)).toHaveAttribute('data-box', 'said');
   });
 
   test('los medidores del encabezado informan valor, umbrales y ritmo', async ({ page }) => {

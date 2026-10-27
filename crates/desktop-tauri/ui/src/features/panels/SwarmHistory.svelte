@@ -47,11 +47,18 @@
           <li class="entry" data-state={state(a)}>
             <h4 class="entry__title"><span aria-hidden="true">{MARK[state(a)] ?? '✗'}</span> {a.kind} · {a.label}</h4>
             <p class="entry__meta num">{a.done === null ? 'Trabajando' : (STATUS[a.done] ?? 'Falló')} · {elapsed((a.elapsedMs + (a.done === null ? sinceRead : 0)) / 1000)} · {a.tools} tools · {shortTokens(a.tokens)} tokens</p>
-            {#if a.done === null}
+            {#if a.trace.length > 0}
+              <ul class="entry__trace">
+                {#each a.trace as step, i (i)}
+                  <li class="entry__detail" data-kind={step.kind}>{step.kind === 'tool' ? '↳ ' : ''}{step.label}{step.detail ? `\n${step.detail}` : ''}</li>
+                {/each}
+              </ul>
+            {:else if a.done === null}
               <p class="entry__detail">↳ {a.lastTool || 'El proveedor todavía no informa actividad detallada.'}</p>
             {:else if a.summary.trim()}
               <blockquote class="entry__detail">{a.summary.trim()}</blockquote>
             {/if}
+            {#if a.streaming}<p class="entry__detail" data-kind="text">{a.streaming}</p>{/if}
             <button class="btn inspect" type="button" aria-label="Inspeccionar {a.label}" onclick={() => (selected = agentKey(a))}>Inspeccionar subagente</button>
           </li>
         {/each}
@@ -73,6 +80,7 @@
     .entry[data-state='failed'] .entry__title { color: var(--danger); }
     .entry__meta { font-size: var(--fs-1); color: var(--fg-muted); }
     .inspect { justify-self: start; margin-top: var(--space-2); }
+    .entry__trace { display: grid; gap: 2px; }
     .entry__detail { margin: 0; padding-left: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; border-left: 1px solid var(--line-strong); }
   }
 </style>
