@@ -53,7 +53,7 @@ El manifiesto de cada piel fija la mascota por defecto y Apariencia ofrece al me
 |---|---|---|---|
 | CRT | `terminal` (default), `owl`, `cassette` | `AsciiMascot.svelte` | ASCII de `mascot.rs` |
 | TUI | `robot` (default), `owl`, `cassette` | `AsciiMascot.svelte` | ASCII de `mascot.rs` |
-| Glass | `orb` (default), `prism`, `lens` | `GlassMascot.svelte` | cristal SVG (silueta distinta) |
+| Neo Wiwo (`glass`) | `orb` (default), `prism`, `lens` | `GlassMascot.svelte` | Thinking Orb (misma mascota, tres presencias) |
 | Aero | `drop` (default), `monitor`, `clip` | `AeroMascot` / `MonitorMascot` / `ClipMascot` | SVG original |
 
 - Estados (`mascot.ts::mascotState`): inactiva, trabajando, esperando, terminada, error y detenida. El estado de una sesión es único
@@ -163,7 +163,7 @@ Definido y documentado en `src/lib/md/ast.ts` (`MD_AST_VERSION = 1`). El núcleo
 (`app.security.csp`) permite exactamente ese script por hash:
 
 ```
-script-src 'self' 'sha256-GvyhoZn1mzSizUuX8JCpy6RhncEq69bCmnxtqOUntlg='
+script-src 'self' 'sha256-UyC/rlLJa8QUb8JAHGTkg6AVlNr7aOrCONW45rqnoTY='
 ```
 
 El hash es el de `dist/index.html` (Vite no toca el script) y coincide con el de origen. Si se edita el script, ejecuta

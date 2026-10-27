@@ -36,12 +36,12 @@ export const POSE_OF_TOOL: Readonly<Record<ToolKind, MascotPose>> = {
 export type MascotSize = 'md' | 'sm' | 'xs';
 
 /**
- * Figura elegible: ASCII de CRT/TUI (`terminal`, `robot`, `owl`, `cassette`), SVG de Glass (`orb`, `prism`, `lens`) y
- * SVG de Aero (`drop`, `monitor`, `clip`). Cada piel ofrece al menos tres (`mascot-choice.ts`).
+ * Figura elegible: ASCII de CRT/TUI (`terminal`, `robot`, `owl`, `cassette`), Thinking Orb de Neo (`orb`, `prism`, `lens`:
+ * el mismo orbe a distinta presencia) y SVG de Aero (`drop`, `monitor`, `clip`). Cada piel ofrece al menos tres.
  */
 export type MascotKind = 'terminal' | 'robot' | 'owl' | 'cassette' | 'drop' | 'orb' | 'prism' | 'lens' | 'monitor' | 'clip';
 
-/** Propiedades comunes de todas las figuras (`kind` solo lo usan las ASCII). */
+/** Propiedades comunes de todas las figuras. */
 export interface FigureProps {
   kind?: MascotKind;
   mood: MascotState;

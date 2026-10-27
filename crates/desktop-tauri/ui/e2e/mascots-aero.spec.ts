@@ -77,7 +77,7 @@ test.describe('mascotas de Aero', () => {
   test('otras pieles ofrecen su propio catálogo y ignoran una mascota ajena', async ({ page }) => {
     await openApp(page, { skin: 'glass', view: 'appearance', mascot: 'monitor', motion: 'none' });
     await expect(page.locator('[data-mascot-option]')).toHaveCount(3);
-    await expect(page.locator('.tree__foot svg.gm')).toHaveAttribute('data-kind', 'orb');
+    await expect(page.locator('.tree__foot .gm')).toHaveAttribute('data-kind', 'orb');
   });
 
   for (const option of ['monitor', 'clip'] as const) {

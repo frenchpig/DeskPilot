@@ -1,15 +1,15 @@
-import '@fontsource-variable/geist/wght.css';
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import type { ThemeManifest } from '../../lib/theme/types.ts';
 
 const glass: ThemeManifest = {
   id: 'glass',
-  name: 'Glassmorphism',
-  tagline: 'Superficies translúcidas sobre un degradado, estilo Mica.',
-  scheme: 'dark',
+  name: 'Neo Wiwo',
+  tagline: 'Beige, azul y lima. El Thinking Orb habla por el estado.',
+  scheme: 'light',
   window: 'mica',
   motionProfile: 'soft-spring',
-  fonts: ['Geist', 'JetBrains Mono'],
+  fonts: ['Plus Jakarta Sans', 'JetBrains Mono'],
   ramBudgetMiB: 140,
   mascot: 'orb',
   voice: {
@@ -21,7 +21,7 @@ const glass: ThemeManifest = {
     idle: 'Inactiva',
     waiting: 'Esperando respuesta',
   },
-  swatch: ['#0f1c22', '#eef4f6', '#ff8f70'],
+  swatch: ['#f4f3ee', '#4242ff', '#3bff00'],
   effects: () => import('./effects.ts'),
 };
 

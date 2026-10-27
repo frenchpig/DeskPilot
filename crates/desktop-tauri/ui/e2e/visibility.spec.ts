@@ -258,7 +258,7 @@ test.describe('mascota de la piel Aero', () => {
   });
 
   test('cada piel trae su mascota: terminal (CRT), robot (TUI), orbe (Glass) y gota (Aero)', async ({ page }) => {
-    const kinds = { crt: '.mascot[data-kind="terminal"]', tui: '.mascot[data-kind="robot"]', glass: 'svg.gm', aero: 'svg.am' } as const;
+    const kinds = { crt: '.mascot[data-kind="terminal"]', tui: '.mascot[data-kind="robot"]', glass: '.gm', aero: 'svg.am' } as const;
     for (const [skin, selector] of Object.entries(kinds)) {
       await openApp(page, { skin, stream: 'off', motion: 'none' });
       await expect(page.locator(`.tree__foot ${selector}`), skin).toHaveCount(1);

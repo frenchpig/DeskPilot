@@ -23,7 +23,7 @@ y las mediciones de Slint están en el historial de git (`docs/desktop-parity.md
 - Atajos de la TUI (`[keys]` de la configuración) más una paleta Ctrl+K.
 - Movimiento en tres niveles (completo, sutil, ninguno) que respeta además
   `prefers-reduced-motion`; solo se animan `transform` y `opacity`.
-- Cuatro pieles completas: CRT naranja, TUI simulada, Glassmorphism y Frutiger Aero.
+- Cuatro pieles completas: CRT naranja, TUI simulada, Neo Wiwo y Frutiger Aero.
 - Build cruzada con cargo-xwin, instalador NSIS y updater sobre GitHub Releases.
   Publicar un release requiere autorización del usuario.
 - El servicio es propietario único de sesiones y persistencia. Cerrar un cliente
@@ -156,7 +156,7 @@ Cada piel declara su mascota en el manifiesto (`mascot`) y `features/shell/Masco
 |---|---|---|
 | CRT | `terminal` (default), `owl`, `cassette` | ASCII (`mascot.rs`) |
 | TUI | `robot` (default), `owl`, `cassette` | ASCII (`mascot.rs`) |
-| Glass | `orb` (default), `prism`, `lens` | SVG |
+| Neo Wiwo (`glass`) | `orb` (default), `prism`, `lens` | Thinking Orb (el mismo orbe a distinta presencia) |
 | Aero | `drop` (default), `monitor`, `clip` | SVG |
 
 Cada piel ofrece al menos tres figuras (`features/shell/mascot-choice.ts`). La elección se guarda por piel en

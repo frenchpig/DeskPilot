@@ -135,7 +135,7 @@ test.describe('paleta y selector', () => {
 
   test('el selector de piel y de movimiento de Apariencia funciona con teclado', async ({ page }) => {
     await openApp(page, { view: 'appearance', stream: 'off' });
-    await page.getByText('Glassmorphism', { exact: true }).click();
+    await page.getByText('Neo Wiwo', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass');
     await page.getByText('Sutil', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'subtle');
