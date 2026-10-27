@@ -48,7 +48,7 @@ describe('script anti-destello', () => {
       const s = (stored ?? {}) as { skin?: string; motion?: string };
       const skin = parseSkin(q.get('skin') ?? s.skin);
       const motion = effectiveMotion(parseMotion(q.get('motion') ?? s.motion), reduced);
-      expect(run(stored, search, reduced)).toEqual({ skin, motion, scheme: skin === 'aero' ? 'light' : 'dark' });
+      expect(run(stored, search, reduced)).toEqual({ skin, motion, scheme: skin === 'aero' || skin === 'glass' ? 'light' : 'dark' });
     });
   }
 

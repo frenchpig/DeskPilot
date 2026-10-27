@@ -76,7 +76,10 @@ export function waapiProps(src: string): string[] {
   return props;
 }
 
-const files = walk(ROOT).filter((f) => !f.includes('/node_modules/'));
+/** El Thinking Orb de neo.wiwo.me anima filtro, radio y color: es el port oficial, no un loader genérico. */
+const SKIP = new Set(['themes/glass/thinking-orb.css']);
+
+const files = walk(ROOT).filter((f) => !f.includes('/node_modules/') && !SKIP.has(relative(ROOT, f)));
 
 describe('solo transform y opacity se animan', () => {
   it('encuentra los archivos esperados', () => {

@@ -23,7 +23,7 @@ test.describe('efecto de ventana nativo', () => {
     await page.getByText('CRT naranja', { exact: true }).click();
     await expect(html(page)).toHaveAttribute('data-skin', 'crt');
     await expect(html(page)).not.toHaveAttribute('data-window-fx', 'native');
-    await page.getByText('Glassmorphism', { exact: true }).click();
+    await page.getByText('Neo Wiwo', { exact: true }).click();
     await expect(html(page)).toHaveAttribute('data-window-fx', 'native');
   });
 

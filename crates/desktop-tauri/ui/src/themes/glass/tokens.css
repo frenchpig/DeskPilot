@@ -1,52 +1,68 @@
 /*
- * Glassmorphism: superficies rgba sobre el Mica del sistema; sin Mica (navegador, Linux, Windows 10)
- * el degradado profundo de `--page-bg` ocupa su lugar. Las superficies grandes no usan backdrop-filter.
+ * Neo Wiwo: beige como mundo, azul como firma, lima como acción. Paleta y motion de
+ * https://neo.wiwo.me, aplicados como en ops.wiwo (lienzo cálido, no un lavado beige).
+ * El vidrio queda para popovers; las superficies de trabajo son casi opacas.
  */
 @layer tokens {
   :root[data-skin='glass'] {
-    /* Color de contraste del peor caso del degradado; los tests de contraste lo usan como base. */
-    --bg: #0f1c22;
-    /* Fallback del Mica: dos floraciones frías y una cálida sobre un pizarra profundo, más un velo de luz arriba. */
-    --page-bg:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 38%),
-      radial-gradient(1180px 720px at 6% -10%, #18394a 0%, rgba(24, 57, 74, 0) 62%),
-      radial-gradient(940px 640px at 106% 110%, #4a2b39 0%, rgba(74, 43, 57, 0) 58%),
-      radial-gradient(760px 520px at 72% 28%, rgba(52, 70, 112, 0.2) 0%, rgba(52, 70, 112, 0) 70%),
-      linear-gradient(162deg, #0f1c22 0%, #141922 100%);
-    --surface-1: rgba(255, 255, 255, 0.055);
-    --surface-2: rgba(255, 255, 255, 0.08);
-    --surface-3: rgba(255, 255, 255, 0.11);
-    --line: rgba(255, 255, 255, 0.11);
-    --line-strong: rgba(255, 255, 255, 0.2);
-    --fg: #f7fbfc;
-    --fg-muted: #d0dce2;
-    --fg-subtle: #c3d1d9;
-    --accent: #ff8f70;
-    --accent-text: #ffc3b0;
-    --accent-fg: #1c0b06;
-    --accent-soft: rgba(255, 143, 112, 0.09);
-    --ok: #94edbd;
-    --warn: #ffdc8a;
-    --danger: #ffc9ce;
-    --info: #a9dbff;
+    --wiwo-blue: #4242ff;
+    --wiwo-blue-700: #2525c8;
+    --wiwo-blue-300: #6e6eff;
+    --wiwo-green: #3bff00;
+    --wiwo-beige: #f8fad7;
+    --wiwo-beige-alt: #edefdd;
+    --wiwo-ink: #292929;
+    --wiwo-ink-2: #4f504a;
+    --wiwo-ink-3: #5c5e56;
+    --wiwo-almost-white: #f4f3ee;
+    --wiwo-surface-0: #fffffc;
+    --wiwo-ok: #1c7a38;
+    --wiwo-warning: #8a4f0a;
+    --wiwo-error: #b3261e;
+    --wiwo-ease-expressive: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --wiwo-motion-fast: 160ms;
+    --wiwo-motion-medium: 280ms;
+    --wiwo-motion-slow: 420ms;
 
-    --font-ui: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    --bg: #f4f3ee;
+    --page-bg:
+      linear-gradient(180deg, rgba(255, 255, 252, 0.55) 0%, rgba(255, 255, 252, 0) 34%),
+      radial-gradient(1100px 680px at 6% -12%, #f8fad7 0%, rgba(248, 250, 215, 0) 58%),
+      radial-gradient(920px 620px at 108% 112%, #d8d8ff 0%, rgba(216, 216, 255, 0) 56%),
+      radial-gradient(720px 500px at 78% 16%, rgba(59, 255, 0, 0.08) 0%, rgba(59, 255, 0, 0) 62%),
+      linear-gradient(165deg, #fffffc 0%, #f4f3ee 42%, #edefdd 100%);
+    --surface-1: rgba(255, 255, 252, 0.92);
+    --surface-2: rgba(251, 251, 234, 0.94);
+    --surface-3: rgba(244, 243, 221, 0.96);
+    --line: rgba(41, 41, 41, 0.12);
+    --line-strong: rgba(41, 41, 41, 0.28);
+    --fg: #292929;
+    --fg-muted: #4f504a;
+    --fg-subtle: #5c5e56;
+    --accent: #4242ff;
+    --accent-text: #2525c8;
+    --accent-fg: #fffffc;
+    --accent-soft: rgba(66, 66, 255, 0.1);
+    --ok: #1c7a38;
+    --warn: #8a4f0a;
+    --danger: #b3261e;
+    --info: #2525c8;
+
+    --font-ui: 'Plus Jakarta Sans Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', ui-monospace, monospace;
     --r-1: 8px;
     --r-2: 12px;
     --r-3: 18px;
 
-    /* Luz de borde (1 px interior) y elevaciones: tres escalones, sombra suave y siempre con el brillo superior. */
-    --hl: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-    --hl-strong: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-    --elev-1: var(--hl), 0 1px 2px rgba(0, 0, 0, 0.22), 0 14px 32px -18px rgba(0, 0, 0, 0.55);
-    --elev-2: var(--hl-strong), 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 20px -10px rgba(0, 0, 0, 0.5);
-    --elev-3: var(--hl-strong), 0 2px 6px rgba(0, 0, 0, 0.3), 0 28px 64px -20px rgba(0, 0, 0, 0.72);
-    /* Tinte que da cuerpo a las láminas con Mica nativo debajo: ligero con Mica oscuro, denso si el sistema usa tema claro. */
-    --native-tint: rgba(14, 22, 28, 0.72);
-    --native-tint-light: rgba(14, 22, 28, 0.9);
+    --hl: inset 0 1px 0 rgba(255, 255, 252, 0.8);
+    --hl-strong: inset 0 1px 0 #fffffc;
+    --elev-1: var(--hl), 0 1px 2px rgba(41, 41, 41, 0.06), 0 14px 32px -18px rgba(41, 41, 41, 0.16);
+    --elev-2: var(--hl-strong), 0 1px 2px rgba(41, 41, 41, 0.08), 0 10px 24px -12px rgba(41, 41, 41, 0.18);
+    --elev-3: var(--hl-strong), 0 8px 28px -10px rgba(41, 41, 41, 0.22);
+    --native-tint: rgba(244, 243, 238, 0.82);
+    --native-tint-light: rgba(244, 243, 238, 0.94);
 
-    --pane-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.045) 100%);
+    --pane-bg: linear-gradient(180deg, rgba(255, 255, 252, 0.96) 0%, rgba(244, 243, 238, 0.92) 100%);
     --pane-border: 1px solid var(--line);
     --pane-radius: var(--r-3);
     --pane-shadow: var(--elev-1);
@@ -60,46 +76,43 @@
     --btn-fg: var(--fg);
     --btn-border: 1px solid var(--line-strong);
     --btn-radius: var(--r-2);
-    --btn-shadow: var(--hl-strong), 0 1px 2px rgba(0, 0, 0, 0.2);
-    --btn-primary-bg: linear-gradient(180deg, #ffa183 0%, var(--accent) 100%);
-    --btn-primary-fg: var(--accent-fg);
-    --btn-primary-border: 1px solid rgba(255, 255, 255, 0.28);
-    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 18px -8px rgba(255, 143, 112, 0.55);
+    --btn-shadow: var(--hl);
+    --btn-primary-bg: #3bff00;
+    --btn-primary-fg: #292929;
+    --btn-primary-border: 1px solid rgba(41, 41, 41, 0.18);
+    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 252, 0.45), 0 1px 2px rgba(41, 41, 41, 0.12);
     --chip-bg: var(--surface-2);
     --chip-border: 1px solid var(--line);
     --chip-radius: 999px;
-    --field-bg: rgba(0, 0, 0, 0.22);
+    --field-bg: #fffffc;
     --field-border: 1px solid var(--line-strong);
-    --hover-overlay: rgba(255, 255, 255, 0.09);
-    --press-overlay: rgba(255, 255, 255, 0.16);
-    --sel-bg: rgba(255, 143, 112, 0.45);
-    --sel-fg: #ffffff;
-    --focus: #ffffff;
-    --scroll-thumb: rgba(255, 255, 255, 0.22);
+    --hover-overlay: rgba(66, 66, 255, 0.06);
+    --press-overlay: rgba(66, 66, 255, 0.12);
+    --sel-bg: rgba(66, 66, 255, 0.16);
+    --sel-fg: #292929;
+    --focus: #4242ff;
+    --scroll-thumb: rgba(41, 41, 41, 0.28);
     --badge-bg: var(--surface-3);
     --badge-fg: var(--fg);
     --badge-border: 1px solid var(--line);
-    --pending-bg: var(--warn);
-    --pending-fg: #1a1100;
-    /* Diálogos modales (panels/Dialog.svelte): el desenfoque solo va en modales, no en las superficies grandes. */
-    --dlg-filter: blur(24px) saturate(1.4);
-    --dlg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 30px 80px -20px rgba(0, 0, 0, 0.6);
+    --pending-bg: #4242ff;
+    --pending-fg: #fffffc;
+    --dlg-filter: blur(22px) saturate(1.35);
+    --dlg-shadow: var(--elev-3);
 
     --caret-w: 2px;
     --caret-h: 1.15em;
     --caret-color: var(--accent);
-    --caret-ease: ease-in-out;
+    --caret-ease: var(--wiwo-ease-expressive);
     --caret-period: 1.2s;
 
     --bubble-user-bg: var(--surface-2);
     --bubble-user-border: 1px solid var(--line);
-    --tool-bg: rgba(0, 0, 0, 0.18);
-    --code-bg: rgba(0, 0, 0, 0.32);
-    /* Popovers y modales: lo bastante densos para leerse sobre texto, con el desenfoque como acabado. */
-    --popover-bg: rgba(18, 27, 33, 0.84);
+    --tool-bg: rgba(248, 250, 215, 0.45);
+    --code-bg: #f4f3dd;
+    --popover-bg: rgba(255, 255, 252, 0.76);
 
-    /* Muelle suave compilado a linear() (virtual:springs.css). Interacción ≤ 200 ms; entradas y vistas un poco más largas. */
-    --dur-fast-ms: 150;
+    --dur-fast-ms: 160;
     --dur-base-ms: 280;
     --dur-slow-ms: 420;
     --dur-view-ms: 380;

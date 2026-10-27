@@ -18,7 +18,7 @@ async function allow(page: Page): Promise<void> {
 }
 
 /** Cualquier mascota (ASCII o SVG) dentro de `scope`. */
-const figure = (page: Page, scope: string) => page.locator(`${scope} :is(.mascot, svg.am, svg.gm, svg.cm, svg.ca)`).first();
+const figure = (page: Page, scope: string) => page.locator(`${scope} :is(.mascot, svg.am, .gm, svg.cm, svg.ca)`).first();
 
 for (const skin of SKINS) {
   test.describe(`mascotas ${skin}`, () => {
@@ -64,7 +64,7 @@ for (const skin of SKINS) {
       await openApp(page, { skin, view: 'appearance', motion: 'full' });
       await expect(page.locator('[data-mascot-state]')).toHaveCount(6);
       await expect(page.locator('[data-mascot-pose]')).toHaveCount(6);
-      const states = await page.locator('[data-mascot-state] :is(.mascot, svg)').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
+      const states = await page.locator('[data-mascot-state] :is(.mascot, svg, .gm)').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
       expect(states.sort()).toEqual(['error', 'idle', 'killed', 'ok', 'running', 'waiting']);
       await page.locator('section[aria-labelledby="mascot-title"]').screenshot({ path: `${DIR}/${skin}-mascotas.png`, animations: 'disabled' });
     });
@@ -90,7 +90,7 @@ test('sin movimiento no se superponen fotogramas de la mascota ASCII y no corre 
   }
   for (const skin of ['aero', 'glass'] as Skin[]) {
     await openApp(page, { skin, stream: 'off', motion: 'none' });
-    await expect(page.locator('.tree__foot :is(svg.am, svg.gm, svg.cm, svg.ca)')).toHaveAttribute('data-run', 'false');
+    await expect(page.locator('.tree__foot :is(svg.am, .gm, svg.cm, svg.ca)')).toHaveAttribute('data-run', 'false');
   }
 });
 
