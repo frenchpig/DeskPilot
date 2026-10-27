@@ -1,11 +1,11 @@
 /**
  * Mascotas ASCII de las pieles CRT y TUI, como tablas de fotogramas portadas de `src/theme/mascot.rs`
- * (`TERMINAL` y `ROBOT`): estados (en marcha, espera, listo, error, detenido) y poses según la herramienta.
+ * (`TERMINAL`, `ROBOT`, `OWL` y `CASSETTE`): estados y poses según la herramienta.
  */
 import type { MascotPose, MascotState } from './mascot.ts';
 
-/** Personaje ASCII de la piel: terminal VT100 (CRT) o el robot de siempre (TUI). */
-export type AsciiKind = 'terminal' | 'robot';
+/** Personaje ASCII: terminal VT100, robot, búho nórdico o casete. */
+export type AsciiKind = 'terminal' | 'robot' | 'owl' | 'cassette';
 
 /** Orden de las poses en las tablas de `mascot.rs`. */
 export const POSE_ORDER: readonly MascotPose[] = ['search', 'edit', 'shell', 'spawn', 'web', 'think', 'ready'];
@@ -65,7 +65,6 @@ const think = (base: string): Art3 => [' [◉_◉]', ' /|▓|\\ ', base];
 const ROBOT_STATUS: Readonly<Record<MascotState, readonly string[]>> = {
   running: R_RUN.map(frame),
   waiting: [frame([' [o_o]?', ' /|▓|\\ ', '_⏳_____'])],
-  // «Listo» sin sesión terminada: el robot descansa y parpadea de vez en cuando.
   idle: [...Array.from({ length: 7 }, () => frame(R_READY)), frame(R_BLINK)],
   ok: [frame([' [^_^] ', ' \\|▓|/ ', '_✓_____']), frame([' [^_^] ', ' _|▓|_ ', '_✓_____'])],
   error: [frame([' [x_x] ', ' /|▓|\\ ', '_✗_____'])],
@@ -86,17 +85,73 @@ const TERMINAL_STATUS: Readonly<Record<MascotState, readonly string[]>> = Object
   (Object.keys(SCREENS) as MascotState[]).map((s) => [s, SCREENS[s].map((mid) => frame([TOP, mid, BASE]))]),
 ) as Record<MascotState, string[]>;
 
-const STATUS: Readonly<Record<AsciiKind, Readonly<Record<MascotState, readonly string[]>>>> = { terminal: TERMINAL_STATUS, robot: ROBOT_STATUS };
-const POSES: Readonly<Record<AsciiKind, Readonly<Record<MascotPose, readonly string[]>>>> = { terminal: TERMINAL_POSES, robot: ROBOT_POSES };
+const O_BODY = ' /)__) ';
+const O_WING = ' (__(\\ ';
+const O_FEET = '  " "  ';
+const owl = (face: string, body: string = O_BODY, feet: string = O_FEET): string => frame([face, body, feet]);
+
+const OWL_STATUS: Readonly<Record<MascotState, readonly string[]>> = {
+  running: [owl(' {o,o} '), owl(' {o,o} ', O_WING)],
+  waiting: [owl(' {o,o}?')],
+  idle: [...Array.from({ length: 7 }, () => owl(' {o,o} ')), owl(' {-,-} ')],
+  ok: [owl(' {^,^} '), owl(' {^,^} ', O_WING)],
+  error: [owl(' {x,x} ')],
+  killed: [owl(' {-,-} ')],
+};
+
+const OWL_POSES: Readonly<Record<MascotPose, readonly string[]>> = {
+  search: [owl(' {o, } '), owl(' { ,o} '), owl(' {o, } '), owl(' { ,o} ')],
+  edit: [owl(' {o,o} '), owl(' {o,o} ', O_WING), owl(' {o,o} '), owl(' {o,o} ', O_WING)],
+  shell: [owl(' {o,o} ', O_BODY, '  >_   '), owl(' {o,o} ', O_BODY, '  >_   '), owl(' {o,o} ', O_BODY, '  >    '), owl(' {o,o} ', O_BODY, '  >    ')],
+  spawn: [owl(' {o,o} ', O_WING), owl(' {o,o} ', O_WING, ' ." "  '), owl(' {o,o} ', O_WING, ' o" "  '), owl(' {o,o} ', O_WING, '{o}" " ')],
+  web: [owl(' {o,o} ', O_BODY, '  " " ~'), owl(' {o,o} ', O_BODY, '  " "~ '), owl(' {o,o} ', O_BODY, '  " " ~'), owl(' {o,o} ', O_BODY, '  " "≈ ')],
+  think: [owl(' {-,o} '), owl(' {o,-} '), owl(' {-,-} '), owl(' {o,o} ')],
+  ready: [owl(' {^,^} ')],
+};
+
+const C_TOP = ' ╭──────╮ ';
+const C_BASE = ' ╰─┴──┴─╯ ';
+const tape = (mid: string): string => frame([C_TOP, mid, C_BASE]);
+const reels = (mids: readonly [string, string, string, string]): string[] => mids.map(tape);
+
+const CASSETTE_STATUS: Readonly<Record<MascotState, readonly string[]>> = {
+  running: [tape(' │◐ ▬▬ ◐│ '), tape(' │◓ ▬▬ ◓│ ')],
+  waiting: [tape(' │◐ ?? ◐│ ')],
+  idle: [...Array.from({ length: 5 }, () => tape(' │★ ▬▬ ★│ ')), tape(' │◐ ▬▬ ◐│ ')],
+  ok: [tape(' │★ ▬▬ ★│ ')],
+  error: [tape(' │✕ ▬▬ ✕│ ')],
+  killed: [tape(' │■ ▬▬ ■│ ')],
+};
+
+const CASSETTE_POSES: Readonly<Record<MascotPose, readonly string[]>> = {
+  search: reels([' │◐ ?▬ ◐│ ', ' │◓ ▬? ◓│ ', ' │◑ ?▬ ◑│ ', ' │◒ ▬? ◒│ ']),
+  edit: reels([' │◐ ▬▬ ◐│ ', ' │◓ ▬▬ ◓│ ', ' │◑ ▬▬ ◑│ ', ' │◒ ▬▬ ◒│ ']),
+  shell: reels([' │◐ >_ ◐│ ', ' │◓ >_ ◓│ ', ' │◑ >  ◑│ ', ' │◒ >  ◒│ ']),
+  spawn: reels([' │◐ +  ◐│ ', ' │◓ ++ ◓│ ', ' │◑ +++◑│ ', ' │◒ ++ ◒│ ']),
+  web: reels([' │◐ ≈≈ ◐│ ', ' │◓ ≈~ ◓│ ', ' │◑ ~~ ◑│ ', ' │◒ ~≈ ◒│ ']),
+  think: reels([' │◐ .  ◐│ ', ' │◓ .. ◓│ ', ' │◑ ...◑│ ', ' │◒    ◒│ ']),
+  ready: [tape(' │◐ ▬▬ ◐│ ')],
+};
+
+const STATUS: Readonly<Record<AsciiKind, Readonly<Record<MascotState, readonly string[]>>>> = {
+  terminal: TERMINAL_STATUS, robot: ROBOT_STATUS, owl: OWL_STATUS, cassette: CASSETTE_STATUS,
+};
+const POSES: Readonly<Record<AsciiKind, Readonly<Record<MascotPose, readonly string[]>>>> = {
+  terminal: TERMINAL_POSES, robot: ROBOT_POSES, owl: OWL_POSES, cassette: CASSETTE_POSES,
+};
 
 /** Fotogramas de una línea para el chat y las cabeceras: en marcha cicla (`mini`), el resto es fijo. */
 const MINI_RUN: Readonly<Record<AsciiKind, { frames: readonly string[]; tool: string }>> = {
   terminal: { frames: ['[>_]', '[> ]', '[>_]', '[> ]'], tool: '#' },
   robot: { frames: ['[◉_◉]', '[◉_◎]', '[◎_◉]', '[◉_◉]'], tool: '⌨' },
+  owl: { frames: ['{o,o}', '{o, }', '{ ,o}', '{-,-}'], tool: '·' },
+  cassette: { frames: ['◐▬◐', '◓▬◓', '◑▬◑', '◒▬◒'], tool: '♪' },
 };
 const MINI_STILL: Readonly<Record<AsciiKind, Readonly<Record<Exclude<MascotState, 'running'>, string>>>> = {
   terminal: { waiting: '[?_]', idle: '[OK]', ok: '[OK]', error: '[ERR]', killed: '[---]' },
   robot: { waiting: '[o_o]?', idle: '[^_^]', ok: '[^_^]', error: '[x_x]', killed: '[;_;]' },
+  owl: { waiting: '{o,o}?', idle: '{o,o}', ok: '{^,^}', error: '{x,x}', killed: '{-,-}' },
+  cassette: { waiting: '◐??◐', idle: '★▬★', ok: '★▬★', error: '✕▬✕', killed: '■▬■' },
 };
 
 /**

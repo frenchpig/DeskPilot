@@ -3,12 +3,12 @@
   import type { FigureProps } from './mascot.ts';
 
   /**
-   * Mascota ASCII de las pieles CRT (terminal VT100) y TUI (robot): los fotogramas de `mascot.rs` apilados y alternados con
-   * `steps()` y opacity. El tamaño `xs` es la versión de una línea del chat (`mini_robot`). Sin movimiento queda solo el primero.
+   * Mascota ASCII de CRT y TUI: terminal, robot, búho o casete. Los fotogramas de `mascot.rs` se apilan y alternan con
+   * `steps()` y opacity. El tamaño `xs` es la versión de una línea. Sin movimiento queda solo el primero.
    */
   let { kind = 'terminal', mood, pose = null, size = 'md' }: FigureProps = $props();
 
-  const art = $derived(kind === 'robot' ? 'robot' : 'terminal');
+  const art = $derived(kind === 'robot' || kind === 'owl' || kind === 'cassette' ? kind : 'terminal');
   const mini = $derived(size === 'xs');
   const frames = $derived(mini ? asciiMini(art, mood, pose !== null) : asciiFrames(art, mood, pose));
   const count = $derived(frames.length);

@@ -4,7 +4,7 @@ import {
 } from './appearance.ts';
 import { SizePref } from './appearance.svelte.ts';
 
-const CURRENT: Appearance = { skin: 'tui', motion: 'subtle', size: 'lg', mascot: 'clip' };
+const CURRENT: Appearance = { skin: 'tui', motion: 'subtle', size: 'lg', mascot: 'robot' };
 
 describe('exportar e importar la apariencia', () => {
   it('lo exportado se importa igual (ida y vuelta)', () => {
@@ -16,9 +16,18 @@ describe('exportar e importar la apariencia', () => {
 
   it('los campos ausentes conservan lo vigente y solo se listan los que cambian', () => {
     const text = JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, skin: 'aero' });
-    expect(importAppearance(text, CURRENT)).toEqual({ ok: true, value: { ...CURRENT, skin: 'aero' }, changed: ['skin'] });
+    expect(importAppearance(text, CURRENT)).toEqual({ ok: true, value: { ...CURRENT, skin: 'aero', mascot: 'drop' }, changed: ['skin', 'mascot'] });
     const same = JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, skin: 'tui' });
     expect(importAppearance(same, CURRENT)).toMatchObject({ ok: true, changed: [] });
+  });
+
+  it('un mascot de otra piel (JSON v1) se ignora; uno desconocido se rechaza', () => {
+    expect(importAppearance(JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, mascot: 'drop' }), CURRENT)).toEqual({
+      ok: true, value: CURRENT, changed: [],
+    });
+    expect(importAppearance(JSON.stringify({ format: APPEARANCE_FORMAT, version: 1, skin: 'aero', mascot: 'clip' }), CURRENT)).toEqual({
+      ok: true, value: { ...CURRENT, skin: 'aero', mascot: 'clip' }, changed: ['skin', 'mascot'],
+    });
   });
 
   it('rechaza lo que no es JSON, no es objeto o no es de esta app', () => {
@@ -46,7 +55,7 @@ describe('exportar e importar la apariencia', () => {
   it('compara preferencias y valida tamaños', () => {
     expect(sameAppearance(CURRENT, { ...CURRENT })).toBe(true);
     expect(sameAppearance(CURRENT, { ...CURRENT, size: 'xl' })).toBe(false);
-    expect(sameAppearance(CURRENT, { ...CURRENT, mascot: 'monitor' })).toBe(false);
+    expect(sameAppearance(CURRENT, { ...CURRENT, mascot: 'owl' })).toBe(false);
     expect(parseSize('lg')).toBe('lg');
     expect(parseSize('enorme')).toBe('md');
     expect(parseSize(undefined, 'sm')).toBe('sm');

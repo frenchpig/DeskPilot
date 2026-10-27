@@ -8,7 +8,8 @@
   import { rt } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import type { AgentKind } from '../../lib/types.ts';
-  import { agentLabel, AGENTS, AGENT_OPTION_HINTS } from './agents.ts';
+  import AgentMark from './AgentMark.svelte';
+  import { agentFromProvider, agentLabel, AGENTS, AGENT_OPTION_HINTS } from './agents.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import { filterBy } from './fuzzy.ts';
@@ -63,7 +64,7 @@
   async function launch(resume?: PreviousSession): Promise<void> {
     if (busy) return;
     busy = true;
-    const kind: AgentKind = resume ? (resume.provider === 'cursor' ? 'cursor' : resume.provider === 'codex' ? 'codex' : 'claude') : agent;
+    const kind: AgentKind = resume ? agentFromProvider(resume.provider) : agent;
     const id = await createSession(kind, project.path, resume ? { resume: resume.id } : { options: picked() });
     busy = false;
     if (id) dialogs.close();
@@ -77,7 +78,7 @@
       {#each AGENTS as a (a.id)}
         <label class="sl__agent hv" data-on={agent === a.id}>
           <input type="radio" name="agent" value={a.id} checked={agent === a.id} onchange={() => (agent = a.id)} />
-          <span class="agent-badge" aria-hidden="true">{a.initial}</span>
+          <span class="agent-badge" aria-hidden="true"><AgentMark agent={a.id} /></span>
           <span class="sl__agent-text"><span class="sl__agent-name">{a.name}</span><span class="sl__agent-desc">{a.description}</span></span>
         </label>
       {/each}
@@ -114,7 +115,7 @@
             {#each shown as p (p.id)}
               <li>
                 <button class="sl__prev-row hv" type="button" disabled={busy} onclick={() => void launch(p)}>
-                  <span class="agent-badge" aria-hidden="true">{agentLabel(p.provider === 'cursor' ? 'cursor' : p.provider === 'codex' ? 'codex' : 'claude')[0]}</span>
+                  <span class="agent-badge" aria-hidden="true"><AgentMark agent={agentFromProvider(p.provider)} /></span>
                   <span class="sl__prev-title">{p.label || 'Sin título'}</span>
                 </button>
               </li>

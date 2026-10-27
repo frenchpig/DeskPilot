@@ -1,6 +1,7 @@
 <script lang="ts">
   import { connection, panels, prefs, sessions } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
+  import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
 
   const theme = $derived(themeById(prefs.skin));
@@ -21,7 +22,7 @@
   </span>
   <span class="sbar__item sbar__cwd">{sessions.active?.cwd ?? 'Sin sesión'}</span>
   <span class="sbar__item sbar__grow">
-    {#if sessions.active}{agentLabel(sessions.active.agent)}{#if meta?.model} · {meta.model}{/if}{/if}
+    {#if sessions.active}<span class="sbar__agent"><AgentMark agent={sessions.active.agent} size={11} />{agentLabel(sessions.active.agent)}</span>{#if meta?.model} · {meta.model}{/if}{/if}
     {#if ctxPct !== null}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
   </span>
   <span class="sbar__item">{theme.name}</span>
@@ -34,6 +35,7 @@
     .sbar__item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sbar__cwd { flex: 0 1 28ch; }
     .sbar__grow { flex: 1; display: flex; gap: var(--space-4); }
+    .sbar__agent { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__link { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__dot { width: 8px; height: 8px; flex: none; border-radius: var(--status-radius, 50%); background: var(--ok); }
     .sbar__link[data-state='connecting'] .sbar__dot, .sbar__link[data-state='reconnecting'] .sbar__dot, .sbar__link[data-state='degraded'] .sbar__dot { background: var(--warn); clip-path: polygon(50% 5%, 100% 95%, 0 95%); }

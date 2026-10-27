@@ -47,14 +47,14 @@ En modo simulado, `window.__mockIpc.simulateOutage(ms)` provoca un corte del pue
 
 ## Mascotas por piel
 
-El manifiesto de cada piel fija su mascota (`mascot`) y `features/shell/Mascot.svelte` la carga bajo demanda (no cuenta en el JS inicial):
+El manifiesto de cada piel fija la mascota por defecto y Apariencia ofrece al menos tres por piel (`mascot-choice.ts`):
 
-| Piel | `mascot` | Componente | Dibujo |
+| Piel | Figuras | Componente | Dibujo |
 |---|---|---|---|
-| CRT | `terminal` | `AsciiMascot.svelte` | terminal VT100 (`mascot.rs::TERMINAL`) |
-| TUI | `robot` | `AsciiMascot.svelte` | robot de `mascot.rs::ROBOT`; es un componente, ya no pseudo-elementos de CSS (interrumpida = Killed `[;_;] ■`, terminada = Completed `[^_^] ✓`) |
-| Glass | `orb` | `GlassMascot.svelte` | orbe de cristal esmerilado con refracción, SVG original |
-| Aero | `drop` | `AeroMascot.svelte` | gota de agua de cristal, SVG original |
+| CRT | `terminal` (default), `owl`, `cassette` | `AsciiMascot.svelte` | ASCII de `mascot.rs` |
+| TUI | `robot` (default), `owl`, `cassette` | `AsciiMascot.svelte` | ASCII de `mascot.rs` |
+| Glass | `orb` (default), `prism`, `lens` | `GlassMascot.svelte` | cristal SVG (silueta distinta) |
+| Aero | `drop` (default), `monitor`, `clip` | `AeroMascot` / `MonitorMascot` / `ClipMascot` | SVG original |
 
 - Estados (`mascot.ts::mascotState`): inactiva, trabajando, esperando, terminada, error y detenida. El estado de una sesión es único
   (`features/shell/phase.ts`: con un permiso o una pregunta pendientes se muestra «esperando» en cabecera, pestaña, `StatusMark`, mascota y panel).

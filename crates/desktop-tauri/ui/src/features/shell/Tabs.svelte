@@ -4,6 +4,7 @@
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
   import { sessions, settings } from '../../lib/stores/index.ts';
+  import AgentMark from './AgentMark.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import PendingBadge from './PendingBadge.svelte';
   import { sessionPending, sessionPhase } from './phase.ts';
@@ -43,6 +44,7 @@
           ondblclick={() => dialogs.open('rename', { session: s.id })}
         >
           <StatusMark status={sessionPhase(s.id, s.status)} compact />
+          <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
           <span class="tab__label" title={s.label}>{s.label}</span>
           <PendingBadge count={pending} />
         </button>

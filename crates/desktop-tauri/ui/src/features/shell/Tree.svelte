@@ -11,7 +11,8 @@
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
   import { liveActivity } from '../chat/live-activity.ts';
-  import { agentLabel, AGENTS } from './agents.ts';
+  import AgentMark from './AgentMark.svelte';
+  import { agentLabel } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
   import Mascot from './Mascot.svelte';
   import { mascotChoice } from './mascot-choice.svelte.ts';
@@ -30,7 +31,6 @@
   const sources = treeSources();
   onMount(() => void Promise.all(sources.map((s) => s.load())));
 
-  const INITIAL = Object.fromEntries(AGENTS.map((a) => [a.id, a.initial]));
   const NAV = allViews().filter((v) => v.nav !== false);
 
   let collapsed = $state<Record<string, boolean>>({});
@@ -39,7 +39,7 @@
   const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
   /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */
   const pose = $derived(
-    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.aero)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
+    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
   );
 
   function open(id: string): void {
@@ -111,7 +111,7 @@
                   title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
                   onclick={() => open(s.id)}
                 >
-                  <span class="agent-badge" title={agentLabel(s.agent)}>{INITIAL[s.agent]}</span>
+                  <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
                   <span class="sess__text">
                     <span class="sess__label">{s.label}</span>
                     {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}

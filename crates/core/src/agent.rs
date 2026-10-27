@@ -54,6 +54,15 @@ impl BackendKind {
             Self::Cursor => "Cursor",
         }
     }
+
+    /// Marca de una celda para distinguir backends en listas (TUI).
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Self::Claude => "✶",
+            Self::Codex => "⌘",
+            Self::Cursor => "▲",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -110,5 +119,22 @@ impl AgentCfg {
             plan_prompt: true,
             ..Self::default()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BackendKind;
+    use std::collections::HashSet;
+
+    #[test]
+    fn cada_backend_tiene_glifo_y_nombre_distintos() {
+        let glyphs: HashSet<_> = BackendKind::ALL.iter().map(|k| k.glyph()).collect();
+        let labels: HashSet<_> = BackendKind::ALL.iter().map(|k| k.label()).collect();
+        assert_eq!(glyphs.len(), 3);
+        assert_eq!(labels.len(), 3);
+        assert_eq!(BackendKind::Claude.glyph(), "✶");
+        assert_eq!(BackendKind::Codex.glyph(), "⌘");
+        assert_eq!(BackendKind::Cursor.glyph(), "▲");
     }
 }

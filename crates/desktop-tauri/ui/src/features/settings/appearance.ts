@@ -1,6 +1,7 @@
 import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
 import { SKIN_ORDER, type SkinId } from '../../lib/theme/registry.ts';
-import { AERO_MASCOTS, DEFAULT_AERO_MASCOT, type AeroMascot } from '../shell/mascot-choice.ts';
+import { isMascotKind, SKIN_MASCOTS } from '../shell/mascot-choice.ts';
+import type { MascotKind } from '../shell/mascot.ts';
 
 /** Tamaños de texto e interfaz, de más compacto a más grande. */
 export const SIZES = ['sm', 'md', 'lg', 'xl'] as const;
@@ -30,12 +31,12 @@ export interface Appearance {
   skin: SkinId;
   motion: MotionLevel;
   size: SizeId;
-  /** Mascota de la piel Aero (las demás pieles traen la suya). */
-  mascot: AeroMascot;
+  /** Mascota de la piel exportada (el JSON v1 sigue llevando un solo id). */
+  mascot: MascotKind;
 }
 
 /** Valores de «Restaurar». */
-export const APPEARANCE_DEFAULTS: Readonly<Appearance> = Object.freeze({ skin: 'crt', motion: 'full', size: DEFAULT_SIZE, mascot: DEFAULT_AERO_MASCOT });
+export const APPEARANCE_DEFAULTS: Readonly<Appearance> = Object.freeze({ skin: 'crt', motion: 'full', size: DEFAULT_SIZE, mascot: 'terminal' });
 
 export type ImportResult = { ok: true; value: Appearance; changed: (keyof Appearance)[] } | { ok: false; error: string };
 
@@ -47,6 +48,11 @@ export type ImportResult = { ok: true; value: Appearance; changed: (keyof Appear
  */
 export function parseSize(value: unknown, fallback: SizeId = DEFAULT_SIZE): SizeId {
   return SIZES.includes(value as SizeId) ? (value as SizeId) : fallback;
+}
+
+/** Default de mascota de una piel (el del manifiesto / primer extra del catálogo). */
+export function defaultMascotOf(skin: SkinId): MascotKind {
+  return ({ crt: 'terminal', tui: 'robot', glass: 'orb', aero: 'drop' } as const)[skin];
 }
 
 /** Dos conjuntos de preferencias son iguales. */
@@ -66,7 +72,8 @@ export function exportAppearance(appearance: Appearance): string {
 
 /**
  * Valida el texto de un archivo de apariencia. Los campos ausentes conservan el valor vigente; uno presente
- * pero inválido rechaza toda la importación para no aplicar a medias.
+ * pero inválido rechaza toda la importación para no aplicar a medias. Un `mascot` de otra piel (exportes v1
+ * que siempre llevaban un id Aero) se ignora en vez de rechazar el archivo.
  *
  * @param text contenido del archivo.
  * @param current preferencias vigentes, base de los campos ausentes.
@@ -85,12 +92,21 @@ export function importAppearance(text: string, current: Appearance): ImportResul
   if (raw.format !== APPEARANCE_FORMAT) return { ok: false, error: `No es un archivo de apariencia (falta format: "${APPEARANCE_FORMAT}").` };
   if (raw.version !== APPEARANCE_VERSION) return { ok: false, error: `Versión no compatible: ${String(raw.version)}.` };
   const next: Appearance = { ...current };
-  const checks: [keyof Appearance, readonly string[]][] = [['skin', SKIN_ORDER], ['motion', MOTION_LEVELS], ['size', SIZES], ['mascot', AERO_MASCOTS]];
+  const checks: [keyof Appearance, readonly string[]][] = [['skin', SKIN_ORDER], ['motion', MOTION_LEVELS], ['size', SIZES]];
   for (const [field, allowed] of checks) {
     const value = raw[field];
     if (value === undefined) continue;
     if (typeof value !== 'string' || !allowed.includes(value)) return { ok: false, error: `Valor no válido en «${field}»: ${JSON.stringify(value)}. Admite: ${allowed.join(', ')}.` };
     (next as unknown as Record<string, string>)[field] = value;
+  }
+  if (next.skin !== current.skin && !(SKIN_MASCOTS[next.skin] as readonly string[]).includes(next.mascot)) {
+    next.mascot = defaultMascotOf(next.skin);
+  }
+  if (raw.mascot !== undefined) {
+    if (typeof raw.mascot !== 'string' || !isMascotKind(raw.mascot)) {
+      return { ok: false, error: `Valor no válido en «mascot»: ${JSON.stringify(raw.mascot)}. Admite: ${SKIN_MASCOTS[next.skin].join(', ')}.` };
+    }
+    if ((SKIN_MASCOTS[next.skin] as readonly string[]).includes(raw.mascot)) next.mascot = raw.mascot;
   }
   const changed = (Object.keys(next) as (keyof Appearance)[]).filter((k) => next[k] !== current[k]);
   return { ok: true, value: next, changed };
