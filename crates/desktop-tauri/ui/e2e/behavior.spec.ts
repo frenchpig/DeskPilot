@@ -181,6 +181,16 @@ test.describe('interacciones del chat', () => {
     await expect(page.locator('.palette__search')).toBeVisible();
   });
 
+  test('Ejecutar yo abre la terminal sin conceder el permiso al agente', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
+    await page.getByRole('button', { name: /Ejecutar yo/ }).click();
+    const term = page.getByRole('region', { name: 'Terminal' });
+    await expect(term).toBeVisible();
+    await expect(term.locator('.term__cmd')).toContainText('cargo test -p desktop-tauri supervisor');
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
+  });
+
   test('resolver el permiso muestra la pregunta; enviar un mensaje lo añade a la lista', async ({ page }) => {
     await openApp(page, { stream: 'off', motion: 'none' });
     await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();

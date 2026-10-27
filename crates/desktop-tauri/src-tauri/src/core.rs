@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use agent_team_protocol::{Command, Request, VERSION};
 use serde_json::Value;
 
+use crate::commands::shell::ShellHub;
 use crate::config::LocalConfig;
 use crate::error::{CallError, unwrap_envelope};
 use crate::markdown::MarkdownCache;
@@ -78,6 +79,7 @@ pub struct Core {
     pub config_dir: PathBuf,
     pub config: Mutex<LocalConfig>,
     pub runtime: tokio::runtime::Handle,
+    pub shell: ShellHub,
     request_counter: AtomicU64,
 }
 
@@ -108,6 +110,7 @@ impl Core {
             config_dir,
             config: Mutex::new(config),
             runtime,
+            shell: ShellHub::default(),
             request_counter: AtomicU64::new(0),
         })
     }

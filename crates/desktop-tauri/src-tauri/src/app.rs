@@ -102,6 +102,8 @@ pub fn run() {
             commands::system::sync_start,
             commands::system::app_version,
             window_fx::window_effect_set,
+            commands::shell::shell_run,
+            commands::shell::shell_cancel,
         ])
         .build(context)
         .expect("no se pudo construir la aplicación de Tauri");

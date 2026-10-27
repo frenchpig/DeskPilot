@@ -190,7 +190,7 @@ describe('comandos de las features', () => {
     await vi.waitFor(() => expect(ipc.calls.filter((c) => c.cmd === 'session_command').length).toBeGreaterThanOrEqual(4));
     find('chat.model').run();
     expect(palette.notice).toMatch(/catálogo de modelos/);
-    expect(chatCommands().length).toBe(15);
+    expect(chatCommands().length).toBe(16);
     find('team.send').run();
     expect(palette.notice).toMatch(/Enviar al equipo/);
     find('app.quit').run();
