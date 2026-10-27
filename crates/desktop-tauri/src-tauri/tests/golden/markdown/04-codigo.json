@@ -1,0 +1,40 @@
+[
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Antes."
+      }
+    ]
+  },
+  {
+    "t": "code",
+    "lang": "rust",
+    "text": "fn main() {\n    println!(\"hola\");\n}\n"
+  },
+  {
+    "t": "code",
+    "lang": "",
+    "text": "sin lenguaje\n"
+  },
+  {
+    "t": "code",
+    "lang": "md",
+    "text": "```\nvalla interna\n```\n"
+  },
+  {
+    "t": "code",
+    "lang": "",
+    "text": "bloque sangrado\n"
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Después."
+      }
+    ]
+  }
+]

@@ -1,0 +1,68 @@
+<script lang="ts">
+  import X from 'phosphor-svelte/lib/X';
+  import { onMount, type Snippet } from 'svelte';
+
+  interface Props {
+    title: string;
+    /** Se llama al cerrar con Esc, la cruz o un clic en el fondo. */
+    onclose: () => void;
+    children: Snippet;
+    footer?: Snippet;
+    /** Ancho máximo en px. */
+    width?: number;
+    /** Texto breve bajo el título (contexto: carpeta, sesión). */
+    subtitle?: string;
+    /** Elemento que recibe el foco al abrir; por defecto, el primer control. */
+    focus?: string;
+  }
+  let { title, onclose, children, footer, width = 560, subtitle, focus }: Props = $props();
+
+  let dialog = $state<HTMLDialogElement>();
+  const titleId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
+
+  onMount(() => {
+    dialog?.showModal();
+    const target = focus ? dialog?.querySelector<HTMLElement>(focus) : null;
+    target?.focus();
+    return () => dialog?.close();
+  });
+
+  /** Esc: se cierra por el estado, no por el navegador, para que los stores no queden desfasados. */
+  function oncancel(e: Event): void {
+    e.preventDefault();
+    onclose();
+  }
+</script>
+
+<dialog
+  class="dlg pop"
+  bind:this={dialog}
+  aria-labelledby={titleId}
+  style:--dlg-w="{width}px"
+  {oncancel}
+  onclick={(e) => { if (e.target === dialog) onclose(); }}
+>
+  <header class="dlg__head">
+    <div class="dlg__titles">
+      <h2 id={titleId} class="dlg__title">{title}</h2>
+      {#if subtitle}<p class="dlg__sub">{subtitle}</p>{/if}
+    </div>
+    <button class="btn btn--icon" type="button" aria-label="Cerrar" onclick={onclose}><X size={16} aria-hidden="true" /></button>
+  </header>
+  <div class="dlg__body">{@render children()}</div>
+  {#if footer}<footer class="dlg__foot">{@render footer()}</footer>{/if}
+</dialog>
+
+<style>
+  @layer components {
+    .dlg { position: fixed; top: 12vh; margin: 0 auto; width: min(var(--dlg-w), calc(100vw - 32px)); max-height: 76vh; padding: 0; display: flex; flex-direction: column; color: var(--fg); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6); overflow: hidden; }
+    .dlg:not([open]) { display: none; }
+    .dlg::backdrop { background: var(--scrim, rgba(0, 0, 0, 0.5)); }
+    .dlg__head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+    .dlg__titles { min-width: 0; display: grid; gap: 2px; }
+    .dlg__title { font-size: var(--fs-4); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .dlg__sub { font-size: var(--fs-1); color: var(--fg-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dlg__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-3); align-content: start; }
+    .dlg__foot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+  }
+</style>

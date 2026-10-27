@@ -54,7 +54,7 @@ impl Field {
     }
 
     /// Texto inicial del editor.
-    fn editable(&self) -> String {
+    pub(crate) fn editable(&self) -> String {
         match &self.value {
             Value::String(s) => s.clone(),
             Value::Array(_) => self.shown().replace("(vacío)", ""),

@@ -1,0 +1,454 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IpcError } from '../ipc/client.ts';
+import { MockIpc } from '../ipc/mock.ts';
+import type { ConnectionStatus, SnapshotDelta, SyncMsg } from '../ipc/types.ts';
+import type { ChatEntry } from '../types.ts';
+import { Actions, PERMISSION_MODES } from './actions.ts';
+import { ChatStore } from './chat.svelte.ts';
+import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
+import { ConnectionStore } from './connection.svelte.ts';
+import { PaletteStore } from './palette.svelte.ts';
+import { SessionsStore } from './sessions.svelte.ts';
+import { RESET_BACKOFF_MS, SyncController, type SyncStores } from './sync.ts';
+
+function makeStores(): SyncStores {
+  return {
+    connection: new ConnectionStore(), sessions: new SessionsStore(), chat: new ChatStore(),
+    interactions: new InteractionsStore(), panels: new PanelsStore(), missions: new MissionsStore(),
+  };
+}
+
+const note = (sequence: number): ChatEntry => ({ sequence, item: { Note: `n${sequence}` } });
+
+/** Empuje del núcleo (`SyncMsg::Delta`) construido a partir del último resumen conocido de la sesión. */
+function push(stores: SyncStores, session: string, instance: string, rev: number, delta: boolean, entries: ChatEntry[], nextBefore: number | null = null): SyncMsg {
+  const snapshot: SnapshotDelta = {
+    delta, history_rev: rev, history_epoch: 0, history_instance: instance, summary: stores.sessions.list.find((x) => x.id === session) as SnapshotDelta['summary'],
+    history: { entries, next_before: nextBefore }, interactions: [], model: 'm', permission_mode: 'default', collaboration_mode: 'default',
+    streaming: '', thinking: '', panels_rev: '1',
+  };
+  return { type: 'delta', data: { session, snapshot } };
+}
+
+const flush = async (ms = 0) => {
+  await vi.advanceTimersByTimeAsync(ms);
+};
+
+describe('SyncController con el servidor simulado', () => {
+  let ipc: MockIpc;
+  let stores: SyncStores;
+  let sync: SyncController;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    ipc = new MockIpc({ stream: 'off', history: 50 });
+    stores = makeStores();
+    sync = new SyncController(ipc, stores);
+    await sync.start();
+  });
+  afterEach(() => {
+    sync.dispose();
+    vi.useRealTimers();
+  });
+
+  it('start deja la conexión, las sesiones y las misiones en sus stores', () => {
+    expect(stores.connection.online).toBe(true);
+    expect(stores.sessions.list.length).toBe(6);
+    expect(stores.sessions.activeId).toBe('s1');
+    expect(stores.missions.board?.missions.length).toBeGreaterThan(0);
+  });
+
+  it('show deja que el núcleo empuje la sesión: aplica paneles e interacciones y toca el LRU', async () => {
+    await sync.show('s1');
+    await flush();
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.slice('s1').entries.length).toBeGreaterThan(10);
+    expect(stores.interactions.head('s1')?.kind).toBe('permission');
+    expect(stores.panels.panels('s1')?.plan.steps.length).toBeGreaterThan(0);
+    expect(stores.sessions.meta.s1.model).toBe('claude-opus-5-5');
+    expect(ipc.calls.map((c) => c.cmd)).toContain('set_visible_session');
+  });
+
+  it('la UI nunca pide sessions_snapshot: ni en show, ni en resync, ni en fetch', async () => {
+    await sync.show('s1');
+    await sync.fetch('s1');
+    sync.handle({ type: 'resync', data: { session: 's1', reason: 'x' } });
+    await flush();
+    expect(ipc.calls.filter((c) => c.cmd === 'sessions_snapshot')).toHaveLength(0);
+    expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('si sync_reset_follow falla, un delta huérfano no lo reintenta en cada empuje sino con espera creciente', async () => {
+    await sync.show('s1');
+    await flush();
+    const { historyInstance, historyRev } = stores.chat.slice('s1');
+    stores.chat.drop('s1');
+    const errors: Error[] = [];
+    sync.onError = (e) => errors.push(e);
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    const failing = vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'sync_reset_follow') throw new IpcError('unavailable', 'caído');
+      return original(cmd, ...args);
+    }) as never);
+    const orphan = (rev: number) => sync.handle(push(stores, 's1', historyInstance, historyRev + rev, true, [note(rev)]));
+    for (let i = 1; i <= 20; i++) {
+      orphan(i);
+      await flush(50);
+    }
+    expect(failing.mock.calls.filter(([cmd]) => cmd === 'sync_reset_follow')).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    await flush(RESET_BACKOFF_MS);
+    orphan(30);
+    await flush();
+    expect(errors).toHaveLength(2);
+    // El siguiente espera el doble.
+    await flush(RESET_BACKOFF_MS);
+    orphan(31);
+    await flush();
+    expect(errors).toHaveLength(2);
+    await flush(RESET_BACKOFF_MS);
+    orphan(32);
+    await flush();
+    expect(errors).toHaveLength(3);
+  });
+
+  it('fetch pide al núcleo reiniciar el seguimiento solo de la sesión visible', async () => {
+    await sync.show('s1');
+    await flush();
+    ipc.calls.length = 0;
+    await sync.fetch('s2');
+    expect(ipc.calls).toHaveLength(0);
+    await sync.fetch('s1');
+    expect(ipc.calls.map((c) => c.cmd)).toEqual(['sync_reset_follow']);
+  });
+
+  it('un delta sin copia local no crea una rebanada parcial y pide reiniciar el seguimiento una sola vez', async () => {
+    await sync.show('s1');
+    await flush();
+    const { entries, historyInstance, historyRev } = stores.chat.slice('s1');
+    stores.chat.drop('s1');
+    ipc.calls.length = 0;
+    // El servidor simulado respondería a la vez con la copia completa: aquí se retiene para ver el estado intermedio.
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    const resets: unknown[] = [];
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => (cmd === 'sync_reset_follow' ? resets.push(cmd) && null : original(cmd, ...args))) as never);
+    const last = entries.at(-1)?.sequence as number;
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 1, true, [note(last + 1)]));
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 2, true, [note(last + 2)]));
+    expect(stores.chat.has('s1')).toBe(false);
+    expect(resets).toHaveLength(1);
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 2, false, [...entries, note(last + 1), note(last + 2)]));
+    expect(stores.chat.slice('s1').entries.length).toBe(entries.length + 2);
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 3, true, [note(last + 3)]));
+    expect(resets).toHaveLength(1);
+  });
+
+  it('carrera show/empuje con respuestas desordenadas: el completo viejo no pisa el delta nuevo', async () => {
+    await sync.show('s1');
+    await flush();
+    const { entries, historyInstance, historyRev, nextBefore } = stores.chat.slice('s1');
+    const last = entries.at(-1)?.sequence as number;
+    // R2 (delta empujado) llega antes que R1 (respuesta completa a una petición anterior).
+    sync.handle(push(stores, 's1', historyInstance, historyRev + 1, true, [note(last + 1)]));
+    sync.handle(push(stores, 's1', historyInstance, historyRev, false, entries, nextBefore));
+    const slice = stores.chat.slice('s1');
+    expect(slice.entries.map((e) => e.sequence).slice(-2)).toEqual([last, last + 1]);
+    expect(slice.historyRev).toBe(historyRev + 1);
+  });
+
+  it('guarda la huella de los paneles aunque la vista no entienda su contenido', async () => {
+    await sync.show('s1');
+    await flush();
+    sync.handle({ type: 'panels', data: { session: 's1', panels_rev: 'raro-1', panels: 'no es un objeto' } });
+    expect(stores.panels.rev('s1')).toBe('raro-1');
+    expect(stores.panels.raw('s1')).toBe('no es un objeto');
+    expect(stores.panels.panels('s1')).toBeNull();
+    const { historyInstance, historyRev } = stores.chat.slice('s1');
+    const msg = push(stores, 's1', historyInstance, historyRev + 1, true, []);
+    if (msg.type !== 'delta') throw new Error('delta esperado');
+    sync.handle({ type: 'delta', data: { ...msg.data, snapshot: { ...msg.data.snapshot, panels_rev: 'raro-2', panels: 7 } } });
+    expect(stores.panels.rev('s1')).toBe('raro-2');
+  });
+
+  it('los empujes del canal llegan al chat sin pedir nada', async () => {
+    await sync.show('s1');
+    await flush();
+    const before = stores.chat.slice('s1').entries.length;
+    ipc.calls.length = 0;
+    await ipc.call('session_command', { request_id: 'r1', command: { type: 'send', data: { session: 's1', text: 'hola', attachments: [] } } });
+    expect(stores.chat.slice('s1').entries.length).toBe(before + 1);
+    expect(ipc.calls.filter((c) => c.cmd === 'sessions_snapshot')).toHaveLength(0);
+  });
+
+  it('show(null) y show de otra sesión', async () => {
+    await sync.show(null);
+    await sync.show('s2');
+    await flush();
+    expect(stores.chat.has('s2')).toBe(true);
+    expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('resync de una sesión solo la olvida y no pide nada: la copia completa llega por el canal', async () => {
+    await sync.show('s1');
+    await sync.show('s2');
+    await flush();
+    ipc.calls.length = 0;
+    sync.handle({ type: 'resync', data: { session: 's1', reason: 'x' } });
+    expect(stores.chat.has('s1')).toBe(false);
+    expect(stores.chat.has('s2')).toBe(true);
+    await flush();
+    expect(stores.chat.has('s1')).toBe(false);
+    expect(ipc.calls).toHaveLength(0);
+  });
+
+  it('un corte del puente: reconectando y luego copia nueva con la ejecución nueva', async () => {
+    await sync.show('s1');
+    await flush();
+    const oldInstance = stores.chat.slice('s1').historyInstance;
+    ipc.simulateOutage();
+    await flush();
+    expect(stores.connection.online).toBe(true);
+    expect(stores.chat.slice('s1').historyInstance).not.toBe(oldInstance);
+  });
+
+  it('loadOlder añade historia anterior y no se repite mientras carga', async () => {
+    const big = new MockIpc({ stream: 'off', history: 500, pageSize: 100 });
+    const s = makeStores();
+    const c = new SyncController(big, s);
+    await c.start();
+    await c.show('s1');
+    await flush();
+    const first = s.chat.slice('s1').entries.length;
+    expect(s.chat.slice('s1').nextBefore).not.toBeNull();
+    const [a, b] = await Promise.all([c.loadOlder('s1'), c.loadOlder('s1')]);
+    expect(a + b).toBe(100);
+    expect(s.chat.slice('s1').entries.length).toBe(first + 100);
+    expect(await c.loadOlder('s2')).toBe(0);
+    c.dispose();
+  });
+
+  it('los errores de las peticiones salen por onError', async () => {
+    const errors: Error[] = [];
+    const bad = new MockIpc({ stream: 'off', history: 1 });
+    vi.spyOn(bad, 'call').mockRejectedValue(new IpcError('unavailable', 'caído'));
+    const c = new SyncController(bad, makeStores());
+    c.onError = (e) => errors.push(e);
+    await c.show('s1');
+    await c.fetch('s1');
+    expect(errors).toHaveLength(2);
+    expect(errors[1]).toMatchObject({ code: 'unavailable' });
+    expect(await c.loadOlder('s1')).toBe(0);
+    const big = new MockIpc({ stream: 'off', history: 500, pageSize: 100 });
+    const loader = new SyncController(big, makeStores());
+    loader.onError = (e) => errors.push(e);
+    await loader.start();
+    await loader.show('s1');
+    await flush();
+    vi.spyOn(big, 'call').mockRejectedValue(new IpcError('not_found', 'sin historia'));
+    expect(await loader.loadOlder('s1')).toBe(0);
+    expect(errors[2]).toMatchObject({ code: 'not_found' });
+    loader.dispose();
+  });
+
+  it('descarta paneles y sesiones expulsados del LRU', async () => {
+    for (const id of ['s1', 's2', 's3', 's4', 's5', 's6']) await sync.show(id);
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      await ipc.call('session_command', { request_id: `c${i}`, command: { type: 'create', data: { agent: 'claude', cwd: `/w/p${i}`, config: null, resume: null, options: null } } });
+    }
+    for (const id of ['s7', 's8', 's9']) await sync.show(id);
+    await flush();
+    expect(stores.chat.size).toBe(8);
+    expect(stores.panels.panels('s1')).toBeNull();
+    expect(stores.interactions.list('s1')).toEqual([]);
+  });
+
+  it('dispose cierra el canal: los empujes posteriores ya no llegan', async () => {
+    await sync.show('s1');
+    await flush();
+    sync.dispose();
+    const before = stores.chat.slice('s1').entries.length;
+    await ipc.call('session_command', { request_id: 'r2', command: { type: 'send', data: { session: 's1', text: 'x', attachments: [] } } });
+    expect(stores.chat.slice('s1').entries.length).toBe(before);
+  });
+});
+
+/** Intervalo con el que la UI sondeaba antes a un servicio antiguo; ahora no debe hacerlo. */
+const LEGACY_POLL_MS = 500;
+
+describe('modo degradado (servicio sin snapshot_delta_v1)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const status = (features: string[], state: ConnectionStatus['state'] = 'connected'): SyncMsg => ({
+    type: 'status', data: { state, transport: 'mock', features, latency_ms: 5, attempt: 0, message: null },
+  });
+
+  it('la UI no sondea por su cuenta: con un servicio antiguo sondea solo el núcleo', async () => {
+    const ipc = new MockIpc({ stream: 'off', history: 5 });
+    const s = makeStores();
+    const sync = new SyncController(ipc, s);
+    await sync.start();
+    sync.handle(status([]));
+    await sync.show('s1');
+    ipc.calls.length = 0;
+    await flush(LEGACY_POLL_MS * 4);
+    expect(ipc.calls).toHaveLength(0);
+    expect(s.connection.legacy).toBe(true);
+    sync.dispose();
+  });
+});
+
+describe('Actions', () => {
+  let ipc: MockIpc;
+  let stores: SyncStores;
+  let palette: PaletteStore;
+  let actions: Actions;
+  let sync: SyncController;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    ipc = new MockIpc({ stream: 'off', history: 10 });
+    stores = makeStores();
+    palette = new PaletteStore();
+    sync = new SyncController(ipc, stores);
+    await sync.start();
+    await sync.show('s1');
+    await flush();
+    actions = new Actions(ipc, stores, sync, palette);
+  });
+  afterEach(() => {
+    sync.dispose();
+    vi.useRealTimers();
+  });
+
+  const lastCommand = () => (ipc.calls.filter((c) => c.cmd === 'session_command').at(-1)?.args as { command: { type: string; data: Record<string, unknown> } }).command;
+
+  it('enviar ignora vacíos y manda el texto sin espacios sobrantes', async () => {
+    expect(await actions.send('   ')).toBe(false);
+    expect(await actions.send('  hola  ')).toBe(true);
+    expect(lastCommand()).toMatchObject({ type: 'send', data: { session: 's1', text: 'hola' } });
+  });
+
+  it('sin sesión activa ninguna acción hace nada', async () => {
+    stores.sessions.set([]);
+    stores.sessions.close('s1');
+    stores.sessions.activeId = null;
+    const calls = ipc.calls.length;
+    expect(await actions.send('x')).toBe(false);
+    expect(await actions.interrupt()).toBe(false);
+    expect(await actions.restart()).toBe(false);
+    expect(await actions.compact()).toBe(false);
+    expect(await actions.cyclePermissionMode()).toBe(false);
+    expect(ipc.calls.length).toBe(calls);
+  });
+
+  it.each(['interrupted', 'ended'] as const)('retoma una sesión %s antes de enviar texto y adjuntos', async (status) => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status });
+    ipc.calls.length = 0;
+    const command = { type: 'send' as const, data: { session: 's1', text: 'ship it', attachments: ['/tmp/imagen.png'] } };
+    expect(await actions.run(command)).toBe(true);
+    const calls = ipc.calls.filter((c) => c.cmd === 'session_command');
+    expect(calls.map((c) => (c.args as { command: unknown }).command)).toEqual([
+      { type: 'restart', data: { session: 's1' } }, command,
+    ]);
+    expect(actions.lastError).toBeNull();
+  });
+
+  it('no envía el mensaje si falla la recuperación', async () => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status: 'interrupted' });
+    const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'límite de sesiones activas'));
+    expect(await actions.send('ship it')).toBe(false);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith('session_command', expect.objectContaining({ command: { type: 'restart', data: { session: 's1' } } }));
+    expect(actions.lastError).toBe('límite de sesiones activas');
+  });
+
+  it('mantiene el destino aunque se cambie de pestaña al recuperar', async () => {
+    stores.sessions.upsert({ ...stores.sessions.active!, status: 'interrupted' });
+    const fetch = vi.spyOn(sync, 'fetch').mockImplementation(async () => { stores.sessions.activeId = 's2'; });
+    expect(await actions.send('ship it')).toBe(true);
+    expect(fetch).toHaveBeenCalledWith('s1');
+    expect(lastCommand()).toMatchObject({ type: 'send', data: { session: 's1', text: 'ship it' } });
+  });
+
+  it('no reintenta un envío rechazado con estado local desactualizado', async () => {
+    const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'sesión interrumpida'));
+    expect(await actions.send('ship it')).toBe(false);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith('session_command', expect.objectContaining({ command: expect.objectContaining({ type: 'send' }) }));
+  });
+
+  it('interrumpir, reiniciar, compactar y crear sesión', async () => {
+    expect(await actions.interrupt()).toBe(true);
+    expect(lastCommand().type).toBe('interrupt');
+    expect(await actions.restart()).toBe(true);
+    expect(await actions.compact()).toBe(true);
+    expect(await actions.createSession('codex', '/w/x')).toBe(true);
+    expect(lastCommand()).toMatchObject({ type: 'create', data: { agent: 'codex', cwd: '/w/x' } });
+  });
+
+  it('cyclePermissionMode recorre los modos', async () => {
+    stores.sessions.setMeta('s1', { model: 'm', permissionMode: 'default', collaborationMode: 'default' });
+    await actions.cyclePermissionMode();
+    expect(lastCommand().data.mode).toBe(PERMISSION_MODES[1]);
+    stores.sessions.setMeta('s1', { model: 'm', permissionMode: 'force', collaborationMode: 'default' });
+    await actions.cyclePermissionMode();
+    expect(lastCommand().data.mode).toBe(PERMISSION_MODES[0]);
+    stores.sessions.setMeta('s1', { model: 'm', permissionMode: 'rara', collaborationMode: 'default' });
+    await actions.cyclePermissionMode();
+    expect(PERMISSION_MODES).toContain(lastCommand().data.mode);
+  });
+
+  it('resolver permiso: permitir, recordar (con las reglas sugeridas) y denegar', async () => {
+    expect(await actions.resolvePermission('always')).toBe(true);
+    expect(lastCommand()).toMatchObject({ type: 'resolve', data: { reply: { type: 'allow' } } });
+    expect((lastCommand().data.reply as { data: { updates: unknown[] } }).data.updates.length).toBeGreaterThan(0);
+    expect(stores.interactions.head('s1')?.kind).toBe('question');
+    expect(await actions.resolvePermission('allow')).toBe(false);
+  });
+
+  it('permitir una vez no manda reglas; denegar manda el motivo', async () => {
+    await actions.resolvePermission('allow');
+    expect((lastCommand().data.reply as { data: { updates: unknown[] } }).data.updates).toEqual([]);
+    const second = new MockIpc({ stream: 'off', history: 10, questionFirst: false });
+    expect(second).toBeDefined();
+    const s2 = makeStores();
+    const c2 = new SyncController(second, s2);
+    await c2.start();
+    await c2.show('s1');
+    await flush();
+    const a2 = new Actions(second, s2, c2, new PaletteStore());
+    await a2.resolvePermission('deny');
+    const cmd = (second.calls.filter((c) => c.cmd === 'session_command').at(-1)?.args as { command: { data: { reply: { type: string } } } }).command;
+    expect(cmd.data.reply.type).toBe('deny');
+    c2.dispose();
+  });
+
+  it('responder la pregunta cuando es la primera', async () => {
+    const q = new MockIpc({ stream: 'off', history: 10, questionFirst: true });
+    const s = makeStores();
+    const c = new SyncController(q, s);
+    await c.start();
+    await c.show('s1');
+    await flush();
+    const a = new Actions(q, s, c, new PaletteStore());
+    expect(await a.resolvePermission('allow')).toBe(false);
+    expect(await a.resolveAnswers({ Backoff: ['x'] })).toBe(true);
+    expect(s.interactions.head('s1')?.kind).toBe('permission');
+    expect(await a.resolveAnswers({})).toBe(false);
+    c.dispose();
+  });
+
+  it('si el servicio rechaza la orden avisa y restablece el estado real', async () => {
+    const head = stores.interactions.head('s1');
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'session_command') throw new IpcError('conflict', 'la interacción cambió');
+      return original(cmd, ...args);
+    }) as never);
+    expect(await actions.resolvePermission('allow')).toBe(false);
+    expect(palette.notice).toBe('la interacción cambió');
+    expect(head).not.toBeNull();
+  });
+});

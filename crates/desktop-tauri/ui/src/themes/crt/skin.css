@@ -1,0 +1,101 @@
+@layer skin {
+  @keyframes crt-on { 0% { opacity: 0; } 25% { opacity: 0.9; } 45% { opacity: 0.35; } 100% { opacity: 1; } }
+  @keyframes crt-vt-in { 0% { opacity: 0; } 40% { opacity: 0.85; } 60% { opacity: 0.25; } 100% { opacity: 1; } }
+  @keyframes crt-vt-out { to { opacity: 0; } }
+
+  :root[data-skin='crt'] {
+    --sel-row-bg: var(--accent);
+    --sel-row-fg: var(--accent-fg);
+    --gauge-track: #2a1e07;
+    --gauge-bar-h: 12px;
+    --gauge-bar-radius: 0;
+    --shell-pad: 0px;
+    --popover-bg: var(--bg);
+    --scrim: rgba(0, 0, 0, 0.7);
+    /* Líneas de barrido: una sola definición para la capa de efectos, los diálogos y sus fondos (capa superior). */
+    --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.16) 3px);
+    --glow-soft: 0 0 4px rgba(255, 176, 0, 0.35);
+  }
+
+  /* Pantallas de 125-175 %: un barrido de 4 px cae en píxeles físicos enteros y evita el muaré. */
+  @media (min-resolution: 1.25dppx) and (max-resolution: 1.8dppx) {
+    :root[data-skin='crt'] { --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 3px, rgba(0, 0, 0, 0.16) 4px); }
+  }
+
+  /* 200 %: líneas de 1 píxel físico (periodo de 2 px CSS = 4 físicos). */
+  @media (min-resolution: 1.9dppx) {
+    :root[data-skin='crt'] { --scanlines: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0) 0 1.5px, rgba(0, 0, 0, 0.16) 2px); }
+  }
+
+  /* Glow solo en acentos y cabeceras; el texto corriente no brilla. */
+  :root[data-skin='crt'] :is(.tree__brand, .pane__label, .msg--assistant .msg__who, .tab[data-active='true'] .tab__label, .caret, .card__tool, .gauge__big) { text-shadow: var(--glow); }
+  :root[data-skin='crt'] h2[class$='__title'] { text-shadow: var(--glow-soft); }
+  :root[data-skin='crt'] .caret { box-shadow: var(--glow); }
+
+  /* Títulos de caja sobre el borde, como en la TUI. */
+  :root[data-skin='crt'] :is(.tree, .center) { overflow: visible; }
+  :root[data-skin='crt'] :is(.tree, .center)::before {
+    position: absolute; top: -0.8em; left: var(--space-3); z-index: 1; padding: 0 4px;
+    font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em; text-shadow: var(--glow);
+  }
+  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Navegación' var(--title-post); }
+  :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
+  /* El rótulo sigue a la vista activa (`data-view` de `.center`). */
+  :root[data-skin='crt'] .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='usage']::before { content: var(--title-pre) 'Uso' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='appearance']::before { content: var(--title-pre) 'Apariencia' var(--title-post); }
+  :root[data-skin='crt'] .center:is([data-view='settings'], [data-view='startup'])::before { content: var(--title-pre) 'Ajustes' var(--title-post); }
+  :root[data-skin='crt'] .center[data-view='missions']::before { content: var(--title-pre) 'Misiones' var(--title-post); }
+  :root[data-skin='crt'] .tabs { padding-top: 0.9em; }
+  :root[data-skin='crt'] .shell { padding-top: 0.8em; }
+  :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
+
+  :root[data-skin='crt'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+  :root[data-skin='crt'] .btn { box-shadow: none; }
+  :root[data-skin='crt'] .btn--primary { text-shadow: none; }
+  :root[data-skin='crt'] .btn:focus-visible { outline-offset: 1px; }
+  :root[data-skin='crt'] .msg--assistant { padding-left: var(--space-3); border-left: 1px solid var(--line-strong); }
+  :root[data-skin='crt'] .msg--user .msg__text::before { content: '> '; color: var(--accent-text); }
+  :root[data-skin='crt'] .row { border-bottom: 1px dashed var(--line); }
+  :root[data-skin='crt'] .row[data-kind='Tool'] { border-bottom: 0; }
+
+  /* Medidores de texto: bloques en lugar de arco. */
+  :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__arc, .gauge__readout) { display: none; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__row, .gauge__bar) { display: flex; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
+  :root[data-skin='crt'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
+  :root[data-skin='crt'] .bar__fill { background: repeating-linear-gradient(90deg, var(--bar-color) 0 7px, transparent 7px 9px); }
+
+  :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool { border-style: solid; }
+
+  /* Marco doble de los modales; sin halo (el glow se reserva para acentos). Las líneas de barrido se repiten
+     dentro del diálogo y en su fondo porque la capa superior queda por encima de la capa de efectos. */
+  :root[data-skin='crt'] :is(.palette, .dlg, .menu__list, .suggest) { border: 4px double var(--accent); box-shadow: none; }
+  :root[data-skin='crt'] :is(.palette, .dlg)::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; background: var(--scanlines); }
+  :root[data-skin='crt'] :is(.palette, .dlg)::backdrop { background: var(--scanlines), var(--scrim); }
+
+  @media (forced-colors: active) {
+    :root[data-skin='crt'] :is(.palette, .dlg)::after { display: none; }
+    :root[data-skin='crt'] :is(.palette, .dlg)::backdrop { background: var(--scrim); }
+  }
+
+  /* Controles nativos: bloque de fósforo en lugar del azul del navegador. */
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {
+    appearance: none; flex: none; display: inline-grid; place-content: center; width: 1.1em; height: 1.1em; margin-block: 0.15em 0; margin-inline: 0;
+    vertical-align: -0.2em; background: var(--field-bg); border: 1px solid var(--line-strong); border-radius: 0; cursor: pointer;
+  }
+  :root[data-skin='crt'] input[type='radio']:not(.sr-only) { border-radius: 50%; }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):is(:hover, :checked) { border-color: var(--accent); }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):checked::before { content: ''; width: 0.56em; height: 0.56em; background: var(--accent); }
+  :root[data-skin='crt'] input[type='radio']:not(.sr-only):checked::before { border-radius: 50%; }
+  :root[data-skin='crt'] :is(input[type='checkbox'], input[type='radio']):not(.sr-only):disabled { cursor: default; opacity: 0.6; }
+
+  /* Listas ordenadas: el marcador «1.» de una monoespaciada necesita más sangría que el valor general. */
+  :root[data-skin='crt'] .md__list--ol { padding-left: 2.4em; }
+
+  /* Mascota ASCII (`mascot.rs::TERMINAL`): más grande, con el halo de pantalla; sin movimiento muestra un solo fotograma. */
+  :root[data-skin='crt'] .mascot:not(.mascot--mini) { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
+
+  /* Persistencia de fósforo al cambiar de vista: lo anterior se apaga en ≤90 ms y lo nuevo enciende con parpadeo. */
+  :root[data-skin='crt']::view-transition-old(root) { animation-duration: calc(90ms * var(--ms)); animation-timing-function: linear; }
+}

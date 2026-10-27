@@ -1,0 +1,42 @@
+{
+  "name": "agent-team-desktop-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "budget": "node scripts/check-budget.mjs",
+    "e2e": "playwright test",
+    "e2e:all": "pnpm build && PW_SKIP_BUILD=1 playwright test && PW_SKIP_BUILD=1 playwright test -c src/features/panels/e2e/playwright.config.ts",
+    "verify": "pnpm check && pnpm test && pnpm build && pnpm budget && pnpm e2e:all",
+    "probe": "node ../../../scripts/desktop/frame-probe.ts",
+    "test:cov": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/open-sans": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@playwright/test": "^1.64.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tanstack/virtual-core": "^3.19.7",
+    "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "^5.0.5",
+    "happy-dom": "^21.0.4",
+    "phosphor-svelte": "^3.1.1",
+    "svelte": "^5.57.2",
+    "svelte-check": "^4.7.7",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.12.4",
+    "highlight.js": "^11.12.0"
+  }
+}

@@ -60,12 +60,9 @@ pub fn project_cursor_plans_dir(cwd: &Path) -> PathBuf {
     cwd.join(".cursor").join(PLANS_SUBDIR)
 }
 
-/// Carpetas de planes visibles para una sesión (Claude global, Cursor global y del proyecto).
+/// Carpetas Cursor visibles para una sesión (global y del proyecto). Claude se filtra aparte.
 pub fn plan_dirs_for_cwd(cwd: &Path) -> Vec<(PathBuf, PlanSource)> {
     let mut dirs = Vec::new();
-    if let Some(h) = store::claude_home() {
-        dirs.push((plans_dir(&h), PlanSource::Claude));
-    }
     if let Some(h) = store::home_dir() {
         dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
     }
@@ -73,9 +70,32 @@ pub fn plan_dirs_for_cwd(cwd: &Path) -> Vec<(PathBuf, PlanSource)> {
     dirs
 }
 
-/// Lista planes de Claude y Cursor para el cwd de la sesión activa.
+/// Lista planes de este proyecto: Cursor del cwd/global, y Claude solo si mencionan el cwd.
 pub fn list_plans_for_cwd(cwd: &Path) -> Vec<PlanFile> {
-    list_plans_from(&plan_dirs_for_cwd(cwd))
+    let mut plans = list_plans_from(&plan_dirs_for_cwd(cwd));
+    if let Some(h) = store::claude_home() {
+        plans.extend(claude_plans_for_cwd(&plans_dir(&h), cwd));
+        plans.sort_by_key(|p| std::cmp::Reverse(p.modified));
+    }
+    plans
+}
+
+/// El markdown nombra esta carpeta o el último segmento del proyecto.
+pub fn mentions_cwd(text: &str, cwd: &Path) -> bool {
+    let cwd_s = cwd.to_string_lossy();
+    if !cwd_s.is_empty() && text.contains(cwd_s.as_ref()) {
+        return true;
+    }
+    cwd.file_name().and_then(|n| n.to_str()).is_some_and(|name| name.len() >= 4 && text.contains(name))
+}
+
+fn plan_mentions_cwd(path: &Path, cwd: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|text| mentions_cwd(&text, cwd))
+}
+
+/// Planes Claude de `dir` que hablan del cwd.
+pub fn claude_plans_for_cwd(dir: &Path, cwd: &Path) -> Vec<PlanFile> {
+    list_plans_in(dir, PlanSource::Claude).into_iter().filter(|p| plan_mentions_cwd(&p.path, cwd)).collect()
 }
 
 /// Primer encabezado (`# …`) de los primeros bytes del archivo.
@@ -214,23 +234,6 @@ pub fn plan_items_from_file(path: &Path) -> Option<Vec<PlanItem>> {
     plan_items_from_markdown(&text)
 }
 
-/// Plan `.md` más reciente entre las carpetas dadas.
-pub fn newest_plan(dirs: &[(PathBuf, PlanSource)]) -> Option<PlanFile> {
-    list_plans_from(dirs).into_iter().next()
-}
-
-/// Plan Cursor más reciente del proyecto; si no hay, el de `~/.cursor/plans`.
-pub fn newest_plan_for_cwd(cwd: &Path) -> Option<PlanFile> {
-    if let Some(p) = list_plans_in(&project_cursor_plans_dir(cwd), PlanSource::Cursor).first() {
-        return Some(p.clone());
-    }
-    let mut dirs = Vec::new();
-    if let Some(h) = store::home_dir() {
-        dirs.push((cursor_plans_dir(&h), PlanSource::Cursor));
-    }
-    newest_plan(&dirs)
-}
-
 /// Metadatos de un `.plan.md` concreto (para enlazarlo a la sesión sin listar carpetas globales).
 pub fn plan_file_at(path: &Path, source: PlanSource) -> Option<PlanFile> {
     if !path.is_file() {
@@ -246,13 +249,6 @@ pub fn read_plan_text(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("no se pudo leer {}: {e}", path.display()))
 }
 
-/// Abre el visor: metadatos + texto.
-pub fn open_plan_text(path: &Path) -> Result<(PlanFile, String), String> {
-    let meta = plan_file_at(path, PlanSource::Cursor).ok_or_else(|| format!("no existe el plan {}", path.display()))?;
-    let text = read_plan_text(path)?;
-    Ok((meta, text))
-}
-
 /// Estado del selector/visor de planes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlansModal {
@@ -262,11 +258,25 @@ pub struct PlansModal {
     pub sel: usize,
     /// `Some((texto, desplazamiento))` mientras se lee un plan.
     pub viewing: Option<(String, u16)>,
+    /// Archivo que se está leyendo; `None` si es el borrador de la sesión.
+    pub viewing_path: Option<PathBuf>,
 }
 
 impl PlansModal {
     pub fn new(items: Vec<PlanFile>) -> PlansModal {
-        PlansModal { items, query: String::new(), sel: 0, viewing: None }
+        PlansModal { items, query: String::new(), sel: 0, viewing: None, viewing_path: None }
+    }
+
+    /// Muestra un texto en el visor, con su archivo o como borrador de sesión.
+    pub fn view_text(&mut self, text: String, path: Option<PathBuf>) {
+        self.viewing = Some((text, 0));
+        self.viewing_path = path;
+    }
+
+    /// Cierra el visor y vuelve a la lista.
+    pub fn close_view(&mut self) {
+        self.viewing = None;
+        self.viewing_path = None;
     }
 
     /// Índices en `items` de los planes que coinciden con la búsqueda.
@@ -285,8 +295,9 @@ impl PlansModal {
     /// @returns `Err` legible si no hay plan elegido o no se puede leer.
     pub fn open_selected(&mut self) -> Result<(), String> {
         let plan = self.selected().ok_or("no hay ningún plan elegido")?;
-        let text = fs::read_to_string(&plan.path).map_err(|e| format!("no se pudo leer {}: {e}", plan.path.display()))?;
-        self.viewing = Some((text, 0));
+        let path = plan.path.clone();
+        let text = fs::read_to_string(&path).map_err(|e| format!("no se pudo leer {}: {e}", path.display()))?;
+        self.view_text(text, Some(path));
         Ok(())
     }
 
@@ -363,7 +374,20 @@ mod tests {
         m.move_by(-10);
         assert_eq!(m.viewing.as_ref().map(|v| v.1), Some(0));
         m.query = "zzz".into();
-        m.viewing = None;
+        m.close_view();
+        assert!(m.viewing_path.is_none());
         assert!(m.open_selected().is_err());
+    }
+
+    #[test]
+    fn claude_solo_lista_planes_que_mencionan_el_cwd() {
+        let d = dir("claude-cwd");
+        let cwd = Path::new("/home/wiwo/vacio/agent-team-claude");
+        fs::write(d.join("procasa.md"), "# Plan · paridad neo wiwo en ProCasa\nWorktree `/home/wiwo/procasarebuild-wt-estilo-neo-wiwo`\n").expect("ajeno");
+        fs::write(d.join("local.md"), "# SAID en curso\nTrabajar en /home/wiwo/vacio/agent-team-claude\n").expect("local");
+        let listed = claude_plans_for_cwd(&d, cwd);
+        assert_eq!(listed.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["SAID en curso"]);
+        assert!(!mentions_cwd("# ProCasa T7\n", cwd));
+        assert!(mentions_cwd("agent-team-claude SAID", cwd));
     }
 }

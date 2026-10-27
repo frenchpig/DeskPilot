@@ -109,6 +109,20 @@ fn scroll_start(selected: Option<usize>, total: usize, shown: usize) -> usize {
     sel.saturating_sub(shown / 2).min(total.saturating_sub(shown))
 }
 
+/// Recorta el campo a `width` celdas y desplaza su inicio para conservar el cursor.
+/// Recibe cursor en celdas; devuelve el texto visible y su cursor relativo.
+fn input_window(value: &str, cursor: usize, width: usize) -> (String, usize) {
+    let cursor = cursor.min(value.width());
+    let target = cursor.saturating_sub(width.saturating_sub(1));
+    let mut skipped = 0;
+    let visible: String = value.chars().skip_while(|c| {
+        if skipped >= target { return false; }
+        skipped += c.width().unwrap_or(0);
+        true
+    }).collect();
+    (visible, cursor.saturating_sub(skipped))
+}
+
 /// Dibuja la ventana centrada y devuelve las zonas clicables de las filas.
 ///
 /// Error, estado y atajos tienen prioridad: si falta altura se muestran menos filas, nunca se cortan ellos.
@@ -138,7 +152,8 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     if top > 0 {
         lines.push(Line::from(""));
     }
-    if let Some((value, _)) = &view.input {
+    let input = view.input.as_ref().map(|(value, cursor)| input_window(value, *cursor, inner_w.saturating_sub(view.input_label.width())));
+    if let Some((value, _)) = &input {
         lines.push(Line::from(vec![Span::styled(view.input_label.clone(), fg(t.dim)), Span::raw(value.clone())]));
         lines.push(Line::from(""));
     }
@@ -153,7 +168,7 @@ pub fn draw(f: &mut Frame, view: &ModalView, t: &Theme) -> Vec<(Rect, usize)> {
     lines.extend(status);
     lines.extend(hint);
     f.render_widget(Paragraph::new(lines), inner);
-    if let Some((value, cursor)) = &view.input {
+    if let Some((value, cursor)) = &input {
         let prefix = view.input_label.width() as u16;
         let x = inner.x + prefix + (*cursor).min(value.width()) as u16;
         let y = inner.y + top as u16;
@@ -179,6 +194,13 @@ fn row_line(view: &ModalView, i: usize, row: &str, selected: bool, width: usize,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campo_largo_conserva_el_cursor_visible() {
+        assert_eq!(input_window("/ruta/larga/repo", 16, 8), ("ga/repo".into(), 7));
+        assert_eq!(input_window("界界repo", 8, 5), ("repo".into(), 4));
+        assert_eq!(input_window("/ruta/larga/repo", 2, 8).1, 2);
+    }
 
     #[test]
     fn recorta_con_puntos_suspensivos() {

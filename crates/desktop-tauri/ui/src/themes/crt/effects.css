@@ -1,0 +1,56 @@
+@layer effects {
+  .fx-crt-scan, .fx-crt-flicker, .fx-crt-warm, .fx-crt-ghost { position: fixed; pointer-events: none; }
+  .fx-crt-scan, .fx-crt-flicker, .fx-crt-warm { inset: 0; }
+
+  /* Una sola capa estática: barrido, viñeta y esquinas redondeadas del tubo (la sombra exterior pinta fuera del arco). */
+  .fx-crt-scan {
+    z-index: var(--z-fx);
+    border-radius: 16px;
+    background:
+      radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.5) 100%),
+      var(--scanlines);
+    box-shadow: 0 0 0 48px #050300;
+  }
+
+  .fx-crt-flicker { z-index: calc(var(--z-fx) + 1); background: rgba(255, 176, 0, 0.04); opacity: 0; animation: crt-flicker 2.8s steps(1) infinite; }
+  .fx-crt-flicker[data-on='true'] { will-change: opacity; }
+  .fx-crt-flicker[data-on='false'] { display: none; }
+
+  /* Encendido: velo oscuro que se disipa con parpadeo y un haz que se abre de lado a lado. Una sola vez. */
+  .fx-crt-warm { z-index: calc(var(--z-fx) + 2); background: var(--bg); opacity: 0; animation: crt-warm 380ms linear both; }
+  .fx-crt-warm::after {
+    content: ''; position: absolute; inset: 50% 0 auto; height: 2px; margin-top: -1px;
+    background: #ffcc66; box-shadow: 0 0 12px 2px rgba(255, 176, 0, 0.7); animation: crt-beam 380ms linear both;
+  }
+
+  /* Persistencia de fósforo: la huella de lo que se apagó (fila o pestaña activa) se desvanece sola. */
+  .fx-crt-ghost { z-index: calc(var(--z-fx) - 1); background: rgba(255, 176, 0, 0.38); }
+
+  /* Con colores forzados del sistema ninguna capa decorativa debe tapar el texto. */
+  @media (forced-colors: active) {
+    .fx-crt-scan, .fx-crt-flicker, .fx-crt-warm, .fx-crt-ghost { display: none; }
+  }
+
+  /* 0,36 Hz: por debajo del límite de 0,5 Hz. Solo opacity. */
+  @keyframes crt-flicker {
+    0% { opacity: 0; }
+    6% { opacity: 1; }
+    9% { opacity: 0.25; }
+    55% { opacity: 0.7; }
+    58% { opacity: 0; }
+  }
+  @keyframes crt-warm {
+    0% { opacity: 0.92; }
+    30% { opacity: 0.92; }
+    45% { opacity: 0.4; }
+    60% { opacity: 0.7; }
+    80% { opacity: 0.15; }
+    100% { opacity: 0; }
+  }
+  @keyframes crt-beam {
+    0% { transform: scaleX(0.02); opacity: 1; }
+    28% { transform: scaleX(1); opacity: 1; }
+    40% { transform: scaleX(1); opacity: 0; }
+    100% { transform: scaleX(1); opacity: 0; }
+  }
+}

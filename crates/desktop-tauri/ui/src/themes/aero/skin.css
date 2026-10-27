@@ -1,0 +1,88 @@
+@layer skin {
+  :root[data-skin='aero'] {
+    --sel-row-bg: linear-gradient(180deg, #ffffff 0%, #d6edfa 100%);
+    --sel-row-fg: var(--fg);
+    --gauge-track: rgba(10, 80, 125, 0.16);
+    --gauge-bar-h: 10px;
+    --shell-pad: 10px;
+    --scrim: rgba(150, 205, 240, 0.5);
+    --status-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(220, 242, 252, 0.62));
+    --status-border: 1px solid rgba(255, 255, 255, 0.9);
+    --status-radius-box: var(--r-2);
+  }
+
+  :root[data-skin='aero'] .gauge[data-tone='warn'] { --gauge-color: #e29a0c; }
+  :root[data-skin='aero'] .gauge[data-tone='danger'] { --gauge-color: #d63a52; }
+
+  /* Capas por encima del canvas de burbujas. */
+  :root[data-skin='aero'] .shell { position: relative; z-index: 1; }
+
+  /*
+   * Brillo especular del cristal: faja blanca con corte diagonal en la parte alta, detrás del contenido.
+   * Es un pseudoelemento estático (se pinta una vez); nada de esto se anima.
+   */
+  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform) { position: relative; isolation: isolate; }
+  :root[data-skin='aero'] :is(.dlg, .palette) { position: fixed; }
+  /* El panel lateral conserva su desplazamiento vertical: `overflow: hidden` aquí lo dejaba sin scroll. */
+  :root[data-skin='aero'] .pane { overflow: hidden; }
+  :root[data-skin='aero'] .pane.side { overflow: hidden auto; }
+  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform)::before {
+    content: ''; position: absolute; inset: 0 0 auto 0; height: min(46%, 190px); z-index: -1; pointer-events: none;
+    border-radius: inherit;
+    background:
+      linear-gradient(113deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.3) 36%, rgba(255, 255, 255, 0) 36.4%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  }
+  :root[data-skin='aero'] .pane__title { background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(196, 230, 248, 0.38)); border-bottom-color: rgba(10, 80, 125, 0.28); }
+
+  /* Los botones rebotan al pasar el cursor con el muelle de la piel (solo transform). */
+  :root[data-skin='aero'] .btn { transition: transform var(--dur-fast) var(--ease-move); }
+  :root[data-skin='aero'] .btn:hover:not([disabled]) { transform: translateY(-1px); }
+  :root[data-skin='aero'] .btn:active:not([disabled]) { transform: translateY(1px) scale(0.985); }
+
+  /* Tubo de cristal con relleno brillante, como la barra de progreso de Vista. */
+  :root[data-skin='aero'] .bar { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.4), 0 1px 0 rgba(255, 255, 255, 0.85); }
+  :root[data-skin='aero'] .bar__fill::after {
+    content: ''; position: absolute; inset: 0 0 48% 0; border-radius: inherit;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.12));
+  }
+
+  :root[data-skin='aero'] .tree__brand { font-size: var(--fs-4); font-weight: 700; color: var(--accent-text); }
+  :root[data-skin='aero'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true']) { box-shadow: inset 0 0 0 1px rgba(10, 80, 125, 0.35), inset 0 1px 0 #ffffff, 0 1px 3px rgba(8, 60, 100, 0.2); }
+  :root[data-skin='aero'] .tab { border-radius: var(--r-2); }
+  :root[data-skin='aero'] .tabs { padding: var(--space-2); }
+
+  :root[data-skin='aero'] .btn { text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+  :root[data-skin='aero'] .btn::before { content: ''; position: absolute; inset: 1px 1px 52% 1px; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.05)); pointer-events: none; z-index: -1; }
+  :root[data-skin='aero'] .btn--icon::before { display: none; }
+
+  :root[data-skin='aero'] .row[data-kind='User'] .msg--user { margin-left: auto; }
+  :root[data-skin='aero'] .msg--user { border-radius: var(--r-3) var(--r-3) 4px var(--r-3); box-shadow: inset 0 1px 0 #ffffff, 0 2px 6px rgba(8, 60, 100, 0.18); }
+  :root[data-skin='aero'] .msg--assistant {
+    padding: var(--space-3) var(--space-4);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(214, 237, 250, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: var(--r-3) var(--r-3) var(--r-3) 4px;
+    box-shadow: inset 0 1px 0 #ffffff, 0 4px 14px rgba(8, 60, 100, 0.16);
+  }
+  :root[data-skin='aero'] .msg--assistant .msg__who { font-size: var(--fs-2); }
+  :root[data-skin='aero'] .orch, :root[data-skin='aero'] .slive {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(210, 236, 250, 0.78) 100%);
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow: inset 0 1px 0 #ffffff, 0 6px 18px rgba(8, 60, 100, 0.18);
+  }
+  :root[data-skin='aero'] .box[data-box='said'][data-tone='live'] {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(210, 236, 250, 0.86) 100%);
+    box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(8, 60, 100, 0.12);
+  }
+  :root[data-skin='aero'] .tool { background: rgba(255, 255, 255, 0.55); border-color: var(--line); }
+  :root[data-skin='aero'] .err { background: rgba(255, 255, 255, 0.7); }
+
+  /* Orbes de estado con brillo. */
+  :root[data-skin='aero'] .status__mark { width: 10px; height: 10px; background: radial-gradient(circle at 32% 28%, #ffffff 0, currentColor 62%); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent); }
+  :root[data-skin='aero'] .bar__fill { background: linear-gradient(180deg, color-mix(in srgb, var(--bar-color) 70%, #fff), var(--bar-color)); }
+  :root[data-skin='aero'] :is(.palette, .dlg, .menu__list, .suggest) { background: rgba(255, 255, 255, 0.94); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.3), 0 30px 70px -20px rgba(8, 60, 100, 0.55); }
+  :root[data-skin='aero'] .card, :root[data-skin='aero'] .qform { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.25), 0 8px 20px -10px rgba(8, 60, 100, 0.4); }
+  :root[data-skin='aero'] .code { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.15); }
+  :root[data-skin='aero'] .sbar { color: var(--fg); }
+}

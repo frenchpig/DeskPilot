@@ -1,0 +1,2092 @@
+//! Sesiones propiedad del servicio; no contienen editores ni estado de ventanas.
+use agent_team_protocol::{
+    AgentCapabilities, ChatEntry, Command, ErrorCode, HistoryPage, Interaction,
+    InteractionKind, InteractionReply, ProtocolError, Request, SessionId,
+    SessionSnapshot, SessionStatus, SessionSummary,
+    receipts::{Receipts, Reservation},
+    journal::{Journal, Replay},
+    SessionEvent,
+};
+use crate::{
+    backend::{self, Backend, BackendKind},
+    config::Config,
+    host::{HostConfig, HostMsg},
+    model::{PermissionReply, State},
+    panel_items::{self, TeamView},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::mpsc::Receiver};
+
+type Result<T> = std::result::Result<T, ProtocolError>;
+
+/// Interacción de un CreatePlan sin `ExitPlanMode`.
+const PLAN_REVIEW_ID: &str = "plan-review";
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    snapshot: SessionSnapshot,
+    config: Option<String>,
+    resume: Option<String>,
+    #[serde(default)]
+    options: Option<agent_team_core::agent::AgentCfg>,
+    #[serde(default)]
+    visible_after: usize,
+    #[serde(default)]
+    queue: crate::session_queue::Queue,
+    #[serde(default, skip_serializing)]
+    transcript: Vec<ChatEntry>,
+    #[serde(skip)]
+    dirty_history: std::collections::BTreeSet<usize>,
+    #[serde(skip)]
+    archive_ready: bool,
+    #[serde(default)]
+    view: Option<Value>,
+    #[serde(skip)]
+    revs: HistoryRevs,
+}
+
+/// Revisión monótona por entrada del historial, para que los snapshots incrementales incluyan también
+/// las entradas modificadas en el sitio (p. ej. el resultado de una herramienta).
+///
+/// Las revisiones no se guardan: al arrancar el servicio todas valen `base` (milisegundos Unix, siempre
+/// mayor que cualquier revisión de una ejecución anterior) y `reset == base`, de modo que un cliente con
+/// una revisión anterior recibe un reemplazo completo.
+struct HistoryRevs {
+    base: u64,
+    current: u64,
+    /// Revisión del último `/clear` (o del arranque): un cliente anterior a ella debe reemplazar su copia.
+    reset: u64,
+    touched: BTreeMap<usize, u64>,
+    /// Identificador único de esta ejecución: un cliente de otra ejecución nunca comparte revisiones con esta.
+    instance: String,
+}
+
+impl Default for HistoryRevs {
+    fn default() -> Self {
+        let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+        let instance = crate::missions::id().unwrap_or_else(|_| format!("{base:x}"));
+        Self { base, current: base, reset: base, touched: BTreeMap::new(), instance }
+    }
+}
+
+impl HistoryRevs {
+    /// Marca la entrada `index` como insertada o reemplazada.
+    fn touch(&mut self, index: usize) {
+        self.current += 1;
+        self.touched.insert(index, self.current);
+    }
+
+    /// Marca que el historial visible se reinició (`/clear`).
+    fn reset(&mut self) {
+        self.current += 1;
+        self.reset = self.current;
+    }
+
+    /// Revisión de la entrada `index`.
+    fn of(&self, index: usize) -> u64 {
+        self.touched.get(&index).copied().unwrap_or(self.base)
+    }
+}
+#[derive(Serialize)]
+struct SessionsOnDisk<'a> {
+    schema_version: u32,
+    sessions: &'a BTreeMap<SessionId, Saved>,
+    deleted: &'a std::collections::BTreeSet<SessionId>,
+}
+
+struct Live {
+    state: State,
+    host: Backend,
+    events: Receiver<HostMsg>,
+    history_base: u64,
+    model_before: Option<(String, String)>,
+    approve_mode: Option<String>,
+    permission_modes: Vec<String>,
+    models_task: Option<crate::task::Task<Vec<String>>>,
+}
+
+/// El bucle del servicio es el único escritor de sesiones y recibos.
+pub struct Sessions {
+    directory: PathBuf,
+    saved: BTreeMap<SessionId, Saved>,
+    deleted: std::collections::BTreeSet<SessionId>,
+    live: BTreeMap<SessionId, Live>,
+    receipts: Receipts,
+    journal: Journal,
+    uploads: BTreeMap<String, Upload>,
+    upload_activity: BTreeMap<String, std::time::Instant>,
+    delegates: BTreeMap<String, usize>,
+    panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
+    usage: crate::usage::AccountUsage,
+    usage_dirty: bool,
+    /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
+    team_views: Vec<TeamView>,
+}
+
+/// Lectura de un panel en segundo plano: el texto de siempre y, si el panel lo ofrece, su estructura.
+type PanelRead = (Value, Option<Value>);
+
+enum Upload {
+    Loading(crate::task::Task<std::result::Result<crate::attach::Attachment, String>>),
+    Ready(std::result::Result<crate::attach::Attachment, String>),
+}
+
+impl Sessions {
+    /// Restaura vistas como interrumpidas, sin lanzar procesos ni repetir permisos.
+    /// Falla ante un archivo corrupto para evitar sobrescribirlo.
+    pub fn open(directory: &Path) -> Result<Self> {
+        let path = directory.join("sessions.json");
+        let mut schema = 0;
+        let mut deleted = std::collections::BTreeSet::<SessionId>::new();
+        let mut saved: BTreeMap<SessionId, Saved> = match std::fs::read(&path) {
+            Ok(bytes) => {
+                let mut value: Value = serde_json::from_slice(&bytes).map_err(unavailable)?;
+                if let Some(version) = value.get("schema_version") {
+                    schema = version.as_u64().ok_or_else(|| unsupported("versión de almacenamiento inválida"))?;
+                    if schema != 1 && schema != 2 { return Err(unsupported("versión de almacenamiento de sesiones incompatible")); }
+                    deleted = serde_json::from_value(value.get("deleted").cloned().unwrap_or_else(|| json!([]))).map_err(unavailable)?;
+                    serde_json::from_value(value["sessions"].take()).map_err(unavailable)?
+                } else {
+                    let records = serde_json::from_value(value).map_err(unavailable)?;
+                    let backup = directory.join("sessions.pre-v1.json");
+                    if !backup.exists() { std::fs::copy(&path, backup).map_err(unavailable)?; }
+                    records
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => return Err(unavailable(e)),
+        };
+        if schema < 2 && path.exists() {
+            let backup = directory.join("sessions.pre-v2.json");
+            if !backup.exists() { std::fs::copy(&path, backup).map_err(unavailable)?; }
+        }
+        for id in &deleted {
+            saved.remove(id);
+            crate::session_archive::remove(directory, id).map_err(unavailable)?;
+        }
+        for (id, record) in &mut saved {
+            if schema == 2 {
+                record.transcript = crate::session_archive::load(directory, id).map_err(unavailable)?;
+            } else {
+                crate::session_archive::initialize(directory, id, &record.transcript).map_err(unavailable)?;
+            }
+            record.archive_ready = true;
+            record.queue.paused = true;
+            record.snapshot.panels["queue"] = record.queue.view();
+            record.snapshot.panels["history_epoch"] = json!(record.visible_after);
+            if record.visible_after > record.transcript.len() {
+                return Err(unavailable("el límite del historial excede el archivo de conversación"));
+            }
+            let start = record.transcript.len().saturating_sub(200).max(record.visible_after);
+            record.snapshot.history = HistoryPage {
+                entries: record.transcript[start..].to_vec(),
+                next_before: (start > record.visible_after).then(|| record.transcript[start].sequence),
+            };
+            if record.snapshot.summary.status != SessionStatus::Ended {
+                record.snapshot.summary.status = SessionStatus::Interrupted;
+                record.snapshot.summary.revision += 1;
+            }
+            record.snapshot.interactions.clear();
+            interrupt_saved_agents(record);
+            if let Some(view) = record.view.as_mut() {
+                let start = record.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(record.visible_after);
+                view["chat"] = json!(record.transcript[start..].iter().map(|entry| &entry.item).collect::<Vec<_>>());
+                view["busy"] = json!(false);
+                view["pending"] = Value::Null;
+                view["pending_ask"] = Value::Null;
+                view["queued"] = json!([]);
+                view["queued_asks"] = json!([]);
+            }
+        }
+        let mut sessions = Self {
+            directory: directory.into(), saved, deleted, live: BTreeMap::new(),
+            receipts: Receipts::open(directory.join("session-commands.json"))?,
+            journal: Journal::new(crate::missions::id().map_err(unavailable)?, 2048),
+            uploads: BTreeMap::new(),
+            upload_activity: BTreeMap::new(),
+            panel_tasks: BTreeMap::new(),
+            delegates: BTreeMap::new(),
+            usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
+            usage_dirty: false,
+            team_views: Vec::new(),
+        };
+        sessions.persist()?;
+        Ok(sessions)
+    }
+
+    /// Atiende lecturas sin efectos y comandos con reserva durable previa.
+    pub fn dispatch(&mut self, method: &str, params: &Value) -> Result<Value> {
+        match method {
+            "sessions_previous" => {
+                let path = params["cwd"].as_str().filter(|path| !path.is_empty() && path.len() <= 4096 && !path.contains('\0'))
+                    .ok_or_else(|| invalid("carpeta inválida"))?;
+                let cwd = Path::new(path).canonicalize().map_err(invalid)?;
+                if !cwd.is_dir() { return Err(invalid("la ruta no es un directorio")); }
+                let key = (SessionId(format!("previous:{}", cwd.display())), "previous".into());
+                if let Some(task) = self.panel_tasks.get(&key) {
+                    return match task.poll() {
+                        crate::task::Poll::Ready((content, _)) => { self.panel_tasks.remove(&key); Ok(json!({"ready":true,"entries":content})) }
+                        crate::task::Poll::Lost => { self.panel_tasks.remove(&key); Err(unavailable("se interrumpió la lectura del historial")) }
+                        crate::task::Poll::Pending => Ok(json!({"ready":false})),
+                    };
+                }
+                if self.panel_tasks.len() >= 8 { return Err(conflict("espera a que terminen las lecturas pendientes")); }
+                self.panel_tasks.insert(key, crate::task::Task::spawn(move || {
+                    let cwd = cwd.to_string_lossy();
+                    let mut entries = crate::store::claude_home().map(|home| crate::store::list_previous(&home, &cwd, 50)).unwrap_or_default();
+                    if let Some(home) = crate::store::home_dir() {
+                        entries.extend(crate::store::list_previous_cursor(&home.join(".cursor"), &cwd, 50));
+                    }
+                    entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
+                    (json!(entries.iter().take(100).map(|entry| json!({
+                        "id":entry.session_id,"label":entry.title,"provider":entry.source,
+                    })).collect::<Vec<_>>()), None)
+                }));
+                Ok(json!({"ready":false}))
+            }
+            "sessions_panel" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta sesión"))?.into());
+                let panel = params["panel"].as_str().filter(|p| ["worktrees", "flows", "file_index", "documentation"].contains(p)).ok_or_else(|| invalid("panel desconocido"))?;
+                let saved = self.saved.get(&id).ok_or_else(not_found)?;
+                let key = (id.clone(), panel.to_owned());
+                if let Some(task) = self.panel_tasks.get(&key) {
+                    return match task.poll() {
+                        crate::task::Poll::Ready((content, items)) => {
+                            self.panel_tasks.remove(&key);
+                            let mut out = json!({"ready":true,"content":content});
+                            if let Some(items) = items { out["items"] = items; }
+                            Ok(out)
+                        }
+                        crate::task::Poll::Lost => { self.panel_tasks.remove(&key); Err(unavailable("se interrumpió la lectura del panel")) }
+                        crate::task::Poll::Pending => Ok(json!({"ready":false})),
+                    };
+                }
+                if self.panel_tasks.len() >= 8 {
+                    self.panel_tasks.retain(|_, task| matches!(task.poll(), crate::task::Poll::Pending));
+                    if self.panel_tasks.len() >= 8 { return Err(conflict("hay demasiadas lecturas de paneles pendientes")); }
+                }
+                let cwd = saved.snapshot.summary.cwd.clone();
+                let provider_id = saved.resume.clone().unwrap_or_default();
+                let panel = panel.to_owned();
+                self.panel_tasks.insert(key, crate::task::Task::spawn(move || read_panel(&cwd, &provider_id, &panel)));
+                Ok(json!({"ready":false}))
+            }
+            "models_list" => self.models_list(params),
+            "sessions_delegate" => self.delegate(params),
+            "sessions_attach" => {
+                if self.uploads.len() >= 32 { return Err(conflict("demasiados adjuntos; retira los que no uses")); }
+                if self.uploads.values().filter(|upload| matches!(upload, Upload::Loading(_))).count() >= 2 {
+                    return Err(conflict("hay dos adjuntos procesándose; espera antes de añadir otro"));
+                }
+                let retained: u64 = self.uploads.values().filter_map(|upload| match upload {
+                    Upload::Ready(Ok(file)) => Some(file.bytes as u64), _ => None,
+                }).sum();
+                if retained >= 64 * 1024 * 1024 { return Err(conflict("retira adjuntos: se alcanzó el límite de memoria de 64 MiB")); }
+                let path = params["path"].as_str().filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0'))
+                    .ok_or_else(|| invalid("ruta de adjunto inválida"))?;
+                let path = PathBuf::from(path);
+                let metadata = std::fs::metadata(&path).map_err(invalid)?;
+                if !metadata.is_file() || metadata.len() > 16 * 1024 * 1024 {
+                    return Err(invalid("el adjunto debe ser un archivo de hasta 16 MiB"));
+                }
+                let id = crate::missions::id().map_err(unavailable)?;
+                self.uploads.insert(id.clone(), Upload::Loading(crate::task::Task::spawn(move || crate::attach::Attachment::from_path(&path))));
+                self.upload_activity.insert(id.clone(), std::time::Instant::now());
+                Ok(json!({"attachment":id,"ready":false}))
+            }
+            "sessions_attachment" => {
+                let id = params["attachment"].as_str().ok_or_else(|| invalid("falta attachment"))?;
+                if let Some(last_used) = self.upload_activity.get_mut(id) { *last_used = std::time::Instant::now(); }
+                match self.uploads.get(id).ok_or_else(not_found)? {
+                    Upload::Loading(_) => Ok(json!({"attachment":id,"ready":false})),
+                    Upload::Ready(Ok(file)) => Ok(json!({"attachment":id,"ready":true,"name":file.name,"bytes":file.bytes,"media_type":file.media_type})),
+                    Upload::Ready(Err(e)) => Err(invalid(e)),
+                }
+            }
+            "sessions_detach" => {
+                let id = params["attachment"].as_str().ok_or_else(|| invalid("falta attachment"))?;
+                self.uploads.remove(id);
+                self.upload_activity.remove(id);
+                Ok(json!({"removed":true}))
+            }
+            "sessions_list" => Ok(json!(self.saved.values().map(|s| &s.snapshot.summary).collect::<Vec<_>>())),
+            "sessions_watch" => {
+                watch_wait(params)?;
+                let replay = params.get("cursor").map(|value| serde_json::from_value(value.clone()).map_err(invalid))
+                    .transpose()?.map(|cursor| self.journal.replay(&cursor));
+                match replay {
+                    Some(Replay::Events(events)) => Ok(json!({"cursor":self.journal.cursor(),"events":events,"resync":false})),
+                    _ => Ok(json!({"cursor":self.journal.cursor(),"resync":true,"snapshots":self.saved.values().map(|s| &s.snapshot).collect::<Vec<_>>()})),
+                }
+            }
+            "sessions_state" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
+                let saved = self.saved.get(&id).ok_or_else(not_found)?;
+                let state = if let Some(live) = self.live.get(&id) {
+                    serde_json::to_value(&live.state).map_err(unavailable)?
+                } else { saved.view.clone().unwrap_or(serde_json::to_value(State::new(&saved.snapshot.summary.cwd)).map_err(unavailable)?) };
+                Ok(json!({"state":state,"summary":saved.snapshot.summary,"interactions":saved.snapshot.interactions}))
+            }
+            "sessions_snapshot" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
+                let saved = self.saved.get(&id).ok_or_else(not_found)?;
+                if ["after_rev", "after_sequence", "panels_rev"].iter().all(|key| params.get(key).is_none()) {
+                    return Ok(json!(saved.snapshot));
+                }
+                snapshot_delta(saved, params)
+            }
+            "sessions_history" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
+                let saved = self.saved.get(&id).ok_or_else(not_found)?;
+                let before = params.get("before").map(|v| v.as_u64().ok_or_else(|| invalid("before inválido"))).transpose()?
+                    .unwrap_or(u64::MAX);
+                let limit = params.get("limit").map(|v| v.as_u64().ok_or_else(|| invalid("limit inválido"))).transpose()?.unwrap_or(200);
+                if limit == 0 || limit > agent_team_protocol::MAX_PAGE_SIZE as u64 { return Err(invalid("limit fuera de rango")); }
+                let end = saved.transcript.partition_point(|entry| entry.sequence < before).max(saved.visible_after);
+                let start = end.saturating_sub(limit as usize).max(saved.visible_after);
+                Ok(json!(HistoryPage {
+                    entries: saved.transcript[start..end].to_vec(),
+                    next_before: (start > saved.visible_after).then(|| saved.transcript[start].sequence),
+                }))
+            }
+            "sessions_search" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta sesión"))?.into());
+                let query = params["query"].as_str().filter(|q| q.len() <= 512).ok_or_else(|| invalid("búsqueda demasiado larga"))?.to_lowercase();
+                let saved = self.saved.get(&id).ok_or_else(not_found)?;
+                let mut entries = saved.transcript[saved.visible_after..].iter().rev().filter(|entry| {
+                    use crate::model::ChatItem;
+                    let text = match &entry.item {
+                        ChatItem::User(text) | ChatItem::Assistant(text) | ChatItem::Note(text) | ChatItem::Error(text) => text.clone(),
+                        ChatItem::Tool { name, label, detail, .. } => format!("{name}\n{label}\n{detail}"),
+                    };
+                    text.to_lowercase().contains(&query)
+                }).take(200).cloned().collect::<Vec<_>>();
+                entries.reverse();
+                Ok(json!(HistoryPage { entries, next_before: None }))
+            }
+            "session_command" => {
+                let request = Request::decode(&serde_json::to_vec(params).map_err(invalid)?)?;
+                if let Reservation::Completed(outcome) = self.receipts.reserve(&request)? {
+                    return outcome;
+                }
+                let outcome = self.execute(request.command);
+                self.receipts.complete(&request.request_id, outcome.clone())?;
+                outcome
+            }
+            _ => Err(invalid("operación de sesión desconocida")),
+        }
+    }
+
+    /// Indica si un `sessions_watch` con espera larga debe aparcarse: pide espera (`wait_ms > 0`)
+    /// y su cursor ya coincide con el del diario, así que no hay eventos que entregar.
+    ///
+    /// @param params parámetros de la petición `sessions_watch`.
+    /// @returns la espera máxima si procede aparcar; `None` si debe responderse ya.
+    pub fn watch_parkable(&self, params: &Value) -> Option<std::time::Duration> {
+        let wait = watch_wait(params).ok().flatten()?;
+        let cursor: agent_team_protocol::Cursor = serde_json::from_value(params.get("cursor")?.clone()).ok()?;
+        (cursor == self.journal.cursor()).then_some(wait)
+    }
+
+    /// Límites de cuenta conocidos, para las vistas de uso del servicio.
+    pub fn usage(&self) -> &crate::usage::AccountUsage { &self.usage }
+
+    /// Catálogo de modelos de un agente, el mismo que usan F7 y el selector de misiones de la TUI:
+    /// el que anuncian sus sesiones activas y, si no hay ninguna, los de la configuración.
+    ///
+    /// @param params `agent` (`claude`, `codex` o `cursor`) y `config` opcional (ruta del config).
+    /// @returns `{agent, models, detected, default, current}`; `models` va ordenado y sin repetidos.
+    /// @throws `invalid_request` si el agente es desconocido o la configuración no se puede leer.
+    fn models_list(&self, params: &Value) -> Result<Value> {
+        let kind = params["agent"].as_str().and_then(BackendKind::from_name).ok_or_else(|| invalid("agent debe ser claude, codex o cursor"))?;
+        let config = params.get("config").filter(|v| !v.is_null())
+            .map(|v| v.as_str().filter(|p| !p.is_empty() && p.len() <= 4096 && !p.contains('\0')).ok_or_else(|| invalid("config inválido")))
+            .transpose()?;
+        let settings = Config::load(config.map(PathBuf::from)).map_err(invalid)?.agent(kind);
+        let announced = self.live.iter().filter(|(id, _)| self.saved[*id].snapshot.summary.agent == kind);
+        let mut models: Vec<String> = announced.clone().flat_map(|(_, live)| live.state.available_models.iter().cloned()).collect();
+        let detected = !models.is_empty();
+        if !detected {
+            models.extend(settings.model_cycle.iter().cloned());
+            models.push(settings.model.clone());
+        }
+        models.retain(|model| !model.trim().is_empty());
+        models.sort();
+        models.dedup();
+        let mut current: Vec<String> = announced.map(|(_, live)| live.state.model.clone()).filter(|m| !m.is_empty()).collect();
+        current.sort();
+        current.dedup();
+        Ok(json!({"agent":kind.as_str(),"models":models,"detected":detected,"default":settings.model,"current":current}))
+    }
+
+    /// Conserva deduplicación y límite de delegaciones al independizar MCP de la TUI.
+    fn delegate(&mut self, params: &Value) -> Result<Value> {
+        let request = Request::decode(&serde_json::to_vec(&json!({
+            "version":agent_team_protocol::VERSION,"request_id":params["request_id"],
+            "command":{"type":"send","data":{"session":params["session"],"text":params["prompt"],"attachments":[]}}
+        })).map_err(invalid)?)?;
+        if let Reservation::Completed(outcome) = self.receipts.reserve(&request)? { return outcome; }
+        let outcome = (|| {
+            let Command::Send { session, text, .. } = &request.command else { unreachable!() };
+            let record = self.saved.get(session).ok_or_else(not_found)?;
+            if let Some(mission) = crate::team_app::extract_mission_id(text) {
+                let cfg = Config::load(record.config.as_ref().map(PathBuf::from)).map_err(invalid)?;
+                let count = self.delegates.entry(mission).or_default();
+                if *count >= cfg.teams.max_delegate_per_turn as usize {
+                    return Err(conflict("límite de delegaciones por misión"));
+                }
+                *count += 1;
+            }
+            self.execute(request.command.clone())
+        })();
+        self.receipts.complete(&request.request_id, outcome.clone())?;
+        outcome
+    }
+
+    /// Procesa un lote acotado por agente y guarda cambios antes de exponerlos a clientes.
+    pub fn tick(&mut self) -> Result<()> {
+        const ATTACHMENT_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+        self.upload_activity.retain(|_, at| at.elapsed() < ATTACHMENT_IDLE_TTL);
+        self.uploads.retain(|id, _| self.upload_activity.contains_key(id));
+        for upload in self.uploads.values_mut() {
+            let Upload::Loading(task) = upload else { continue };
+            match task.poll() {
+                crate::task::Poll::Ready(result) => *upload = Upload::Ready(result),
+                crate::task::Poll::Lost => *upload = Upload::Ready(Err("se interrumpió la lectura del adjunto".into())),
+                crate::task::Poll::Pending => {}
+            }
+        }
+        let ids: Vec<_> = self.live.keys().cloned().collect();
+        let mut dirty = false;
+        for id in ids {
+            let live = self.live.get_mut(&id).expect("sesión existente");
+            let mut changed = false;
+            let mut exited = false;
+            if let Some(task) = live.models_task.as_mut() {
+                match task.poll() {
+                    crate::task::Poll::Ready(models) => {
+                        live.state.apply(crate::event::Event::ModelCatalog(models));
+                        live.models_task = None;
+                        changed = true;
+                    }
+                    crate::task::Poll::Lost => live.models_task = None,
+                    crate::task::Poll::Pending => {}
+                }
+            }
+            for _ in 0..256 {
+                match live.events.try_recv() {
+                    Ok(HostMsg::Events(events)) => {
+                        for event in events {
+                            let refresh_plan = matches!(&event, crate::event::Event::PlanFile { .. } | crate::event::Event::PlanDraft { .. } | crate::event::Event::TurnResult { .. });
+                            match &event {
+                                crate::event::Event::RateLimit(limit) => {
+                                    let (changed, notice) = self.usage.update(self.saved[&id].snapshot.summary.agent, *limit, crate::store::now_secs());
+                                    self.usage_dirty |= changed;
+                                    if let Some(notice) = notice { live.state.provider_note(notice); }
+                                }
+                                crate::event::Event::ControlError { request_id, .. }
+                                    if live.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => {
+                                        if let Some((_, model)) = live.model_before.take() { live.state.model = model; }
+                                    }
+                                crate::event::Event::ControlOk { request_id }
+                                    if live.model_before.as_ref().is_some_and(|(id, _)| id == request_id) => live.model_before = None,
+                                _ => {}
+                            }
+                            if matches!(event, crate::event::Event::Reset) {
+                                live.history_base = self.saved[&id].transcript.len() as u64;
+                                let saved = self.saved.get_mut(&id).expect("sesión guardada");
+                                saved.visible_after = live.history_base as usize;
+                                saved.resume = None;
+                                saved.revs.reset();
+                            }
+                            let task_parent = match &event {
+                                crate::event::Event::TaskDone { task_id, .. } => live.state.agents.iter().rev().find(|a| &a.task_id == task_id && a.done.is_none()).map(|a| a.tool_use_id.as_str()).filter(|id| !id.is_empty()),
+                                _ => None,
+                            };
+                            record_agent_activity(&mut self.saved.get_mut(&id).expect("sesión guardada").snapshot.panels, &event, task_parent);
+                            let pause_cursor_ask = matches!(&event, crate::event::Event::Ask { .. })
+                                && self.saved[&id].snapshot.summary.agent == BackendKind::Cursor;
+                            live.state.apply(event);
+                            if pause_cursor_ask {
+                                let _ = live.host.interrupt();
+                            }
+                            self.usage_dirty |= self.usage.observe_window(self.saved[&id].snapshot.summary.agent, live.state.context_window);
+                            if refresh_plan {
+                                if let Some(path) = live.state.plan_path.as_ref() {
+                                    match crate::plans::read_plan_text(path) {
+                                        Ok(markdown) => live.state.plan_markdown = Some(markdown),
+                                        Err(error) => live.state.chat.push(crate::model::ChatItem::Error(format!("No se pudo abrir el plan: {error}"))),
+                                    }
+                                }
+                                if let Some(markdown) = live.state.plan_markdown.as_deref()
+                                    && let Some(items) = crate::plans::plan_items_from_markdown(markdown) {
+                                    live.state.apply(crate::event::Event::PlanUpdated(items));
+                                }
+                            }
+                            capture_history(self.saved.get_mut(&id).expect("sesión guardada"), live);
+                        }
+                        changed = true;
+                    }
+                    Ok(HostMsg::Stderr(line)) => {
+                        live.state.provider_note(line);
+                        capture_history(self.saved.get_mut(&id).expect("sesión guardada"), live);
+                        changed = true;
+                    }
+                    Ok(HostMsg::Exited) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        exited = true;
+                        changed = true;
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                }
+            }
+            if changed {
+                self.refresh(&id)?;
+                dirty = true;
+            }
+            if exited {
+                self.live.remove(&id);
+                let saved = self.saved.get_mut(&id).expect("sesión guardada");
+                saved.snapshot.summary.status = SessionStatus::Interrupted;
+                saved.snapshot.interactions.clear();
+                interrupt_saved_agents(saved);
+                self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
+            }
+            if !exited && self.deliver_queued(&id)? { dirty = true; }
+        }
+        if dirty { self.persist()?; }
+        Ok(())
+    }
+
+    fn execute(&mut self, command: Command) -> Result<Value> {
+        if let Command::Create { agent, cwd, config, resume, options } = command {
+            return self.create(agent, cwd, config, resume, options);
+        }
+        if let Command::Delete { session, confirmation } = &command {
+            if confirmation != &session.0 { return Err(invalid("confirmación incorrecta")); }
+            return self.delete(session);
+        }
+        let id = match &command {
+            Command::Rename { session, .. } | Command::Send { session, .. } |
+            Command::Interrupt { session } | Command::Restart { session } |
+            Command::Finish { session } | Command::Resolve { session, .. } |
+            Command::SetModel { session, .. } | Command::SetPermissionMode { session, .. } |
+            Command::SetCollaborationMode { session, .. } | Command::Compact { session } |
+            Command::LoadPlan { session, .. } | Command::ImplementPlan { session, .. } => session.clone(),
+            Command::PauseQueue { session } | Command::ResumeQueue { session } |
+            Command::DiscardQueued { session, .. } | Command::EditQueued { session, .. } |
+            Command::MoveQueued { session, .. } | Command::Delete { session, .. } => session.clone(),
+            Command::Create { .. } => unreachable!(),
+        };
+        if !self.saved.contains_key(&id) { return Err(not_found()); }
+        match command {
+            Command::Rename { label, .. } => self.saved.get_mut(&id).expect("sesión").snapshot.summary.label = label,
+            Command::PauseQueue { .. } => self.saved.get_mut(&id).expect("sesión").queue.paused = true,
+            Command::ResumeQueue { .. } => {
+                if self.saved[&id].queue.items.iter().any(|item| item.uncertain) {
+                    return Err(conflict("hay una entrega incierta; revisa y retira ese mensaje antes de continuar"));
+                }
+                self.saved.get_mut(&id).expect("sesión").queue.paused = false;
+            }
+            Command::DiscardQueued { entry, .. } => {
+                let queue = &mut self.saved.get_mut(&id).expect("sesión").queue;
+                let index = queue.items.iter().position(|item| item.id == entry)
+                    .ok_or_else(|| conflict("el mensaje ya no está en la cola"))?;
+                queue.items.remove(index);
+            }
+            Command::EditQueued { entry, text, .. } => {
+                let queue = &mut self.saved.get_mut(&id).expect("sesión").queue;
+                queue.edit(&entry, text).map_err(conflict)?;
+            }
+            Command::MoveQueued { entry, before, .. } => {
+                let queue = &mut self.saved.get_mut(&id).expect("sesión").queue;
+                queue.move_before(&entry, before.as_deref()).map_err(conflict)?;
+            }
+            Command::Finish { .. } => {
+                self.live.remove(&id);
+                self.saved.get_mut(&id).expect("sesión").queue.paused = true;
+                let snapshot = &mut self.saved.get_mut(&id).expect("sesión").snapshot;
+                snapshot.summary.status = SessionStatus::Ended;
+                snapshot.interactions.clear();
+                interrupt_saved_agents(self.saved.get_mut(&id).expect("sesión"));
+            }
+            Command::Restart { .. } => self.restart(&id)?,
+            Command::Resolve { interaction_id, expected_revision, reply, .. } => {
+                self.resolve(&id, &interaction_id, expected_revision, reply)?;
+            }
+            other => self.control(&id, other)?,
+        }
+        if self.live.contains_key(&id) { self.refresh(&id)?; }
+        else {
+            let saved = self.saved.get_mut(&id).expect("sesión");
+            saved.snapshot.panels["queue"] = saved.queue.view();
+            saved.snapshot.summary.revision += 1;
+            self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
+        }
+        self.persist()?;
+        Ok(json!({"session":id,"revision":self.saved[&id].snapshot.summary.revision}))
+    }
+
+    /// Borra el registro y el historial de Agent Team. La marca durable permite terminar la limpieza tras una caída.
+    /// Requiere una sesión detenida; no elimina archivos ni historiales de los proveedores.
+    fn delete(&mut self, id: &SessionId) -> Result<Value> {
+        if self.live.contains_key(id) { return Err(conflict("cierra la sesión antes de eliminarla")); }
+        if self.deleted.contains(id) {
+            crate::session_archive::remove(&self.directory, id).map_err(unavailable)?;
+            return Ok(json!({"deleted":id}));
+        }
+        let saved = self.saved.remove(id).ok_or_else(not_found)?;
+        self.deleted.insert(id.clone());
+        if let Err(error) = self.persist() {
+            self.deleted.remove(id);
+            self.saved.insert(id.clone(), saved);
+            return Err(error);
+        }
+        self.panel_tasks.retain(|(session, _), _| session != id);
+        self.journal.push(SessionEvent::Removed { session: id.clone() });
+        crate::session_archive::remove(&self.directory, id).map_err(unavailable)?;
+        Ok(json!({"deleted":id}))
+    }
+
+    fn create(&mut self, agent: BackendKind, cwd: String, config: Option<String>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Value> {
+        let cwd = std::fs::canonicalize(cwd).map_err(invalid)?;
+        if !cwd.is_dir() { return Err(invalid("cwd no es un directorio")); }
+        let config = config.map(std::fs::canonicalize).transpose().map_err(invalid)?
+            .map(|p| p.to_string_lossy().into_owned());
+        let cwd = cwd.to_string_lossy().into_owned();
+        if let Some(resume_id) = &resume
+            && let Some((id, record)) = self.saved.iter().find(|(id, record)| {
+                record.resume.as_ref() == Some(resume_id) && record.snapshot.summary.cwd == cwd
+                    && record.snapshot.summary.agent == agent && self.live.contains_key(*id)
+            }) {
+                return Ok(json!({"session":id,"revision":record.snapshot.summary.revision}));
+        }
+        self.check_capacity(config.as_deref())?;
+        let id = SessionId(crate::missions::id().map_err(unavailable)?);
+        let mut live = launch(agent, &cwd, config.as_deref(), resume.clone(), options.clone())?;
+        live.state.context_window = self.usage.initial_window(agent, live.state.context_window);
+        let summary = SessionSummary {
+            id: id.clone(), label: agent.label().into(), project: Path::new(&cwd).file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            cwd, agent, status: SessionStatus::Starting, revision: 0,
+            capabilities: AgentCapabilities {
+                compact: agent.can_compact(), permissions: true, questions: true,
+                images: true, model_selection: true, collaboration_mode: agent == BackendKind::Codex,
+                accepts_while_busy: agent.accepts_while_busy(),
+            },
+        };
+        self.saved.insert(id.clone(), Saved {
+            snapshot: SessionSnapshot {
+                summary, history: HistoryPage { entries: vec![], next_before: None },
+                interactions: vec![], model: live.state.model.clone(),
+                permission_mode: live.state.permission_mode.clone(),
+                collaboration_mode: live.state.collaboration_mode.clone(),
+                streaming: String::new(), thinking: String::new(), panels: json!({}),
+            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(),
+        });
+        self.live.insert(id.clone(), live);
+        self.refresh(&id)?;
+        self.persist()?;
+        Ok(json!({"session":id,"revision":0}))
+    }
+
+    fn restart(&mut self, id: &SessionId) -> Result<()> {
+        if self.live.contains_key(id) { return Err(conflict("interrumpe o finaliza la sesión antes de recuperarla")); }
+        let saved = &self.saved[id];
+        self.check_capacity(saved.config.as_deref())?;
+        let summary = &saved.snapshot.summary;
+        let mut live = launch(summary.agent, &summary.cwd, saved.config.as_deref(), saved.resume.clone(), saved.options.clone())?;
+        live.state.context_window = self.usage.initial_window(summary.agent, live.state.context_window);
+        let start = saved.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(saved.visible_after);
+        live.state.chat = saved.transcript[start..].iter().map(|entry| entry.item.clone()).collect();
+        live.state.trimmed = 0;
+        live.history_base = start as u64;
+        self.live.insert(id.clone(), live);
+        Ok(())
+    }
+
+    /// Aplica el límite del perfil a los proveedores vivos, incluso sin ventanas conectadas.
+    fn check_capacity(&self, config: Option<&str>) -> Result<()> {
+        let maximum = Config::load(config.map(PathBuf::from)).map_err(invalid)?.claude.max_sessions;
+        if self.live.len() >= maximum {
+            return Err(conflict(format!("límite de {maximum} sesiones activas; finaliza una antes de abrir otra")));
+        }
+        Ok(())
+    }
+
+    fn control(&mut self, id: &SessionId, command: Command) -> Result<()> {
+        let agent = self.saved[id].snapshot.summary.agent;
+        let live = self.live.get_mut(id).ok_or_else(|| conflict("sesión interrumpida; requiere recuperación explícita"))?;
+        match command {
+            Command::LoadPlan { path, .. } => {
+                use std::io::Read;
+                if live.state.busy || live.state.pending.is_some() || live.state.pending_ask.is_some() {
+                    return Err(conflict("espera a que termine el turno antes de abrir otro plan"));
+                }
+                let path = Path::new(&self.saved[id].snapshot.summary.cwd).join(path).canonicalize().map_err(invalid)?;
+                let file = std::fs::File::open(&path).map_err(invalid)?;
+                let metadata = file.metadata().map_err(invalid)?;
+                if !metadata.is_file() || metadata.len() > 1024 * 1024 { return Err(invalid("el plan debe ser un archivo de hasta 1 MiB")); }
+                let mut markdown = String::new();
+                file.take(1024 * 1024 + 1).read_to_string(&mut markdown).map_err(invalid)?;
+                if markdown.len() > 1024 * 1024 || markdown.trim().is_empty() { return Err(invalid("plan vacío o demasiado grande")); }
+                live.state.plan_path = Some(path);
+                live.state.plan_markdown = Some(markdown.clone());
+                live.state.apply(crate::event::Event::PlanUpdated(crate::plans::plan_items_from_markdown(&markdown).unwrap_or_default()));
+            }
+            Command::ImplementPlan { expected_revision, .. } => {
+                if self.saved[id].snapshot.summary.revision != expected_revision {
+                    return Err(conflict("el plan o la sesión cambió; revisa la versión actual antes de implementar"));
+                }
+                if live.state.busy || live.state.pending.is_some() || live.state.pending_ask.is_some() {
+                    return Err(conflict("responde la interacción pendiente antes de implementar"));
+                }
+                if live.state.permission_mode == "plan" || live.state.collaboration_mode == "plan" {
+                    return Err(conflict("elige un modo de ejecución en Opciones de sesión y vuelve a implementar el plan"));
+                }
+                let markdown = live.state.plan_markdown.as_deref().filter(|text| !text.trim().is_empty())
+                    .ok_or_else(|| conflict("no hay un plan abierto"))?;
+                let text = format!("Implementa este plan aceptado:\n\n{markdown}");
+                live.host.send_user(&text, &[]).map_err(uncertain)?;
+                live.state.user_sent(&text);
+                live.state.plan_review = false;
+            }
+            Command::Send { text, attachments, .. } => {
+                if text.trim() == "/clear" && attachments.is_empty() && agent != BackendKind::Claude {
+                    if live.state.busy || live.state.pending.is_some() || live.state.pending_ask.is_some() {
+                        return Err(conflict("interrumpe el turno antes de limpiar la conversación"));
+                    }
+                    live.host.clear_session().map_err(uncertain)?;
+                    live.history_base = self.saved[id].transcript.len() as u64;
+                    let saved = self.saved.get_mut(id).expect("sesión guardada");
+                    saved.visible_after = live.history_base as usize;
+                    saved.resume = None;
+                    saved.revs.reset();
+                    live.state.apply(crate::event::Event::Reset);
+                    return Ok(());
+                }
+                let images = attachments.iter().map(|id| match self.uploads.get(id) {
+                    Some(Upload::Ready(Ok(file))) => Ok(file.clone()),
+                    Some(Upload::Ready(Err(e))) => Err(invalid(e)),
+                    Some(Upload::Loading(_)) => Err(conflict("el adjunto todavía se está leyendo")),
+                    None => Err(invalid("adjunto desconocido; vuelve a adjuntarlo")),
+                }).collect::<Result<Vec<_>>>()?;
+                if images.iter().map(|f| f.data.len()).sum::<usize>() > 32 * 1024 * 1024 {
+                    return Err(invalid("los adjuntos superan 32 MiB en base64"));
+                }
+                let waiting = live.state.pending.is_some() || live.state.pending_ask.is_some();
+                if waiting || live.state.busy && !agent.accepts_while_busy() || !self.saved[id].queue.items.is_empty() {
+                    let bytes = text.len() + images.iter().map(|file| file.data.len()).sum::<usize>();
+                    let retained = self.saved.values().map(|saved| saved.queue.bytes()).sum::<usize>();
+                    if self.saved[id].queue.items.len() >= crate::session_queue::MAX_ITEMS
+                        || retained + bytes > crate::session_queue::MAX_BYTES {
+                        return Err(conflict("cola llena: máximo 32 mensajes por sesión y 64 MiB en total"));
+                    }
+                    let item = crate::session_queue::Item {
+                        id: crate::missions::id().map_err(unavailable)?, text,
+                        files: images.into_iter().map(Into::into).collect(), uncertain: false,
+                    };
+                    self.saved.get_mut(id).expect("sesión").queue.items.push_back(item);
+                    for attachment in attachments {
+                        self.uploads.remove(&attachment);
+                        self.upload_activity.remove(&attachment);
+                    }
+                    return Ok(());
+                }
+                live.host.send_user(&text, &images).map_err(uncertain)?;
+                if self.saved[id].snapshot.summary.label == agent.label() && !text.trim_start().starts_with('/')
+                    && let Some(label) = crate::store::session_title_from_text(&text) {
+                    self.saved.get_mut(id).expect("sesión existente").snapshot.summary.label = label;
+                }
+                let shown = if images.is_empty() { text } else {
+                    format!("{text}\nAdjuntos: {}", images.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", "))
+                };
+                live.state.user_sent(&shown);
+                for id in attachments {
+                    self.uploads.remove(&id);
+                    self.upload_activity.remove(&id);
+                }
+            }
+            Command::Interrupt { .. } => {
+                self.saved.get_mut(id).expect("sesión").queue.paused = true;
+                live.host.interrupt().map_err(uncertain)?;
+            }
+            Command::SetModel { model, .. } => {
+                let request_id = live.host.set_model(&model).map_err(uncertain)?;
+                live.model_before = Some((request_id, std::mem::replace(&mut live.state.model, model)));
+            }
+            Command::SetPermissionMode { mode, .. } => {
+                if !live.permission_modes.contains(&mode) {
+                    return Err(invalid("el modo no está habilitado en el perfil de este proveedor"));
+                }
+                live.host.set_permission_mode(&mode).map_err(uncertain)?;
+            }
+            Command::SetCollaborationMode { mode, .. } => {
+                let Backend::Codex(host) = &mut live.host else { return Err(unsupported("colaboración requiere Codex")); };
+                host.set_collaboration_mode(&mode).map_err(invalid)?;
+                live.state.collaboration_mode = mode;
+            }
+            Command::Compact { .. } => match &mut live.host {
+                Backend::Codex(host) => host.compact().map_err(uncertain)?,
+                Backend::Claude(host) => host.send_user("/compact").map_err(uncertain)?,
+                Backend::Cursor(_) => return Err(unsupported("Cursor gestiona su contexto automáticamente")),
+            },
+            _ => return Err(invalid("comando no aplicable")),
+        }
+        Ok(())
+    }
+
+    fn resolve(&mut self, id: &SessionId, interaction_id: &str, revision: u64, reply: InteractionReply) -> Result<()> {
+        let interaction = self.saved[id].snapshot.interactions.iter()
+            .find(|i| i.id == interaction_id).ok_or_else(|| conflict("interacción ya resuelta o retirada"))?;
+        let live = self.live.get_mut(id).ok_or_else(|| conflict("sesión interrumpida"))?;
+        let same_pending = live.state.pending_ask.as_ref().is_some_and(|f| f.request_id == interaction_id)
+            || live.state.pending.as_ref().is_some_and(|p| p.request_id == interaction_id)
+            || (interaction_id == PLAN_REVIEW_ID && live.state.plan_review);
+        if interaction.revision != revision && !same_pending {
+            return Err(conflict("revisión de interacción obsoleta"));
+        }
+        if live.state.plan_review
+            && (interaction_id == PLAN_REVIEW_ID || matches!(interaction.kind, InteractionKind::Plan))
+            && live.state.pending.as_ref().is_none_or(|p| !p.is_plan())
+        {
+            match reply {
+                InteractionReply::Deny { .. } => {
+                    live.state.plan_review = false;
+                    live.state.chat.push(crate::model::ChatItem::Note("plan rechazado · no se implementará".into()));
+                    return Ok(());
+                }
+                InteractionReply::Allow { updates } => {
+                    let mode = updates.iter().find_map(|u| u.get("mode").and_then(Value::as_str).filter(|m| !m.is_empty())).unwrap_or("default");
+                    if live.state.permission_mode == "plan" || live.state.collaboration_mode == "plan" {
+                        live.host.set_permission_mode(mode).map_err(uncertain)?;
+                        live.state.permission_mode = mode.to_string();
+                    }
+                    let markdown = live.state.plan_markdown.as_deref().filter(|t| !t.trim().is_empty())
+                        .ok_or_else(|| conflict("no hay un plan abierto"))?;
+                    let text = format!("Implementa este plan aceptado:\n\n{markdown}");
+                    live.host.send_user(&text, &[]).map_err(uncertain)?;
+                    live.state.user_sent(&text);
+                    live.state.plan_review = false;
+                    return Ok(());
+                }
+                InteractionReply::Answers { .. } => return Err(invalid("un plan no acepta respuestas de formulario")),
+            }
+        }
+        if let Some(form) = live.state.pending_ask.as_ref().filter(|f| f.request_id == interaction_id) {
+            let response = match reply {
+                InteractionReply::Deny { .. } => crate::ask::cancelled_response(),
+                InteractionReply::Answers { answers } => {
+                    let answers = answers.as_object().ok_or_else(|| invalid("answers debe ser un objeto"))?;
+                    let mut completed = form.clone();
+                    for (index, question) in form.questions.iter().enumerate() {
+                        let text = answer_text_for(question, answers)
+                            .ok_or_else(|| invalid("responde todas las preguntas"))?;
+                        completed.others[index] = text;
+                    }
+                    json!({"behavior":"allow","updatedInput":completed.updated_input()})
+                }
+                InteractionReply::Allow { .. } => return Err(invalid("la pregunta requiere respuestas")),
+            };
+            let result = live.host.respond(interaction_id, response).map_err(uncertain);
+            live.state.take_ask();
+            if let Err(error) = result {
+                self.refresh(id)?;
+                self.persist()?;
+                return Err(error);
+            }
+            return Ok(());
+        }
+        let request = live.state.pending.as_ref().filter(|p| p.request_id == interaction_id)
+            .ok_or_else(|| unsupported("la interacción requiere el formulario de preguntas"))?;
+        let reply = match reply {
+            InteractionReply::Allow { updates } => PermissionReply::Allow(updates),
+            InteractionReply::Deny { reason } => PermissionReply::Deny(reason),
+            InteractionReply::Answers { .. } => return Err(invalid("un permiso no acepta respuestas de formulario")),
+        };
+        let result = live.host.answer_permission(interaction_id, &reply, &request.input).map_err(uncertain);
+        live.state.take_permission();
+        if result.is_err() {
+            self.refresh(id)?;
+            self.persist()?;
+        }
+        result
+    }
+
+    /// Panel `team` de una sesión: la misión abierta cuyo equipo incluye su carpeta, si la hay.
+    fn team_panel(&self, id: &SessionId) -> Option<Value> {
+        let cwd = &self.saved.get(id)?.snapshot.summary.cwd;
+        let view = panel_items::team_for(&self.team_views, cwd)?;
+        Some(view.to_json(|path| self.session_in(path)))
+    }
+
+    /// Sesión del servicio que trabaja en una carpeta; prefiere una activa.
+    fn session_in(&self, path: &str) -> Option<String> {
+        let mut found = self.saved.iter().filter(|(_, saved)| saved.snapshot.summary.cwd == path);
+        let first = found.next()?;
+        let chosen = std::iter::once(first).chain(found).find(|(id, _)| self.live.contains_key(*id)).unwrap_or(first);
+        Some(chosen.0.0.clone())
+    }
+
+    /// Publica las misiones abiertas; refresca las sesiones cuyo panel `team` cambió.
+    ///
+    /// @param views una vista por misión abierta (`TeamView::of_mission`).
+    /// @throws si no se pudo refrescar o guardar una sesión.
+    pub fn set_team_views(&mut self, views: Vec<TeamView>) -> Result<()> {
+        if views == self.team_views { return Ok(()); }
+        let previous = std::mem::replace(&mut self.team_views, views);
+        let affected: Vec<SessionId> = self.live.keys().filter(|id| {
+            let cwd = &self.saved[*id].snapshot.summary.cwd;
+            panel_items::team_for(&previous, cwd) != panel_items::team_for(&self.team_views, cwd)
+        }).cloned().collect();
+        for id in &affected { self.refresh(id)?; }
+        if !affected.is_empty() { self.persist()?; }
+        Ok(())
+    }
+
+    fn refresh(&mut self, id: &SessionId) -> Result<()> {
+        let team = self.team_panel(id);
+        let live = &self.live[id];
+        let saved = self.saved.get_mut(id).ok_or_else(not_found)?;
+        capture_history(saved, live);
+        saved.view = Some(serde_json::to_value(&live.state).map_err(unavailable)?);
+        let snapshot = &mut saved.snapshot;
+        snapshot.summary.revision += 1;
+        snapshot.summary.status = if live.state.pending.is_some() || live.state.pending_ask.is_some() {
+            SessionStatus::Waiting
+        } else if live.state.busy { SessionStatus::Busy } else { SessionStatus::Idle };
+        let previous = std::mem::take(&mut snapshot.interactions);
+        if let Some(form) = &live.state.pending_ask {
+            let revision = previous.iter().find(|i| i.id == form.request_id)
+                .map_or(snapshot.summary.revision, |i| i.revision);
+            let questions: Vec<_> = form.questions.iter().map(|q| json!({
+                "id":q.id,"question":q.question,"header":q.header,"secret":q.secret,
+                "multi":q.multi,"options":q.options.iter().map(|o| json!({"label":o.label,"description":o.description})).collect::<Vec<_>>()
+            })).collect();
+            snapshot.interactions.push(Interaction {
+                id: form.request_id.clone(), revision, kind: InteractionKind::Question,
+                payload: json!({"questions":questions}),
+            });
+        }
+        if let Some(permission) = &live.state.pending {
+            let revision = previous.iter().find(|i| i.id == permission.request_id)
+                .map_or(snapshot.summary.revision, |i| i.revision);
+            snapshot.interactions.push(Interaction {
+                id: permission.request_id.clone(), revision,
+                kind: if permission.is_plan() { InteractionKind::Plan } else { InteractionKind::Permission },
+                payload: json!({"tool":permission.tool,"input":permission.input,"suggestions":permission.suggestions,"description":permission.description,"approve_mode":live.approve_mode}),
+            });
+        } else if live.state.plan_review {
+            if let Some(markdown) = live.state.plan_markdown.as_deref().filter(|t| !t.trim().is_empty()) {
+                let revision = previous.iter().find(|i| i.id == PLAN_REVIEW_ID)
+                    .map_or(snapshot.summary.revision, |i| i.revision);
+                snapshot.interactions.push(Interaction {
+                    id: PLAN_REVIEW_ID.into(), revision,
+                    kind: InteractionKind::Plan,
+                    payload: json!({"tool":"CreatePlan","input":{"plan":markdown},"suggestions":[],"description":"Plan propuesto","approve_mode":live.approve_mode}),
+                });
+            }
+        }
+        snapshot.model.clone_from(&live.state.model);
+        snapshot.permission_mode.clone_from(&live.state.permission_mode);
+        snapshot.collaboration_mode.clone_from(&live.state.collaboration_mode);
+        let start = saved.transcript.len().saturating_sub(agent_team_protocol::MAX_PAGE_SIZE).max(saved.visible_after);
+        snapshot.history = HistoryPage {
+            entries: saved.transcript[start..].to_vec(),
+            next_before: (start > saved.visible_after).then(|| saved.transcript[start].sequence),
+        };
+        snapshot.streaming.clone_from(&live.state.streaming);
+        snapshot.thinking.clone_from(&live.state.thinking);
+        let activity = snapshot.panels.get("agent_activity").cloned().unwrap_or(json!({}));
+        let activity_seq = snapshot.panels.get("agent_activity_seq").cloned().unwrap_or(json!(0));
+        snapshot.panels = panel_data(&live.state);
+        snapshot.panels["agent_activity"] = activity;
+        snapshot.panels["agent_activity_seq"] = activity_seq;
+        snapshot.panels["history_epoch"] = json!(saved.visible_after);
+        snapshot.panels["queue"] = saved.queue.view();
+        snapshot.panels["rate_limit"] = json!(self.usage.of(snapshot.summary.agent));
+        snapshot.panels["permission_modes"] = json!(live.permission_modes);
+        if let Some(team) = team { snapshot.panels["team"] = team; }
+        if !live.state.session_id.is_empty() { saved.resume = Some(live.state.session_id.clone()); }
+        self.journal.push(SessionEvent::Upsert(snapshot.summary.clone()));
+        Ok(())
+    }
+
+    /// Marca la entrega antes de escribir al proveedor para evitar duplicados tras un crash.
+    /// Un fallo de transporte conserva el mensaje incierto y pausa la cola.
+    fn deliver_queued(&mut self, id: &SessionId) -> Result<bool> {
+        let Some(live) = self.live.get(id) else { return Ok(false) };
+        let queue = &self.saved[id].queue;
+        if queue.paused || queue.items.is_empty() || live.state.busy
+            || live.state.pending.is_some() || live.state.pending_ask.is_some() {
+            return Ok(false);
+        }
+        let item = queue.items.front().expect("cola no vacía");
+        if item.uncertain { return Ok(false); }
+        let text = item.text.clone();
+        let images = item.attachments().map_err(invalid)?;
+        self.saved.get_mut(id).expect("sesión").queue.items.front_mut().expect("mensaje").uncertain = true;
+        self.persist()?;
+        let live = self.live.get_mut(id).expect("sesión activa");
+        match live.host.send_user(&text, &images) {
+            Ok(()) => {
+                let shown = if images.is_empty() { text } else {
+                    format!("{text}\nAdjuntos: {}", images.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", "))
+                };
+                live.state.user_sent(&shown);
+                self.saved.get_mut(id).expect("sesión").queue.items.pop_front();
+            }
+            Err(error) => {
+                self.saved.get_mut(id).expect("sesión").queue.paused = true;
+                live.state.provider_note(format!("Entrega de la cola incierta: {error}. Revisa el historial antes de reenviar."));
+            }
+        }
+        self.refresh(id)?;
+        self.persist()?;
+        Ok(true)
+    }
+
+    fn persist(&mut self) -> Result<()> {
+        if self.usage_dirty {
+            self.usage.save(&self.directory).map_err(unavailable)?;
+            self.usage_dirty = false;
+        }
+        for (id, saved) in &mut self.saved {
+            if !saved.dirty_history.is_empty() || !saved.archive_ready {
+                crate::session_archive::append(&self.directory, id, saved.dirty_history.iter().map(|index| &saved.transcript[*index])).map_err(unavailable)?;
+                saved.dirty_history.clear();
+                saved.archive_ready = true;
+            }
+        }
+        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
+        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)
+    }
+}
+
+/// Lanza el adaptador existente con el perfil canónico de esta sesión.
+fn launch(agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Live> {
+    let cfg = Config::load(config.map(PathBuf::from)).map_err(invalid)?;
+    let approve_mode = cfg.claude.approve_mode();
+    let mut settings = options.unwrap_or_default().or(cfg.agent(agent));
+    settings.permission_mode = crate::config::start_mode(&settings.permission_mode, &settings.mode_cycle);
+    let permission_modes = settings.mode_cycle.clone();
+    let mut state = State::new(cwd);
+    state.model.clone_from(&settings.model);
+    state.permission_mode.clone_from(&settings.permission_mode);
+    state.collaboration_mode.clone_from(&settings.collaboration_mode);
+    state.context_window = crate::usage::AccountUsage::default_fallback(agent, cfg.claude.context_window);
+    if agent == BackendKind::Cursor {
+        state.context_inferred = true;
+        state.context_window = crate::cursor::infer_context_window(&state.model, "");
+    }
+    if agent == BackendKind::Claude
+        && let (Some(id), Some(home)) = (resume.as_deref(), crate::store::claude_home()) {
+        state.restore(crate::history::load(&crate::history::transcript_path(&home, cwd, id), crate::model::MAX_CHAT));
+        state.trimmed = 0;
+    }
+    let models_task = (agent == BackendKind::Cursor).then(|| {
+        let bin = settings.bin.clone();
+        crate::task::Task::spawn(move || crate::cursor::list_models(&bin).unwrap_or_default())
+    });
+    let host_config = service_host_config(agent, cwd, resume, settings, &cfg)?;
+    let (host, events) = backend::spawn(agent, &host_config).map_err(unavailable)?;
+    Ok(Live { state, host, events, history_base: 0, model_before: None, approve_mode, permission_modes, models_task })
+}
+
+/// Construye el perfil compartido de un proveedor con plan y modo de sesión configurados.
+///
+/// @param agent proveedor de la sesión.
+/// @param cwd directorio del proyecto.
+/// @param resume thread previo, si se retoma.
+/// @param settings opciones efectivas del agente.
+/// @param cfg configuración de la sesión.
+/// @returns perfil o error al leer la skill del usuario.
+fn service_host_config(agent: BackendKind, cwd: &str, resume: Option<String>, settings: agent_team_core::agent::AgentCfg, cfg: &Config) -> Result<HostConfig> {
+    let plan_prompt = settings.plan_prompt;
+    let mut host_config = HostConfig::from_agent(settings, Some(cwd.into()), resume);
+    host_config.service_owned = true;
+    if plan_prompt { host_config.system_prompt = crate::plans::PLAN_PROMPT.into(); }
+    crate::orchestration::configure(&mut host_config, cfg.sessions.orchestrator, crate::store::home_dir().as_deref()).map_err(invalid)?;
+    if agent == BackendKind::Claude { host_config.plugin_dirs = cfg.claude.plugin_dirs.clone(); }
+    Ok(host_config)
+}
+
+/// Conserva IDs estables aunque la ventana del modelo descarte mensajes antiguos.
+fn capture_history(saved: &mut Saved, live: &Live) {
+    for (index, item) in live.state.chat.iter().enumerate() {
+        let position = live.history_base as usize + live.state.trimmed + index;
+        let entry = ChatEntry { sequence: position as u64 + 1, item: item.clone() };
+        if let Some(previous) = saved.transcript.get_mut(position) {
+            if *previous != entry {
+                *previous = entry;
+                saved.dirty_history.insert(position);
+                saved.revs.touch(position);
+            }
+        } else {
+            saved.transcript.push(entry);
+            saved.dirty_history.insert(position);
+            saved.revs.touch(position);
+        }
+    }
+}
+
+/// Espera máxima de un `sessions_watch` aparcado, en milisegundos.
+pub const MAX_WATCH_WAIT_MS: u64 = 25_000;
+
+/// Lee `wait_ms` de un `sessions_watch`.
+///
+/// @param params parámetros de la petición.
+/// @returns `None` si no pide espera (ausente, nulo o 0); la espera recortada a `MAX_WATCH_WAIT_MS` si la pide.
+/// @throws `InvalidRequest` si `wait_ms` no es un entero no negativo.
+fn watch_wait(params: &Value) -> Result<Option<std::time::Duration>> {
+    let Some(value) = params.get("wait_ms").filter(|v| !v.is_null()) else { return Ok(None) };
+    let ms = value.as_u64().ok_or_else(|| invalid("wait_ms inválido"))?;
+    Ok((ms > 0).then(|| std::time::Duration::from_millis(ms.min(MAX_WATCH_WAIT_MS))))
+}
+
+/// Huella estable de los paneles: permite al cliente omitirlos cuando no cambiaron.
+fn panels_revision(panels: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(serde_json::to_vec(panels).unwrap_or_default());
+    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Entradas visibles nuevas o modificadas desde la revisión `after_rev`; `None` si el cliente debe
+/// reemplazar su copia (revisión de otra ejecución, anterior a un `/clear`, futura o demasiado atrasada).
+fn entries_after_rev(saved: &Saved, after_rev: u64) -> Option<Vec<ChatEntry>> {
+    let revs = &saved.revs;
+    if after_rev < revs.reset || after_rev > revs.current { return None; }
+    let changed: Vec<ChatEntry> = (saved.visible_after..saved.transcript.len())
+        .filter(|index| revs.of(*index) > after_rev).map(|index| saved.transcript[index].clone()).collect();
+    (changed.len() <= agent_team_protocol::MAX_PAGE_SIZE).then_some(changed)
+}
+
+/// Entradas con `sequence > after`; `None` si `after` no cabe en el historial visible o el hueco excede una página.
+/// No ve las entradas modificadas en el sitio: es la vía de compatibilidad; usa `entries_after_rev`.
+fn entries_after_sequence(saved: &Saved, after: u64) -> Option<Vec<ChatEntry>> {
+    let last = saved.transcript.last().map_or(0, |entry| entry.sequence);
+    if after > last || after < saved.visible_after as u64 { return None; }
+    let start = saved.transcript.partition_point(|entry| entry.sequence <= after).max(saved.visible_after);
+    let tail = &saved.transcript[start..];
+    (tail.len() <= agent_team_protocol::MAX_PAGE_SIZE).then(|| tail.to_vec())
+}
+
+/// Snapshot incremental: solo las entradas nuevas o modificadas, más el estado volátil (streaming,
+/// pensamiento, interacciones). Los paneles viajan solo si su huella difiere de `panels_rev`.
+///
+/// El cliente sincroniza con `after_rev` (devuelta como `history_rev`): recibe las entradas con revisión
+/// mayor, que debe insertar o reemplazar por `sequence`. Con `after_rev: 0` obtiene el historial visible
+/// y su `history_rev` inicial. `after_sequence` se mantiene por compatibilidad y no ve modificaciones en el sitio.
+/// Si el cliente es anterior a un `/clear` o a un reinicio, envía un `history_instance` de otra ejecución,
+/// la revisión no cabe, no existe o el hueco excede una página, devuelve el historial visible completo
+/// con `delta:false` para que reemplace su copia.
+///
+/// @param saved sesión guardada.
+/// @param params `after_rev` (u64), `after_sequence` (u64), `history_instance` (cadena devuelta antes) y
+///   `panels_rev` (cadena), todos opcionales.
+/// @throws `InvalidRequest` si algún parámetro tiene tipo incorrecto.
+fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
+    let number = |key: &str| params.get(key).filter(|v| !v.is_null())
+        .map(|v| v.as_u64().ok_or_else(|| invalid(format!("{key} inválido")))).transpose();
+    let (after_rev, after) = (number("after_rev")?, number("after_sequence")?);
+    let known = params.get("panels_rev").filter(|v| !v.is_null())
+        .map(|v| v.as_str().ok_or_else(|| invalid("panels_rev inválido"))).transpose()?;
+    let instance = params.get("history_instance").filter(|v| !v.is_null())
+        .map(|v| v.as_str().ok_or_else(|| invalid("history_instance inválido"))).transpose()?;
+    let snapshot = &saved.snapshot;
+    let same_run = instance.is_none_or(|instance| instance == saved.revs.instance);
+    let tail = match (after_rev, after) {
+        _ if !same_run => None,
+        (Some(rev), _) => entries_after_rev(saved, rev),
+        (None, Some(after)) => entries_after_sequence(saved, after),
+        (None, None) => None,
+    };
+    let delta = tail.is_some();
+    let history = match tail {
+        Some(entries) => HistoryPage { entries, next_before: None },
+        None => snapshot.history.clone(),
+    };
+    let revision = panels_revision(&snapshot.panels);
+    let mut out = json!({
+        "delta": delta, "history_rev": saved.revs.current, "history_epoch": saved.visible_after,
+        "history_instance": saved.revs.instance,
+        "summary": snapshot.summary, "history": history,
+        "interactions": snapshot.interactions, "model": snapshot.model,
+        "permission_mode": snapshot.permission_mode, "collaboration_mode": snapshot.collaboration_mode,
+        "streaming": snapshot.streaming, "thinking": snapshot.thinking, "panels_rev": revision,
+    });
+    if known != Some(revision.as_str()) { out["panels"] = snapshot.panels.clone(); }
+    Ok(out)
+}
+
+/// Texto de una respuesta: string, lista de strings, o la primera clave que coincida (id, pregunta, etiqueta).
+fn answer_text_for(question: &crate::ask::AskQuestion, answers: &serde_json::Map<String, Value>) -> Option<String> {
+    let mut keys = vec![question.id.as_str(), question.question.as_str()];
+    keys.extend(question.options.iter().map(|o| o.label.as_str()));
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(text) = answers.get(key).and_then(value_as_answer) {
+            return Some(text);
+        }
+    }
+    if answers.len() == 1 {
+        return answers.values().next().and_then(value_as_answer);
+    }
+    None
+}
+
+fn value_as_answer(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.trim().is_empty() && !s.contains('\0') => Some(s.clone()),
+        Value::Array(items) => {
+            let parts: Vec<String> = items.iter().filter_map(|i| i.as_str().map(str::to_string)).filter(|s| !s.trim().is_empty()).collect();
+            (!parts.is_empty()).then(|| parts.join(", "))
+        }
+        _ => None,
+    }
+}
+
+/// Proyecta los paneles sin decisiones visuales. Los tiempos viajan como marcas absolutas en epoch ms
+/// (`at_ms`, `started_at_ms`, `ended_at_ms`) y nunca como edades: así la huella no cambia si no hay novedades.
+fn panel_data(state: &State) -> Value {
+    json!({
+        "origin":state.origin,"asked":state.asked,"said":state.said,"thought":state.thought,
+        "slash_commands":state.slash_commands,
+        "files":state.files,"added":state.added,"removed":state.removed,"stats":state.stats,
+        "turns":state.turns,"cost_usd":state.cost_usd,"context_tokens":state.context_tokens,
+        "context_window":state.context_window,"available_models":state.available_models,
+        "diff":state.diff,"code":state.typing,"phases":phases_json(&state.phases),"past_rounds":past_rounds_json(&state.past_rounds),
+        "plan_path":state.plan_path,"plan_markdown":state.plan_markdown,"plan_review":state.plan_review,
+        "plan":state.plan.iter().map(|p| json!({"title":p.text,"status":format!("{:?}",p.status)})).collect::<Vec<_>>(),
+        "agents":state.agents.iter().map(agent_json).collect::<Vec<_>>(),
+        "log":state.log.iter().map(|l| json!({"kind":l.kind,"label":l.label,"sub":l.sub,"at_ms":panel_items::instant_ms(l.at)})).collect::<Vec<_>>(),
+        "recap":state.recap.iter().map(|r| json!({
+            "n":r.n,"asked":r.asked,"said":r.said,"tools":r.tools,"ms":r.ms,"failed":r.failed,
+            "tokens_in":r.tokens_in,"tokens_out":r.tokens_out,"cost_usd":r.cost_usd
+        })).collect::<Vec<_>>()
+    })
+}
+
+/// Un subagente de la ronda actual. `elapsed_ms` solo se informa al terminar (0 mientras corre):
+/// el cliente lo calcula con `started_at_ms` y su reloj.
+/// Marca como interrumpido el seguimiento de hijos al cerrar o recuperar una sesión sin proceso vivo.
+/// Actualiza tanto el panel persistido como la vista restaurable, sin afirmar un resultado del proveedor.
+fn interrupt_saved_agents(saved: &mut Saved) {
+    let sources = std::iter::once(&mut saved.snapshot.panels).chain(saved.view.iter_mut());
+    for agent in sources.filter_map(|source| source["agents"].as_array_mut()).flatten() {
+        if agent["done"].is_null() {
+            agent["done"] = json!("interrupted");
+            agent["summary"] = json!("Se interrumpió el seguimiento al cerrar la sesión. El proveedor no confirmó el resultado de este subagente.");
+        }
+    }
+}
+
+/// Conserva hasta 200 eventos por hijo y 128 hijos; limita cada texto para acotar disco y snapshots.
+/// Recibe los paneles persistidos y un evento del proveedor; ignora eventos sin identidad del hijo.
+fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_parent: Option<&str>) {
+    use crate::event::Event;
+    let (parent, kind, text): (&str, &str, String) = match event {
+        Event::AssistantText { parent: Some(parent), text } => (parent, "message", text.clone()),
+        Event::ToolUse { parent: Some(parent), tool } => (parent, "tool", format!("{}\n{}", tool.name, tool.input)),
+        Event::ToolResult { parent: Some(parent), text, is_error, .. } => (parent, if *is_error { "error" } else { "result" }, text.clone()),
+        Event::ToolUse { parent: None, tool } if matches!(tool.name.as_str(), "Agent" | "Task" | "spawn_agent") => (&tool.id, "assignment", tool.input.to_string()),
+        Event::TaskStarted { task_id, tool_use_id, description, .. } => (if tool_use_id.is_empty() { task_id.as_str() } else { tool_use_id.as_str() }, "started", description.clone()),
+        Event::TaskDone { task_id, status, summary } => (task_parent.unwrap_or(task_id), "finished", format!("{status}\n{summary}")),
+        _ => return,
+    };
+    if !panels["agent_activity"].is_object() { panels["agent_activity"] = json!({}); }
+    let sequence = panels["agent_activity_seq"].as_u64().unwrap_or(0).saturating_add(1);
+    panels["agent_activity_seq"] = json!(sequence);
+    let activity = panels["agent_activity"].as_object_mut().unwrap();
+    if activity.len() >= 128 && !activity.contains_key(parent) {
+        let oldest = activity.iter().min_by_key(|(_, events)| events.as_array().and_then(|events| events.last()).and_then(|event| event["at"].as_u64()).unwrap_or(0)).map(|(id, _)| id.clone());
+        if let Some(id) = oldest { activity.remove(&id); }
+    }
+    let events = activity.entry(parent.to_string()).or_insert_with(|| json!([]));
+    let Some(events) = events.as_array_mut() else { return; };
+    if events.len() >= 200 { events.remove(0); }
+    let (tool_id, tool_name, file) = match event {
+        Event::ToolUse { tool, .. } => (tool.id.as_str(), tool.name.as_str(), tool.input.get("file_path").or_else(|| tool.input.get("path")).and_then(Value::as_str).unwrap_or("")),
+        Event::ToolResult { id, .. } => (id.as_str(), "", ""),
+        _ => ("", "", ""),
+    };
+    let agent_id = match event { Event::TaskStarted { task_id, .. } | Event::TaskDone { task_id, .. } => task_id.as_str(), _ => "" };
+    events.push(json!({"id":sequence.to_string(),"kind":kind,"text":text.chars().take(4000).collect::<String>(),"at":crate::store::now_secs(),
+        "tool_id":tool_id.chars().take(256).collect::<String>(),"tool_name":tool_name.chars().take(128).collect::<String>(),
+        "file":file.chars().take(1024).collect::<String>(),"agent_id":agent_id,"truncated":text.chars().count() > 4000}));
+    // El límite global evita que un swarm grande haga crecer cada snapshot sin control.
+    while activity.values().filter_map(Value::as_array).map(Vec::len).sum::<usize>() > 512 {
+        let oldest = activity.iter().filter_map(|(id, entries)| {
+            entries.as_array()?.first().map(|entry| (id.clone(), entry["at"].as_u64().unwrap_or(0)))
+        }).min_by_key(|(_, at)| *at).map(|(id, _)| id);
+        if let Some(id) = oldest { activity.get_mut(&id).unwrap().as_array_mut().unwrap().remove(0); } else { break; }
+    }
+}
+
+fn agent_json(a: &crate::model::Agent) -> Value {
+    json!({
+        "id":a.task_id,"tool_use_id":a.tool_use_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
+        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,"last_kind":a.last_kind,
+        "streaming":a.streaming,"trace":a.trace,
+        "elapsed_ms":a.ended.map_or(0, |ended| ended.saturating_duration_since(a.started).as_millis()),
+        "started_at_ms":panel_items::instant_ms(a.started),"ended_at_ms":a.ended.map(panel_items::instant_ms),
+    })
+}
+
+/// Rondas anteriores del swarm; cada agente cambia `started`/`ended` (edades) por marcas absolutas.
+fn past_rounds_json(rounds: &[Vec<crate::model::Agent>]) -> Vec<Value> {
+    rounds.iter().map(|round| round.iter().map(|agent| {
+        let mut value = json!(agent);
+        panel_items::absolute_times(&mut value, Some(agent.started), agent.ended);
+        value
+    }).collect()).map(Value::Array).collect()
+}
+
+/// Fases del plan; cada una cambia `started`/`ended` (edades) por marcas absolutas.
+fn phases_json(phases: &[crate::model::PhaseWork]) -> Vec<Value> {
+    phases.iter().map(|phase| {
+        let mut value = json!(phase);
+        panel_items::absolute_times(&mut value, phase.started, phase.ended);
+        value
+    }).collect()
+}
+
+/// Lee integraciones de disco en un hilo separado, únicamente cuando un cliente abre el panel.
+///
+/// @returns el texto del panel y, para `worktrees` y `flows`, su estructura JSON (`items`).
+fn read_panel(cwd: &str, session: &str, panel: &str) -> PanelRead {
+    match panel {
+        "worktrees" => read_worktrees(cwd),
+        "flows" => read_flows(cwd, session),
+        _ => (read_text_panel(cwd, panel), None),
+    }
+}
+
+/// Panel de worktrees: texto legible y un objeto por worktree.
+fn read_worktrees(cwd: &str) -> PanelRead {
+    match crate::worktrees::snapshot(cwd) {
+        Ok(items) => {
+            let text = items.iter().map(|item| format!("{}\n{}\n{} · {}\n{}",
+                item.label(), item.path, crate::worktrees::dirty_label(item),
+                crate::worktrees::distance_label(item), item.subject)).collect::<Vec<_>>().join("\n\n");
+            (json!(text), Some(json!(items.iter().map(panel_items::worktree_item).collect::<Vec<_>>())))
+        }
+        Err(error) => (json!(error), Some(json!([]))),
+    }
+}
+
+/// Panel de flujos: texto legible y un objeto por ejecución de workflow.
+fn read_flows(cwd: &str, session: &str) -> PanelRead {
+    let Some(home) = crate::store::claude_home() else { return (json!("No hay directorio de workflows"), Some(json!([]))); };
+    if session.is_empty() { return (json!("La sesión aún no tiene identificador del proveedor"), Some(json!([]))); }
+    let mut watcher = crate::workflows::WorkflowWatcher::new(crate::workflows::session_dir(&home, cwd, session).join(crate::workflows::WORKFLOWS_SUBDIR));
+    watcher.poll();
+    let mut text = watcher.runs().iter().map(|run| {
+        let agents = run.agents.iter().map(|agent| format!("  {} · {} · {}\n  {}", agent.label, agent.state, agent.phase_title, agent.last_summary)).collect::<Vec<_>>().join("\n");
+        format!("{} · {}\n{} herramientas · {} tokens\n{}", run.name, run.status, run.total_tool_calls, run.total_tokens, agents)
+    }).collect::<Vec<_>>().join("\n\n");
+    for (path, error) in watcher.errors() { text.push_str(&format!("\n{}: {error}", path.display())); }
+    let items = json!(watcher.runs().iter().map(|run| panel_items::flow_item(run)).collect::<Vec<_>>());
+    (json!(if text.is_empty() { "Sin workflows todavía".into() } else { text }), Some(items))
+}
+
+/// Paneles de solo texto: documentación y, para cualquier otro, el índice de archivos.
+fn read_text_panel(cwd: &str, panel: &str) -> Value {
+    if panel == "documentation" {
+        use std::io::Read;
+        let mut content = String::new();
+        for document in crate::docs::list_docs(std::path::Path::new(cwd)).into_iter().take(100) {
+            if content.len() >= 1024 * 1024 { content.push_str("\nLímite de vista alcanzado; consulta los archivos del proyecto."); break; }
+            let mut text = String::new();
+            let result = std::fs::File::open(&document.path).and_then(|file| file.take(64 * 1024).read_to_string(&mut text));
+            content.push_str(&format!("\n\n{} · {}\n", document.title, document.rel));
+            match result {
+                Ok(_) => content.push_str(&text),
+                Err(error) => content.push_str(&format!("No se pudo leer: {error}")),
+            }
+        }
+        return json!(if content.is_empty() { "No hay README.md ni documentación en docs/".into() } else { content });
+    }
+    json!(&*crate::complete::shared_index(std::path::Path::new(cwd)))
+}
+
+fn invalid(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::InvalidRequest, e.to_string()) }
+fn unavailable(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unavailable, e.to_string()) }
+fn uncertain(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::OutcomeUnknown, e.to_string()) }
+fn conflict(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Conflict, e.to_string()) }
+fn unsupported(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unsupported, e.to_string()) }
+fn not_found() -> ProtocolError { ProtocolError::new(ErrorCode::NotFound, "sesión desconocida") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    struct Fixture { dir: PathBuf, config: String }
+    impl Fixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("shared-sessions-{}", crate::missions::id().unwrap()));
+            std::fs::create_dir(&dir).unwrap();
+            let fake = dir.join("agent");
+            std::fs::write(&fake, include_str!("../tests/fixtures/mission-agent.py")).unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let config = dir.join("config.toml");
+            std::fs::write(&config, format!("[claude]\nbin={fake:?}\n[codex]\nbin={fake:?}\n[cursor]\nbin={fake:?}\n")).unwrap();
+            Self { dir, config: config.to_string_lossy().into_owned() }
+        }
+        fn create(&self, sessions: &mut Sessions, agent: BackendKind) -> SessionId {
+            let value = command(sessions, "create", Command::Create {
+                agent, cwd: self.dir.to_string_lossy().into_owned(),
+                config: Some(self.config.clone()), resume: None, options: None,
+            }).unwrap();
+            serde_json::from_value(value["session"].clone()).unwrap()
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); }
+    }
+    fn command(sessions: &mut Sessions, request_id: &str, command: Command) -> Result<Value> {
+        sessions.dispatch("session_command", &json!(Request {
+            version: agent_team_protocol::VERSION, request_id: request_id.into(), command,
+        }))
+    }
+    fn until(sessions: &mut Sessions, predicate: impl Fn(&Sessions) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !predicate(sessions) {
+            assert!(Instant::now() < deadline, "sesión no alcanzó estado esperado");
+            sessions.tick().unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn deletion_requires_confirmation_and_survives_reopen() {
+        let f = Fixture::new();
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Claude);
+        assert!(command(&mut sessions, "delete-live", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).is_err());
+        sessions.saved.get_mut(&id).unwrap().snapshot.panels["agents"] = json!([{"id":"child","done":null},{"id":"finished","done":"completed"}]);
+        command(&mut sessions, "finish-delete", Command::Finish { session: id.clone() }).unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.panels["agents"][0]["done"], "interrupted");
+        assert_eq!(sessions.saved[&id].snapshot.panels["agents"][1]["done"], "completed");
+        let backup = f.dir.join("sessions.pre-v2.json");
+        std::fs::write(&backup, json!({"schema_version":1,"sessions":{id.0.clone():{"transcript":"privado"},"keep":{"transcript":"conservar"}}}).to_string()).unwrap();
+        assert!(command(&mut sessions, "delete-wrong", Command::Delete { session: id.clone(), confirmation: "wrong".into() }).is_err());
+        command(&mut sessions, "delete-valid", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).unwrap();
+        assert!(!sessions.saved.contains_key(&id));
+        assert!(!f.dir.join(format!("history-{}.jsonl", id.0)).exists());
+        let old: Value = serde_json::from_slice(&std::fs::read(&backup).unwrap()).unwrap();
+        assert!(old["sessions"].get(&id.0).is_none());
+        assert_eq!(old["sessions"]["keep"]["transcript"], "conservar");
+        // Simula una caída entre persistir la marca y retirar el archivo.
+        std::fs::write(f.dir.join(format!("history-{}.jsonl", id.0)), "remanente").unwrap();
+        drop(sessions);
+        let mut reopened = Sessions::open(&f.dir).unwrap();
+        assert!(!reopened.saved.contains_key(&id));
+        assert!(!f.dir.join(format!("history-{}.jsonl", id.0)).exists());
+        assert!(command(&mut reopened, "delete-again", Command::Delete { session: id.clone(), confirmation: id.0.clone() }).is_ok());
+    }
+
+    #[test]
+    fn child_activity_is_bounded_and_isolated() {
+        let mut panels = json!({});
+        record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: None, text: "principal".into() }, None);
+        assert!(panels.get("agent_activity").is_none());
+        for _ in 0..205 {
+            record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some("child".into()), text: "ñ".repeat(5000) }, None);
+        }
+        assert_eq!(panels["agent_activity"]["child"].as_array().unwrap().len(), 200);
+        assert_eq!(panels["agent_activity"]["child"][0]["text"].as_str().unwrap().chars().count(), 4000);
+        assert_eq!(panels["agent_activity"]["child"][0]["truncated"], true);
+        record_agent_activity(&mut panels, &crate::event::Event::ToolUse { parent: Some("inspect".into()), tool: crate::event::ToolUse { id: "tool-1".into(), name: "Read".into(), input: json!({"file_path":"/repo/app.rs"}) } }, None);
+        record_agent_activity(&mut panels, &crate::event::Event::ToolResult { parent: Some("inspect".into()), id: "tool-1".into(), is_error: true, text: "sin permiso".into() }, None);
+        assert_eq!(panels["agent_activity"]["inspect"][0]["file"], "/repo/app.rs");
+        assert_eq!(panels["agent_activity"]["inspect"][0]["tool_id"], panels["agent_activity"]["inspect"][1]["tool_id"]);
+        assert_eq!(panels["agent_activity"]["inspect"][1]["kind"], "error");
+        record_agent_activity(&mut panels, &crate::event::Event::TaskStarted { task_id: "reused-child".into(), tool_use_id: "new-call".into(), description: "encargo".into(), agent_type: "worker".into() }, None);
+        record_agent_activity(&mut panels, &crate::event::Event::TaskDone { task_id: "reused-child".into(), status: "completed".into(), summary: "resultado".into() }, Some("new-call"));
+        assert_eq!(panels["agent_activity"]["new-call"].as_array().unwrap().len(), 2);
+        assert!(panels["agent_activity"].get("reused-child").is_none());
+        for child in 0..4 {
+            for _ in 0..200 { record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some(format!("child-{child}")), text: "avance".into() }, None); }
+        }
+        assert_eq!(panels["agent_activity"].as_object().unwrap().values().map(|v| v.as_array().unwrap().len()).sum::<usize>(), 512);
+    }
+
+    #[test]
+    fn servicio_inyecta_orquestador_en_codex_nuevo_y_retomado_solo_si_esta_habilitado() {
+        for resume in [None, Some("thread-previo".to_string())] {
+            let cfg = Config::default();
+            let host = service_host_config(BackendKind::Codex, "/tmp", resume.clone(), cfg.codex().clone(), &cfg).unwrap();
+            assert!(host.system_prompt.contains("ORQUESTADOR DE SESIÓN"));
+            assert!(host.system_prompt.contains("no lo reactives"));
+            assert_eq!(host.resume, resume);
+            let disabled = Config::parse("[sessions]\norchestrator=false\n").unwrap();
+            let host = service_host_config(BackendKind::Codex, "/tmp", resume, disabled.codex().clone(), &disabled).unwrap();
+            assert!(!host.system_prompt.contains("ORQUESTADOR DE SESIÓN"));
+        }
+    }
+
+    #[test]
+    fn profile_context_and_service_capacity_match_terminal_configuration() {
+        let fixture = Fixture::new();
+        let profile = std::fs::read_to_string(&fixture.config).unwrap()
+            .replacen("[claude]", "[claude]\nmax_sessions=1\ncontext_window=777000", 1);
+        std::fs::write(&fixture.config, profile).unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        assert_eq!(sessions.live[&id].state.context_window, 777000);
+        let create = Command::Create {
+            agent: BackendKind::Claude, cwd: fixture.dir.to_string_lossy().into_owned(),
+            config: Some(fixture.config.clone()), resume: None, options: None,
+        };
+        assert_eq!(command(&mut sessions, "over-capacity", create.clone()).unwrap_err().code, ErrorCode::Conflict);
+        command(&mut sessions, "finish", Command::Finish { session: id }).unwrap();
+        assert!(command(&mut sessions, "after-finish", create).is_ok());
+    }
+
+    #[test]
+    fn observed_account_limits_survive_service_restart() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let (sender, events) = std::sync::mpsc::channel();
+        sessions.live.get_mut(&id).unwrap().events = events;
+        sender.send(HostMsg::Events(vec![crate::event::Event::RateLimit(crate::usage::RateLimit {
+            five_hour: Some(crate::usage::Window { utilization: 0.8, resets_at: crate::store::now_secs() + 3600 }),
+            seven_day: None,
+        })])).unwrap();
+        sessions.tick().unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.panels["rate_limit"]["five_hour"]["utilization"], json!(0.8));
+        drop(sessions);
+        let recovered = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(recovered.usage.of(BackendKind::Claude).unwrap().five_hour.unwrap().utilization, 0.8);
+    }
+
+    #[test]
+    fn clear_stays_cleared_across_history_search_and_restart() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        command(&mut sessions, "before-clear", Command::Send {
+            session: id.clone(), text: "mensaje anterior".into(), attachments: vec![],
+        }).unwrap();
+        until(&mut sessions, |s| s.saved[&id].snapshot.summary.status == SessionStatus::Idle);
+        let archived = sessions.saved[&id].transcript.len();
+        command(&mut sessions, "clear", Command::Send {
+            session: id.clone(), text: "/clear".into(), attachments: vec![],
+        }).unwrap();
+        assert_eq!(sessions.saved[&id].visible_after, archived);
+        assert!(sessions.saved[&id].resume.is_none());
+        assert_eq!(sessions.saved[&id].snapshot.history.entries.len(), 1, "solo queda el aviso de conversación nueva");
+        for method in ["sessions_history", "sessions_search"] {
+            let page = sessions.dispatch(method, &json!({"session":id,"query":"anterior","before":0})).unwrap();
+            assert_eq!(page["entries"], json!([]));
+        }
+        drop(sessions);
+        let mut recovered = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(recovered.saved[&id].transcript.len(), archived + 1);
+        assert_eq!(recovered.saved[&id].snapshot.history.entries.len(), 1);
+        command(&mut recovered, "restart", Command::Restart { session: id.clone() }).unwrap();
+        assert_eq!(recovered.live[&id].state.chat.len(), 1);
+        command(&mut recovered, "after-clear", Command::Send {
+            session: id.clone(), text: "mensaje nuevo".into(), attachments: vec![],
+        }).unwrap();
+        until(&mut recovered, |s| s.saved[&id].snapshot.summary.status == SessionStatus::Idle);
+        assert!(recovered.saved[&id].snapshot.history.entries.iter().all(|entry| entry.sequence > archived as u64));
+    }
+
+    #[test]
+    fn queue_preserves_order_and_requires_explicit_resume_after_recovery() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        for (request, text) in [("first", "primero"), ("second", "segundo"), ("third", "tercero")] {
+            command(&mut sessions, request, Command::Send { session: id.clone(), text: text.into(), attachments: vec![] }).unwrap();
+        }
+        assert_eq!(sessions.saved[&id].queue.items.len(), 2);
+        command(&mut sessions, "pause", Command::PauseQueue { session: id.clone() }).unwrap();
+        until(&mut sessions, |s| !s.live[&id].state.busy);
+        drop(sessions);
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        assert!(sessions.saved[&id].queue.paused);
+        assert_eq!(sessions.saved[&id].queue.items.len(), 2);
+        command(&mut sessions, "recover", Command::Restart { session: id.clone() }).unwrap();
+        for _ in 0..5 { sessions.tick().unwrap(); }
+        assert_eq!(sessions.saved[&id].queue.items.len(), 2);
+        command(&mut sessions, "resume", Command::ResumeQueue { session: id.clone() }).unwrap();
+        until(&mut sessions, |s| s.saved[&id].queue.items.is_empty() && !s.live[&id].state.busy);
+        let users = sessions.saved[&id].transcript.iter().filter_map(|entry| match &entry.item {
+            crate::model::ChatItem::User(text) => Some(text.as_str()), _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(users, ["primero", "segundo", "tercero"]);
+    }
+
+    #[test]
+    fn uncertain_queue_entry_cannot_be_replayed_by_resume() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        sessions.saved.get_mut(&id).unwrap().queue.items.push_back(crate::session_queue::Item {
+            id: "uncertain".into(), text: "no repetir".into(), files: vec![], uncertain: true,
+        });
+        sessions.persist().unwrap();
+        drop(sessions);
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(command(&mut sessions, "resume", Command::ResumeQueue { session: id.clone() }).unwrap_err().code, ErrorCode::Conflict);
+        command(&mut sessions, "discard", Command::DiscardQueued { session: id.clone(), entry: "uncertain".into() }).unwrap();
+        assert!(sessions.saved[&id].queue.items.is_empty());
+    }
+
+    #[test]
+    fn plan_review_requires_current_revision_and_keeps_accepted_text() {
+        let fixture = Fixture::new();
+        std::fs::write(fixture.dir.join("accepted.md"), "# Plan aprobado\n- [ ] Crear resultado").unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        until(&mut sessions, |s| s.saved[&id].snapshot.summary.status == SessionStatus::Idle);
+        command(&mut sessions, "load-plan", Command::LoadPlan { session: id.clone(), path: "accepted.md".into() }).unwrap();
+        let revision = sessions.saved[&id].snapshot.summary.revision;
+        assert_eq!(command(&mut sessions, "stale-plan", Command::ImplementPlan {
+            session: id.clone(), expected_revision: revision - 1,
+        }).unwrap_err().code, ErrorCode::Conflict);
+        assert!(!fixture.dir.join("result.txt").exists());
+        std::fs::write(fixture.dir.join("accepted.md"), "Contenido posterior no revisado").unwrap();
+        command(&mut sessions, "implement-plan", Command::ImplementPlan {
+            session: id.clone(), expected_revision: revision,
+        }).unwrap();
+        assert!(sessions.saved[&id].transcript.iter().any(|entry| {
+            matches!(&entry.item, crate::model::ChatItem::User(text) if text.contains("# Plan aprobado") && !text.contains("posterior"))
+        }));
+    }
+
+    #[test]
+    fn providers_share_history_and_restore_without_launching() {
+        for agent in BackendKind::ALL {
+            let fixture = Fixture::new();
+            let mut sessions = Sessions::open(&fixture.dir).unwrap();
+            let id = fixture.create(&mut sessions, agent);
+            let modes = sessions.saved[&id].snapshot.panels["permission_modes"].as_array().unwrap();
+            assert!(!modes.is_empty());
+            if agent == BackendKind::Codex { assert!(modes.contains(&json!("on-request"))); }
+            assert_eq!(command(&mut sessions, "invalid-mode", Command::SetPermissionMode {
+                session: id.clone(), mode: "not-a-provider-mode".into(),
+            }).unwrap_err().code, ErrorCode::InvalidRequest);
+            let send = Command::Send { session: id.clone(), text: "Describe un plan".into(), attachments: vec![] };
+            let accepted = command(&mut sessions, "send", send.clone()).unwrap();
+            assert_eq!(command(&mut sessions, "send", send).unwrap(), accepted);
+            until(&mut sessions, |s| s.saved[&id].transcript.iter().any(|e| matches!(e.item, crate::model::ChatItem::Assistant(_))));
+            let before = sessions.saved[&id].transcript.clone();
+            assert_eq!(before.iter().filter(|e| matches!(e.item, crate::model::ChatItem::User(_))).count(), 1);
+            drop(sessions);
+            let recovered = Sessions::open(&fixture.dir).unwrap();
+            assert!(recovered.live.is_empty());
+            assert_eq!(recovered.saved[&id].snapshot.summary.status, SessionStatus::Interrupted);
+            assert_eq!(recovered.saved[&id].transcript, before);
+            assert!(recovered.saved[&id].snapshot.interactions.is_empty());
+        }
+    }
+
+    #[test]
+    fn respuesta_codex_por_stream_persiste_y_se_recupera() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        let (sender, events) = std::sync::mpsc::channel();
+        let live = sessions.live.get_mut(&id).unwrap();
+        live.events = events;
+        live.state.user_sent("consulta");
+        sender.send(HostMsg::Events(vec![
+            crate::event::Event::TextDelta { parent: None, text: "avance".into() },
+            crate::event::Event::AssistantText { parent: None, text: "avance".into() },
+            crate::event::Event::TextDelta { parent: None, text: "respuesta final".into() },
+            crate::event::Event::AssistantText { parent: None, text: "respuesta final".into() },
+            crate::event::Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "completed".into(), duration_ms: 1, context_window: 0, usage: Default::default() },
+        ])).unwrap();
+        sessions.tick().unwrap();
+        let answers: Vec<_> = sessions.saved[&id].transcript.iter().filter_map(|entry| match &entry.item { crate::model::ChatItem::Assistant(text) => Some(text.as_str()), _ => None }).collect();
+        assert_eq!(answers, ["avance", "respuesta final"]);
+        drop(sessions);
+        let recovered = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(recovered.saved[&id].transcript.iter().filter(|entry| matches!(entry.item, crate::model::ChatItem::Assistant(_))).count(), 2);
+    }
+
+    #[test]
+    fn first_valid_permission_reply_wins() {
+        let fixture = Fixture::new();
+        std::fs::write(fixture.dir.join("require-permission"), "").unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "send", Command::Send {
+            session: id.clone(), text: "Implementa y ejecuta pruebas pertinentes.".into(), attachments: vec![],
+        }).unwrap();
+        until(&mut sessions, |s| !s.saved[&id].snapshot.interactions.is_empty());
+        let interaction = sessions.saved[&id].snapshot.interactions[0].clone();
+        let reply = |revision| Command::Resolve {
+            session: id.clone(), interaction_id: interaction.id.clone(), expected_revision: revision,
+            reply: InteractionReply::Deny { reason: "cancelar".into() },
+        };
+        assert_eq!(command(&mut sessions, "stale", reply(interaction.revision + 1)).unwrap_err().code, ErrorCode::Conflict);
+        command(&mut sessions, "first", reply(interaction.revision)).unwrap();
+        assert_eq!(command(&mut sessions, "second", reply(interaction.revision)).unwrap_err().code, ErrorCode::Conflict);
+        assert!(!fixture.dir.join("result.txt").exists());
+    }
+
+    #[test]
+    fn history_pages_validate_limits_and_keep_order() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.saved.get_mut(&id).unwrap().transcript = (1..=10_000).map(|sequence| ChatEntry {
+            sequence, item: crate::model::ChatItem::Note(sequence.to_string()),
+        }).collect();
+        let page: HistoryPage = serde_json::from_value(sessions.dispatch("sessions_history", &json!({"session":id,"limit":200})).unwrap()).unwrap();
+        assert_eq!(page.entries.len(), 200);
+        assert_eq!(page.entries[0].sequence, 9801);
+        assert_eq!(page.next_before, Some(9801));
+        let next: HistoryPage = serde_json::from_value(sessions.dispatch("sessions_history", &json!({"session":id,"before":9801,"limit":200})).unwrap()).unwrap();
+        assert_eq!(next.entries.last().unwrap().sequence, 9800);
+        assert!(sessions.dispatch("sessions_history", &json!({"session":id,"limit":201})).is_err());
+        assert!(sessions.dispatch("sessions_history", &json!({"session":id,"before":-1})).is_err());
+        sessions.saved.get_mut(&id).unwrap().dirty_history = (0..10_000).collect();
+        sessions.persist().unwrap();
+        let archive = fixture.dir.join(format!("history-{}.jsonl", id.0));
+        let bytes = std::fs::metadata(&archive).unwrap().len();
+        sessions.persist().unwrap();
+        assert_eq!(std::fs::metadata(&archive).unwrap().len(), bytes, "el historial intacto no se vuelve a escribir");
+        drop(sessions);
+        let recovered = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(recovered.saved[&id].transcript.len(), 10_000);
+        assert!(std::fs::metadata(fixture.dir.join("sessions.json")).unwrap().len() < 100_000);
+    }
+
+    #[test]
+    fn long_watch_parks_only_when_cursor_is_current_and_caps_the_wait() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let cursor = sessions.dispatch("sessions_watch", &json!({}))
+            .unwrap()["cursor"].clone();
+        let wait = |sessions: &Sessions, params: Value| sessions.watch_parkable(&params);
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":100})), Some(Duration::from_millis(100)));
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":10_000_000})), Some(Duration::from_millis(MAX_WATCH_WAIT_MS)));
+        assert_eq!(wait(&sessions, json!({"cursor":cursor})), None, "sin wait_ms responde al instante");
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":0})), None);
+        assert_eq!(wait(&sessions, json!({"wait_ms":100})), None, "sin cursor necesita snapshot");
+        assert_eq!(wait(&sessions, json!({"cursor":{"instance":"otra","sequence":0},"wait_ms":100})), None);
+        assert_eq!(sessions.dispatch("sessions_watch", &json!({"cursor":cursor,"wait_ms":"x"})).unwrap_err().code, ErrorCode::InvalidRequest);
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        assert_eq!(wait(&sessions, json!({"cursor":cursor,"wait_ms":100})), None, "un evento nuevo despierta la espera");
+        let woken = sessions.dispatch("sessions_watch", &json!({"cursor":cursor,"wait_ms":100})).unwrap();
+        assert!(woken["events"].as_array().unwrap().iter().any(|event| event["event"].to_string().contains(&id.0)));
+        let current = woken["cursor"].clone();
+        assert!(wait(&sessions, json!({"cursor":current,"wait_ms":100})).is_some());
+    }
+
+    #[test]
+    fn snapshot_delta_sends_only_new_entries_and_changed_panels() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let note = |sequence: u64| ChatEntry { sequence, item: crate::model::ChatItem::Note(sequence.to_string()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript = (1..=10).map(note).collect();
+        saved.snapshot.streaming = "parcial".into();
+        let snapshot = |sessions: &mut Sessions, mut params: Value| {
+            params["session"] = json!(id);
+            sessions.dispatch("sessions_snapshot", &params).unwrap()
+        };
+        let full = snapshot(&mut sessions, json!({}));
+        assert!(full.get("delta").is_none() && full.get("panels_rev").is_none(), "sin parámetros el snapshot no cambia");
+        let delta = snapshot(&mut sessions, json!({"after_sequence":7}));
+        let sequences: Vec<_> = delta["history"]["entries"].as_array().unwrap().iter().map(|entry| entry["sequence"].as_u64().unwrap()).collect();
+        assert_eq!((delta["delta"].clone(), sequences), (json!(true), vec![8, 9, 10]));
+        assert_eq!(delta["streaming"], "parcial");
+        assert!(delta["panels"].is_object());
+        let revision = delta["panels_rev"].clone();
+        let same = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
+        assert!(same["history"]["entries"].as_array().unwrap().is_empty() && same.get("panels").is_none());
+        sessions.saved.get_mut(&id).unwrap().snapshot.panels["queue"] = json!({"items":[1]});
+        let changed = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
+        assert!(changed["panels"].is_object() && changed["panels_rev"] != revision);
+        sessions.saved.get_mut(&id).unwrap().visible_after = 9;
+        let cleared = snapshot(&mut sessions, json!({"after_sequence":2}));
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":9}))["delta"], true);
+        let future = snapshot(&mut sessions, json!({"after_sequence":99}));
+        assert_eq!(future["delta"], false);
+        let only_panels = snapshot(&mut sessions, json!({"panels_rev":"x"}));
+        assert_eq!(only_panels["delta"], false);
+        sessions.saved.get_mut(&id).unwrap().visible_after = 0;
+        sessions.saved.get_mut(&id).unwrap().transcript = (1..=1000).map(note).collect();
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":1}))["delta"], false, "un hueco mayor que una página pide reemplazo");
+        for bad in [json!({"after_sequence":"1"}), json!({"panels_rev":3}), json!({"after_rev":-1})] {
+            let params = json!({"session":id,"after_sequence":bad.get("after_sequence"),"panels_rev":bad.get("panels_rev"),"after_rev":bad.get("after_rev")});
+            assert_eq!(sessions.dispatch("sessions_snapshot", &params).unwrap_err().code, ErrorCode::InvalidRequest);
+        }
+    }
+
+    #[test]
+    fn snapshot_delta_by_revision_sees_in_place_changes_and_clear() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let note = |sequence: u64, text: &str| ChatEntry { sequence, item: crate::model::ChatItem::Note(text.into()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript = (1..=10).map(|n| note(n, "antes")).collect();
+        let snapshot = |sessions: &mut Sessions, mut params: Value| {
+            params["session"] = json!(id);
+            sessions.dispatch("sessions_snapshot", &params).unwrap()
+        };
+        let start = snapshot(&mut sessions, json!({"after_rev":0}));
+        assert_eq!(start["delta"], false, "after_rev 0 entrega el historial y su revisión inicial");
+        let synced = start["history_rev"].as_u64().unwrap();
+        let sequences = |view: &Value| view["history"]["entries"].as_array().unwrap().iter().map(|e| e["sequence"].as_u64().unwrap()).collect::<Vec<_>>();
+        let nothing = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((nothing["delta"].clone(), sequences(&nothing)), (json!(true), vec![]));
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript[3] = note(4, "después");
+        saved.revs.touch(3);
+        saved.transcript.push(note(11, "nueva"));
+        saved.revs.touch(10);
+        let changed = snapshot(&mut sessions, json!({"after_rev":synced}));
+        assert_eq!((changed["delta"].clone(), sequences(&changed)), (json!(true), vec![4, 11]), "ve la entrada reemplazada en el sitio");
+        let legacy = snapshot(&mut sessions, json!({"after_sequence":10}));
+        assert_eq!(sequences(&legacy), vec![11], "after_sequence sigue sin ver cambios en el sitio");
+        let current = changed["history_rev"].as_u64().unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.visible_after = 11;
+        saved.revs.reset();
+        let cleared = snapshot(&mut sessions, json!({"after_rev":current}));
+        assert_eq!(cleared["delta"], false, "un cliente anterior a /clear reemplaza su copia");
+        assert_eq!(cleared["history_epoch"], 11);
+        let resynced = snapshot(&mut sessions, json!({"after_rev":cleared["history_rev"]}));
+        assert_eq!((resynced["delta"].clone(), sequences(&resynced)), (json!(true), vec![]));
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":u64::MAX}))["delta"], false, "revisión futura");
+        let instance = resynced["history_instance"].as_str().unwrap().to_owned();
+        let rev = resynced["history_rev"].clone();
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":instance}))["delta"], true);
+        assert_eq!(snapshot(&mut sessions, json!({"after_rev":rev,"history_instance":"otra"}))["delta"], false, "instancia ajena");
+        assert_eq!(snapshot(&mut sessions, json!({"after_sequence":11,"history_instance":"otra"}))["delta"], false);
+        let bad = json!({"session":id,"after_rev":rev,"history_instance":3});
+        assert_eq!(sessions.dispatch("sessions_snapshot", &bad).unwrap_err().code, ErrorCode::InvalidRequest);
+        drop(sessions);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut restarted = Sessions::open(&fixture.dir).unwrap();
+        let renewed = snapshot(&mut restarted, json!({"after_rev":0}));
+        assert_ne!(renewed["history_instance"], json!(instance), "cada arranque tiene su instancia");
+        let forged = json!({"after_rev":renewed["history_rev"],"history_instance":instance});
+        assert_eq!(snapshot(&mut restarted, forged)["delta"], false, "una revisión que coincide por azar de otra ejecución no sirve");
+        assert_eq!(snapshot(&mut restarted, json!({"after_rev":current}))["delta"], false, "otra ejecución pide reemplazo");
+    }
+
+    #[test]
+    fn panel_data_agrega_edades_recap_y_herramienta_de_los_agentes() {
+        use crate::model::{Agent, Kind, LogEntry, Recap};
+        let mut state = State::new("/tmp");
+        state.log.push(LogEntry { kind: Kind::Edit, label: "a.rs".into(), sub: false, at: Instant::now() - Duration::from_millis(1500) });
+        state.recap.push(Recap { n: 1, asked: "q".into(), said: "r".into(), tools: 2, ms: 30, tokens_in: 100, tokens_out: 40, cost_usd: 0.25, failed: false });
+        let started = Instant::now() - Duration::from_secs(10);
+        state.agents.push(Agent {
+            task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: Some("completed".into()),
+            tools: 3, tokens: 9, last_tool: "Read".into(), last_kind: Some(Kind::Search), summary: "s".into(),
+            trace: Default::default(), streaming: String::new(),
+            started, ended: Some(started + Duration::from_secs(4)),
+        });
+        state.agents.push(Agent {
+            task_id: "t2".into(), tool_use_id: "u2".into(), label: "M".into(), kind: "k".into(), done: None,
+            tools: 0, tokens: 0, last_tool: String::new(), last_kind: None, summary: String::new(),
+            trace: Default::default(), streaming: String::new(), started, ended: None,
+        });
+        state.past_rounds.push(vec![state.agents[0].clone()]);
+        state.phases.push(crate::model::PhaseWork {
+            title: "fase".into(), status: crate::insights::PlanStatus::InProgress, started: Some(started), ended: None,
+            tools: 1, kinds: Default::default(), files: Default::default(), added: 0, removed: 0, agents: Vec::new(),
+        });
+        let panels = panel_data(&state);
+        let at = |value: &Value| value.as_u64().unwrap();
+        let now_ms = panel_items::instant_ms(Instant::now());
+        assert!((1_400..2_500).contains(&(now_ms - at(&panels["log"][0]["at_ms"]))));
+        assert_eq!(panels["log"][0]["label"], "a.rs", "los campos anteriores siguen");
+        assert!(panels["log"][0].get("age_ms").is_none());
+        let recap = &panels["recap"][0];
+        assert_eq!((recap["tokens_in"].clone(), recap["tokens_out"].clone(), recap["cost_usd"].clone()), (json!(100), json!(40), json!(0.25)));
+        let (done, running) = (&panels["agents"][0], &panels["agents"][1]);
+        assert!((9_900..11_000).contains(&(now_ms - at(&done["started_at_ms"]))));
+        assert_eq!(at(&done["ended_at_ms"]) - at(&done["started_at_ms"]), 4_000);
+        assert_eq!((done["last_tool"].clone(), done["last_kind"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!("Search"), json!(4_000)));
+        assert!(running["ended_at_ms"].is_null() && running["elapsed_ms"] == 0, "lo que corre no lleva duración: la calcula el cliente");
+        assert!(done.get("started_ms").is_none() && done.get("ended_ms").is_none());
+        let (round, phase) = (&panels["past_rounds"][0][0], &panels["phases"][0]);
+        assert_eq!(at(&round["started_at_ms"]), at(&done["started_at_ms"]));
+        assert!(round.get("started").is_none() && round.get("ended").is_none());
+        assert_eq!((at(&phase["started_at_ms"]), phase["ended_at_ms"].is_null()), (at(&done["started_at_ms"]), true));
+        assert!(phase.get("started").is_none());
+        std::thread::sleep(Duration::from_millis(25));
+        assert_eq!(panel_data(&state), panels, "sin novedades los paneles no cambian con el tiempo");
+        assert!(panels.get("team").is_none(), "sin misión no hay panel de equipo");
+    }
+
+    #[test]
+    fn panels_rev_no_cambia_si_nada_cambio() {
+        use crate::model::{Agent, Kind, LogEntry};
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let started = Instant::now() - Duration::from_secs(3);
+        let state = &mut sessions.live.get_mut(&id).unwrap().state;
+        state.log.push(LogEntry { kind: Kind::Shell, label: "ls".into(), sub: false, at: started });
+        state.agents.push(Agent {
+            task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: None,
+            tools: 1, tokens: 2, last_tool: "Read".into(), last_kind: None, summary: String::new(),
+            trace: Default::default(), streaming: String::new(), started, ended: None,
+        });
+        sessions.refresh(&id).unwrap();
+        let snapshot = |sessions: &mut Sessions| sessions.dispatch("sessions_snapshot", &json!({"session":id,"after_rev":0})).unwrap();
+        let first = snapshot(&mut sessions);
+        assert!(first["panels_rev"].is_string(), "la huella existe");
+        std::thread::sleep(Duration::from_millis(30));
+        sessions.refresh(&id).unwrap();
+        let second = snapshot(&mut sessions);
+        assert_eq!(first["panels_rev"], second["panels_rev"]);
+        let known = sessions.dispatch("sessions_snapshot", &json!({"session":id,"panels_rev":first["panels_rev"]})).unwrap();
+        assert!(known.get("panels").is_none(), "el cliente que ya tiene la huella no recibe los paneles");
+        sessions.live.get_mut(&id).unwrap().state.log.push(LogEntry { kind: Kind::Edit, label: "b".into(), sub: false, at: Instant::now() });
+        sessions.refresh(&id).unwrap();
+        assert_ne!(snapshot(&mut sessions)["panels_rev"], first["panels_rev"], "una novedad sí cambia la huella");
+    }
+
+    #[test]
+    fn el_panel_team_sigue_a_la_mision_abierta_de_la_carpeta() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let cwd = sessions.saved[&id].snapshot.summary.cwd.clone();
+        let view = |mission: &str, path: &str| TeamView {
+            team_id: "eq".into(), team_name: "Equipo".into(), mission_id: mission.into(), stage: crate::missions::Stage::Executing,
+            created_at: 1,
+            members: vec![panel_items::MemberView {
+                id: "a".into(), label: "A".into(), path: path.into(), backend: "claude".into(), model: "sonnet".into(),
+                busy: true, task_state: Some(crate::missions::State::Working), phase: Some("api".into()),
+            }],
+            log: vec![panel_items::LogView { at: 1_700_000_000, kind: "note", text: "hola".into(), task_id: None }],
+        };
+        let before = sessions.saved[&id].snapshot.summary.revision;
+        sessions.set_team_views(vec![view("m1", "/otra")]).unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.summary.revision, before, "otra carpeta no refresca");
+        assert!(sessions.saved[&id].snapshot.panels.get("team").is_none());
+        sessions.set_team_views(vec![view("m1", &cwd)]).unwrap();
+        let team = &sessions.saved[&id].snapshot.panels["team"];
+        assert_eq!((team["team_id"].clone(), team["mission_id"].clone(), team["team_name"].clone()), (json!("eq"), json!("m1"), json!("Equipo")));
+        assert_eq!(team["members"][0]["session"], json!(id.0), "enlaza el miembro con su sesión");
+        assert_eq!(team["members"][0]["busy"], true);
+        assert_eq!(team["log"][0]["at_ms"], 1_700_000_000_000u64);
+        let refreshed = sessions.saved[&id].snapshot.summary.revision;
+        assert!(refreshed > before);
+        sessions.set_team_views(vec![view("m1", &cwd)]).unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.summary.revision, refreshed, "sin cambios no hay refresco");
+        sessions.set_team_views(Vec::new()).unwrap();
+        assert!(sessions.saved[&id].snapshot.panels.get("team").is_none(), "al cerrar la misión desaparece");
+    }
+
+    #[test]
+    fn models_list_usa_el_catalogo_anunciado_o_la_configuracion() {
+        let fixture = Fixture::new();
+        let profile = std::fs::read_to_string(&fixture.config).unwrap()
+            .replacen("[codex]", "[codex]\nmodel=\"gpt-a\"\nmodel_cycle=[\"gpt-b\",\"gpt-a\"]", 1);
+        std::fs::write(&fixture.config, profile).unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let ask = |sessions: &Sessions, agent: &str| sessions.models_list(&json!({"agent":agent,"config":fixture.config}));
+        let fallback = ask(&sessions, "codex").unwrap();
+        assert_eq!((fallback["models"].clone(), fallback["detected"].clone(), fallback["default"].clone()), (json!(["gpt-a","gpt-b"]), json!(false), json!("gpt-a")));
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        sessions.live.get_mut(&id).unwrap().state.available_models = vec!["z-model".into(), "a-model".into(), "a-model".into()];
+        sessions.live.get_mut(&id).unwrap().state.model = "a-model".into();
+        let announced = ask(&sessions, "codex").unwrap();
+        assert_eq!((announced["models"].clone(), announced["detected"].clone(), announced["current"].clone()), (json!(["a-model","z-model"]), json!(true), json!(["a-model"])));
+        assert_eq!(ask(&sessions, "claude").unwrap()["detected"], false, "otro agente no ve el catálogo de Codex");
+        for bad in [json!({}), json!({"agent":"gemini"}), json!({"agent":"codex","config":3})] {
+            assert_eq!(sessions.dispatch("models_list", &bad).unwrap_err().code, ErrorCode::InvalidRequest);
+        }
+    }
+
+    #[test]
+    fn sessions_panel_de_worktrees_devuelve_texto_y_items() {
+        let fixture = Fixture::new();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args)
+            .current_dir(&fixture.dir).output().unwrap().status.success(), "git {args:?}");
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "inicio"]);
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let params = json!({"session":id,"panel":"worktrees"});
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let reply = loop {
+            let reply = sessions.dispatch("sessions_panel", &params).unwrap();
+            if reply["ready"] == true { break reply; }
+            assert!(Instant::now() < deadline, "el panel no terminó");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(reply["content"].as_str().unwrap().contains("inicio"), "el texto de siempre");
+        let item = &reply["items"][0];
+        assert_eq!((item["main"].clone(), item["subject"].clone()), (json!(true), json!("inicio")));
+        assert!(item["untracked"].as_u64().unwrap() > 0, "los archivos del fixture quedan sin seguimiento");
+        assert_eq!(item["dirty"], item["untracked"]);
+        assert!(item["path"].is_string() && item["label"].is_string());
+        let docs = loop {
+            let reply = sessions.dispatch("sessions_panel", &json!({"session":id,"panel":"documentation"})).unwrap();
+            if reply["ready"] == true { break reply; }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(docs.get("items").is_none(), "los paneles de texto no cambian");
+    }
+
+    #[test]
+    fn create_plan_sin_archivo_abre_tarjeta() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.apply(crate::event::Event::PlanDraft {
+            markdown: "# Plan\n- [ ] A".into(), name: "p".into(),
+        });
+        sessions.refresh(&id).unwrap();
+        let found = sessions.saved[&id].snapshot.interactions.iter().find(|i| i.id == PLAN_REVIEW_ID)
+            .expect("CreatePlan sin path abre la tarjeta");
+        assert_eq!(found.kind, InteractionKind::Plan);
+        let revision = found.revision;
+        assert_eq!(sessions.saved[&id].snapshot.panels["plan_review"], json!(true));
+        command(&mut sessions, "reject", Command::Resolve {
+            session: id.clone(), interaction_id: PLAN_REVIEW_ID.into(),
+            expected_revision: revision,
+            reply: InteractionReply::Deny { reason: "no".into() },
+        }).unwrap();
+        sessions.refresh(&id).unwrap();
+        assert!(sessions.saved[&id].snapshot.interactions.iter().all(|i| i.id != PLAN_REVIEW_ID));
+        assert_eq!(sessions.saved[&id].snapshot.panels["plan_review"], json!(false));
+    }
+
+    #[test]
+    fn ask_abre_formulario_y_acepta_clave_alternativa() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.apply(crate::event::Event::Ask {
+            request_id: "ask-1".into(),
+            input: json!({"questions":[{"id":"donde","question":"¿Dónde?","options":[{"label":"A"}]}]}),
+        });
+        sessions.refresh(&id).unwrap();
+        assert!(sessions.saved[&id].snapshot.interactions.iter().any(|i| i.id == "ask-1" && i.kind == InteractionKind::Question));
+        let q = crate::ask::AskQuestion {
+            id: "donde".into(), secret: false, question: "¿Dónde?".into(), header: String::new(),
+            multi: false, options: vec![crate::ask::AskOption { label: "A".into(), description: String::new() }],
+        };
+        let mut answers = serde_json::Map::new();
+        answers.insert("¿Dónde?".into(), json!("A"));
+        assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("A"));
+        answers.clear();
+        answers.insert("x".into(), json!("única"));
+        assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("única"));
+    }
+}

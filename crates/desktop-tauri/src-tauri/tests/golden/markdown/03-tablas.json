@@ -1,0 +1,111 @@
+[
+  {
+    "t": "table",
+    "head": [
+      [
+        {
+          "t": "text",
+          "v": "Izquierda"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "Centro"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "Derecha"
+        }
+      ],
+      [
+        {
+          "t": "text",
+          "v": "Sin"
+        }
+      ]
+    ],
+    "align": [
+      "left",
+      "center",
+      "right",
+      "left"
+    ],
+    "rows": [
+      [
+        [
+          {
+            "t": "text",
+            "v": "a"
+          }
+        ],
+        [
+          {
+            "t": "strong",
+            "c": [
+              {
+                "t": "text",
+                "v": "b"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "t": "code",
+            "v": "c"
+          }
+        ],
+        [
+          {
+            "t": "link",
+            "href": "https://ejemplo.com",
+            "c": [
+              {
+                "t": "text",
+                "v": "d"
+              }
+            ]
+          }
+        ]
+      ],
+      [
+        [
+          {
+            "t": "text",
+            "v": "1"
+          }
+        ],
+        [
+          {
+            "t": "text",
+            "v": "2"
+          }
+        ],
+        [
+          {
+            "t": "text",
+            "v": "3"
+          }
+        ],
+        [
+          {
+            "t": "text",
+            "v": "4"
+          }
+        ]
+      ]
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Texto tras la tabla."
+      }
+    ]
+  }
+]

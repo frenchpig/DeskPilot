@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::backend::BackendKind;
-use crate::store::{StoreError, load_toml, save_toml};
+use crate::store::{StoreError, load_toml};
 
 const TEAMS_FILE: &str = "teams.toml";
 /// Entradas recientes del log A2A en la caja EQUIPO.
@@ -78,11 +78,6 @@ impl Teams {
     /// Carga `teams.toml` desde `dir`; si no existe devuelve vacío.
     pub fn load(dir: &Path) -> Result<Self, StoreError> {
         load_toml(&dir.join(TEAMS_FILE))
-    }
-
-    /// Guarda en `teams.toml`.
-    pub fn save(&self, dir: &Path) -> Result<(), StoreError> {
-        save_toml(&dir.join(TEAMS_FILE), self)
     }
 
     /// Busca un equipo por id.

@@ -1,0 +1,31 @@
+/*
+ * Tamaños de texto e interfaz (`data-size` en <html>, lo fija `appearance.svelte.ts`).
+ * [data-skin] sube la especificidad para ganar a los tokens tipográficos de cada piel.
+ * `md` es el diseño original y no redefine nada.
+ */
+@layer tokens {
+  :root[data-size='sm'][data-skin] {
+    --fs-1: 11px;
+    --fs-2: 12px;
+    --fs-3: 13px;
+    --fs-4: 15px;
+    --fs-5: 18px;
+    --control-h: 28px;
+  }
+  :root[data-size='lg'][data-skin] {
+    --fs-1: 13px;
+    --fs-2: 14.5px;
+    --fs-3: 16px;
+    --fs-4: 18px;
+    --fs-5: 22px;
+    --control-h: 36px;
+  }
+  :root[data-size='xl'][data-skin] {
+    --fs-1: 15px;
+    --fs-2: 16.5px;
+    --fs-3: 18px;
+    --fs-4: 20px;
+    --fs-5: 25px;
+    --control-h: 40px;
+  }
+}

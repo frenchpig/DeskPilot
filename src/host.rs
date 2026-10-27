@@ -31,6 +31,7 @@ pub enum HostMsg {
 /// Cómo se lanza `claude`.
 #[derive(Debug, Clone)]
 pub struct HostConfig {
+    pub service_owned: bool,
     pub managed_mission: Option<String>,
     pub bin: String,
     pub model: String,
@@ -56,6 +57,7 @@ impl HostConfig {
     /// @param resume sesión a retomar.
     pub fn from_agent(agent: crate::config::AgentCfg, cwd: Option<String>, resume: Option<String>) -> HostConfig {
         HostConfig {
+            service_owned: false,
             managed_mission: None,
             bin: agent.bin,
             model: agent.model,
@@ -84,6 +86,9 @@ pub struct Host {
 pub fn configure_mission_env(command: &mut Command, cfg: &HostConfig) {
     if let Some(id) = &cfg.managed_mission {
         command.env("AGENT_TEAM_MANAGED_MISSION", id);
+    }
+    if cfg.service_owned { command.env("AGENT_TEAM_SERVICE_OWNED", "1"); }
+    if cfg.managed_mission.is_some() || cfg.service_owned {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
         #[cfg(target_os = "linux")]
@@ -261,7 +266,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> HostConfig {
-        HostConfig { managed_mission: None, bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
+        HostConfig { service_owned: false, managed_mission: None, bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
     }
 
     #[test]

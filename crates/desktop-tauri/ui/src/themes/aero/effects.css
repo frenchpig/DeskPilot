@@ -1,0 +1,42 @@
+/*
+ * Burbujas de Aero. Cada una es un elemento con su propia capa compuesta: se rasteriza una vez y el
+ * compositor solo mueve `transform` y `opacity`; el hilo principal no interviene (0 LoAF en reposo).
+ * Posición de reposo = posición de la animación en su fase `--p`, así que pasar de quieta a en marcha
+ * (o ver subtle/none) no produce saltos.
+ */
+@layer effects {
+  .fx-aero-bubbles {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; contain: strict;
+    --travel: calc(100vh + 160px);
+  }
+
+  .fx-aero-bubbles i {
+    position: absolute; left: var(--x); bottom: calc(var(--size) * -1.2); width: var(--size); height: var(--size);
+    border-radius: 50%; opacity: var(--a);
+    transform: translate3d(0, calc(var(--travel) * var(--p) * -1), 0);
+    background:
+      radial-gradient(ellipse 36% 22% at 31% 21%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0)),
+      radial-gradient(ellipse 58% 30% at 62% 91%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0)),
+      radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.04) 50%, rgba(110, 205, 250, 0.34) 79%, rgba(255, 255, 255, 0.72) 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 0 0 1px rgba(8, 110, 170, 0.12);
+    animation: aero-rise var(--dur) steps(var(--steps), jump-end) infinite;
+    animation-delay: calc(var(--dur) * var(--p) * -1);
+    animation-play-state: paused;
+  }
+
+  .fx-aero-bubbles[data-run='true'] i { animation-play-state: running; }
+
+  @keyframes aero-rise {
+    0% { transform: translate3d(0, 0, 0); opacity: 0; }
+    8% { opacity: var(--a); }
+    25% { transform: translate3d(var(--sway), calc(var(--travel) * -0.25), 0); }
+    50% { transform: translate3d(0, calc(var(--travel) * -0.5), 0); }
+    75% { transform: translate3d(calc(var(--sway) * -1), calc(var(--travel) * -0.75), 0); }
+    92% { opacity: var(--a); }
+    100% { transform: translate3d(0, calc(var(--travel) * -1), 0); opacity: 0; }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .fx-aero-bubbles { display: none; }
+  }
+}

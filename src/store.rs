@@ -18,6 +18,7 @@ const STATE_SUBDIR: &str = "agent-team-claude";
 const PROJECTS_FILE: &str = "projects.toml";
 /// Archivo TOML con las sesiones guardadas.
 const SESSIONS_FILE: &str = "sessions.toml";
+const SHARED_SESSIONS_FILE: &str = "sessions-v2.toml";
 /// Longitud máxima (en caracteres) del título derivado del primer mensaje del usuario.
 const TITLE_MAX_CHARS: usize = 60;
 /// Título cuando no hay `ai-title` ni mensaje de usuario con texto.
@@ -354,7 +355,8 @@ impl SavedSessions {
     /// # Errores
     /// `StoreError::Toml` si el archivo es inválido (se aparta a `.bad`); `StoreError::Io` si falla la E/S.
     pub fn load(dir: &Path) -> Result<Self, StoreError> {
-        load_toml(&dir.join(SESSIONS_FILE))
+        let shared = dir.join(SHARED_SESSIONS_FILE);
+        load_toml(&if shared.exists() { shared } else { dir.join(SESSIONS_FILE) })
     }
 
     /// Guarda el conjunto en `sessions.toml` dentro de `dir` (atómico, 0600).
@@ -362,7 +364,10 @@ impl SavedSessions {
     /// # Errores
     /// `StoreError::Io` si falla la escritura; `StoreError::Toml` si no se puede serializar.
     pub fn save(&self, dir: &Path) -> Result<(), StoreError> {
-        save_toml(&dir.join(SESSIONS_FILE), self)
+        let shared = dir.join(SHARED_SESSIONS_FILE);
+        let migrated = shared.exists() || self.sessions.iter()
+            .any(|s| s.session_id.as_deref().is_some_and(|id| id.starts_with("shared:")));
+        save_toml(&if migrated { shared } else { dir.join(SESSIONS_FILE) }, self)
     }
 }
 
@@ -482,6 +487,19 @@ pub fn list_previous_cursor(cursor_home: &Path, cwd: &str, limit: usize) -> Vec<
 /// Une sesiones Claude y Cursor del mismo `cwd`, más recientes primero.
 pub fn list_previous_all(claude_home: Option<&Path>, cursor_home: Option<&Path>, cwd: &str, limit: usize) -> Vec<PreviousSession> {
     let mut all = Vec::new();
+    if let Ok(directory) = crate::service::directory()
+        && let Ok(client) = agent_team_client::Client::new(directory.join("service.sock"))
+            .with_limits(std::time::Duration::from_secs(1), agent_team_client::MAX_RESPONSE_BYTES)
+        && let Ok(value) = client.session_call("sessions_list", serde_json::json!({}))
+        && let Ok(sessions) = serde_json::from_value::<Vec<agent_team_protocol::SessionSummary>>(value)
+    {
+        let canonical = std::fs::canonicalize(cwd).ok();
+        all.extend(sessions.into_iter().filter(|s| canonical.as_deref() == Some(std::path::Path::new(&s.cwd)))
+            .map(|s| PreviousSession {
+                session_id: format!("shared:{}", s.id.0), title: format!("{} · compartida", s.label),
+                modified: now_secs(), messages_hint: 0, source: s.agent.as_str(),
+            }));
+    }
     if let Some(h) = claude_home {
         all.extend(list_previous(h, cwd, limit));
     }

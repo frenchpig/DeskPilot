@@ -340,7 +340,6 @@ impl WorkflowWatcher {
     }
 
     /// Archivos que no se pudieron leer o interpretar, con su último error.
-    #[cfg(test)]
     pub fn errors(&self) -> Vec<(&Path, &WfError)> {
         self.files
             .iter()

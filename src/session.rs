@@ -38,6 +38,7 @@ pub struct Session {
     /// Agente principal de la pestaña.
     pub backend: BackendKind,
     host: Option<Backend>,
+    remote: Option<crate::remote_session::RemoteSession>,
     rx: Option<Receiver<HostMsg>>,
     watcher: Option<WorkflowWatcher>,
     /// Sondeo de workflows en curso en otro hilo (se lleva el vigilante y lo devuelve).
@@ -137,15 +138,11 @@ fn host_config(cfg: &Config, kind: BackendKind, cwd: &str, resume: Option<String
     if kind == BackendKind::Claude {
         hc.plugin_dirs = cfg.claude.plugin_dirs.clone();
         hc.system_prompt = if cfg.claude.plan_prompt { crate::plans::PLAN_PROMPT.to_string() } else { String::new() };
-    } else if kind == BackendKind::Codex && cfg.codex().plan_prompt {
-        hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
-    } else if kind == BackendKind::Cursor && cfg.cursor().plan_prompt {
+    } else if (kind == BackendKind::Codex && cfg.codex().plan_prompt)
+        || (kind == BackendKind::Cursor && cfg.cursor().plan_prompt) {
         hc.system_prompt = crate::plans::PLAN_PROMPT.to_string();
     }
-    if cfg.sessions.orchestrator {
-        let orchestrator = crate::orchestration::prompt(crate::store::home_dir().as_deref())?;
-        hc.system_prompt = format!("{orchestrator}\n\n{}", hc.system_prompt);
-    }
+    crate::orchestration::configure(&mut hc, cfg.sessions.orchestrator, crate::store::home_dir().as_deref())?;
     Ok(hc)
 }
 
@@ -174,6 +171,10 @@ fn next_in(cycle: &[String], current: &str) -> Option<String> {
 }
 
 impl Session {
+    #[cfg(test)]
+    pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
+        Self::spawn_with_profile(cfg, kind, name, project, cwd, resume, None)
+    }
     /// Lanza el agente en `cwd` y devuelve la sesión.
     ///
     /// @param cfg configuración.
@@ -183,16 +184,24 @@ impl Session {
     /// @param cwd directorio de trabajo.
     /// @param resume id de la sesión a retomar, si hay.
     /// @returns la sesión, o el motivo legible si el agente no arranca.
-    pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
+    pub fn spawn_with_profile(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>, profile: Option<&std::path::Path>) -> Result<Session, String> {
         let claude_home = store::claude_home();
         // Solo los transcripts de Claude se saben leer; Codex y Cursor retoman la conversación sin historial visible.
+        let remote = if cfg!(test) { None } else {
+            Some(crate::remote_session::RemoteSession::open(cfg, kind, cwd, resume.clone(), profile)?)
+        };
         let history_task = match (&resume, &claude_home, kind) {
+            _ if remote.is_some() => None,
             (Some(id), Some(home), BackendKind::Claude) => Some(load_history_async(history::transcript_path(home, cwd, id))),
             _ => None,
         };
         let resumed_from = resume.clone();
         let hc = host_config(cfg, kind, cwd, resume)?;
-        let (host, rx) = backend::spawn(kind, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
+        // Las pruebas unitarias históricas usan procesos efímeros; producción usa el servicio.
+        let (host, rx) = if remote.is_none() {
+            let (host, rx) = backend::spawn(kind, &hc).map_err(|e| format!("no se pudo lanzar '{}': {e}", hc.bin))?;
+            (Some(host), Some(rx))
+        } else { (None, None) };
         // El agente no confirma modo y modelo hasta su `init`: mientras tanto vale lo que se le pasó al lanzarlo.
         let mut state = State::new(cwd);
         state.permission_mode = hc.permission_mode.clone();
@@ -201,8 +210,9 @@ impl Session {
         if kind == BackendKind::Cursor {
             state.context_inferred = true;
             state.context_window = crate::cursor::infer_context_window(&state.model, "");
+            state.ask_illegible_as_note = true;
         }
-        let models_task = if kind == BackendKind::Cursor {
+        let models_task = if kind == BackendKind::Cursor && remote.is_none() {
             let bin = hc.bin.clone();
             Some(Task::spawn(move || cursor::list_models(&bin).unwrap_or_default()))
         } else {
@@ -218,8 +228,9 @@ impl Session {
             ui: SessionUi::new(ChatMode::parse(cfg.chat_mode_name())),
             flows: Vec::new(),
             exited: false,
-            host: Some(host),
-            rx: Some(rx),
+            host,
+            remote,
+            rx,
             watcher: None,
             watch_task: None,
             last_poll: Instant::now(),
@@ -277,9 +288,63 @@ impl Session {
         }
     }
 
+    /// Aplica vistas compartidas conservando exclusivamente borradores y animación locales.
+    fn poll_remote(&mut self) -> bool {
+        let Some(remote) = self.remote.as_mut() else { return false };
+        let mut changed = false;
+        for update in remote.updates.try_iter() {
+            changed = true;
+            match update {
+                crate::remote_session::Update::View(view) => {
+                    let mut state = view.state;
+                    if let (Some(previous), Some(next)) = (&self.state.pending_ask, &mut state.pending_ask)
+                        && previous.request_id == next.request_id
+                    {
+                        next.picks.clone_from(&previous.picks);
+                        next.others.clone_from(&previous.others);
+                        next.cursor = previous.cursor;
+                    }
+                    if self.state.pending.as_ref().map(|p| &p.request_id) != state.pending.as_ref().map(|p| &p.request_id) {
+                        if let Some(draft) = self.ui.deny_draft.take() { self.editor.set_text(&draft); }
+                        self.ui.perm_scroll = 0;
+                    }
+                    state.frame = self.state.frame;
+                    state.notice = self.state.notice.take();
+                    state.ship_armed = self.state.ship_armed;
+                    self.exited = matches!(view.summary.status, agent_team_protocol::SessionStatus::Interrupted | agent_team_protocol::SessionStatus::Ended);
+                    if self.exited {
+                        state.busy = false;
+                        state.pending = None;
+                        state.pending_ask = None;
+                    }
+                    if state.plan_path != self.state.plan_path || state.plan_markdown != self.state.plan_markdown {
+                        self.active_plan.clone_from(&state.plan_path);
+                        self.active_plan_markdown.clone_from(&state.plan_markdown);
+                        self.plan_review_pending = self.active_plan.is_some() || self.active_plan_markdown.is_some();
+                    }
+                    if is_factory_name(&self.name, self.backend) { self.name.clone_from(&view.summary.label); }
+                    self.state = state;
+                    remote.interactions = view.interactions;
+                }
+                crate::remote_session::Update::Error(error) => {
+                    self.state.notice = Some((error.clone(), Instant::now()));
+                    self.state.chat.push(ChatItem::Error(error));
+                }
+                crate::remote_session::Update::Rejected { text, images, error } => {
+                    let draft = self.editor.text();
+                    self.editor.set_text(&if draft.is_empty() { text } else { format!("{draft}\n{text}") });
+                    self.attachments.extend(images);
+                    self.state.notice = Some((error.clone(), Instant::now()));
+                    self.state.chat.push(ChatItem::Error(error));
+                }
+            }
+        }
+        changed
+    }
+
     /// Aplica los mensajes pendientes del hijo y vigila los workflows. Devuelve si cambió algo.
     pub fn drain(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_remote();
         let mut refresh_cursor_plan = false;
         let mut new_plan_files = Vec::new();
         let mut new_plan_drafts = Vec::new();
@@ -398,6 +463,9 @@ impl Session {
         if !self.exited {
             return Err("la sesión sigue en marcha".into());
         }
+        if let Some(remote) = &self.remote {
+            return remote.command(agent_team_protocol::Command::Restart { session: remote.id.clone() }).map_err(|e| e.to_string());
+        }
         // Si cayó antes de su `init`, retoma la conversación con la que se abrió la pestaña.
         let resume = self.claude_id().or_else(|| self.resumed_from.clone());
         let mut hc = host_config(cfg, self.backend, &self.cwd, resume)?;
@@ -461,19 +529,23 @@ impl Session {
             self.implement_plan_at(&path, cfg);
             return;
         }
-        if let Some(md) = self.active_plan_markdown.clone() {
+        if self.active_plan_markdown.is_some() {
             self.leave_plan_mode(cfg);
-            self.send(&format!("Implementa este plan aceptado:\n\n{md}"));
+            // El CLI ya aceptó el CreatePlan (`planUri` vacío): no reinyectar el markdown.
+            self.send("Implementa el plan que acabas de proponer.");
             self.plan_review_pending = false;
             return;
         }
         self.state.chat.push(ChatItem::Note("no hay un plan enlazado a esta sesión (CreatePlan o F8)".into()));
     }
 
-    /// Rechaza el plan en revisión: cierra sin implementar.
+    /// Rechaza el plan en revisión: cierra sin implementar y, en Cursor, avisa al agente.
     pub fn reject_active_plan(&mut self) {
         self.plan_review_pending = false;
         self.state.chat.push(ChatItem::Note("plan rechazado · no se implementará".into()));
+        if self.backend == BackendKind::Cursor {
+            self.send("Rechacé el plan propuesto. No lo implementes.");
+        }
     }
 
     /// Sale del modo `plan` hacia el primer modo del ciclo que no sea plan.
@@ -488,10 +560,15 @@ impl Session {
         if self.state.permission_mode == "plan" {
             let (cycle, _) = cycles(cfg, self.backend);
             if let Some(mode) = cycle.iter().find(|m| *m != "plan") {
-                if let Some(host) = self.host.as_mut() {
-                    if host.set_permission_mode(mode).is_ok() {
-                        self.state.permission_mode = mode.clone();
+                if let Some(remote) = &self.remote {
+                    if let Err(error) = remote.command(agent_team_protocol::Command::SetPermissionMode { session: remote.id.clone(), mode: mode.clone() }) {
+                        self.state.chat.push(ChatItem::Error(error.to_string()));
                     }
+                    return;
+                }
+                if let Some(host) = self.host.as_mut()
+                    && host.set_permission_mode(mode).is_ok() {
+                    self.state.permission_mode = mode.clone();
                 }
             }
         }
@@ -514,6 +591,12 @@ impl Session {
 
     /// `/clear` local: vacía el estado visible y olvida la sesión del backend si aplica.
     pub fn clear_conversation(&mut self) {
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.send("/clear", &[]) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         if let Some(host) = self.host.as_mut() {
             let _ = host.clear_session();
         }
@@ -619,6 +702,11 @@ impl Session {
     ///
     /// @throws el error del backend (o «sesión terminada»); el estado no cambia.
     fn deliver(&mut self, text: &str, images: &[Attachment]) -> std::io::Result<()> {
+        if let Some(remote) = &self.remote {
+            remote.send(text, images)?;
+            self.state.user_sent(text);
+            return Ok(());
+        }
         let host = self.host.as_mut().ok_or_else(|| std::io::Error::other("la sesión terminó"))?;
         host.send_user(text, images)?;
         let names = images.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -779,6 +867,12 @@ impl Session {
 
     /// Pide compactar el contexto al backend de la pestaña.
     pub fn compact(&mut self) {
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.command(agent_team_protocol::Command::Compact { session: remote.id.clone() }) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         if let Some(Backend::Codex(host)) = self.host.as_mut() {
             let note = match host.compact() {
                 Ok(()) => {
@@ -800,6 +894,12 @@ impl Session {
 
     /// Interrumpe el turno en curso.
     pub fn interrupt(&mut self) {
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.command(agent_team_protocol::Command::Interrupt { session: remote.id.clone() }) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         if let Some(host) = self.host.as_mut()
             && let Err(e) = host.interrupt()
         {
@@ -812,6 +912,12 @@ impl Session {
     /// @param cycle modos por los que se rota, en orden.
     pub fn cycle_permission_mode(&mut self, cycle: &[String]) {
         let Some(mode) = next_in(cycle, &self.state.permission_mode) else { return };
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.command(agent_team_protocol::Command::SetPermissionMode { session: remote.id.clone(), mode }) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         let Some(host) = self.host.as_mut() else { return };
         match host.set_permission_mode(&mode) {
             Ok(()) => self.state.chat.push(ChatItem::Note(format!("modo → {mode}"))),
@@ -822,6 +928,12 @@ impl Session {
     /// Cambia la colaboración de Codex para el próximo turno, sin enviar mensajes ni conceder permisos.
     /// @param mode `default` o `plan`; los fallos se muestran en el chat y conservan el estado.
     pub fn set_collaboration_mode(&mut self, mode: &str) {
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.command(agent_team_protocol::Command::SetCollaborationMode { session: remote.id.clone(), mode: mode.into() }) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         let Some(Backend::Codex(host)) = self.host.as_mut() else { return };
         match host.set_collaboration_mode(mode) {
             Ok(()) => {
@@ -848,6 +960,12 @@ impl Session {
             return;
         }
         let Some(model) = next_in(cycle, &self.state.model) else { return };
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.command(agent_team_protocol::Command::SetModel { session: remote.id.clone(), model }) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         let Some(host) = self.host.as_mut() else { return };
         match host.set_model(&model) {
             Ok(request_id) => {
@@ -865,6 +983,14 @@ impl Session {
     ///
     /// @param reply permitir (con reglas o cambio de modo) o denegar con motivo.
     pub fn answer_permission(&mut self, reply: PermissionReply) {
+        if let Some(remote) = &self.remote {
+            if let Some(request) = &self.state.pending
+                && let Err(error) = remote.permission(&request.request_id, reply)
+            {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
+            return;
+        }
         let Some(req) = self.state.take_permission() else { return };
         self.cancel_reason();
         if let Some(host) = self.host.as_mut()
@@ -897,13 +1023,28 @@ impl Session {
 
     /// Envía las respuestas de la pregunta pendiente (o la cancela con `None`).
     pub fn answer_ask(&mut self, send: bool) {
-        let Some(form) = self.state.pending_ask.as_ref() else { return };
-        if send && !form.is_complete() {
+        let (request_id, response) = {
+            let Some(form) = self.state.pending_ask.as_ref() else { return };
+            if send && !form.is_complete() {
+                return;
+            }
+            let request_id = form.request_id.clone();
+            let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
+            (request_id, response)
+        };
+        if self.backend == BackendKind::Cursor
+            && let Ok(text) = crate::ask::cursor_follow_up_text(&response)
+        {
+            self.state.user_sent(&text);
+        }
+        if let Some(remote) = &self.remote {
+            if let Err(error) = remote.question(&request_id, response) {
+                self.state.chat.push(ChatItem::Error(error.to_string()));
+            }
             return;
         }
-        let response = if send { serde_json::json!({ "behavior": "allow", "updatedInput": form.updated_input() }) } else { crate::ask::cancelled_response() };
         let Some(host) = self.host.as_mut() else { return };
-        if let Err(e) = host.respond(&form.request_id, response) {
+        if let Err(e) = host.respond(&request_id, response) {
             self.state.chat.push(ChatItem::Note(format!("no se pudo responder la pregunta: {e}")));
             return;
         }
@@ -980,6 +1121,7 @@ impl Session {
 
     /// Id con el que retomar la conversación: el de su `init`, o con el que se abrió si aún no llegó.
     pub fn resume_id(&self) -> Option<String> {
+        if let Some(remote) = &self.remote { return Some(format!("shared:{}", remote.id.0)); }
         self.claude_id().or_else(|| self.resumed_from.clone())
     }
 

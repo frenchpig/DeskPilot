@@ -1,33 +1,37 @@
 mod app;
-mod ask;
-mod attach;
+use agent_team_platform::attach;
 mod backend;
-mod clipboard;
+mod bridge;
+use agent_team_platform::clipboard;
 mod codex;
 mod cursor;
 mod complete;
 mod config;
-mod diff;
 mod docs;
 mod export;
-mod event;
 mod fuzzy;
 mod grouping;
+mod github;
 mod history;
 mod host;
 mod input;
-mod insights;
 mod keys;
 mod markdown;
 mod mcp;
-mod model;
 mod missions;
 mod missions_view;
 mod mission_actions;
 mod mission_flow;
 mod mission_runtime;
 mod service;
+mod shared_sessions;
+mod session_queue;
+mod session_archive;
+mod remote_session;
+mod desktop_settings;
+mod desktop_projects;
 mod pathpick;
+mod panel_items;
 mod plans;
 mod robots;
 mod session;
@@ -45,6 +49,8 @@ mod ui;
 mod usage;
 mod workflows;
 mod worktrees;
+
+use agent_team_core::{ask, diff, event, insights, model};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -175,6 +181,7 @@ fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
         Some("sync") => return sync::run_cli(&argv[1..]),
+        Some("bridge") => return bridge::run_cli(&argv[1..]),
         Some("mcp") => return mcp::serve(),
         Some("service" | "mission") => return service::run_cli(&argv),
         _ => {}

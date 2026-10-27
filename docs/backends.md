@@ -170,7 +170,7 @@ Todos aceptan texto e imagen. La lista depende de la cuenta; ids que no figuren 
 | `ControlOk/ControlError` | respuesta/`error` JSON-RPC a peticiones nuestras | el `id` de la petición hace de `request_id` |
 | `Reset` | no hay `/clear`; crear otro `thread/start` | |
 | `UserText` | `item/*` `userMessage` | solo eco; el TUI no lo necesita |
-| `TaskStarted/Progress/Done` | `collabAgentToolCall`, `subAgentActivity` (esquema) | sin verificar; ignorar de momento |
+| `TaskStarted/Progress/Done` | `collabAgentToolCall`, `subAgentActivity` (esquema) | el swarm los consume cuando el traductor los emite. Cursor los mapea desde `task` / `collabAgent` / MCP Task y `subAgentActivity`. Codex: esquema, aún sin traductor |
 | ignorar | `mcpServer/*`, `hook/*`, `remoteControl/*`, `account/updated`, `warning`, `deprecationNotice`, `item/reasoning/*` (razonamiento), `turn/diff/updated` | |
 
 ### Acciones del TUI sobre Codex
@@ -237,7 +237,7 @@ Con `--stream-partial-output` hay tres clases de `assistant`:
 - **cierre**: no tiene ninguno de los dos (texto íntegro del último segmento).
 Los completos repiten lo ya enviado por deltas: si se pintan ambos, hay que descartarlos o sustituir el buffer. El `result.result` es la concatenación de todos los segmentos sin separador. Sin `--stream-partial-output` solo se esperan los completos (sin verificar).
 
-`tool_call`: la clave interna identifica la herramienta: `shellToolCall` (`args.command`; resultado `{exitCode, stdout, stderr, executionTime}`), `readToolCall` (`args.path`; `result.success.content`), `editToolCall` (`args.path`; `result.success.{diffString, beforeFullFileContent, afterFullFileContent, linesAdded, linesRemoved}`), `globToolCall` (`args.globPattern`; `result.success.files`). Otros nombres probables (`grepToolCall`, `deleteToolCall`, `mcpToolCall`, ...) sin verificar. Resultado de fallo: otra clave en `result` en lugar de `success` (sin verificar). Las herramientas paralelas llegan intercaladas (started A, started B, completed B, completed A).
+`tool_call`: la clave interna identifica la herramienta: `shellToolCall` (`args.command`; resultado `{exitCode, stdout, stderr, executionTime}`), `readToolCall` (`args.path`; `result.success.content`), `editToolCall` (`args.path`; `result.success.{diffString, beforeFullFileContent, afterFullFileContent, linesAdded, linesRemoved}`), `globToolCall` (`args.globPattern`; `result.success.files`). Subagentes: `taskToolCall` / `collabAgentToolCall` / `mcpToolCall` (nombre `Task`) y `dynamicToolCall`/`callDynamicToolCall` con el mismo nombre → `ToolUse` name `"Task"` más `TaskStarted`/`TaskDone`. `subAgentActivity` o `tool_call` `progress` de Task → `TaskProgress`. Sin `call_id`/`task_id` o sin `description` no se crea nodo del swarm. Otros nombres probables (`grepToolCall`, `deleteToolCall`, `mcpToolCall` que no sea Task, ...) sin verificar. Resultado de fallo: otra clave en `result` en lugar de `success` (sin verificar). Las herramientas paralelas llegan intercaladas (started A, started B, completed B, completed A).
 `usage` aparece solo en `result` (no por mensaje); no hay costo, ni `context_window`, ni rate limits, ni lista de slash commands.
 
 ### Aprobaciones y modos
@@ -282,8 +282,11 @@ El TUI no debe codificar la lista: ejecutar `--list-models` y parsear `id - nomb
 | `Init {session_id, model, permission_mode}` | `system/init` | `permission_mode` poco fiable (siempre `default`); mostrar el modo que el TUI lanzó |
 | `TextDelta` | `assistant` con `timestamp_ms` y sin `model_call_id` | `parent = None` |
 | `AssistantText` | `assistant` completo (con `model_call_id`, o sin `timestamp_ms`) | reemplaza a los deltas del segmento; no pintar dos veces |
-| `ToolUse {id,name,input}` | `tool_call` `started` | `id = call_id`; `name`: `shellToolCall→"Bash"`, `readToolCall→"Read"`, `editToolCall→"Edit"`, `globToolCall→"Glob"`, otro → clave sin `ToolCall`; `input = args` (para shell basta `{command}`). El `call_id` contiene `\n`; usarlo opaco |
+| `ToolUse {id,name,input}` | `tool_call` `started` | `id = call_id`; `name`: `shellToolCall→"Bash"`, `readToolCall→"Read"`, `editToolCall→"Edit"`, `globToolCall→"Glob"`, `task`/`collabAgent`/MCP o CallDynamic `Task`→`"Task"`, otro → clave sin `ToolCall`; `input = args` (para shell basta `{command}`; Task aplana `args`/`arguments`). El `call_id` contiene `\n`; usarlo opaco |
 | `ToolResult {id,is_error,text}` | `tool_call` `completed` | `text`: shell → `stdout`+`stderr`; read → `content`; edit → `diffString`; glob → `files` unidos; `is_error` = `exitCode != 0` o `result` sin `success` |
+| `TaskStarted` | `tool_call` `started` de Task | además del `ToolUse`. `task_id` = `args.task_id` o `call_id`; `tool_use_id` = `call_id`; `description` y `agent_type` (`subagent_type`) del args. Sin id o sin `description`: no se crea nodo |
+| `TaskProgress` | `subAgentActivity` o `tool_call` `progress` de Task | `tokens` / `tool_uses` / `last_tool` si vienen; sin id no se emite |
+| `TaskDone` | `tool_call` `completed` de Task | `status` del result o `completed`/`failed`; `summary` recortado. Sin id no se emite |
 | `AssistantUsage` | no existe por mensaje | emitir una vez al final con el `usage` de `result` |
 | `TurnResult` | `result` | `duration_ms`; `is_error`; `stop_reason = subtype`; `usage` ← `{input: inputTokens, cache_read: cacheReadTokens, cache_create: cacheWriteTokens, output: outputTokens}`; `cost_usd = 0`; `context_window = 0` (desconocido; si se quiere barra de contexto hay que inferirla del nombre del modelo, p. ej. "1M") |
 | `Permission` | no existe en `-p` | usar modos al lanzar |

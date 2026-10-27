@@ -12,28 +12,7 @@ use crate::insights::{parse_plan, strip_plan_block};
 use crate::model::{ChatItem, ToolStatus, describe};
 use crate::store::mangle_cwd;
 
-/// Chat reconstruido y el último bloque ```plan``` publicado, si lo hubo.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct History {
-    pub chat: Vec<ChatItem>,
-    pub last_plan: Option<String>,
-    /// Primer mensaje real del usuario en todo el transcript (aunque `chat` esté recortado).
-    pub first_user: Option<String>,
-}
-
-impl History {
-    /// Lo que escribió el usuario, en orden, para sembrar el historial ↑ del editor (sin marcas de imagen).
-    pub fn prompts(&self) -> Vec<String> {
-        self.chat
-            .iter()
-            .filter_map(|c| match c {
-                ChatItem::User(t) => Some(t.lines().filter(|l| !l.starts_with("📎 ")).collect::<Vec<_>>().join("\n")),
-                _ => None,
-            })
-            .filter(|t| !t.trim().is_empty())
-            .collect()
-    }
-}
+pub use agent_team_core::history::History;
 
 /// Ruta del transcript de una sesión: `<claude_home>/projects/<cwd>/<id>.jsonl`.
 pub fn transcript_path(claude_home: &Path, cwd: &str, session_id: &str) -> PathBuf {

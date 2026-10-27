@@ -66,6 +66,7 @@ impl App {
         self.modal = match modal {
             Modal::Projects { query, sel } => self.projects_key(key, query, sel),
             Modal::AddPath(picker) => self.add_path_key(key, picker),
+            Modal::Github(form) => self.github_key(key, form),
             Modal::Rename { index, editor } => self.rename_project_key(key, index, editor),
             Modal::RenameSession { tab, editor } => self.rename_session_key(key, tab, editor),
             Modal::Sessions { project, items, query, sel } => self.sessions_key(key, project, items, query, sel),
@@ -189,7 +190,7 @@ impl App {
         let mut modal = PlansModal::new(items);
         if let Some(s) = self.sessions.get(self.active) {
             if let Some(text) = s.active_plan_text() {
-                modal.viewing = Some((text, 0));
+                modal.view_text(text, s.active_plan_path().cloned());
             }
         }
         self.modal = Some(Modal::Plans(modal));
@@ -201,8 +202,9 @@ impl App {
         let Some(text) = s.active_plan_text() else { return };
         let cwd = std::path::Path::new(&s.cwd);
         let items = list_plans_for_cwd(cwd);
+        let path = s.active_plan_path().cloned();
         let mut modal = PlansModal::new(items);
-        modal.viewing = Some((text, 0));
+        modal.view_text(text, path);
         self.modal = Some(Modal::Plans(modal));
     }
 
@@ -229,13 +231,12 @@ impl App {
 
     fn plans_key(&mut self, key: KeyEvent, mut m: PlansModal) -> Option<Modal> {
         if m.viewing.is_some() {
-            let path = self
-                .sessions
-                .get(self.active)
-                .and_then(|s| s.active_plan_path().cloned())
-                .or_else(|| m.selected().map(|p| p.path.clone()));
+            let path = m.viewing_path.clone();
             match key.code {
-                KeyCode::Esc => m.viewing = None,
+                KeyCode::Esc => {
+                    m.close_view();
+                    return Some(Modal::Plans(m));
+                }
                 KeyCode::Char('n') => {
                     self.reject_plan_from_modal();
                     return None;
@@ -331,7 +332,7 @@ impl App {
 
     fn projects_key(&mut self, key: KeyEvent, mut query: String, sel: usize) -> Option<Modal> {
         let matches = self.project_matches(&query);
-        let rows = matches.len() + 1;
+        let rows = matches.len() + 2;
         let on_add = sel >= matches.len();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -340,6 +341,7 @@ impl App {
             KeyCode::Up => return Some(Modal::Projects { query, sel: sel.saturating_sub(1) }),
             KeyCode::Down | KeyCode::Tab => return Some(Modal::Projects { query, sel: (sel + 1).min(rows - 1) }),
             KeyCode::Char('a') if ctrl => return Some(self.add_path_modal()),
+            KeyCode::Char('g') if ctrl => return Some(self.github_modal()),
             KeyCode::Delete if !on_add => {
                 self.projects.remove(matches[sel]);
                 self.save_projects();
@@ -350,6 +352,7 @@ impl App {
                 editor.set_text(&self.projects.projects[matches[sel]].name);
                 return Some(Modal::Rename { index: matches[sel], editor });
             }
+            KeyCode::Enter if sel > matches.len() => return Some(self.github_modal()),
             KeyCode::Enter if on_add => return Some(self.add_path_modal()),
             KeyCode::Enter => {
                 let project = matches[sel];
@@ -367,6 +370,56 @@ impl App {
     /// Selector de carpetas de «agregar proyecto», empezando en `~`.
     fn add_path_modal(&self) -> Modal {
         Modal::AddPath(PathPicker::new(self.home.as_deref().map(PathBuf::from)))
+    }
+
+    fn github_modal(&self) -> Modal {
+        Modal::Github(crate::github::GithubImport::new(self.home.as_deref().map(PathBuf::from)))
+    }
+
+    /// Atiende edición, cancelación y reintento del registro; devuelve la ventana siguiente.
+    fn github_key(&mut self, key: KeyEvent, mut form: crate::github::GithubImport) -> Option<Modal> {
+        if key.code == KeyCode::Esc {
+            if form.busy() {
+                self.notice = Some("Clonación cancelada. Revisa la carpeta parcial antes de reutilizar el destino.".into());
+            }
+            return Some(Modal::start());
+        }
+        if form.completed.is_some() {
+            if key.code == KeyCode::Enter { return Some(self.register_github(form)); }
+        } else {
+            form.key(key);
+        }
+        Some(Modal::Github(form))
+    }
+
+    /// Consulta Git sin esperar; devuelve si terminó y registra solo clones completos.
+    pub(super) fn poll_github(&mut self) -> bool {
+        let Some(Modal::Github(form)) = &mut self.modal else { return false };
+        if !form.poll() { return false; }
+        let Some(Modal::Github(form)) = self.modal.take() else { return false };
+        self.modal = Some(if form.completed.is_some() { self.register_github(form) } else { Modal::Github(form) });
+        true
+    }
+
+    /// Guarda el clon terminado antes de abrir sesiones. Si falla, devuelve el formulario
+    /// con error y conserva la copia local para reintentar con Enter.
+    fn register_github(&mut self, mut form: crate::github::GithubImport) -> Modal {
+        let Some(path) = &form.completed else { return Modal::Github(form) };
+        let mut projects = self.projects.clone();
+        let result = projects.add(&path.to_string_lossy(), None).map(|_| ()).map_err(|e| e.to_string())
+            .and_then(|()| {
+                let dir = self.state_dir.as_deref().ok_or("No hay directorio de estado para guardar el proyecto.")?;
+                projects.save(dir).map_err(|e| e.to_string())
+            });
+        if let Err(e) = result {
+            form.error = Some(format!("Repositorio clonado, pero no se pudo registrar: {e}. Enter reintenta; Esc vuelve."));
+            return Modal::Github(form);
+        }
+        self.projects = projects;
+        let project = self.projects.projects.len() - 1;
+        self.load_previous(project);
+        self.notice = Some("Repositorio clonado y agregado a proyectos.".into());
+        Modal::Sessions { project, items: Vec::new(), query: String::new(), sel: 0 }
     }
 
     /// Teclas del selector de carpetas: ↑↓ eligen, Tab/→/Enter sobre una carpeta entran en ella,
@@ -498,12 +551,14 @@ impl App {
             return None;
         }
         Some(match self.modal.as_ref()? {
+            Modal::Github(form) => form.view(),
             Modal::Projects { query, sel } => {
                 let matches = self.project_matches(query);
                 let mut rows: Vec<String> = matches.iter().map(|i| format!("{}  ·  {}", self.projects.projects[*i].name, short_path(&self.projects.projects[*i].path, self.home.as_deref()))).collect();
                 rows.push("＋ agregar proyecto".to_string());
+                rows.push("＋ clonar desde GitHub".to_string());
                 let message = if self.projects.projects.is_empty() {
-                    Some("Aún no hay proyectos: agrega uno con la ruta de su carpeta.".to_string())
+                    Some("Aún no hay proyectos: agrega una carpeta o clona un repositorio de GitHub.".to_string())
                 } else if matches.is_empty() {
                     Some(format!("Ningún proyecto coincide con «{query}»."))
                 } else {
@@ -515,7 +570,7 @@ impl App {
                     selected: Some(*sel),
                     input_label: "buscar: ".into(),
                     input: Some((query.clone(), query.chars().count())),
-                    hint: "escribe para buscar · ↑↓ elegir · Enter abre · Supr quita de la lista · Ctrl+R renombra · Ctrl+A agrega · Esc limpia/cierra".into(),
+                    hint: "escribe para buscar · ↑↓ elegir · Enter abre · Supr quita · Ctrl+R renombra · Ctrl+A agrega · Ctrl+G clona · Esc vuelve".into(),
                     message,
                     ..ModalView::default()
                 }
@@ -539,7 +594,7 @@ impl App {
             Modal::RenameSession { editor, .. } => ModalView { title: "RENOMBRAR SESIÓN".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc cancela".into(), ..ModalView::default() },
             Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
-                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
+                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ {}  nueva sesión · {}", k.glyph(), k.label())).collect();
                 rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
                     let p = &items[i];
                     format!("[{}] {}  ·  {}  ·  {}", p.source, p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())
@@ -585,7 +640,7 @@ impl App {
                 selected: Some(m.sel),
                 input_label: "buscar: ".into(),
                 input: Some((m.query.clone(), m.query.chars().count())),
-                message: m.items.is_empty().then(|| "Aún no hay planes: se guardan cuando Claude trabaja en modo plan.".to_string()),
+                message: m.items.is_empty().then(|| "Aún no hay planes: se crean en modo plan (CreatePlan o F8).".to_string()),
                 hint: HINT_SEARCH_OPEN.into(),
                 ..ModalView::default()
             },

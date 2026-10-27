@@ -1,0 +1,17 @@
+[
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Respuesta a medias:"
+      }
+    ]
+  },
+  {
+    "t": "code",
+    "lang": "ts",
+    "text": "const total = items.reduce((a, b) => a + b, 0);\nif (total > 10) {\n",
+    "closed": false
+  }
+]

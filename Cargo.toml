@@ -3,10 +3,18 @@ name = "agent-team-claude"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = ["crates/core", "crates/protocol", "crates/client", "crates/platform", "crates/desktop-tauri/src-tauri"]
+default-members = [".", "crates/core", "crates/protocol", "crates/client", "crates/platform"]
+resolver = "3"
+
 [dependencies]
+agent-team-core = { path = "crates/core" }
+agent-team-client = { path = "crates/client" }
+agent-team-protocol = { path = "crates/protocol" }
+agent-team-platform = { path = "crates/platform" }
 base64 = "0.22.1"
 crossterm = "0.29.0"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 ratatui = "0.30.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }

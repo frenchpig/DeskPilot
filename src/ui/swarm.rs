@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::gauge;
@@ -60,7 +60,7 @@ pub fn gantt_lines(agents: &[Agent], now: Instant, width: usize, t: &Theme) -> V
     if agents.is_empty() {
         return Vec::new();
     }
-    let cols = width.min(GANTT_COLS).max(8);
+    let cols = width.clamp(8, GANTT_COLS);
     let Some(origin) = agents.iter().map(|a| a.started).min() else { return Vec::new() };
     let end = agents.iter().map(|a| a.ended.unwrap_or(now)).max().unwrap_or(now);
     let total = end.duration_since(origin).as_secs_f64().max(1.0);

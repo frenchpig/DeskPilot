@@ -141,7 +141,8 @@ fn draw_tool(f: &mut Frame, area: Rect, req: &PermissionRequest, state: &State, 
 }
 
 /// Diálogo de aprobación de plan; solo ofrece las teclas de los modos disponibles (`modes`).
-fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, themes: (&Theme, &MdTheme)) {
+    let (t, md) = themes;
     let Some(req) = &state.pending else { return };
     let rect = Rect { x: area.x + PLAN_MARGIN, y: area.y + PLAN_MARGIN / 2, width: area.width.saturating_sub(PLAN_MARGIN * 2), height: area.height.saturating_sub(PLAN_MARGIN) };
     let inner_w = rect.width.saturating_sub(2).max(1) as usize;
@@ -154,7 +155,7 @@ fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, mod
     lines.resize(visible, Line::from(""));
     let can_approve = backend != BackendKind::Cursor && APPROVE_MODES.iter().any(|m| mode_offered(modes, m));
     let mut keys = if backend == BackendKind::Cursor {
-        key_hint("Esc", "cerrar (Cursor no usa ExitPlanMode)", t.dim)
+        key_hint("Esc", "cerrar", t.dim)
     } else if can_approve {
         key_hint("y/Enter", "aprobar", t.accent)
     } else {
@@ -168,8 +169,13 @@ fn draw_plan(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, mod
     }
     lines.push(Line::from(""));
     lines.push(Line::from(keys));
-    let mut deny = key_hint("d", "pedir cambios", t.warn);
-    deny.extend(key_hint("n/Esc", "rechazar", t.error));
+    let mut deny = if backend == BackendKind::Cursor {
+        key_hint("n", "rechazar", t.error)
+    } else {
+        let mut d = key_hint("d", "pedir cambios", t.warn);
+        d.extend(key_hint("n/Esc", "rechazar", t.error));
+        d
+    };
     deny.extend(key_hint("↑↓ PgUp/PgDn", "desplazar", t.dim));
     lines.push(Line::from(deny));
     let more = if max_scroll > 0 { format!(" · {}/{}", ui.perm_scroll, max_scroll) } else { String::new() };
@@ -191,12 +197,13 @@ fn draw_reason(f: &mut Frame, area: Rect, req: &PermissionRequest, t: &Theme) {
 /// @param state estado de la sesión activa.
 /// @param modes modos de Claude disponibles (`claude.mode_cycle`), para las teclas de aprobar un plan.
 /// @param ui estado de vista (desplazamiento del plan y modo «motivo»).
-pub fn draw(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, t: &Theme, md: &MdTheme) {
+pub fn draw(f: &mut Frame, area: Rect, state: &State, backend: BackendKind, modes: &[String], ui: &mut SessionUi, themes: (&Theme, &MdTheme)) {
+    let (t, _) = themes;
     let Some(req) = &state.pending else { return };
     if ui.deny_draft.is_some() {
         draw_reason(f, area, req, t);
     } else if req.is_plan() {
-        draw_plan(f, area, state, backend, modes, ui, t, md);
+        draw_plan(f, area, state, backend, modes, ui, themes);
     } else {
         draw_tool(f, area, req, state, ui, t);
     }

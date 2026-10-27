@@ -1,0 +1,248 @@
+/*
+ * TUI simulada. Lo que el terminal real dibuja con celdas aquí se dibuja con CSS barato:
+ * trazos de caja con `border`, títulos incrustados en el borde (como `Block::title` de ratatui),
+ * medidores de 1/8 de celda (`gauge.rs`), glifos de `look.rs` y movimiento por pasos. Sin radios,
+ * sombras, filtros ni capas de efectos: la piel no monta nada en tiempo de ejecución.
+ *
+ * El texto decorativo generado usa `content: '…' / ''` para que no entre en el nombre accesible.
+ * Las animaciones tocan solo `opacity` y `transform` (lo vigila `motion-lint.test.ts`).
+ */
+@layer skin {
+  :root[data-skin='tui'] {
+    color-scheme: dark;
+    --sel-row-bg: var(--accent);
+    --sel-row-fg: var(--accent-fg);
+    --gauge-track: var(--line);
+    --gauge-bar-radius: 0;
+    --gauge-bar-h: 1.1em;
+    --gauge-thin-h: 0.9em;
+    --shell-pad: 0px;
+    --popover-bg: var(--bg);
+    --scrim: rgba(0, 0, 0, 0.72);
+    --control-h: 28px;
+    --lh-body: 1.5;
+    --tbg: var(--pane-bg);
+
+    body { font-size: 14px; line-height: 1.5; letter-spacing: 0; font-variant-ligatures: none; }
+    textarea, input { caret-shape: block; }
+
+    /* ── Sin radios, sombras ni desenfoques en ninguna superficie ─────── */
+    :is(.tree, .center, .side, .lanes, .box, .card, .qform, .plan, .dlg, .palette, .menu__list, .suggest, .agent, .block, .steps, .confirm, .group, .composer__box, .tool, .code, .skin, .motion, .size) {
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .item[aria-current='true'], .menu__item[aria-current='true'], .palette__search:focus-within, .btn { box-shadow: none; }
+    .palette__search:focus-within { border-bottom-color: var(--focus); }
+
+    /* Barras de desplazamiento de bloque: pulgar macizo y carril punteado (░). */
+    *:not(.tabs__list, .stages) { scrollbar-width: auto; scrollbar-color: auto; }
+    ::-webkit-scrollbar { width: 1ch; height: 1ch; }
+    ::-webkit-scrollbar-track { background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 2px 2px; }
+    ::-webkit-scrollbar-thumb { background: var(--line-strong); }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+    ::-webkit-scrollbar-corner { background: transparent; }
+
+    /* ── Marcos de pantalla con el título sobre el borde: ┤ Proyectos ├ ── */
+    :is(.tree, .center) { overflow: visible; }
+    :is(.tree, .center)::before {
+      position: absolute; top: -0.8em; left: 2ch; z-index: 1; padding: 0 1px;
+      font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg);
+    }
+    .tree::before { content: var(--title-pre) 'Navegación' var(--title-post) / ''; }
+    .center::before { content: var(--title-pre) 'Sesión' var(--title-post) / ''; }
+    .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post) / ''; }
+    .center[data-view='usage']::before { content: var(--title-pre) 'Uso' var(--title-post) / ''; }
+    .center[data-view='appearance']::before { content: var(--title-pre) 'Apariencia' var(--title-post) / ''; }
+    .center:is([data-view='settings'], [data-view='startup'])::before { content: var(--title-pre) 'Ajustes' var(--title-post) / ''; }
+    .center[data-view='missions']::before { content: var(--title-pre) 'Misiones' var(--title-post) / ''; }
+    .center:focus-within { border-color: var(--accent); }
+    .tabs { padding-top: 0.5em; }
+    .shell { padding-top: 0.8em; }
+
+    /* ── Panel lateral: cada caja con su marco y su título en el borde ── */
+    .side { padding: 0 1ch 1ch; gap: 0; background: transparent; border: 0; margin-left: 0; }
+    .side > .box { margin-top: calc(var(--box-th) - 3px); }
+    .box { --bc: var(--box-line); background: var(--pane-bg); border: 1px solid var(--bc); }
+    .box + .box { border-top: 1px solid var(--bc); }
+    .box[data-tone='live'] { --bc: var(--accent); }
+    .box[data-tone='alert'] { --bc: var(--warn); }
+    .box[data-box='header'] { border: 3px double var(--bc); }
+
+    .box__title { height: var(--box-th); margin-top: calc((var(--box-th) + 1px) / -2); }
+    .box[data-box='header'] .box__title { margin-top: calc((var(--box-th) + 3px) / -2); }
+    .box__toggle {
+      height: var(--box-th); min-height: var(--box-th); padding: 0 1ch; gap: 0;
+      background: linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 - 0.5px) / 100% 1px no-repeat;
+    }
+    .box[data-box='header'] .box__toggle {
+      background:
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 - 1.5px) / 100% 1px no-repeat,
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 + 0.5px) / 100% 1px no-repeat;
+    }
+    .box__name, .box__meta, .box__toggle::before { background: var(--pane-bg); padding: 0 0.5ch; }
+    .box__name { margin-right: auto; }
+    .box__meta { flex: 0 1 auto; }
+    .box__toggle > svg { display: none; }
+    .box__toggle::before { content: '▾' / ''; order: 3; color: var(--fg-muted); }
+    .box[data-open='false'] .box__toggle::before { content: '▸' / ''; }
+
+    /* Lo mismo para los paneles con cabecera de título (carriles de misión). */
+    .pane > .pane__title:has(> .pane__label) {
+      height: var(--box-th); min-height: var(--box-th); margin-top: calc((var(--box-th) + 1px) / -2); padding: 0 1ch; border: 0;
+      background: linear-gradient(var(--box-line), var(--box-line)) 0 calc(var(--box-th) / 2 - 0.5px) / 100% 1px no-repeat;
+    }
+    .pane > .pane__title:has(> .pane__label) > * { background: var(--pane-bg); padding: 0 0.5ch; }
+
+    /* Tarjetas que interrumpen (permiso, pregunta, plan): marco doble de modal con el título en el borde. */
+    .chat__dock :is(.card, .qform, .plan) {
+      --bc: var(--accent); --tbg: var(--surface-1);
+      position: relative; margin-top: calc(var(--box-th) / 2 + var(--space-2)); padding-top: 0;
+      background: var(--tbg); border: 3px double var(--bc);
+    }
+    .chat__dock :is(.card__head, .qform__head, .plan__head) {
+      height: var(--box-th); margin: calc((var(--box-th) + 3px) / -2) calc(var(--space-4) * -1) var(--space-2); padding: 0 calc(var(--space-4) + 1ch);
+      background:
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 - 1.5px) / 100% 1px no-repeat,
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 + 0.5px) / 100% 1px no-repeat;
+    }
+    .chat__dock :is(.card__head, .qform__head, .plan__head) > svg { display: none; }
+    .chat__dock :is(.card__title, .qform__title, .plan__title) { flex: 0 1 auto; padding: 0 0.5ch; background: var(--tbg); font-size: var(--fs-2); white-space: pre; }
+    .chat__dock :is(.card__title, .qform__title, .plan__title)::before { content: var(--title-pre) / ''; color: var(--bc); }
+    .chat__dock :is(.card__title, .qform__title, .plan__title)::after { content: var(--title-post) / ''; color: var(--bc); }
+    .chat__dock :is(.card__head, .qform__head, .plan__head) > .chip { margin-left: auto; padding: 0 0.5ch; background: var(--tbg); }
+    .chat__dock .qform { overflow: visible; }
+    .card { border-color: var(--accent); }
+
+    /* ── Pestañas, navegación y filas (video inverso para lo activo) ──── */
+    :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+    .tab[data-active='true'] .tab__label::before { content: '[' / ''; }
+    .tab[data-active='true'] .tab__label::after { content: ']' / ''; }
+    .tab[data-active='true'] { background: transparent; color: var(--accent-text); }
+    .tab[data-active='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--accent); }
+    .sess[aria-current='true']::before { content: '▸' / ''; }
+    .tree__brand { font-weight: 400; }
+
+    /* Estados: la celda es cuadrada (1ch) y conserva su forma por estado. */
+    .status__mark, .sbar__dot, .step__dot { width: 1ch; height: 1ch; border-radius: 0; }
+    .status[data-s='busy'] .status__mark { animation: tui-blink 1.06s steps(1) infinite; }
+    .chip { gap: 0; padding: 0; }
+    .chip:not(.msg__head .chip)::before { content: '[' / ''; }
+    .chip:not(.msg__head .chip)::after { content: ']' / ''; }
+
+    /* Mascota ASCII del preset v1.0 (`mascot.rs::ROBOT`): la dibuja el componente de mascota con los fotogramas de `ROBOT.status`. */
+    .tree__foot > .mascot { margin: 0 0 0.5em 1ch; line-height: 1.1; }
+    .tree__foot > .btn { grid-row: 2; width: 100%; }
+
+    /* ── Botones, campos y controles con el aspecto de celda ──────────── */
+    .btn { padding: 0 1ch; }
+    .btn:active { transform: none; }
+    .btn--primary { font-weight: 700; }
+    .caret { border-radius: 0; }
+
+    input[type='checkbox']:not(.sr-only), input[type='radio']:not(.sr-only) {
+      appearance: none; flex: none; display: inline-grid; place-items: center; width: 3ch; height: 1.4em; margin: 0;
+      color: var(--accent-text); background: transparent; border: 0; border-radius: 0; font: inherit; cursor: pointer;
+    }
+    input[type='checkbox']:not(.sr-only)::before { content: '[ ]' / ''; }
+    input[type='checkbox']:not(.sr-only):checked::before { content: '[x]' / ''; }
+    input[type='radio']:not(.sr-only)::before { content: '( )' / ''; }
+    input[type='radio']:not(.sr-only):checked::before { content: '(•)' / ''; }
+    input[type='checkbox']:not(.sr-only):disabled, input[type='radio']:not(.sr-only):disabled { color: var(--fg-muted); cursor: default; }
+
+    /* Interruptor de ajustes: [ ] / [x] */
+    .switch__track { width: 3ch; height: 1.4em; border: 0; background: transparent; }
+    .switch__track::before { content: '[ ]' / ''; color: var(--fg-muted); }
+    .switch:has(input:checked) .switch__track { background: transparent; }
+    .switch:has(input:checked) .switch__track::before { content: '[x]' / ''; color: var(--accent-text); }
+    .switch__thumb { display: none; }
+
+    /* ── Chat ─────────────────────────────────────────────────────────── */
+    .msg--assistant { padding-left: 1ch; border-left: 1px solid var(--line-strong); }
+    .msg--user .msg__text::before { content: '❯ ' / ''; color: var(--accent-text); }
+    .msg__head { color: var(--fg-subtle); }
+    .code, .tool, .md__table-wrap { border-style: solid; }
+
+    /* Herramienta en curso: el spinner braille de v1.0 como carrete de 10 fotogramas movido con steps(). */
+    .tool__spin { display: inline-block; width: 1ch; height: 1.5em; overflow: hidden; border: 0; border-radius: 0; animation: none; }
+    .tool__spin::before {
+      content: '⠋\00000A⠙\00000A⠹\00000A⠸\00000A⠼\00000A⠴\00000A⠦\00000A⠧\00000A⠇\00000A⠏' / '';
+      display: block; white-space: pre; line-height: 1.5em; color: var(--accent-text);
+      animation: tui-reel 0.8s steps(10) infinite;
+    }
+    .step__spin { animation-timing-function: steps(8); }
+
+    /* ── Medidores: bloques de 1/8 de celda como `gauge.rs` ───────────── */
+    .bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--bar-color) 0 calc(1ch - 1px), transparent calc(1ch - 1px) 1ch); }
+    .plan__bar, .run__bar, .meter { height: var(--gauge-thin-h); }
+    /* El relleno es una cubierta punteada (░) que se desplaza sobre las celdas; avanza de 1/8 en 1/8 de celda. */
+    .bar__fill {
+      border-radius: 0; background: var(--pane-bg) repeating-conic-gradient(var(--line-strong) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+      transform: translateX(round(down, calc(var(--p) * 100%), 0.125ch));
+    }
+    .gauge__num { font-weight: 400; }
+    .gauge__alert { letter-spacing: 0; }
+
+    /* Uso: cada agente es una caja con su nombre en el borde. */
+    .usage__title, .library__title, .settings__title, .appearance__title, .startup-view__title, .nm__title, .ov__title, .tl__title, .te__title { font-size: var(--fs-4); font-weight: 700; text-transform: none; }
+    .usage__title::before, .library__title::before, .settings__title::before, .appearance__title::before, .startup-view__title::before, .nm__title::before, .ov__title::before, .tl__title::before, .te__title::before { content: '▌' / ''; margin-right: 1ch; color: var(--accent-text); }
+    .agent { position: relative; margin-top: calc(var(--box-th) / 2); padding: var(--space-4) var(--space-3) var(--space-3); border: 1px solid var(--box-line); }
+    .agent__name { position: absolute; top: calc((var(--box-th) + 1px) / -2); left: 2ch; display: flex; align-items: center; height: var(--box-th); padding: 0 0.5ch; background: var(--pane-bg); color: var(--accent-text); text-transform: none; white-space: pre; }
+    .agent__name::before { content: var(--title-pre) / ''; }
+    .agent__name::after { content: var(--title-post) / ''; }
+
+    /* ── Markdown, documentación y planes ─────────────────────────────── */
+    .md__list { padding-left: 4ch; list-style: none; }
+    .md__list--ol { list-style: decimal; }
+    .md__list:not(.md__list--ol) > li:not(.md__task)::before { content: '•' / ''; position: absolute; margin-left: -3ch; color: var(--accent-text); }
+    .md__list > li { position: relative; }
+    .md__task { margin-left: -4ch; }
+    .md__task input { margin-right: 1ch; }
+
+    /* ── Diálogos, paleta y menús: marco doble con título y cierre sobre el borde ── */
+    :is(.dlg, .palette) { --bc: var(--accent); --tbg: var(--popover-bg); border: 3px double var(--bc); overflow: visible; background: var(--tbg); }
+    :is(.menu__list, .suggest) { border-color: var(--accent); }
+    .dlg__head { padding: 0; min-height: 0; border: 0; }
+    .dlg__head:has(.dlg__sub) { padding: var(--space-4) var(--space-4) 0; }
+    .dlg__head:has(.dlg__actions > :not([aria-label='Cerrar'])) { padding: var(--space-3) var(--space-4) var(--space-2); border-bottom: 1px solid var(--line); }
+    .dlg__body { padding-top: var(--space-4); }
+    .dlg__title, .palette::before {
+      position: absolute; top: calc((var(--box-th) + 3px) / -2); left: 2ch; z-index: 1;
+      display: flex; align-items: center; height: var(--box-th); padding: 0 0.5ch; margin: 0;
+      background: var(--tbg); color: var(--accent-text); font-size: var(--fs-2); font-weight: 700; text-transform: none; letter-spacing: 0; white-space: pre;
+    }
+    .dlg__title::before { content: var(--title-pre) / ''; }
+    .dlg__title::after { content: var(--title-post) / ''; }
+    .palette::before { content: var(--title-pre) 'Comandos' var(--title-post) / ''; }
+    .dlg .btn--icon[aria-label='Cerrar'] {
+      position: absolute; top: calc((var(--box-th) + 3px) / -2); right: 2ch; z-index: 1; width: auto; height: var(--box-th);
+      padding: 0 0.5ch; background: var(--tbg); border: 0; color: var(--fg-muted);
+    }
+    .dlg .btn--icon[aria-label='Cerrar'] > svg { display: none; }
+    .dlg .btn--icon[aria-label='Cerrar']::before { content: '[×]' / ''; }
+    .palette__search { padding-top: var(--space-4); }
+
+    /* ── Ajustes, apariencia e instalación ────────────────────────────── */
+    fieldset.group { min-width: 0; margin-top: 0.5em; padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--box-line); }
+    .group__legend { padding: 0 0.5ch; margin: 0 0 0 1ch; color: var(--accent-text); font-weight: 700; text-transform: none; }
+    fieldset.group > .group__legend { margin-bottom: 0; }
+    .group__legend::before { content: var(--title-pre) / ''; }
+    .group__legend::after { content: var(--title-post) / ''; }
+    .skin, .motion, .size { border-color: var(--line-strong); }
+    .skin__swatch, .size__sample { border-radius: 0; }
+    .block, .confirm { --bc: var(--box-line); position: relative; margin-top: calc(var(--box-th) / 2); padding-top: var(--space-4); border: 1px solid var(--bc); }
+    .block--error { --bc: var(--danger); }
+    .confirm { --bc: var(--warn); }
+    :is(.block__title, .confirm__title) { position: absolute; top: calc((var(--box-th) + 1px) / -2); left: 2ch; display: flex; align-items: center; height: var(--box-th); padding: 0 0.5ch; background: var(--surface-1); color: var(--bc); text-transform: none; white-space: pre; }
+    .confirm__title { background: var(--surface-2); }
+    :is(.block__title, .confirm__title)::before { content: var(--title-pre) / ''; }
+    :is(.block__title, .confirm__title)::after { content: var(--title-post) / ''; }
+    .savebar { border-top-style: double; border-top-width: 3px; }
+  }
+
+  /* ── Animaciones (solo opacity y transform; con steps) ──────────────── */
+  @keyframes tui-blink { 50% { opacity: 0; } }
+  @keyframes tui-reel { to { transform: translateY(-100%); } }
+
+  /* Sin foco se pausan las animaciones infinitas generadas por la piel (la mascota se pausa en motion.css). */
+  :root[data-skin='tui'][data-focus='false'] .tool__spin::before { animation-play-state: paused; }
+}

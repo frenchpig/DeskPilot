@@ -1,0 +1,154 @@
+import type { IpcClient } from '../ipc/client.ts';
+import type { SnapshotDelta, SyncMsg } from '../ipc/types.ts';
+import { toPanels } from '../ipc/panels.ts';
+import type { ChatStore } from './chat.svelte.ts';
+import type { ConnectionStore } from './connection.svelte.ts';
+import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
+import type { SessionsStore } from './sessions.svelte.ts';
+
+/** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
+export const RESET_BACKOFF_MS = 1_000;
+export const RESET_BACKOFF_MAX_MS = 30_000;
+
+export interface SyncStores {
+  connection: ConnectionStore;
+  sessions: SessionsStore;
+  chat: ChatStore;
+  interactions: InteractionsStore;
+  panels: PanelsStore;
+  missions: MissionsStore;
+}
+
+/**
+ * Conecta el canal del núcleo con los stores. El núcleo es la única fuente de datos de la sesión visible
+ * (también con un servicio antiguo, donde sondea él): la UI nunca pide `sessions_snapshot` por su cuenta,
+ * porque una respuesta propia desordenada con un empuje pisaría entradas que ya tenía.
+ */
+export class SyncController {
+  private stop: (() => void) | null = null;
+  private visible: string | null = null;
+  /** Sesiones con un reinicio del seguimiento pedido y aún sin copia nueva (evita repetirlo en cada delta huérfano). */
+  private resetting = new Set<string>();
+  /** Fallos seguidos de `sync_reset_follow` y hasta cuándo no se reintenta por un delta huérfano. */
+  private resetFailures = 0;
+  private resetBlockedUntil = 0;
+  /** Se llama con los errores de las peticiones que lanza el controlador. */
+  onError: (e: Error) => void = () => undefined;
+
+  constructor(
+    private readonly ipc: IpcClient,
+    private readonly s: SyncStores,
+  ) {
+    s.chat.onEvict = (session) => {
+      s.interactions.drop(session);
+      s.panels.drop(session);
+    };
+  }
+
+  /** Abre el canal. Los mensajes llegan a `handle`. */
+  async start(): Promise<void> {
+    this.stop = await this.ipc.start((msg) => this.handle(msg));
+  }
+
+  dispose(): void {
+    this.stop?.();
+    this.stop = null;
+  }
+
+  /**
+   * Aplica un mensaje del núcleo a los stores.
+   *
+   * @param msg mensaje del canal único.
+   */
+  handle(msg: SyncMsg): void {
+    const { connection, sessions, missions, panels, chat } = this.s;
+    switch (msg.type) {
+      case 'status': connection.set(msg.data); break;
+      case 'sessions': {
+        const ids = new Set(msg.data.map((s) => s.id));
+        for (const old of sessions.list) if (!ids.has(old.id)) chat.drop(old.id);
+        sessions.set(msg.data);
+        break;
+      }
+      case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
+      case 'panels': panels.set(msg.data.session, toPanels(msg.data.panels), msg.data.panels_rev, msg.data.panels); break;
+      case 'missions': missions.set(msg.data); break;
+      // El núcleo emite el resync de una sesión junto con la copia completa que le sigue.
+      case 'resync': if (msg.data.session !== null) chat.drop(msg.data.session); break;
+    }
+  }
+
+  /**
+   * Cambia la sesión visible: el núcleo empieza a seguirla y empuja su historial por el canal.
+   *
+   * @param session sesión visible, o `null` si no hay ninguna.
+   */
+  async show(session: string | null): Promise<void> {
+    this.visible = session;
+    this.resetting.clear();
+    try {
+      if (session) this.s.chat.touch(session);
+      await this.ipc.call('set_visible_session', { session });
+    } catch (e) {
+      this.onError(e as Error);
+    }
+  }
+
+  /**
+   * Pide al núcleo que reenvíe la sesión indicada si es la visible (p. ej. tras una orden rechazada).
+   * La respuesta llega por el canal; la UI no consulta al servicio.
+   */
+  async fetch(session: string): Promise<void> {
+    if (session === this.visible) await this.resetFollow(session);
+  }
+
+  /**
+   * Carga la página de historia anterior a lo que ya se tiene.
+   *
+   * @returns cuántas entradas se añadieron al principio.
+   */
+  async loadOlder(session: string): Promise<number> {
+    const { chat } = this.s;
+    const before = chat.slice(session).nextBefore;
+    if (before === null || chat.loadingOlder.has(session)) return 0;
+    chat.setLoadingOlder(session, true);
+    try {
+      return chat.prepend(session, await this.ipc.call('sessions_history', { session, before }));
+    } catch (e) {
+      this.onError(e as Error);
+      return 0;
+    } finally {
+      chat.setLoadingOlder(session, false);
+    }
+  }
+
+  /** Reinicia el seguimiento del núcleo: el siguiente empuje es la última página completa. */
+  private async resetFollow(session: string): Promise<void> {
+    this.resetting.add(session);
+    try {
+      await this.ipc.call('sync_reset_follow');
+      this.resetFailures = 0;
+    } catch (e) {
+      this.resetting.delete(session);
+      this.resetFailures += 1;
+      this.resetBlockedUntil = Date.now() + Math.min(RESET_BACKOFF_MS * 2 ** (this.resetFailures - 1), RESET_BACKOFF_MAX_MS);
+      this.onError(e as Error);
+    }
+  }
+
+  private applySnapshot(session: string, snapshot: SnapshotDelta): void {
+    const { chat, interactions, sessions, panels } = this.s;
+    const result = chat.apply(session, snapshot, this.visible);
+    if (result === 'stale') return;
+    if (result === 'orphan') {
+      const allowed = session === this.visible && !this.resetting.has(session) && Date.now() >= this.resetBlockedUntil;
+      if (allowed) void this.resetFollow(session);
+      return;
+    }
+    this.resetting.delete(session);
+    interactions.set(session, snapshot.interactions);
+    sessions.upsert(snapshot.summary);
+    sessions.setMeta(session, { model: snapshot.model, permissionMode: snapshot.permission_mode, collaborationMode: snapshot.collaboration_mode });
+    if (snapshot.panels !== undefined) panels.set(session, toPanels(snapshot.panels), snapshot.panels_rev, snapshot.panels);
+  }
+}

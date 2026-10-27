@@ -130,6 +130,7 @@ pub fn shared_index(root: &Path) -> SharedIndex {
     let index = Arc::new(file_index(root, MAX_FILES));
     if let Ok(mut cache) = INDEXES.lock() {
         cache.retain(|(p, at, _)| p != root && fresh(at));
+        if cache.len() >= 8 { cache.remove(0); }
         cache.push((root.to_path_buf(), Instant::now(), Arc::clone(&index)));
     }
     index

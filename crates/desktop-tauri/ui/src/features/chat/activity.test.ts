@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import type { ChatEntry, Interaction } from '../../lib/types.ts';
+import { activityText, currentActivity, describeTool, elapsedText } from './activity.ts';
+
+const tool = (sequence: number, name: string, label: string, kind: 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other', status: 'Running' | 'Done' | 'Failed'): ChatEntry =>
+  ({ sequence, item: { Tool: { id: `t${sequence}`, name, label, kind, status, detail: '' } } });
+const base = { entries: [] as ChatEntry[], streaming: false, thinking: false, status: 'busy' as const, head: null };
+const permission = { id: 'i1', revision: 1, kind: 'permission', payload: { tool: 'Bash' } } as unknown as Interaction;
+
+describe('actividad actual', () => {
+  it('describe la herramienta con verbo y objeto', () => {
+    expect(describeTool('Read', 'src/app.rs', 'Search')).toEqual({ verb: 'Leyendo', object: 'src/app.rs' });
+    expect(describeTool('Bash', 'cargo test', 'Shell')).toEqual({ verb: 'Ejecutando', object: 'cargo test' });
+    expect(describeTool('Rara', 'x', 'Other')).toEqual({ verb: 'Usando', object: 'Rara x' });
+  });
+
+  it('toma la herramienta en curso más reciente', () => {
+    const a = currentActivity({ ...base, entries: [tool(1, 'Read', 'a.rs', 'Search', 'Done'), tool(2, 'Bash', 'cargo test', 'Shell', 'Running')] });
+    expect(a).toMatchObject({ kind: 'tool', verb: 'Ejecutando', object: 'cargo test', key: 't-2', waiting: false });
+    expect(activityText(a!)).toBe('Ejecutando cargo test');
+  });
+
+  it('sin herramienta en curso distingue escritura, razonamiento y trabajo', () => {
+    expect(currentActivity({ ...base, streaming: true })?.kind).toBe('writing');
+    expect(currentActivity({ ...base, thinking: true })?.verb).toBe('Pensando…');
+    expect(currentActivity(base)?.kind).toBe('working');
+  });
+
+  it('inactivo no tiene actividad, y lo que espera a la persona manda sobre el trabajo', () => {
+    expect(currentActivity({ ...base, status: 'idle' })).toBeNull();
+    expect(currentActivity({ ...base, head: permission })).toMatchObject({ kind: 'permission', verb: 'Esperando tu permiso', object: 'Bash', waiting: true });
+    expect(currentActivity({ ...base, status: 'waiting', head: { ...permission, kind: 'question' } as Interaction })?.kind).toBe('question');
+  });
+
+  it('la pose de la mascota sigue a la herramienta; sin herramienta piensa y esperando no tiene pose', () => {
+    const pose = (kind: 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other') => currentActivity({ ...base, entries: [tool(1, 'X', 'y', kind, 'Running')] })?.pose;
+    expect((['Search', 'Edit', 'Shell', 'Spawn', 'Web', 'Other'] as const).map(pose)).toEqual(['search', 'edit', 'shell', 'spawn', 'web', 'edit']);
+    expect(currentActivity({ ...base, streaming: true })?.pose).toBe('edit');
+    expect(currentActivity({ ...base, thinking: true })?.pose).toBe('think');
+    expect(currentActivity(base)?.pose).toBe('think');
+    expect(currentActivity({ ...base, head: permission })?.pose).toBeNull();
+  });
+
+  it('formatea el tiempo transcurrido', () => {
+    expect([0, 4_900, 59_999, 65_000, 3_725_000].map(elapsedText)).toEqual(['0 s', '4 s', '59 s', '1 min 05 s', '62 min 05 s']);
+  });
+});

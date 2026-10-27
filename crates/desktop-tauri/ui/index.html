@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es" data-skin="crt" data-motion="full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent Team</title>
+    <meta name="color-scheme" content="dark light" />
+    <!--
+      Orden de capas CSS fijado antes de cualquier hoja: las vistas cargadas bajo demanda traen su propio CSS
+      (capa `components`) y, si llegara antes que main.css, quedaría por debajo de `reset` (p. ej. `margin: 0`).
+      Debe coincidir con la declaración de src/styles/main.css.
+    -->
+    <style>@layer reset, tokens, base, components, skin, effects;</style>
+    <!--
+      Anti-destello: aplica piel y movimiento guardados antes del primer pintado.
+      Espeja src/lib/theme/prefs.svelte.ts y src/lib/motion/engine.ts (lo vigila inline-script.test.ts).
+      Tauri añade el hash de este script a la CSP en producción.
+    -->
+    <script data-anti-flash>
+      (function () {
+        var root = document.documentElement;
+        try {
+          var stored = JSON.parse(localStorage.getItem('atc.prefs') || '{}');
+          var query = new URLSearchParams(location.search);
+          var skins = ['crt', 'tui', 'glass', 'aero'];
+          var levels = ['full', 'subtle', 'none'];
+          var skin = query.get('skin') || stored.skin;
+          var motion = query.get('motion') || stored.motion;
+          if (skins.indexOf(skin) < 0) skin = 'crt';
+          if (levels.indexOf(motion) < 0) motion = 'full';
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches) motion = 'none';
+          root.dataset.skin = skin;
+          root.dataset.motion = motion;
+          root.style.colorScheme = skin === 'aero' || skin === 'glass' ? 'light' : 'dark';
+        } catch (e) {
+          root.dataset.skin = 'crt';
+          root.dataset.motion = 'full';
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

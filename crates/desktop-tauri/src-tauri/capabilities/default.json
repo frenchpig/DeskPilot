@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permisos mínimos de la ventana principal: sin shell ni acceso al sistema de archivos. Los comandos propios (agent-team) no necesitan permiso. El updater no se habilita hasta la Fase 11.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-request-user-attention",
+    "opener:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-text",
+    "window-state:default",
+    "process:allow-restart"
+  ]
+}

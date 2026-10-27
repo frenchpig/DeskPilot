@@ -4,8 +4,10 @@
 //! y la conversación sigue con `--resume <session_id>`. Tampoco hay aprobaciones por turno:
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
+use std::collections::HashSet;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -29,6 +31,14 @@ pub const DEFAULT_CURSOR_WINDOW: u64 = 200_000;
 
 fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+fn first_text(v: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| v.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+}
+
+fn num(v: &Value, key: &str) -> u64 {
+    v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
 /// Ventana de contexto inferida del id (`[context=1m]`) o de la etiqueta («… 1M …»).
@@ -100,8 +110,14 @@ fn tool_entry(v: &Value) -> Option<(&str, &Value)> {
     v["tool_call"].as_object()?.iter().find(|(k, _)| k.ends_with("ToolCall")).map(|(k, body)| (k.as_str(), body))
 }
 
+/// Tope del resumen de un subagente (el modelo vuelve a recortar al aplicar `TaskDone`).
+const TASK_SUMMARY_MAX: usize = 4_000;
+
 /// Nombre de herramienta de Claude equivalente, para reutilizar iconos y etiquetas.
-fn tool_name(key: &str) -> String {
+fn tool_name(key: &str, args: &Value) -> String {
+    if is_task_tool(key, args) {
+        return "Task".into();
+    }
     match key {
         "shellToolCall" => "Bash".into(),
         "readToolCall" => "Read".into(),
@@ -116,6 +132,111 @@ fn tool_name(key: &str) -> String {
         "listDirToolCall" => "ListDir".into(),
         other => other.trim_end_matches("ToolCall").to_string(),
     }
+}
+
+/// `task` / `collabAgent` o un MCP / CallDynamic cuyo nombre es Task.
+fn is_task_tool(key: &str, args: &Value) -> bool {
+    let stem = key.trim_end_matches("ToolCall");
+    if stem.eq_ignore_ascii_case("task") || stem.eq_ignore_ascii_case("collabagent") {
+        return true;
+    }
+    if stem.eq_ignore_ascii_case("mcp") || stem.eq_ignore_ascii_case("dynamic") || stem.eq_ignore_ascii_case("calldynamic") {
+        return mcp_named_task(args);
+    }
+    false
+}
+
+fn mcp_named_task(args: &Value) -> bool {
+    ["name", "tool", "toolName", "tool_name"].iter().any(|k| args.get(*k).and_then(Value::as_str).is_some_and(tool_stem_is_task))
+}
+
+fn tool_stem_is_task(name: &str) -> bool {
+    name.rsplit("__").next().unwrap_or(name).rsplit([':', '/', '.']).next().unwrap_or(name).eq_ignore_ascii_case("task")
+}
+
+/// Args anidados de MCP (`args` / `arguments`) si vienen como objeto.
+fn task_args(args: &Value) -> &Value {
+    args.get("args").or_else(|| args.get("arguments")).filter(|v| v.is_object()).unwrap_or(args)
+}
+
+fn task_text(args: &Value, keys: &[&str]) -> Option<String> {
+    first_text(task_args(args), keys).or_else(|| first_text(args, keys))
+}
+
+/// `TaskStarted` solo con id y description del CLI; no inventa nodos.
+fn task_started(call_id: &str, args: &Value) -> Option<Event> {
+    let task_id = task_text(args, &["task_id", "id"]).unwrap_or_else(|| call_id.to_string());
+    let description = task_text(args, &["description"])?;
+    if task_id.is_empty() {
+        return None;
+    }
+    let agent_type = task_text(args, &["subagent_type", "subagentType", "agent_type", "agentType"]).unwrap_or_default();
+    let tool_use_id = if call_id.is_empty() { task_id.clone() } else { call_id.to_string() };
+    Some(Event::TaskStarted { task_id, tool_use_id, description, agent_type })
+}
+
+fn clip_summary(s: &str) -> String {
+    s.chars().take(TASK_SUMMARY_MAX).collect()
+}
+
+fn task_status(result: &Value, is_error: bool) -> String {
+    if let Some(ok) = result.get("success") {
+        if let Some(status) = first_text(ok, &["status"]) {
+            return status;
+        }
+    }
+    first_text(result, &["status"]).unwrap_or_else(|| if is_error { "failed" } else { "completed" }.into())
+}
+
+fn task_summary(result: &Value, output: &str) -> String {
+    if let Some(ok) = result.get("success") {
+        if let Some(s) = ok.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            return clip_summary(s);
+        }
+        if let Some(s) = first_text(ok, &["summary", "result", "content", "output", "text"]) {
+            return clip_summary(&s);
+        }
+    }
+    if let Some(s) = first_text(result, &["summary", "message"]) {
+        return clip_summary(&s);
+    }
+    clip_summary(output)
+}
+
+/// Cierra el nodo con el id que mandó el CLI; sin id no emite `TaskDone`.
+fn task_done(call_id: &str, args: &Value, result: &Value, is_error: bool, output: &str) -> Option<Event> {
+    let task_id = task_text(args, &["task_id", "id"]).unwrap_or_else(|| call_id.to_string());
+    if task_id.is_empty() {
+        return None;
+    }
+    Some(Event::TaskDone { task_id, status: task_status(result, is_error), summary: task_summary(result, output) })
+}
+
+/// Progreso de un subagente si el evento trae `task_id` o `call_id`.
+fn task_progress_event(call_id: &str, sources: &[&Value]) -> Option<Event> {
+    let task_id = sources.iter().find_map(|s| first_text(s, &["task_id", "id"])).or_else(|| {
+        let id = call_id.trim();
+        if id.is_empty() { None } else { Some(id.to_string()) }
+    })?;
+    let mut tokens = 0;
+    let mut tool_uses = 0;
+    let mut last_tool = String::new();
+    for s in sources {
+        let usage = s.get("usage").unwrap_or(s);
+        tokens = tokens.max(num(usage, "tokens")).max(num(usage, "total_tokens"));
+        tool_uses = tool_uses.max(num(usage, "tool_uses")).max(num(usage, "toolUses"));
+        if last_tool.is_empty() {
+            last_tool = first_text(s, &["last_tool", "last_tool_name", "lastTool"]).unwrap_or_default();
+        }
+    }
+    Some(Event::TaskProgress { task_id, tokens, tool_uses, last_tool })
+}
+
+fn sub_agent_activity(v: &Value) -> Vec<Event> {
+    let id = text(v, "call_id");
+    let body = v.get("subAgentActivity").unwrap_or(v);
+    let progress = body.get("progress").unwrap_or(body);
+    task_progress_event(&id, &[v, body, progress]).into_iter().collect()
 }
 
 fn is_switch_mode_tool(key: &str) -> bool {
@@ -212,22 +333,32 @@ fn plan_items_from_args(args: &Value) -> Option<Vec<PlanItem>> {
 }
 
 fn plan_items_from_create_plan(args: &Value, result: &Value) -> Option<Vec<PlanItem>> {
-    if let Some(path) = plan_path_from_result(result) {
-        if let Some(items) = plan_items_from_file(&path) {
-            return Some(items);
-        }
+    if let Some(path) = plan_path_from_result(result)
+        && let Some(items) = plan_items_from_file(&path) {
+        return Some(items);
     }
     plan_items_from_args(args)
 }
 
 fn plan_draft_from_args(args: &Value) -> Option<Event> {
-    let markdown = args.get("plan").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
     let name = args.get("name").and_then(Value::as_str).unwrap_or("plan").to_string();
+    let plan = args.get("plan").and_then(Value::as_str).unwrap_or("");
+    let overview = args.get("overview").and_then(Value::as_str).unwrap_or("");
+    let markdown = if !plan.is_empty() {
+        plan.to_string()
+    } else if !overview.is_empty() {
+        overview.to_string()
+    } else {
+        return None;
+    };
     Some(Event::PlanDraft { markdown, name })
 }
 
 /// Entrada con los campos que el TUI sabe describir (`command`, `file_path`, `pattern`).
 fn tool_input(key: &str, args: &Value) -> Value {
+    if is_task_tool(key, args) {
+        return task_args(args).clone();
+    }
     match key {
         "readToolCall" | "editToolCall" | "writeToolCall" | "deleteToolCall" => json!({ "file_path": args["path"] }),
         "globToolCall" => json!({ "pattern": args["globPattern"] }),
@@ -274,11 +405,30 @@ pub struct Translator {
     model_calls: u64,
     /// Si el último evento fue de herramientas (agrupa llamadas paralelas en un solo lote).
     in_tools: bool,
+    /// `call_id` de Ask ya emitidos (started o completed, no ambos).
+    asked_ids: HashSet<String>,
+    /// Si el turno emitió un `Event::Ask`.
+    saw_ask: bool,
+    /// Si hubo texto, Ask o plan visible.
+    saw_output: bool,
+    /// Si el asistente habló de una pregunta en prosa.
+    prose_question: bool,
 }
 
 impl Default for Translator {
     fn default() -> Self {
-        Self { mode: String::new(), finished: false, model_id: String::new(), window: DEFAULT_CURSOR_WINDOW, model_calls: 1, in_tools: false }
+        Self {
+            mode: String::new(),
+            finished: false,
+            model_id: String::new(),
+            window: DEFAULT_CURSOR_WINDOW,
+            model_calls: 1,
+            in_tools: false,
+            asked_ids: HashSet::new(),
+            saw_ask: false,
+            saw_output: false,
+            prose_question: false,
+        }
     }
 }
 
@@ -303,11 +453,18 @@ impl Translator {
             },
             Some("assistant") => {
                 let body: String = v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text").map(|b| text(b, "text")).collect();
+                if looks_like_question(&body) {
+                    self.prose_question = true;
+                }
                 let has_ts = v.get("timestamp_ms").is_some();
                 let has_call = v.get("model_call_id").is_some();
                 if has_ts && !has_call {
+                    if !body.is_empty() {
+                        self.saw_output = true;
+                    }
                     vec![Event::TextDelta { parent: None, text: body }]
                 } else if !body.is_empty() {
+                    self.saw_output = true;
                     vec![Event::AssistantText { parent: None, text: body }]
                 } else {
                     Vec::new()
@@ -319,6 +476,7 @@ impl Translator {
                 }
                 self.tool_call(v)
             }
+            Some("subAgentActivity") | Some("sub_agent_activity") => sub_agent_activity(v),
             Some("interaction_query") if v["subtype"] == "request" => self.interaction_query(v),
             Some("result") => self.result(v),
             _ => Vec::new(),
@@ -326,71 +484,103 @@ impl Translator {
     }
 
     /// Peticiones interactivas del CLI (CreatePlan a aceptar/rechazar, preguntas, …).
-    fn interaction_query(&self, v: &Value) -> Vec<Event> {
+    fn interaction_query(&mut self, v: &Value) -> Vec<Event> {
         let qtype = v["query_type"].as_str().unwrap_or("");
         if qtype.eq_ignore_ascii_case("createPlanRequestQuery") {
             let args = &v["query"]["createPlanRequestQuery"]["args"];
             let mut out = Vec::new();
             if let Some(plan) = plan_items_from_args(args) {
+                self.saw_output = true;
                 out.push(Event::PlanUpdated(plan));
             }
             if let Some(draft) = plan_draft_from_args(args) {
+                self.saw_output = true;
                 out.push(draft);
             }
             if out.is_empty() {
-                out.push(Event::Status("CreatePlan sin fases legibles".into()));
+                out.push(Event::Status("CreatePlan sin fases ni markdown (revisa F8)".into()));
             }
             return out;
         }
         let lower = qtype.to_ascii_lowercase();
         if lower.contains("ask") || lower.contains("question") {
-            let args = v["query"].as_object().and_then(|o| o.values().next()).unwrap_or(&v["query"]);
+            let args = interaction_query_body(&v["query"]);
             let body = args.get("args").unwrap_or(args);
             let id = text(v, "call_id");
             let id = if id.is_empty() { format!("iq-{}", v["query"]["id"].as_u64().unwrap_or(0)) } else { id };
             if let Some(input) = ask_input_from_args(body) {
-                return vec![Event::Ask { request_id: id, input }];
+                return self.emit_ask(id, input).into_iter().collect();
             }
             return vec![Event::Status(format!("pregunta interactiva no parseada ({qtype})"))];
         }
-        Vec::new()
+        if qtype.is_empty() {
+            return vec![Event::Status("consulta interactiva desconocida".into())];
+        }
+        vec![Event::Status(format!("consulta interactiva desconocida ({qtype})"))]
     }
 
-    fn tool_call(&self, v: &Value) -> Vec<Event> {
+    fn emit_ask(&mut self, id: String, input: Value) -> Option<Event> {
+        if !self.asked_ids.insert(id.clone()) {
+            return None;
+        }
+        self.saw_ask = true;
+        self.saw_output = true;
+        Some(Event::Ask { request_id: id, input })
+    }
+
+    fn tool_call(&mut self, v: &Value) -> Vec<Event> {
         let Some((key, body)) = tool_entry(v) else { return Vec::new() };
         let id = text(v, "call_id");
+        let args = &body["args"];
         match v["subtype"].as_str() {
             Some("started") => {
-                let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key), input: tool_input(key, &body["args"]) } }];
-                if is_ask_question_tool(key) {
-                    match ask_input_from_args(&body["args"]) {
-                        Some(input) => out.push(Event::Ask { request_id: id, input }),
+                let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key, args), input: tool_input(key, args) } }];
+                if is_task_tool(key, args) {
+                    out.extend(task_started(&id, args));
+                } else if is_ask_question_tool(key) {
+                    match ask_input_from_args(args) {
+                        Some(input) => out.extend(self.emit_ask(id, input)),
                         None => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
                     }
                 }
                 out
             }
+            Some("progress") => {
+                if !is_task_tool(key, args) {
+                    return Vec::new();
+                }
+                let progress = body.get("progress").unwrap_or(body);
+                task_progress_event(&id, &[v, args, task_args(args), progress]).into_iter().collect()
+            }
             Some("completed") => {
-                let (text, is_error) = tool_output(key, &body["result"]);
-                let mut out = vec![Event::ToolResult { parent: None, id: id.clone(), is_error, text }];
+                let (output, is_error) = tool_output(key, &body["result"]);
+                let mut out = vec![Event::ToolResult { parent: None, id: id.clone(), is_error, text: output.clone() }];
                 if is_create_plan_tool(key) {
                     let args = &body["args"];
                     if let Some(plan) = plan_items_from_create_plan(args, &body["result"]) {
+                        self.saw_output = true;
                         out.push(Event::PlanUpdated(plan));
                     }
                     if let Some(path) = plan_path_from_result(&body["result"]) {
+                        self.saw_output = true;
                         out.push(Event::PlanFile { path: path.clone() });
                         out.push(Event::Status(format!("plan guardado: {}", short_plan_path(&path))));
                     } else if let Some(draft) = plan_draft_from_args(args) {
+                        self.saw_output = true;
                         out.push(draft);
+                    } else if !out.iter().any(|e| matches!(e, Event::PlanUpdated(_))) {
+                        out.push(Event::Status("CreatePlan sin fases ni markdown (revisa F8)".into()));
                     }
                 } else if is_ask_question_tool(key) {
-                    // Por si el CLI solo trae las preguntas al completar.
-                    if let Some(input) = ask_input_from_args(&body["args"]) {
-                        out.push(Event::Ask { request_id: id, input });
+                    match ask_input_from_args(args) {
+                        Some(input) => out.extend(self.emit_ask(id, input)),
+                        None if !self.asked_ids.contains(&id) => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
+                        None => {}
                     }
+                } else if is_task_tool(key, args) {
+                    out.extend(task_done(&id, args, &body["result"], is_error, &output));
                 } else if is_switch_mode_tool(key) {
-                    let mode = body["args"]["target_mode_id"].as_str().or_else(|| body["args"]["mode"].as_str()).unwrap_or("?");
+                    let mode = args["target_mode_id"].as_str().or_else(|| args["mode"].as_str()).unwrap_or("?");
                     out.push(Event::Status(format!("Cursor pidió modo {mode} (cámbialo con Shift+Tab antes del siguiente mensaje)")));
                 }
                 out
@@ -406,27 +596,57 @@ impl Translator {
         // El `usage` suma el prompt de cada llamada del turno; sin uso por llamada se estima el contexto con la media.
         let per_call = |k: &str| n(k) / self.model_calls.max(1);
         let usage = Usage { input: per_call("inputTokens"), cache_read: per_call("cacheReadTokens"), cache_create: per_call("cacheWriteTokens"), output: n("outputTokens") };
-        vec![Event::TurnResult {
+        let reason = text(v, "subtype");
+        let mut out = Vec::new();
+        if self.prose_question && !self.saw_ask {
+            out.push(Event::Status("el turno habla de una pregunta, pero no llegó un formulario Ask".into()));
+        }
+        if !self.saw_output {
+            let why = if reason.is_empty() { "sin motivo".to_string() } else { reason.clone() };
+            out.push(Event::Status(format!("el turno terminó sin texto (motivo: {why})")));
+        }
+        out.push(Event::TurnResult {
             cost_usd: 0.0,
             is_error: v["is_error"].as_bool().unwrap_or(false),
-            stop_reason: text(v, "subtype"),
+            stop_reason: reason,
             duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
             context_window: self.window,
             usage,
-        }]
+        });
+        out
     }
 
-    /// Cierre de un proceso que terminó sin `result` (interrumpido o caído).
-    pub fn cut_short(&self) -> Option<Event> {
+    /// Cierre de un proceso que terminó sin `result` (interrumpido, reanudado o caído).
+    ///
+    /// @param resuming `true` si `respond` corta el turno para reenviar la respuesta.
+    pub fn cut_short(&self, resuming: bool) -> Option<Event> {
         (!self.finished).then(|| Event::TurnResult {
             cost_usd: 0.0,
-            is_error: true,
-            stop_reason: "interrumpido".into(),
+            is_error: !resuming,
+            stop_reason: if resuming { "reanudando".into() } else { "interrumpido".into() },
             duration_ms: 0,
             context_window: self.window,
             usage: Usage::default(),
         })
     }
+}
+
+/// El objeto de `interaction_query` cuya clave parece una pregunta (`*ask*` / `*question*`).
+fn interaction_query_body(query: &Value) -> &Value {
+    let Some(obj) = query.as_object() else { return query };
+    obj.iter()
+        .find(|(k, _)| {
+            let k = k.to_ascii_lowercase();
+            k.contains("ask") || k.contains("question")
+        })
+        .map(|(_, v)| v)
+        .unwrap_or(query)
+}
+
+/// Si el texto del asistente parece una pregunta al usuario.
+fn looks_like_question(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    t.contains('?') || t.contains('¿') || t.contains("pregunta") || t.contains("question")
 }
 
 fn short_plan_path(path: &Path) -> String {
@@ -455,6 +675,16 @@ pub fn list_models(bin: &str) -> Result<Vec<String>, io::Error> {
     Ok(parse_models_list(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Modos de permiso que Cursor acepta en el TUI.
+const CURSOR_MODES: &[&str] = &["ask", "plan", "default", "force"];
+/// Banderas de `extra_args` que no se reenvían al CLI (MCP, force, saltos de permiso).
+const DANGEROUS_EXTRA: &[&str] = &["--approve-mcps", "--force", "-f", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--yolo"];
+
+/// Si `mode` es uno de los cuatro modos de Cursor.
+fn is_cursor_mode(mode: &str) -> bool {
+    CURSOR_MODES.contains(&mode)
+}
+
 /// Banderas de `cursor-agent` para un modo del TUI.
 fn mode_args(mode: &str) -> &'static [&'static str] {
     match mode {
@@ -465,9 +695,15 @@ fn mode_args(mode: &str) -> &'static [&'static str] {
     }
 }
 
-/// Modos en los que Cursor no debe escribir: ahí no se aprueban MCP de antemano (podrían escribir por su cuenta).
-fn is_readonly_mode(mode: &str) -> bool {
-    matches!(mode, "ask" | "plan")
+/// Quita de `extra_args` las banderas que aprueban MCP o saltan protecciones.
+fn filter_extra_args(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| {
+            let name = a.split('=').next().unwrap_or(a.as_str());
+            !DANGEROUS_EXTRA.contains(&name)
+        })
+        .cloned()
+        .collect()
 }
 
 /// Argumentos de `cursor-agent` para un turno.
@@ -478,7 +714,7 @@ fn is_readonly_mode(mode: &str) -> bool {
 /// @returns la línea de argumentos completa (sin el binario).
 pub(crate) fn launch_args(cfg: &HostConfig, resume: Option<&str>, image_dir: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--stream-partial-output", "--trust"].map(String::from).to_vec();
-    if !is_readonly_mode(&cfg.permission_mode) {
+    if cfg.permission_mode == "force" {
         args.push("--approve-mcps".into());
     }
     args.extend(mode_args(&cfg.permission_mode).iter().map(|s| s.to_string()));
@@ -494,7 +730,7 @@ pub(crate) fn launch_args(cfg: &HostConfig, resume: Option<&str>, image_dir: Opt
     if let Some(id) = resume {
         args.extend(["--resume".into(), id.to_string()]);
     }
-    args.extend(cfg.extra_args.iter().cloned());
+    args.extend(filter_extra_args(&cfg.extra_args));
     args
 }
 
@@ -502,13 +738,29 @@ pub(crate) fn launch_args(cfg: &HostConfig, resume: Option<&str>, image_dir: Opt
 pub struct CursorHost {
     cfg: HostConfig,
     session: Arc<Mutex<Option<String>>>,
-    child: Arc<Mutex<Option<Child>>>,
+    child: Arc<Mutex<Option<(u64, Child)>>>,
     tx: Sender<HostMsg>,
     next_control: u64,
+    /// El muro de sesión (`system_prompt`) va solo en el primer `send_user` de este host.
+    system_prompt_sent: bool,
+    /// Generación del hijo en el slot: el lector solo reaps el que lanzó.
+    turn_gen: u64,
+    /// `respond` corta el turno para reenviar; el lector cierra con `reanudando`.
+    resuming: Arc<AtomicBool>,
 }
 
 /// Hilo lector de un turno: traduce, recuerda la sesión y cierra el turno si se cortó.
-fn read_turn(stdout: impl io::Read, mut t: Translator, session: Arc<Mutex<Option<String>>>, child: Arc<Mutex<Option<Child>>>, tx: Sender<HostMsg>) {
+///
+/// Solo espera el hijo de `my_gen`. Si `respond` ya puso otro proceso, lo deja.
+fn read_turn(
+    stdout: impl io::Read,
+    mut t: Translator,
+    session: Arc<Mutex<Option<String>>>,
+    child: Arc<Mutex<Option<(u64, Child)>>>,
+    my_gen: u64,
+    resuming: Arc<AtomicBool>,
+    tx: Sender<HostMsg>,
+) {
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
         let events = t.translate(&v);
@@ -521,12 +773,17 @@ fn read_turn(stdout: impl io::Read, mut t: Translator, session: Arc<Mutex<Option
             emit(&tx, events);
         }
     }
-    if let Ok(mut slot) = child.lock()
-        && let Some(mut c) = slot.take()
-    {
-        let _ = c.wait();
+    if let Ok(mut slot) = child.lock() {
+        match slot.take() {
+            Some((g, mut c)) if g == my_gen => {
+                let _ = c.wait();
+            }
+            Some(other) => *slot = Some(other),
+            None => {}
+        }
     }
-    emit(&tx, t.cut_short().into_iter().collect());
+    let resume = resuming.swap(false, Ordering::SeqCst);
+    emit(&tx, t.cut_short(resume).into_iter().collect());
 }
 
 impl CursorHost {
@@ -538,7 +795,16 @@ impl CursorHost {
         let (tx, rx) = mpsc::channel();
         let model = if cfg.model.is_empty() { AUTO_MODEL.to_string() } else { cfg.model.clone() };
         emit(&tx, vec![Event::Init { session_id: cfg.resume.clone().unwrap_or_default(), model, permission_mode: cfg.permission_mode.clone() }]);
-        let host = CursorHost { cfg: cfg.clone(), session: Arc::new(Mutex::new(cfg.resume.clone())), child: Arc::new(Mutex::new(None)), tx, next_control: 0 };
+        let host = CursorHost {
+            cfg: cfg.clone(),
+            session: Arc::new(Mutex::new(cfg.resume.clone())),
+            child: Arc::new(Mutex::new(None)),
+            tx,
+            next_control: 0,
+            system_prompt_sent: false,
+            turn_gen: 0,
+            resuming: Arc::new(AtomicBool::new(false)),
+        };
         (host, rx)
     }
 
@@ -548,13 +814,19 @@ impl CursorHost {
 
     /// Lanza el proceso del turno con el prompt por stdin; las imágenes van como rutas para que las lea.
     pub fn send_user(&mut self, text: &str, images: &[Attachment]) -> io::Result<()> {
+        if !is_cursor_mode(&self.cfg.permission_mode) {
+            return Err(io::Error::other(format!("modo de Cursor desconocido: {} (usa ask, plan, default o force)", self.cfg.permission_mode)));
+        }
         if self.busy() {
             return Err(io::Error::other("Cursor sigue con el mensaje anterior (interrúmpelo o espera)"));
         }
         let paths = write_images(images)?;
         let mut prompt = text.to_string();
-        if !self.cfg.system_prompt.is_empty() {
-            prompt = format!("{}\n\n{}", self.cfg.system_prompt, prompt);
+        if !self.system_prompt_sent {
+            if !self.cfg.system_prompt.is_empty() {
+                prompt = format!("{}\n\n{}", self.cfg.system_prompt, prompt);
+            }
+            self.system_prompt_sent = true;
         }
         if !paths.is_empty() {
             let list = paths.iter().map(|p| format!("- {}", p.display())).collect::<Vec<_>>().join("\n");
@@ -572,12 +844,14 @@ impl CursorHost {
         stdin.write_all(prompt.as_bytes())?;
         drop(stdin);
         forward_stderr(stderr, self.tx.clone());
-        *self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))? = Some(child);
+        self.turn_gen = self.turn_gen.wrapping_add(1);
+        let my_gen = self.turn_gen;
+        *self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))? = Some((my_gen, child));
         let model_id = if self.cfg.model.is_empty() { AUTO_MODEL.to_string() } else { self.cfg.model.clone() };
         let window = infer_context_window(&model_id, "");
         let t = Translator { mode: self.cfg.permission_mode.clone(), model_id, window, ..Translator::default() };
-        let (session, slot, tx) = (Arc::clone(&self.session), Arc::clone(&self.child), self.tx.clone());
-        thread::spawn(move || read_turn(stdout, t, session, slot, tx));
+        let (session, slot, tx, resuming) = (Arc::clone(&self.session), Arc::clone(&self.child), self.tx.clone(), Arc::clone(&self.resuming));
+        thread::spawn(move || read_turn(stdout, t, session, slot, my_gen, resuming, tx));
         Ok(())
     }
 
@@ -585,7 +859,7 @@ impl CursorHost {
     /// para que el siguiente `send_user` no vea un ocupado residual.
     /// La conversación queda guardada hasta el último paso.
     pub fn interrupt(&mut self) -> io::Result<()> {
-        let Some(mut c) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.take() else {
+        let Some((_, mut c)) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.take() else {
             return Ok(());
         };
         // Si ya terminó por su cuenta, `kill` falla con InvalidInput: no es un error para el usuario.
@@ -599,6 +873,9 @@ impl CursorHost {
 
     /// Cambia el modo desde el próximo mensaje.
     pub fn set_permission_mode(&mut self, mode: &str) -> io::Result<()> {
+        if !is_cursor_mode(mode) {
+            return Err(io::Error::other(format!("modo de Cursor desconocido: {mode} (usa ask, plan, default o force)")));
+        }
         self.cfg.permission_mode = mode.to_string();
         emit(&self.tx, vec![Event::PermissionMode(mode.to_string())]);
         Ok(())
@@ -616,6 +893,7 @@ impl CursorHost {
     /// Cursor no responde por stdin: interrumpe el turno y reanuda con las respuestas en un mensaje.
     pub fn respond(&mut self, _request_id: &str, response: Value) -> io::Result<()> {
         let text = crate::ask::cursor_follow_up_text(&response)?;
+        self.resuming.store(true, Ordering::SeqCst);
         self.interrupt()?;
         self.send_user(&text, &[])
     }
@@ -634,9 +912,9 @@ impl Drop for CursorHost {
     /// Al cerrar la pestaña mata y recoge el turno en curso para no dejar procesos huérfanos.
     fn drop(&mut self) {
         if let Ok(mut slot) = self.child.lock()
-            && let Some(mut c) = slot.take()
+            && let Some((_, mut c)) = slot.take()
         {
-            if self.cfg.managed_mission.is_some() { crate::backend::kill_mission_group(c.id()); }
+            if self.cfg.managed_mission.is_some() || self.cfg.service_owned { crate::backend::kill_mission_group(c.id()); }
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -661,15 +939,23 @@ mod tests {
             cfg.permission_mode = mode.into();
             cfg.system_prompt = crate::orchestration::prompt(None).unwrap();
             let (mut host, rx) = CursorHost::spawn(&cfg);
+            let esperar = |host: &CursorHost| {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while host.busy() {
+                    assert!(std::time::Instant::now() < deadline, "el proceso falso no terminó");
+                    let _ = rx.recv_timeout(std::time::Duration::from_millis(20));
+                }
+            };
             host.send_user("tarea concreta", &[]).unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while host.busy() {
-                assert!(std::time::Instant::now() < deadline, "el proceso falso no terminó");
-                let _ = rx.recv_timeout(std::time::Duration::from_millis(20));
-            }
+            esperar(&host);
             let prompt = std::fs::read_to_string(dir.join("prompt.txt")).unwrap();
             assert!(prompt.contains("ORQUESTADOR DE SESIÓN"), "{mode}");
             assert!(prompt.ends_with("tarea concreta"));
+            host.send_user("segundo turno", &[]).unwrap();
+            esperar(&host);
+            let prompt = std::fs::read_to_string(dir.join("prompt.txt")).unwrap();
+            assert!(!prompt.contains("ORQUESTADOR DE SESIÓN"), "{mode}");
+            assert_eq!(prompt, "segundo turno", "{mode}");
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -694,7 +980,7 @@ mod tests {
             Some(Event::TurnResult { is_error: false, context_window, usage, .. })
                 if *context_window == DEFAULT_CURSOR_WINDOW && usage.context() == (10_441 + 17_920) / 2
         ));
-        assert!(t.cut_short().is_none());
+        assert!(t.cut_short(false).is_none());
     }
 
     #[test]
@@ -720,7 +1006,14 @@ mod tests {
         let (ev, _) = replay("tests/fixtures/cursor/turn-edit.jsonl");
         assert!(ev.iter().any(|e| matches!(e, Event::ToolResult { text, .. } if text.contains("---"))));
         let t = Translator::default();
-        assert!(matches!(t.cut_short(), Some(Event::TurnResult { is_error: true, .. })));
+        match t.cut_short(false) {
+            Some(Event::TurnResult { is_error: true, stop_reason, .. }) => assert_eq!(stop_reason, "interrumpido"),
+            other => panic!("{other:?}"),
+        }
+        match t.cut_short(true) {
+            Some(Event::TurnResult { is_error: false, stop_reason, .. }) => assert_eq!(stop_reason, "reanudando"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -749,6 +1042,19 @@ mod tests {
     }
 
     #[test]
+    fn create_plan_sin_path_usa_plan_o_overview() {
+        assert!(matches!(
+            plan_draft_from_args(&json!({ "plan": "# Plan\n- [ ] A", "name": "p" })),
+            Some(Event::PlanDraft { markdown, name }) if markdown.contains("# Plan") && name == "p"
+        ));
+        assert!(matches!(
+            plan_draft_from_args(&json!({ "overview": "Resumen del plan" })),
+            Some(Event::PlanDraft { markdown, .. }) if markdown == "Resumen del plan"
+        ));
+        assert!(plan_draft_from_args(&json!({ "name": "vacío" })).is_none());
+    }
+
+    #[test]
     fn responder_libera_el_hijo_antes_de_reenviar() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("cursor-respond-{}", std::process::id()));
@@ -765,6 +1071,8 @@ mod tests {
         assert!(ocupado.to_string().contains("sigue con el mensaje anterior"), "{ocupado}");
         host.respond("ask-1", json!({ "behavior": "allow", "updatedInput": { "answers": { "c": "Claro" } } })).unwrap();
         assert!(host.busy(), "el reenvío lanzó otro proceso");
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        assert!(host.busy(), "el lector viejo no debe reapear el hijo nuevo");
         let prompts = dir.join("prompts.txt");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -811,6 +1119,92 @@ mod tests {
     }
 
     #[test]
+    fn un_ask_por_call_id_aunque_llegue_started_y_completed() {
+        let started = json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "ask-1",
+            "tool_call": { "askQuestionToolCall": { "args": { "questions": [{ "id": "c", "prompt": "¿Color?", "options": [{ "label": "Claro" }] }] } } }
+        });
+        let completed = json!({
+            "type": "tool_call",
+            "subtype": "completed",
+            "call_id": "ask-1",
+            "tool_call": { "askQuestionToolCall": { "args": { "questions": [{ "id": "c", "prompt": "¿Color?", "options": [{ "label": "Claro" }] }] }, "result": { "success": {} } } }
+        });
+        let mut t = Translator::default();
+        let first = t.translate(&started);
+        let second = t.translate(&completed);
+        let asks = first.iter().chain(second.iter()).filter(|e| matches!(e, Event::Ask { request_id, .. } if request_id == "ask-1")).count();
+        assert_eq!(asks, 1);
+    }
+
+    #[test]
+    fn interaction_query_elige_la_clave_ask_no_el_id() {
+        let v = json!({
+            "type": "interaction_query",
+            "subtype": "request",
+            "call_id": "iq-9",
+            "query_type": "askQuestionQuery",
+            "query": {
+                "id": 99,
+                "askQuestionQuery": {
+                    "args": { "questions": [{ "id": "c", "prompt": "¿Listo?", "options": [{ "label": "Sí" }] }] }
+                }
+            }
+        });
+        let mut t = Translator::default();
+        let ev = t.translate(&v);
+        assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, input } if request_id == "iq-9" && input["questions"].as_array().is_some_and(|a| !a.is_empty()))));
+    }
+
+    #[test]
+    fn nota_si_el_turno_pregunta_en_prosa_sin_ask() {
+        let mut t = Translator::default();
+        t.translate(&json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "¿Qué color prefieres?"}]}}));
+        let ev = t.translate(&json!({"type": "result", "subtype": "success", "is_error": false, "usage": {}}));
+        assert!(ev.iter().any(|e| matches!(e, Event::Status(s) if s.contains("formulario Ask"))));
+    }
+
+    #[test]
+    fn turno_vacio_y_query_desconocida_avisan() {
+        let mut t = Translator::default();
+        let unknown = t.translate(&json!({"type": "interaction_query", "subtype": "request", "query_type": "mysteryQuery", "query": {}}));
+        assert!(unknown.iter().any(|e| matches!(e, Event::Status(s) if s.contains("desconocida"))));
+        let ev = t.translate(&json!({"type": "result", "subtype": "success", "is_error": false, "usage": {}}));
+        assert!(ev.iter().any(|e| matches!(e, Event::Status(s) if s.contains("sin texto"))));
+    }
+
+    #[test]
+    fn launch_args_approve_mcps_solo_en_force_y_filtra_extra() {
+        let base = || {
+            let mut cfg = HostConfig::from_agent(crate::config::Config::default().cursor(), Some("/tmp".into()), None);
+            cfg.extra_args = vec!["--approve-mcps".into(), "--safe".into()];
+            cfg
+        };
+        for mode in ["ask", "plan", "default"] {
+            let mut cfg = base();
+            cfg.permission_mode = mode.into();
+            let args = launch_args(&cfg, None, None);
+            assert!(!args.iter().any(|a| a == "--approve-mcps"), "{mode}: {args:?}");
+            assert!(args.iter().any(|a| a == "--safe"), "{mode}");
+        }
+        let mut force = base();
+        force.permission_mode = "force".into();
+        let args = launch_args(&force, None, Some("/tmp/adj-turno"));
+        assert_eq!(args.iter().filter(|a| *a == "--approve-mcps").count(), 1, "{args:?}");
+        assert!(args.windows(2).any(|w| w[0] == "--add-dir" && w[1] == "/tmp/adj-turno"));
+    }
+
+    #[test]
+    fn rechaza_modo_desconocido() {
+        let cfg = HostConfig::from_agent(crate::config::Config::default().cursor(), Some("/tmp".into()), None);
+        let (mut host, _rx) = CursorHost::spawn(&cfg);
+        let err = host.set_permission_mode("yolo").unwrap_err();
+        assert!(err.to_string().contains("desconocido"), "{err}");
+    }
+
+    #[test]
     fn ask_question_en_completed_tambien_emite() {
         let v = json!({
             "type": "tool_call",
@@ -826,5 +1220,139 @@ mod tests {
         let mut t = Translator::default();
         let ev = t.translate(&v);
         assert!(ev.iter().any(|e| matches!(e, Event::Ask { request_id, .. } if request_id == "ask-2")));
+    }
+
+    fn apply_all(events: Vec<Event>) -> crate::model::State {
+        let mut s = crate::model::State::default();
+        for e in events {
+            s.apply(e);
+        }
+        s
+    }
+
+    #[test]
+    fn task_started_y_completed_aparecen_en_el_swarm() {
+        let started = json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-1",
+            "tool_call": {
+                "taskToolCall": {
+                    "args": { "description": "explorar el repo", "subagent_type": "explore" }
+                }
+            }
+        });
+        let completed = json!({
+            "type": "tool_call",
+            "subtype": "completed",
+            "call_id": "task-1",
+            "tool_call": {
+                "taskToolCall": {
+                    "args": { "description": "explorar el repo", "subagent_type": "explore" },
+                    "result": { "success": { "status": "completed", "summary": "hallé el módulo" } }
+                }
+            }
+        });
+        let mut t = Translator::default();
+        let start_ev = t.translate(&started);
+        assert!(start_ev.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(start_ev.iter().any(|e| matches!(e, Event::TaskStarted { task_id, description, agent_type, .. } if task_id == "task-1" && description == "explorar el repo" && agent_type == "explore")));
+        let after_start = apply_all(start_ev);
+        assert_eq!(after_start.agents.len(), 1);
+        assert_eq!(after_start.agents[0].label, "explorar el repo");
+        assert_eq!(after_start.swarm_rounds(), 1);
+
+        let done_ev = t.translate(&completed);
+        assert!(done_ev.iter().any(|e| matches!(e, Event::TaskDone { task_id, status, summary } if task_id == "task-1" && status == "completed" && summary == "hallé el módulo")));
+
+        let mut replay = Translator::default();
+        let mut state = crate::model::State::default();
+        for e in replay.translate(&started).into_iter().chain(replay.translate(&completed)) {
+            state.apply(e);
+        }
+        assert!(state.agents.is_empty(), "terminados se archivan");
+        assert_eq!(state.swarm_rounds(), 1);
+        assert_eq!(state.past_rounds[0][0].label, "explorar el repo");
+        assert_eq!(state.past_rounds[0][0].done.as_deref(), Some("completed"));
+        assert_eq!(state.past_rounds[0][0].summary, "hallé el módulo");
+    }
+
+    #[test]
+    fn collab_agent_y_mcp_task_se_llaman_task() {
+        let mut t = Translator::default();
+        let collab = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "c-1",
+            "tool_call": { "collabAgentToolCall": { "args": { "description": "delegar", "subagent_type": "generalPurpose" } } }
+        }));
+        assert!(collab.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(collab.iter().any(|e| matches!(e, Event::TaskStarted { task_id, .. } if task_id == "c-1")));
+
+        let mcp = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "m-1",
+            "tool_call": { "mcpToolCall": { "args": { "name": "Task", "args": { "description": "vía MCP", "subagent_type": "explore" } } } }
+        }));
+        assert!(mcp.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task" && tool.input["description"] == "vía MCP")));
+        assert!(mcp.iter().any(|e| matches!(e, Event::TaskStarted { description, .. } if description == "vía MCP")));
+
+        let dynamic = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "d-1",
+            "tool_call": { "dynamicToolCall": { "args": { "name": "Task", "args": { "description": "dinámico" } } } }
+        }));
+        assert!(dynamic.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(dynamic.iter().any(|e| matches!(e, Event::TaskStarted { description, .. } if description == "dinámico")));
+    }
+
+    #[test]
+    fn sin_id_ni_descripcion_no_inventa_nodo() {
+        let mut t = Translator::default();
+        let no_desc = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-x",
+            "tool_call": { "taskToolCall": { "args": { "subagent_type": "explore" } } }
+        }));
+        assert!(no_desc.iter().any(|e| matches!(e, Event::ToolUse { tool, .. } if tool.name == "Task")));
+        assert!(!no_desc.iter().any(|e| matches!(e, Event::TaskStarted { .. })));
+        assert!(apply_all(no_desc).agents.is_empty());
+
+        let no_id = t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "tool_call": { "taskToolCall": { "args": { "description": "sin id" } } }
+        }));
+        assert!(!no_id.iter().any(|e| matches!(e, Event::TaskStarted { .. })));
+        assert!(apply_all(no_id).agents.is_empty());
+    }
+
+    #[test]
+    fn subagent_activity_actualiza_progreso() {
+        let mut t = Translator::default();
+        let mut state = crate::model::State::default();
+        for e in t.translate(&json!({
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "task-1",
+            "tool_call": { "taskToolCall": { "args": { "description": "explorar", "subagent_type": "explore" } } }
+        })) {
+            state.apply(e);
+        }
+        for e in t.translate(&json!({
+            "type": "subAgentActivity",
+            "call_id": "task-1",
+            "tokens": 12,
+            "tool_uses": 3,
+            "last_tool": "Read"
+        })) {
+            state.apply(e);
+        }
+        assert_eq!(state.agents[0].tokens, 12);
+        assert_eq!(state.agents[0].tools, 3);
+        assert_eq!(state.agents[0].last_tool, "Read");
     }
 }

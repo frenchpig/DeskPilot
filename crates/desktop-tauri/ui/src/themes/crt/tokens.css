@@ -1,0 +1,89 @@
+/* CRT naranja: preset `ambar` de la TUI (#0d0900 / #ffcc66 / #ffb000). Monocromo de fósforo. */
+@layer tokens {
+  :root[data-skin='crt'] {
+    --bg: #0d0900;
+    --surface-1: #140e02;
+    --surface-2: #1d1504;
+    --surface-3: #2a1e07;
+    --line: #6b4c08;
+    --line-strong: #a87400;
+    --fg: #ffcc66;
+    --fg-muted: #d9a644;
+    --fg-subtle: #c99b3b;
+    --accent: #ffb000;
+    --accent-text: #ffb000;
+    --accent-fg: #0d0900;
+    --accent-soft: #3a2800;
+    --ok: #d6e86b;
+    --warn: #ffd24a;
+    --danger: #ff6a45;
+    --info: #ffcf6b;
+
+    --font-ui: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+    --pane-bg: var(--surface-1);
+    --pane-border: 1px solid var(--line-strong);
+    --pane-radius: 0;
+    --pane-shadow: none;
+    --collapse: -1px;
+    --gap: 0px;
+    --title-pre: '▐ ';
+    --title-post: ' ▌';
+    --label-transform: uppercase;
+    --label-tracking: 0.04em;
+    --title-fg: var(--accent-text);
+    --title-border: 1px solid var(--line);
+
+    --btn-bg: transparent;
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid var(--line-strong);
+    --btn-radius: 0;
+    --btn-shadow: none;
+    --btn-primary-bg: var(--accent);
+    --btn-primary-fg: var(--accent-fg);
+    --btn-primary-border: 1px solid var(--accent);
+    --chip-bg: transparent;
+    --chip-border: 1px solid var(--line);
+    --chip-radius: 0;
+    --field-bg: var(--bg);
+    --field-border: 1px solid var(--line-strong);
+    --hover-overlay: rgba(255, 176, 0, 0.14);
+    --press-overlay: rgba(255, 176, 0, 0.28);
+    --sel-bg: #ffb000;
+    --sel-fg: #0d0900;
+    --focus: #ffd24a;
+    --scroll-thumb: #6b4c08;
+    --badge-bg: transparent;
+    --badge-fg: var(--accent-text);
+    --badge-border: 1px solid var(--line-strong);
+    --pending-bg: var(--warn);
+    --pending-fg: #0d0900;
+    /* Diálogos modales (panels/Dialog.svelte). */
+    --dlg-border: 2px solid var(--accent);
+    --dlg-shadow: var(--glow);
+    --status-radius: 0;
+
+    --caret-w: 0.6em;
+    --caret-h: 2px;
+    --caret-color: var(--accent);
+    --caret-period: 1.1s;
+
+    --bubble-user-bg: transparent;
+    --bubble-user-border: 1px solid var(--line);
+    --tool-bg: transparent;
+    --code-bg: #0a0700;
+    --glow: 0 0 6px rgba(255, 176, 0, 0.55);
+
+    --dur-fast-ms: 90;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 200;
+    --ease-enter: steps(4, end);
+    --ease-move: steps(5, end);
+    --anim-enter: crt-on;
+    --anim-pop: crt-on;
+    --view-in: crt-vt-in;
+    --view-out: crt-vt-out;
+  }
+}

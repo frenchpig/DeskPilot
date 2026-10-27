@@ -1,0 +1,29 @@
+[
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "<script>alert(1)</script>"
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "<div onclick=\"x()\">bloque</div>"
+      }
+    ]
+  },
+  {
+    "t": "p",
+    "c": [
+      {
+        "t": "text",
+        "v": "Texto con <b>negrita html</b> en línea."
+      }
+    ]
+  }
+]

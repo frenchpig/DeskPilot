@@ -1,6 +1,11 @@
 //! Servicio local privado: un escritor, IPC versionado y clientes CLI/MCP/TUI.
 use crate::mission_runtime::Runtime;
 use crate::missions::*;
+use crate::shared_sessions::Sessions;
+#[path = "service_library.rs"]
+mod service_library;
+#[path = "service_path.rs"]
+mod service_path;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -13,7 +18,25 @@ use std::time::{Duration, Instant};
 
 const PROTOCOL: u64 = 1;
 /// Capacidades aditivas del protocolo 1; un cliente nuevo oculta lo que un servicio antiguo no anuncia.
-pub const FEATURES: &[&str] = &["block", "resolve", "board_rev", "followup"];
+pub const FEATURES: &[&str] = &[
+    "block", "resolve", "board_rev", "followup", agent_team_protocol::FEATURE,
+    "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
+    "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
+    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1",
+];
+/// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
+const MISSION_WAIT: Duration = Duration::from_secs(30);
+/// Esperas aparcadas simultáneas, con cupos independientes para que unas no dejen sin sitio a las otras.
+const MAX_MISSION_WATCHERS: usize = 32;
+const MAX_SESSION_WATCHERS: usize = 32;
+/// Reintento que se indica a un `sessions_watch` rechazado por falta de cupo.
+const SESSION_RETRY_AFTER: Duration = Duration::from_secs(1);
+/// Métodos atendidos por las sesiones compartidas.
+const SESSION_METHODS: &[&str] = &[
+    "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
+    "sessions_search", "sessions_watch", "sessions_state", "sessions_attach", "sessions_attachment",
+    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list",
+];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(50);
@@ -118,30 +141,9 @@ pub fn directory() -> Result<PathBuf> {
 
 /// RPC local acotado; propaga errores de protocolo y del servicio sin aparentar éxito.
 pub fn call(method: &str, params: Value) -> Result<Value> {
-    let mut stream = UnixStream::connect(directory()?.join("service.sock"))
-        .map_err(|e| format!("servicio no disponible: {e}"))?;
-    stream
-        .set_read_timeout(Some(IO_TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
-        .map_err(|e| e.to_string())?;
-    writeln!(
-        stream,
-        "{}",
-        json!({"version":PROTOCOL,"method":method,"params":params})
-    )
-    .map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    BufReader::new(stream.take(32 * MAX_REQUEST))
-        .read_line(&mut line)
-        .map_err(|e| e.to_string())?;
-    let mut response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-    if let Some(error) = response["error"].as_str() {
-        return Err(error.into());
-    }
-    if response["version"] != PROTOCOL {
-        return Err("protocolo de servicio incompatible".into());
-    }
-    Ok(response["result"].take())
+    agent_team_client::Client::new(directory()?.join("service.sock"))
+        .call(method, params)
+        .map_err(|e| e.to_string())
 }
 
 /// Arranca una instancia desacoplada. El lock del servidor resuelve arranques simultáneos.
@@ -159,22 +161,54 @@ pub fn offline_board() -> Result<Value> {
     Ok(json!({"overview": db.missions.values().map(Mission::overview).collect::<Vec<_>>()}))
 }
 
+/// Directorio del servicio acompañante del escritorio, hermano del habitual (`service-desktop`).
+///
+/// Lo arranca el puente cuando el servicio habitual es anterior a las sesiones compartidas y no
+/// puede alojar chats; el habitual no se toca.
+///
+/// @throws si no hay directorio de estado.
+pub fn companion_directory() -> Result<PathBuf> {
+    let dir = directory()?;
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "service".into());
+    Ok(dir.with_file_name(format!("{name}-desktop")))
+}
+
+fn call_at(dir: &std::path::Path, method: &str, params: Value) -> Result<Value> {
+    agent_team_client::Client::new(dir.join("service.sock"))
+        .call(method, params)
+        .map_err(|e| e.to_string())
+}
+
 pub fn ensure() -> Result<()> {
+    ensure_at(&directory()?)
+}
+
+/// Como `ensure`, para el servicio acompañante (nunca para el habitual).
+pub fn ensure_companion() -> Result<()> {
+    ensure_at(&companion_directory()?)
+}
+
+/// Arranca el servicio que vive en `dir` si no responde; nunca lo detiene ni lo reinicia.
+fn ensure_at(dir: &std::path::Path) -> Result<()> {
+    let call = |method: &str, params: Value| call_at(dir, method, params);
     if call("status", json!({})).is_ok() {
         return Ok(());
     }
-    let dir = directory()?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     let log = OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
         .open(dir.join("service.log"))
         .map_err(|e| e.to_string())?;
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME no definido")?);
     let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     command
         .args(["service", "run"])
+        .env("AGENT_TEAM_SERVICE_DIR", dir)
+        .env("PATH", service_path::service_path(&home))
+        .current_dir(&home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
@@ -230,6 +264,9 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
         let (method, params) = decode_request(&line)?;
+        if service_library::OFFLOADED.contains(&method.as_str()) {
+            return Ok(json!({"version":PROTOCOL,"result":service_library::read(&method, &params)}));
+        }
         let (reply, rx) = mpsc::channel();
         tx.send(Request {
             method,
@@ -290,33 +327,58 @@ fn serve() -> Result<()> {
     store.recover()?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
+    let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
     let mut workers = Vec::new();
     let mut stop = false;
+    let mut library = service_library::Library::default();
+    let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     while !stop {
         workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
-        if workers.len() < 64 {
+        for _ in workers.len()..64 {
             match listener.accept() {
                 Ok((stream, _)) => {
                     let tx = tx.clone();
                     workers.push(std::thread::spawn(move || receive(stream, tx)));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) => return Err(e.to_string()),
             }
         }
         for req in rx.try_iter().take(64) {
-            if up_to_date(&req, &store, &runtime) && watchers.len() < 32 {
-                watchers.push((req, Instant::now()));
-                continue;
+            if parkable(&req, &store, &runtime, &sessions) {
+                let is_session = req.method == "sessions_watch";
+                let (parked, cap) = if is_session {
+                    (watchers.iter().filter(|(w, _)| w.method == "sessions_watch").count(), MAX_SESSION_WATCHERS)
+                } else {
+                    (watchers.iter().filter(|(w, _)| w.method != "sessions_watch").count(), MAX_MISSION_WATCHERS)
+                };
+                if parked < cap {
+                    let deadline = Instant::now() + park_limit(&req, &sessions);
+                    watchers.push((req, deadline));
+                    continue;
+                }
+                if is_session {
+                    let busy = json!({"error":{"code":"unavailable","message":"demasiadas esperas de sesiones; reintenta","retry_after_ms":SESSION_RETRY_AFTER.as_millis() as u64}});
+                    let _ = req.reply.send(json!({"version":PROTOCOL,"result":busy}));
+                    continue;
+                }
             }
             let result = if req.method == "status" {
                 Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES}))
             } else if req.method == "stop" {
                 stop = true;
                 Ok(json!({"stopping":true}))
+            } else if matches!(req.method.as_str(), "settings_get" | "settings_preview" | "settings_save") {
+                crate::desktop_settings::dispatch(&req.method, &req.params)
+            } else if matches!(req.method.as_str(), "projects_get" | "projects_add" | "projects_rename" | "projects_remove") {
+                crate::desktop_projects::dispatch(&req.method, &req.params)
+            } else if SESSION_METHODS.contains(&req.method.as_str()) {
+                Ok(sessions_reply(&mut sessions, &req))
+            } else if service_library::METHODS.contains(&req.method.as_str()) {
+                Ok(library.dispatch(&req.method, &req.params, sessions.usage()))
             } else {
                 dispatch(&mut store, &mut runtime, &req.method, &req.params)
             };
@@ -328,21 +390,28 @@ fn serve() -> Result<()> {
         }
         if !stop {
             runtime.tick(&mut store)?;
+            if published != Some(store.data.revision) {
+                published = Some(store.data.revision);
+                publish_teams(&store, &mut sessions)?;
+            }
+            sessions.tick().map_err(|e| e.to_string())?;
+            library.tick();
         }
         let mut remaining = Vec::new();
-        for (req, since) in watchers.drain(..) {
-            if stop
-                || since.elapsed() >= Duration::from_secs(30)
-                || !up_to_date(&req, &store, &runtime)
-            {
-                let response =
-                    match dispatch(&mut store, &mut runtime, &req.method, &req.params) {
-                        Ok(result) => json!({"version":PROTOCOL,"result":result}),
-                        Err(error) => json!({"version":PROTOCOL,"error":error}),
-                    };
+        for (req, deadline) in watchers.drain(..) {
+            if stop || Instant::now() >= deadline || !parkable(&req, &store, &runtime, &sessions) {
+                let result = if req.method == "sessions_watch" {
+                    Ok(sessions_reply(&mut sessions, &req))
+                } else {
+                    dispatch(&mut store, &mut runtime, &req.method, &req.params)
+                };
+                let response = match result {
+                    Ok(result) => json!({"version":PROTOCOL,"result":result}),
+                    Err(error) => json!({"version":PROTOCOL,"error":error}),
+                };
                 let _ = req.reply.send(response);
             } else {
-                remaining.push((req, since));
+                remaining.push((req, deadline));
             }
         }
         watchers = remaining;
@@ -363,6 +432,36 @@ fn up_to_date(req: &Request, store: &Store, runtime: &Runtime) -> bool {
         "mission_watch" => seen("revision", store.data.revision),
         "mission_board" => seen("revision", store.data.revision) && seen("activity", runtime.activity_seq),
         _ => false,
+    }
+}
+
+/// Una espera de misiones o un `sessions_watch` con `wait_ms` que no tiene nada nuevo que entregar.
+fn parkable(req: &Request, store: &Store, runtime: &Runtime, sessions: &Sessions) -> bool {
+    match req.method.as_str() {
+        "sessions_watch" => sessions.watch_parkable(&req.params).is_some(),
+        _ => up_to_date(req, store, runtime),
+    }
+}
+
+/// Tiempo máximo que una petición aparcada espera antes de responder sin novedades.
+fn park_limit(req: &Request, sessions: &Sessions) -> Duration {
+    match req.method.as_str() {
+        "sessions_watch" => sessions.watch_parkable(&req.params).unwrap_or_default(),
+        _ => MISSION_WAIT,
+    }
+}
+
+/// Entrega a las sesiones los equipos de las misiones abiertas para su panel `team`.
+fn publish_teams(store: &Store, sessions: &mut Sessions) -> Result<()> {
+    let views = store.data.missions.values().filter_map(crate::panel_items::TeamView::of_mission).collect();
+    sessions.set_team_views(views).map_err(|e| e.to_string())
+}
+
+/// Atiende una petición de sesiones y la envuelve como `{ok}` o `{error}`.
+fn sessions_reply(sessions: &mut Sessions, req: &Request) -> Value {
+    match sessions.dispatch(&req.method, &req.params) {
+        Ok(value) => json!({"ok":value}),
+        Err(error) => json!({"error":error}),
     }
 }
 
@@ -411,7 +510,25 @@ fn board_mission(m: &Mission) -> Value {
             }
         }
     }
-    json!(light)
+    let mut out = json!(light);
+    for (task, wire) in m.tasks.iter().zip(out["tasks"].as_array_mut().into_iter().flatten()) {
+        wire["blocked_by"] = task_blocker(m, task);
+    }
+    out
+}
+
+/// Qué impide arrancar a una tarea en cola y necesita a la persona (`null` si nada): una dependencia
+/// detenida (`kind:"dependency"`) o una tarea de escritura sin conciliar en su carpeta (`kind:"folder"`).
+fn task_blocker(m: &Mission, task: &Task) -> Value {
+    use crate::missions_view::derive::{self, Blocker};
+    let Some(blocker) = derive::blocked_by(m, task) else { return Value::Null };
+    let other = blocker.task();
+    let kind = match blocker { Blocker::Dependency(_) => "dependency", Blocker::Folder(_) => "folder" };
+    json!({
+        "kind": kind, "task_id": other.id, "member_id": other.member_id,
+        "label": derive::task_label(other, 60), "state": derive::task_state_label(m, other),
+        "folder": crate::mission_runtime::folder(m, other),
+    })
 }
 
 fn import_teams(store: &mut Store) -> Result<()> {
@@ -1232,5 +1349,51 @@ mod tests {
         let again = f.call("mission_board", json!({"mission_id": mid, "mission_revision": rev})).unwrap();
         assert_eq!(again["mission_unchanged"], true);
         assert!(again.get("mission").is_none() && again["pending"].is_array());
+    }
+
+    #[test]
+    fn el_tablero_expone_el_bloqueo_por_dependencia_y_por_carpeta() {
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        let wire = board_mission(&m);
+        assert!(wire["tasks"].as_array().unwrap().iter().all(|t| t["blocked_by"].is_null()), "esperar en cola no bloquea");
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        let wire = board_mission(&m);
+        assert_eq!(wire["tasks"][client]["blocked_by"]["kind"], "dependency");
+        assert_eq!(wire["tasks"][client]["blocked_by"]["task_id"], m.tasks[api].id.as_str());
+        assert!(wire["tasks"][api]["blocked_by"].is_null());
+        m.tasks[client].dependencies.clear();
+        let wire = board_mission(&m);
+        let blocker = &wire["tasks"][client]["blocked_by"];
+        assert_eq!((blocker["kind"].as_str(), blocker["folder"].as_str()), (Some("folder"), Some("/tmp")));
+        assert_eq!(blocker["task_id"], m.tasks[api].id.as_str());
+    }
+
+    #[test]
+    fn mission_board_por_rpc_entrega_el_bloqueo_por_carpeta_sin_conciliar() {
+        let mut f = Fixture::new();
+        let mut m = crate::mission_flow::tests::planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        let api = m.tasks.iter().position(|t| t.instruction == "implementar API").unwrap();
+        let client = m.tasks.iter().position(|t| t.instruction == "implementar cliente").unwrap();
+        m.tasks[api].block(BlockReason::EmptyOutput { stop_reason: None, last_tool: None }, State::InputRequired);
+        m.tasks[client].dependencies.clear();
+        let (mid, api_id) = (m.id.clone(), m.tasks[api].id.clone());
+        f.store.transaction(|db| { db.missions.insert(mid.clone(), m); Ok(()) }).unwrap();
+        let board = f.call("mission_board", json!({"mission_id": mid})).unwrap();
+        assert!(board["features"].as_array().unwrap().iter().any(|x| x == "task_blocker_v1"));
+        let blocked = &board["mission"]["tasks"][client]["blocked_by"];
+        assert_eq!((blocked["kind"].as_str(), blocked["task_id"].as_str(), blocked["folder"].as_str()), (Some("folder"), Some(api_id.as_str()), Some("/tmp")));
+        assert!(board["mission"]["tasks"][api]["blocked_by"].is_null());
+    }
+
+    #[test]
+    fn el_servicio_anuncia_las_capacidades_nuevas() {
+        for feature in ["followup", "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1"] {
+            assert!(FEATURES.contains(&feature), "{feature}");
+        }
+        assert!(SESSION_METHODS.contains(&"models_list"));
     }
 }
