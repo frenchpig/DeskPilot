@@ -36,3 +36,21 @@ export const AGENT_OPTION_HINTS: Record<AgentKind, OptionHints> = {
 export function agentLabel(kind: AgentKind): string {
   return AGENTS.find((a) => a.id === kind)?.name ?? kind;
 }
+
+/**
+ * Interpreta el proveedor de una sesión anterior.
+ *
+ * @param provider valor crudo (`claude`, `codex`, `cursor` u otro).
+ */
+export function agentFromProvider(provider: string): AgentKind {
+  return provider === 'cursor' ? 'cursor' : provider === 'codex' ? 'codex' : 'claude';
+}
+
+/**
+ * `true` si el id es uno de los tres backends.
+ *
+ * @param value identificador desconocido.
+ */
+export function isAgentKind(value: string): value is AgentKind {
+  return value === 'claude' || value === 'codex' || value === 'cursor';
+}

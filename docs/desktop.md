@@ -152,16 +152,16 @@ scripts/desktop/dev-windows.sh --cdp      # además abre el depurador remoto de 
 
 Cada piel declara su mascota en el manifiesto (`mascot`) y `features/shell/Mascot.svelte` la carga bajo demanda:
 
-| Piel | Mascota | Dibujo |
+| Piel | Mascotas (Apariencia) | Dibujo |
 |---|---|---|
-| CRT | `terminal`: terminal VT100 ámbar | ASCII (`mascot.rs::TERMINAL`) |
-| TUI | `robot`: el robot de siempre (ahora componente, ya no CSS) | ASCII (`mascot.rs::ROBOT`) |
-| Glass | `orb`: orbe de cristal esmerilado con refracción | SVG original |
-| Aero | a elegir (Apariencia → Mascota de la piel): `monitor`, `clip` o `drop` | SVG original |
+| CRT | `terminal` (default), `owl`, `cassette` | ASCII (`mascot.rs`) |
+| TUI | `robot` (default), `owl`, `cassette` | ASCII (`mascot.rs`) |
+| Glass | `orb` (default), `prism`, `lens` | SVG |
+| Aero | `drop` (default), `monitor`, `clip` | SVG |
 
-Aero ofrece tres figuras (`features/shell/mascot-choice.ts`; la elección se guarda en `localStorage` `atc.mascot`, entra en
-Guardar/Cancelar y en el JSON de apariencia, y `?mascot=` la fija sin guardarla). Por defecto sigue la gota; cada figura
-es un chunk aparte que solo se descarga si está elegida:
+Cada piel ofrece al menos tres figuras (`features/shell/mascot-choice.ts`). La elección se guarda por piel en
+`localStorage` `atc.mascot`, entra en Guardar/Cancelar y en el JSON de apariencia, y `?skin=&mascot=` la fija sin
+guardarla. Cada figura es un chunk aparte que solo se descarga si está elegida:
 
 - `monitor` (`MonitorMascot.svelte`): monitor CRT de carcasa aqua translúcida con cara fosforescente. Trabajando escribe
   líneas con cursor, esperando parpadea el cursor y aparece «?», terminada sonríe y destella, error muestra estática y

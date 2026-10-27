@@ -4,6 +4,7 @@
   import { connection, rt, sessions } from '../../lib/stores/index.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { navigate } from '../shell/registry.ts';
+  import AgentMark from '../shell/AgentMark.svelte';
   import { agentLabel } from '../shell/agents.ts';
   import { toIpcError } from '../../lib/ipc/client.ts';
   let query = $state('');
@@ -52,7 +53,7 @@
   <ul class="conversations__list">
     {#each rows as row (row.id)}
       <li>
-        <button class="conversation" type="button" onclick={() => open(row.id)}><strong>{row.label}</strong><span>{row.project} · {agentLabel(row.agent)} · {row.status === 'ended' ? 'Cerrada' : row.status === 'interrupted' ? 'Interrumpida' : 'Abierta'}</span><small>{row.cwd}</small></button>
+        <button class="conversation" type="button" onclick={() => open(row.id)}><strong>{row.label}</strong><span class="conversation__meta"><span class="agent-badge" aria-hidden="true"><AgentMark agent={row.agent} /></span>{row.project} · {agentLabel(row.agent)} · {row.status === 'ended' ? 'Cerrada' : row.status === 'interrupted' ? 'Interrumpida' : 'Abierta'}</span><small>{row.cwd}</small></button>
         <div class="conversation-actions"><button class="btn" type="button" disabled={!connection.online} onclick={() => dialogs.open('rename', { session: row.id })}>Renombrar</button><button class="btn" type="button" onclick={() => dialogs.open('close', { session: row.id })}>{row.status === 'ended' ? 'Eliminar…' : 'Cerrar…'}</button></div>
       </li>
     {:else}<li class="empty">No hay conversaciones que coincidan. Las sesiones nuevas aparecerán aquí automáticamente.</li>{/each}
@@ -67,6 +68,7 @@
     label { display: grid; gap: var(--space-1); } label:first-child { flex: 1; min-width: 12rem; }
     .conversations__list { display: grid; } li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--line); padding-block: var(--space-3); }
     .conversation { display: grid; gap: var(--space-1); text-align: start; flex: 1; min-width: 12rem; overflow-wrap: anywhere; padding: var(--space-2); }
+    .conversation__meta { display: inline-flex; align-items: center; gap: var(--space-2); }
     .conversation span, small, .empty { color: var(--fg-muted); } .conversation-actions { display: flex; gap: var(--space-2); }
   }
 </style>

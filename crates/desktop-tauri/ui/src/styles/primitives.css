@@ -106,7 +106,8 @@
 
   .agent-badge {
     display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none;
-    font-size: 11px; font-weight: 700; line-height: 1; font-family: var(--font-mono);
     color: var(--badge-fg); background: var(--badge-bg); border: var(--badge-border); border-radius: var(--chip-radius);
   }
+  .agent-badge svg { display: block; }
+  .agent-badge--tab { width: 16px; height: 16px; background: transparent; border: 0; }
 }

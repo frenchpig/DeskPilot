@@ -6,14 +6,11 @@
   import PoseGlyph from './PoseGlyph.svelte';
 
   /**
-   * «Orbe»: mascota original de la piel Glass. Una esfera de cristal esmerilado con borde de luz, una faceta interior que
-   * refracta (anillos desplazados como aberración cromática) y un caustico que concentra el tinte del estado; la cara son
-   * dos luces suaves. Los seis estados cambian de tinte y de cara: en marcha orbita con puntos de luz, en espera late un
-   * halo, al terminar bien estalla un anillo con destellos, ante un error se agrieta y tiembla y detenida se apaga.
-   * Se mueve solo con transform/opacity y se queda quieta sin foco, tras 10 s sin uso y con movimiento sutil o nulo.
-   * Con una herramienta en curso (`pose`) sostiene su utensilio. `sm` es el tamaño del chat y de las cabeceras.
+   * Figuras de cristal de Glass: orbe (esfera), prisma (hexágono facetado) y lente (elipse óptica). Comparten tinte,
+   * cara y utensilio; solo cambia la silueta. Se mueven con transform/opacity.
    */
-  let { mood, pose = null, size = 'md' }: FigureProps = $props();
+  let { kind = 'orb', mood, pose = null, size = 'md' }: FigureProps = $props();
+  const shape = $derived(kind === 'prism' || kind === 'lens' ? kind : 'orb');
 
   const uid = $props.id();
   const face = $derived(FACES[mood]);
@@ -23,7 +20,7 @@
   $effect(() => mascotRun.watch());
 </script>
 
-<svg class="gm" viewBox="0 0 72 84" width={SVG_SIZE[size][0]} height={SVG_SIZE[size][1]} aria-hidden="true" focusable="false" data-state={mood} data-run={run} data-size={size} data-pose={pose}>
+<svg class="gm" viewBox="0 0 72 84" width={SVG_SIZE[size][0]} height={SVG_SIZE[size][1]} aria-hidden="true" focusable="false" data-kind={shape} data-state={mood} data-run={run} data-size={size} data-pose={pose}>
   <defs>
     <radialGradient id="{uid}-body" cx="0.32" cy="0.26" r="0.9">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.5" />
@@ -45,7 +42,7 @@
     </linearGradient>
   </defs>
 
-  <ellipse class="gm__shadow" cx="36" cy="77.5" rx="16" ry="3" />
+  <ellipse class="gm__shadow" cx="36" cy="77.5" rx={shape === 'lens' ? 22 : 16} ry="3" />
   <g class="gm__halo">
     <circle class="gm__ring" cx="36" cy="44" r="26" />
     <circle class="gm__ring gm__ring--b" cx="36" cy="44" r="26" />
@@ -56,10 +53,18 @@
       {#key mood}
         <g class="gm__pop">
           <g class="gm__breath">
-            <circle class="gm__body" cx="36" cy="44" r="26" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.5" />
+            {#if shape === 'prism'}
+              <path class="gm__body" d="M36 16 L56 28 L56 52 L36 64 L16 52 L16 28 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.5" />
+              <path class="gm__facet" d="M36 22 L50 31 L50 49 L36 58 L22 49 L22 31 Z" />
+            {:else if shape === 'lens'}
+              <ellipse class="gm__body" cx="36" cy="44" rx="30" ry="17" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.5" />
+              <path class="gm__facet" d="M36 28 L36 60 M14 44 L58 44" />
+            {:else}
+              <circle class="gm__body" cx="36" cy="44" r="26" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.5" />
+              <path class="gm__facet" d="M36 25 L52.5 34.5 L52.5 53.5 L36 63 L19.5 53.5 L19.5 34.5 Z" />
+            {/if}
             <ellipse class="gm__caustic" cx="39" cy="62" rx="15" ry="6.5" fill="url(#{uid}-caustic)" />
             <g class="gm__aber"><circle class="gm__aber-c" cx="34.8" cy="44" r="21" /><circle class="gm__aber-m" cx="37.2" cy="44" r="21" /></g>
-            <path class="gm__facet" d="M36 25 L52.5 34.5 L52.5 53.5 L36 63 L19.5 53.5 L19.5 34.5 Z" />
 
             <g class="gm__face" style="transform: translateY({face.eyes === 'up' ? -2.5 : 0}px)">
               {#each [29, 43] as x (x)}
