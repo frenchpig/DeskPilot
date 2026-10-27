@@ -11,7 +11,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use crate::backend::BackendKind;
-use crate::mission_actions::{Action, task_action};
+use crate::mission_actions::{Action, mission_action, task_action};
 use crate::missions::{Attention, Mission, Outcome as Closing, Stage, Team, clip};
 use client::{Actions, Board, Watcher};
 use forms::{Catalog, Choice};
@@ -43,6 +43,8 @@ pub enum Side {
 /// Qué se está escribiendo en la línea de entrada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typing {
+    /// Indicación al coordinador en revisión (`mission_followup`).
+    Followup,
     /// Cambios para el coordinador (replanifica).
     Changes,
     /// Campo de texto libre de un formulario.
@@ -65,6 +67,12 @@ pub enum Button {
     Summary,
     Approve,
     Changes,
+    /// Aceptar el informe de revisión y cerrar.
+    AcceptReview,
+    /// Indicar al coordinador en revisión.
+    Followup,
+    /// Replanificar con confirmación.
+    Replan,
     Plan,
     /// Menú de acciones de la tarea detenida.
     Actions,
@@ -245,6 +253,21 @@ impl MissionsView {
         task_action(m, t, action, self.board.active.iter().any(|a| a == tid))
     }
 
+    /// Disponibilidad de una acción de misión, con lo que sabe la vista.
+    ///
+    /// Sin `followup` en el servicio, aceptar e indicar se ocultan.
+    pub fn can_mission(&self, action: Action) -> crate::mission_actions::Availability {
+        let unsupported = crate::mission_actions::Availability {
+            allowed: false,
+            why: "actualiza el servicio para usar esta acción (`agent-claude service stop`)",
+        };
+        let Some(m) = self.mission() else { return unsupported };
+        if matches!(action, Action::AcceptReview | Action::Followup) && !self.board.supports("followup") {
+            return unsupported;
+        }
+        mission_action(m, action, !self.board.active.is_empty())
+    }
+
     /// Recoge respuestas del servicio.
     ///
     /// @param now instante actual.
@@ -417,13 +440,23 @@ impl MissionsView {
                 }
             }
         }
+        if self.can_mission(Action::AcceptReview).allowed {
+            out.push(("y", Action::AcceptReview.label().into()));
+        }
+        if self.can_mission(Action::Followup).allowed {
+            out.push(("c", Action::Followup.label().into()));
+        }
         let m = self.mission();
         match m.map(|m| (m.paused, m.canceled)) {
             Some((true, false)) => out.push(("r", "reanuda".into())),
             Some((false, false)) => out.push(("p", "pausa".into())),
             _ => {}
         }
-        out.extend([("v", "plan".into()), ("h", "herramientas".into()), ("c", "replanifica".into()), ("x", "cancela".into()), ("Esc", "resumen".into())]);
+        out.extend([("v", "plan".into()), ("h", "herramientas".into())]);
+        if self.can_mission(Action::Message).allowed {
+            out.push(("R", "replanifica".into()));
+        }
+        out.extend([("x", "cancela".into()), ("Esc", "resumen".into())]);
         out.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
     }
 }
@@ -438,6 +471,8 @@ fn action_label(method: &str) -> &'static str {
         "mission_retry" => "reintento:",
         "mission_resolve" => "cierre manual:",
         "mission_message" => "cambios enviados:",
+        "mission_accept" => "informe aceptado:",
+        "mission_followup" => "indicación enviada:",
         "mission_answer" => "respuesta enviada:",
         _ => "orden:",
     }

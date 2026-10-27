@@ -12,6 +12,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::config::Theme;
 use crate::missions_view::derive::Tone;
+use crate::mission_actions::Action;
 use crate::missions_view::{Hit, MissionsView, Page, Typing};
 use crate::theme::Outline;
 
@@ -91,7 +92,8 @@ fn status_line(v: &MissionsView, t: &Theme) -> Option<Line<'static>> {
 /// Qué pide la línea de entrada mientras se escribe.
 fn typing_label(v: &MissionsView, typing: Typing) -> String {
     match typing {
-        Typing::Changes => "cambios para el coordinador (replanifica)".into(),
+        Typing::Followup => Action::Followup.input_label().unwrap_or("indicación al coordinador").into(),
+        Typing::Changes => Action::Message.input_label().unwrap_or("replanificar").into(),
         Typing::Field(_) => "valor".into(),
         Typing::Deny(_) => "motivo para denegar".into(),
         Typing::RetryText => "indicaciones para el reintento".into(),
@@ -118,8 +120,11 @@ fn draw_input(f: &mut Frame, area: Rect, v: &MissionsView, t: &Theme, outline: O
         None => {
             let stuck = v.mission().is_some_and(|m| !crate::missions_view::derive::stuck_tasks(m).is_empty());
             let hint = match v.page {
-                Page::Mission(_) if stuck => "a acciones de la tarea detenida (reintentar, marcar hecha, saltar…) · t reintenta · o abre su sesión · c replanifica",
-                Page::Mission(_) => "c escribe cambios para el coordinador · Enter detalle de la tarea · Esc vuelve al resumen",
+                Page::Mission(_) if v.can_mission(Action::Followup).allowed => {
+                    "c indica al coordinador · R replanifica · Enter detalle de la tarea · Esc vuelve al resumen"
+                }
+                Page::Mission(_) if stuck => "a acciones de la tarea detenida (reintentar, marcar hecha, saltar…) · t reintenta · o abre su sesión · R replanifica",
+                Page::Mission(_) => "R replanifica · Enter detalle de la tarea · Esc vuelve al resumen",
                 Page::Summary => "Enter abre la misión elegida · n nueva misión · e equipos",
                 _ => "Enter elige o edita el campo · Esc vuelve",
             };
@@ -259,7 +264,41 @@ mod tests {
         v.input = "añade tests".into();
         v.error = Some("pausa la misión".into());
         let (text, _) = render(&v, 120, 24);
-        assert!(text.contains("cambios para el coordinador") && text.contains("añade tests"), "{text}");
+        assert!(text.contains("replanificar (cancela pendientes)") && text.contains("añade tests"), "{text}");
         assert!(text.contains("✖ pausa la misión"), "{text}");
+        v.typing = Some(Typing::Followup);
+        v.input = "completa el contrato".into();
+        let (text, _) = render(&v, 120, 24);
+        assert!(text.contains("indicación al coordinador (no replanifica)") && text.contains("completa el contrato"), "{text}");
+        assert!(!text.contains("c replanifica"), "{text}");
+    }
+
+    fn reviewing_view(features: &[&str]) -> MissionsView {
+        let mut v = MissionsView::new();
+        let m = crate::mission_flow::tests::reviewing_incomplete();
+        let id = m.id.clone();
+        v.open_mission(&id);
+        v.board = Board {
+            mission: Some(m),
+            features: features.iter().map(|f| (*f).into()).collect(),
+            ..Board::default()
+        };
+        v
+    }
+
+    #[test]
+    fn revision_pausada_muestra_aceptar_indicar_y_replan_si_el_servicio_lo_anuncia() {
+        let v = reviewing_view(&["followup"]);
+        let (text, hits) = render(&v, 170, 32);
+        assert!(text.contains("el coordinador pide más trabajo") && text.contains("falta comprobar contrato"), "{text}");
+        assert!(text.contains("aceptar y cerrar") && text.contains("indicar al coordinador") && text.contains("replanificar"), "{text}");
+        assert!(!text.contains("c replanifica"), "{text}");
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Button(crate::missions_view::Button::AcceptReview)));
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Button(crate::missions_view::Button::Followup)));
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Button(crate::missions_view::Button::Replan)));
+        let legacy = reviewing_view(&[]);
+        let (text, hits) = render(&legacy, 170, 32);
+        assert!(text.contains("c replanifica (r volvería a pausar)"), "{text}");
+        assert!(!hits.iter().any(|(_, h)| matches!(h, Hit::Button(crate::missions_view::Button::AcceptReview | crate::missions_view::Button::Followup | crate::missions_view::Button::Replan))));
     }
 }

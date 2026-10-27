@@ -25,7 +25,7 @@ Misiones es una vista propia, no un diálogo: ocupa el área del chat y el panel
 - **Panel derecho**: el registro de **EVENTOS** en vivo (etapas, tareas que empiezan o terminan, mensajes de los agentes, permisos, errores; **h** añade cada herramienta que usan), el detalle de una **TAREA** (estado; si está parada, **POR QUÉ ESTÁ PARADA** con su causa, desde cuándo, cuántas esperan y el paso recomendado; **ACCIONES** disponibles o por qué no; dependencias, tiempos, turnos, tokens, costo, encargo, últimos mensajes y **RESULTADO**, que dice «(vacío)» si el agente no entregó nada) o el **PLAN** (**v**). **Esc** vuelve a los eventos y, desde ahí, al resumen.
 - **PERMISOS Y PREGUNTAS**: tarjetas con el mismo diff y comando completos que el diálogo de las pestañas. **y** permite, **n** deniega, **d** deniega con un motivo que escribes abajo, **Tab** pasa a la siguiente. En preguntas, **Enter** las responde una a una en la entrada.
 
-La entrada de abajo sirve para escribir: **c** (o **i**) empieza un mensaje de cambios para el coordinador, que replanifica la misión al enviarlo con **Enter** (exige que no haya turnos en marcha: pausa con **p** y espera). Mientras escribes, las letras no disparan atajos; **Esc** descarta.
+La entrada de abajo sirve para escribir. En revisión, **c** (o **Enter** sin tarea elegida) indica al coordinador sin cancelar pendientes (`mission_followup`); **R** dos veces replanifica y avisa cuántas tareas cancelará. Fuera de revisión, **c** sigue pidiendo cambios que replanifican (exige que no haya turnos en marcha: pausa con **p** y espera). Mientras escribes, las letras no disparan atajos; **Esc** descarta. Las etiquetas de la entrada distinguen «indicación al coordinador (no replanifica)» de «replanificar (cancela pendientes)».
 
 Otras teclas: **p** pausa nuevos encargos, **r** reanuda, **x** dos veces cancela (los cambios hechos se conservan), **t** dos veces reintenta la tarea elegida tras revisar los efectos del intento anterior, **o** abre la sesión del agente de esa tarea en una pestaña normal para seguir a mano (solo con la tarea detenida). Sin tarea elegida, **t**, **a** y **o** actúan sobre la primera tarea detenida. Con menos de `teams.narrow_cols` columnas (100), carriles y panel se alternan con **Tab**. El pie y la línea de entrada solo anuncian las teclas que sirven en ese momento.
 
@@ -41,7 +41,7 @@ Otras teclas: **p** pausa nuevos encargos, **r** reanuda, **x** dos veces cancel
 - **saltar tarea**: escribes por qué; sus dependientes arrancan sin su resultado.
 - **abrir sesión**: como **o**.
 
-Marcar como hecha y saltar piden una segunda confirmación con **y** (otra tecla lo anula), solo existen para tareas de ejecución de un miembro y quedan en los eventos y en la revisión del coordinador como `resolved_manually`. Reintentar desde la TUI reanuda también la misión si estaba en pausa. Si la revisión final pide más trabajo (`complete:false`), la franja lo indica: **r** volvería a pausar; usa **c** para replanificar. Si la respuesta del coordinador no se puede interpretar, su tarea queda detenida y se reintenta con **t** sin pausar la misión. Con un servicio de una versión anterior solo se ofrecen reintentar y abrir sesión hasta reiniciarlo.
+Marcar como hecha y saltar piden una segunda confirmación con **y** (otra tecla lo anula), solo existen para tareas de ejecución de un miembro y quedan en los eventos y en la revisión del coordinador como `resolved_manually`. Reintentar desde la TUI reanuda también la misión si estaba en pausa. Si la revisión final pide más trabajo (`complete:false`), la franja muestra **y** aceptar y cerrar · **c** indicar al coordinador · **R** replanificar. **y** da el informe por bueno y deja la misión lista; **c** encarga otra revisión con tu texto (válido con turnos de miembros en marcha); **R** cancela pendientes y vuelve al reparto. Un servicio sin la capacidad `followup` conserva el aviso anterior («c replanifica; r volvería a pausar»). Si la respuesta del coordinador no se puede interpretar, su tarea queda detenida y se reintenta con **t** sin pausar la misión. Con un servicio de una versión anterior solo se ofrecen reintentar y abrir sesión hasta reiniciarlo.
 
 **Avisos.** Si una misión pasa a pedir permiso, una respuesta o tu aprobación, falla o termina mientras miras otra cosa, suena el aviso de `ui.notify` (campana u OSC 9), su fila del árbol se marca con `•` y el contador de la cabecera lo refleja. Abrirla quita la marca.
 
@@ -66,13 +66,15 @@ agent-claude mission get ID
 agent-claude mission approve ID
 agent-claude mission pause ID
 agent-claude mission resume ID
+agent-claude mission accept ID
+agent-claude mission followup ID "Indicación al coordinador"
 agent-claude mission revise ID "Corrección del objetivo"
 agent-claude mission retry ID TAREA ["indicaciones opcionales"]
 agent-claude mission resolve ID TAREA completed|skipped "qué comprobaste"
 agent-claude mission cancel ID
 ```
 
-`retry` pide confirmación interactiva y, si la misión estaba en pausa, la reanuda. `resolve` cierra a mano una tarea detenida de ejecución y exige escribir el id de la tarea para confirmar.
+`retry` pide confirmación interactiva y, si la misión estaba en pausa, la reanuda. `resolve` cierra a mano una tarea detenida de ejecución y exige escribir el id de la tarea para confirmar. `accept` cierra una revisión pausada con informe. `followup` encarga otra revisión con el texto indicado, sin cancelar tareas ni invalidar el plan.
 
 `approve` muestra el plan y sus tareas, y exige escribir su huella en un terminal interactivo. No acepta confirmación mediante stdin redirigido. Un proceso con control completo de la cuenta puede acceder al socket privado; esta confirmación no constituye una frontera de seguridad contra ese proceso.
 
@@ -98,6 +100,8 @@ Un fallo mantiene pendientes sus dependientes y deja continuar tareas independie
 
 `mission_resolve` (`outcome` `completed` o `skipped`, `summary` y `confirm` igual al id de la tarea) cierra a mano una tarea detenida de ejecución. No está disponible por MCP. Una tarea saltada cuenta como satisfecha para sus dependientes y para avanzar de etapa; la revisión del coordinador recibe `resolved_manually` y debe señalarla en el informe.
 
+`mission_accept` cierra la misión cuando la revisión está en pausa con informe (`complete:false`). `mission_followup` crea una tarea del coordinador en revisión con el informe vigente y el texto de la persona. Ninguno cancela tareas ni toca sesiones; no están disponibles por MCP.
+
 Cada detención guarda su causa tipada en `block` (`empty_output`, `turn_error`, `incomplete`, `exited`, `restarted`, `permission`, `question`, `review_invalid`, `start_failed`) y su hora en `blocked_at`; `error` es su texto legible. El stderr de los proveedores se conserva en memoria y solo explica un cierre sin resultado: ya no pisa la causa ni queda en tareas terminadas. Los permisos ya no copian el contenido de la herramienta al error.
 
 Al reiniciar se recuperan las misiones en pausa. Los turnos que pudieron haber ejecutado acciones quedan en `input-required` con causa `restarted`, que conserva la causa anterior; las tareas ya detenidas por otra causa la mantienen. Revisa archivos, procesos y resultados antes de reintentarlos. No basta con continuar para repetirlos. Una tarea de escritura incierta bloquea nuevas escrituras sobre esa carpeta hasta conciliarla (no cuentan las que tienen proceso vivo o una tarjeta pendiente); la TUI marca esas tareas como bloqueadas y dice por cuál.
@@ -112,7 +116,7 @@ El servicio guarda un snapshot transaccional en `~/.local/state/agent-team-claud
 
 `AGENT_TEAM_SERVICE_DIR` permite una instancia aislada para pruebas. El protocolo local es JSON por socket Unix y tiene versión explícita. El alcance inicial es Linux/WSL en una misma máquina.
 
-Los cambios del protocolo 1 son aditivos. `status` y `mission_board` anuncian `features` (`block`, `resolve`, `board_rev`); la TUI oculta lo que un servicio anterior no anuncia. `mission_board` acepta `mission_revision`: si la misión no cambió responde `mission_unchanged` sin reenviarla, y cuando la envía recorta los mensajes a los últimos de cada tarea y deja texto solo en su último artefacto (`mission_artifact` da el completo). El servicio solo copia y escribe las misiones que pueden avanzar de etapa; en reposo el ciclo no escribe nada.
+Los cambios del protocolo 1 son aditivos. `status` y `mission_board` anuncian `features` (`block`, `resolve`, `board_rev`, `followup`); la TUI oculta lo que un servicio anterior no anuncia. `mission_board` acepta `mission_revision`: si la misión no cambió responde `mission_unchanged` sin reenviarla, y cuando la envía recorta los mensajes a los últimos de cada tarea y deja texto solo en su último artefacto (`mission_artifact` da el completo). El servicio solo copia y escribe las misiones que pueden avanzar de etapa; en reposo el ciclo no escribe nada.
 
 Tras actualizar el binario hay que reiniciar el servicio (`agent-claude service stop`; arranca solo al volver a usarlo). Eso pausa las misiones en curso y deja sus turnos para conciliar: hazlo sin turnos en marcha.
 

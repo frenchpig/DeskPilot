@@ -282,6 +282,63 @@ fn consolidate(mission: &mut Mission, output: &str) -> Result<()> {
     Ok(())
 }
 
+/// Acepta el informe de revisión y cierra la misión. No toca sesiones ni tareas completadas.
+///
+/// @throws si no hay informe que aceptar (la disponibilidad se valida antes con `mission_actions`).
+pub fn accept_review(mission: &mut Mission) -> Result<()> {
+    let report = mission
+        .report
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .ok_or("no hay informe que aceptar")?;
+    let clipped = clip(report, 160);
+    mission.stage = Stage::Done;
+    mission.log(None, EventKind::AcceptedManually { report: clipped }, crate::store::now_secs());
+    Ok(())
+}
+
+/// Encarga al coordinador una nueva revisión con la indicación de la persona.
+///
+/// No cancela tareas, no cambia `objective`, `plan`, `approval` ni `provider_session`.
+/// Despausa para que el nuevo encargo salga.
+///
+/// @param text indicación no vacía.
+/// @throws si el texto está vacío.
+pub fn followup(mission: &mut Mission, text: &str) -> Result<()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("indicación vacía".into());
+    }
+    let report = mission.report.as_deref().filter(|r| !r.trim().is_empty()).unwrap_or("(aún no hay)");
+    let pending: Vec<&str> = mission
+        .current_tasks()
+        .filter(|t| !t.satisfied())
+        .map(|t| t.instruction.as_str())
+        .collect();
+    let hold = if pending.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "Hay tareas de la ronda vigente sin satisfacer ({}). No declares complete:true todavía.\n",
+            pending.len()
+        )
+    };
+    let instruction = format!(
+        "{COORDINATOR_SKILL}\nObjetivo: {}\nPlan aprobado: {}\nInforme vigente: {report}\nIndicación de la persona: {text}\n{hold}Verifica evidencias de pruebas y contratos entre sistemas. Devuelve SOLO JSON {{\"complete\":true/false,\"report\":\"informe conjunto: cambios, pruebas, evidencias y bloqueos\"}}. No edites: si hace falta trabajo adicional marca complete=false.",
+        mission.objective,
+        mission.plan
+    );
+    mission.tasks.push(Task::new("coordinator", Stage::Reviewing, instruction, vec![])?);
+    mission.paused = false;
+    mission.log(
+        None,
+        EventKind::Note { text: format!("indicación al coordinador: {}", clip(text, 160)) },
+        crate::store::now_secs(),
+    );
+    Ok(())
+}
+
 /// Replanifica conservando el historial de tareas; invalida aprobación y encargos pendientes.
 pub fn revise(mission: &mut Mission, text: &str) -> Result<()> {
     if text.trim().is_empty() || mission.canceled {
@@ -472,6 +529,23 @@ pub(crate) mod tests {
         advance(&mut m).unwrap();
         m
     }
+
+    /// Revisión pausada tras `complete:false`, con las tareas de ejecución completadas.
+    pub fn reviewing_incomplete() -> Mission {
+        let mut m = planned();
+        m.approve(m.version, &m.fingerprint.clone()).unwrap();
+        for t in m.tasks.iter_mut().filter(|t| t.stage == Stage::Executing) {
+            finish(t, "hecho y probado");
+        }
+        advance(&mut m).unwrap();
+        finish(
+            m.tasks.last_mut().unwrap(),
+            r#"{"complete":false,"report":"falta comprobar contrato"}"#,
+        );
+        advance(&mut m).unwrap();
+        m
+    }
+
     #[test]
     fn approval_is_required_and_bound_to_content() {
         let mut m = planned();
@@ -525,6 +599,72 @@ pub(crate) mod tests {
         assert_eq!(m.tasks.len(), n + 1);
         assert_eq!(m.stage, Stage::Routing);
         assert!(!m.tasks[0].artifacts.is_empty());
+    }
+
+    #[test]
+    fn accept_review_cierra_sin_tocar_sesiones_ni_completadas() {
+        let mut m = reviewing_incomplete();
+        let exec = m.tasks.iter_mut().find(|t| t.stage == Stage::Executing).unwrap();
+        exec.provider_session = Some("sess-a".into());
+        let before: Vec<_> = m.tasks.iter().map(|t| (t.id.clone(), t.stage.clone(), t.status.state.clone(), t.provider_session.clone())).collect();
+        accept_review(&mut m).unwrap();
+        assert_eq!(m.stage, Stage::Done);
+        assert!(m.paused, "accept no despausa; solo cierra");
+        assert!(m.events.iter().any(|e| matches!(e.kind, EventKind::AcceptedManually { .. })));
+        let after: Vec<_> = m.tasks.iter().map(|t| (t.id.clone(), t.stage.clone(), t.status.state.clone(), t.provider_session.clone())).collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn followup_no_replanifica_y_el_siguiente_informe_pausa_o_cierra() {
+        let mut m = reviewing_incomplete();
+        let exec = m.tasks.iter_mut().find(|t| t.stage == Stage::Executing).unwrap();
+        exec.provider_session = Some("sess-a".into());
+        let objective = m.objective.clone();
+        let plan = m.plan.clone();
+        let approval = m.approval.as_ref().map(|a| (a.version, a.fingerprint.clone()));
+        let sessions: Vec<_> = m.tasks.iter().map(|t| (t.id.clone(), t.provider_session.clone(), t.stage.clone(), t.status.state.clone())).collect();
+        let n = m.tasks.len();
+        followup(&mut m, "completa el contrato y vuelve a informar").unwrap();
+        assert_eq!(m.stage, Stage::Reviewing);
+        assert!(!m.paused);
+        assert_eq!(m.objective, objective);
+        assert_eq!(m.plan, plan);
+        assert_eq!(m.approval.as_ref().map(|a| (a.version, a.fingerprint.clone())), approval);
+        assert_eq!(m.tasks.len(), n + 1);
+        assert_eq!(m.tasks.last().unwrap().member_id, "coordinator");
+        assert_eq!(m.tasks.last().unwrap().stage, Stage::Reviewing);
+        assert!(!m.tasks.last().unwrap().instruction.contains("Revisión del usuario"));
+        assert!(m.tasks.last().unwrap().instruction.contains("completa el contrato"));
+        for (id, session, stage, state) in &sessions {
+            let t = m.tasks.iter().find(|t| t.id == *id).unwrap();
+            assert_eq!(&t.provider_session, session);
+            assert_eq!(&t.stage, stage);
+            assert_eq!(&t.status.state, state);
+            assert_ne!(t.status.state, State::Canceled);
+        }
+        finish(m.tasks.last_mut().unwrap(), r#"{"complete":false,"report":"sigue faltando el contrato"}"#);
+        advance(&mut m).unwrap();
+        assert!(m.paused);
+        assert_eq!(m.stage, Stage::Reviewing);
+        followup(&mut m, "con esto basta").unwrap();
+        assert!(!m.tasks.last().unwrap().instruction.contains("No declares complete:true"));
+        finish(m.tasks.last_mut().unwrap(), r#"{"complete":true,"report":"contrato comprobado"}"#);
+        advance(&mut m).unwrap();
+        assert_eq!(m.stage, Stage::Done);
+    }
+
+    #[test]
+    fn followup_con_pendientes_pide_no_cerrar_y_revise_sigue_a_routing() {
+        let mut m = reviewing_incomplete();
+        m.tasks.last_mut().unwrap().status.state = State::Submitted;
+        followup(&mut m, "espera a que termine lo pendiente").unwrap();
+        assert!(m.tasks.last().unwrap().instruction.contains("No declares complete:true todavía"));
+        let n = m.tasks.len();
+        revise(&mut m, "rehacer el plan").unwrap();
+        assert_eq!(m.stage, Stage::Routing);
+        assert_eq!(m.tasks.len(), n + 1);
+        assert!(m.approval.is_none());
     }
     #[test]
     fn unknown_member_and_cycles_do_not_produce_an_approvable_plan() {

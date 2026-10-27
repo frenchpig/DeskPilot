@@ -8,7 +8,7 @@ use super::forms::{self, Choice, Pick};
 use super::{Button, Hit, MissionsView, Outcome, Page, Side, Typing};
 use crate::backend::BackendKind;
 use crate::input::edit_query;
-use crate::mission_actions::{Action, TASK_ACTIONS};
+use crate::mission_actions::{replan_pending_count, Action, TASK_ACTIONS};
 use crate::missions::{Agent, Outcome as Resolution, Stage, Team};
 
 /// Filas que salta RePág/AvPág en el panel.
@@ -71,6 +71,16 @@ impl MissionsView {
             Button::Summary => self.open_summary(),
             Button::Approve => self.approve(),
             Button::Changes => self.start_typing(Typing::Changes),
+            Button::AcceptReview => {
+                if let Some(mid) = self.open_id().map(str::to_string) {
+                    self.send_action(Action::AcceptReview, json!({ "mission_id": mid }));
+                }
+            }
+            Button::Followup => self.start_compose(),
+            Button::Replan => {
+                let confirm = self.confirm.take();
+                self.start_replan(confirm);
+            }
             Button::Plan => (self.side, self.scroll) = (Side::Plan, 0),
             Button::Actions => self.open_actions(),
             Button::Retry => {
@@ -376,6 +386,7 @@ impl MissionsView {
         let mid = self.open_id().map(str::to_string);
         match (typing, mid) {
             (Typing::Field(field), _) => self.set_field(field, text),
+            (Typing::Followup, Some(mid)) if !text.trim().is_empty() => self.send("mission_followup", json!({"mission_id": mid, "text": text})),
             (Typing::Changes, Some(mid)) if !text.trim().is_empty() => self.send("mission_message", json!({"mission_id": mid, "text": text})),
             (Typing::Deny(card), Some(_)) => self.answer(card, false, (!text.trim().is_empty()).then_some(text)),
             (Typing::Answer { card, question }, Some(_)) => self.answer_question(card, question, text),
@@ -422,7 +433,8 @@ impl MissionsView {
             KeyCode::PageDown => self.scroll = self.scroll.saturating_add(PAGE),
             KeyCode::Tab => self.tab(),
             KeyCode::Enter => self.enter(),
-            KeyCode::Char('i' | 'c') => self.start_typing(Typing::Changes),
+            KeyCode::Char('i' | 'c') => self.start_compose(),
+            KeyCode::Char('R') => self.start_replan(confirm),
             KeyCode::Char('v') => (self.side, self.scroll) = (Side::Plan, 0),
             KeyCode::Char('h') => self.tools = !self.tools,
             KeyCode::Char('y') => self.yes(),
@@ -507,8 +519,30 @@ impl MissionsView {
         } else if self.chip.is_some() {
             (self.side, self.scroll) = (Side::Task, 0);
         } else {
+            self.start_compose();
+        }
+    }
+
+    /// `c`/Enter: indicación en revisión si el servicio lo admite; si no, replan.
+    fn start_compose(&mut self) {
+        if self.can_mission(Action::Followup).allowed {
+            self.start_typing(Typing::Followup);
+        } else {
             self.start_typing(Typing::Changes);
         }
+    }
+
+    /// `R`: pide confirmación y recuenta las tareas que `revise()` cancelaría.
+    fn start_replan(&mut self, confirm: Option<char>) {
+        let Some(m) = self.mission() else { return };
+        let can = self.can_mission(Action::Message);
+        if !can.allowed {
+            self.notice = Some(format!("no se puede replanificar: {}", can.why));
+            return;
+        }
+        let n = replan_pending_count(m);
+        let ask = format!("pulsa R otra vez para replanificar: cancelará {n} tareas pendientes");
+        self.confirmed('R', confirm, &ask, |v| v.start_typing(Typing::Changes));
     }
 
     /// La tarjeta elegida existe y es una pregunta (`true`) o un permiso (`false`).
@@ -520,6 +554,10 @@ impl MissionsView {
     fn yes(&mut self) {
         if self.card_pending(false) {
             self.answer(self.card, true, None);
+        } else if self.can_mission(Action::AcceptReview).allowed {
+            if let Some(mid) = self.open_id().map(str::to_string) {
+                self.send_action(Action::AcceptReview, json!({ "mission_id": mid }));
+            }
         } else {
             self.approve();
         }
@@ -755,5 +793,40 @@ mod tests {
         v.paste("integrar");
         v.key(key(KeyCode::Enter));
         assert_eq!(v.draft[2], "integrar");
+    }
+
+    fn with_reviewing(features: &[&str]) -> MissionsView {
+        let (mut v, _) = with_mission();
+        let m = crate::mission_flow::tests::reviewing_incomplete();
+        let id = m.id.clone();
+        v.open_mission(&id);
+        v.board.mission = Some(m);
+        v.board.features = features.iter().map(|f| (*f).into()).collect();
+        v
+    }
+
+    #[test]
+    fn en_revision_c_indica_r_replanea_e_y_acepta() {
+        let mut v = with_reviewing(&["followup"]);
+        v.key(key(KeyCode::Char('c')));
+        assert_eq!(v.typing, Some(Typing::Followup));
+        v.key(key(KeyCode::Esc));
+        v.key(key(KeyCode::Enter));
+        assert_eq!(v.typing, Some(Typing::Followup), "Enter sin tarea abre la indicación");
+        v.paste("completa el contrato");
+        v.key(key(KeyCode::Enter));
+        assert!(v.busy(), "envía followup, no revise");
+        v = with_reviewing(&["followup"]);
+        v.key(key(KeyCode::Char('R')));
+        assert_eq!(v.confirm, Some('R'));
+        assert!(v.notice.as_deref().is_some_and(|n| n.contains("cancelará") && n.contains("tareas pendientes")));
+        v.key(key(KeyCode::Char('R')));
+        assert_eq!(v.typing, Some(Typing::Changes));
+        v.key(key(KeyCode::Esc));
+        v.key(key(KeyCode::Char('y')));
+        assert!(v.busy(), "acepta el informe");
+        let mut old = with_reviewing(&[]);
+        old.key(key(KeyCode::Char('c')));
+        assert_eq!(old.typing, Some(Typing::Changes), "sin followup, c sigue replanificando");
     }
 }
