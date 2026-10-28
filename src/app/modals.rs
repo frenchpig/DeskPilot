@@ -594,7 +594,7 @@ impl App {
             Modal::RenameSession { editor, .. } => ModalView { title: "RENOMBRAR SESIÓN".into(), input_label: "nombre: ".into(), input: Some((editor.text(), editor.cursor().1)), hint: "Enter guarda · Esc cancela".into(), ..ModalView::default() },
             Modal::Sessions { project, items, query, sel } => {
                 let name = self.projects.projects.get(*project).map(|p| p.name.clone()).unwrap_or_default();
-                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ nueva sesión · {}", k.label())).collect();
+                let mut rows: Vec<String> = BackendKind::ALL.iter().map(|k| format!("＋ {}  nueva sesión · {}", k.glyph(), k.label())).collect();
                 rows.extend(Self::session_matches(items, query).into_iter().map(|i| {
                     let p = &items[i];
                     format!("[{}] {}  ·  {}  ·  {}", p.source, p.title, ago(now, p.modified), p.session_id.chars().take(8).collect::<String>())

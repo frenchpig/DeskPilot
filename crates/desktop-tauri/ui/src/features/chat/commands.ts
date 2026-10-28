@@ -6,6 +6,7 @@ import { pasteClipboardImage } from './attach-input.ts';
 import { extras } from './extras.svelte.ts';
 import { offeredModes, permissionView } from './interactions.ts';
 import { search } from './search.svelte.ts';
+import { terminal } from './terminal.svelte.ts';
 import { chatView } from './view.svelte.ts';
 
 /** Desplaza una región un 85 % de su alto (equivale a PgUp/PgDn). */
@@ -54,6 +55,7 @@ export function selectedText(): string {
 
 /** Ctrl+C copia si hay texto seleccionado (como en cualquier aplicación); si no, interrumpe al agente (como la TUI). */
 function interruptOrCopy(): void {
+  if (terminal.consumeInterrupt()) return;
   const text = selectedText();
   if (text) void copyText(text, 'Selección copiada.');
   else void interruptSession();
@@ -110,6 +112,10 @@ export function commands(): Command[] {
     { id: 'chat.export', title: 'Exportar la conversación a Markdown', group: 'Chat', run: () => {
       if (!sessions.activeId) return false;
       chatView.exportOpen = true;
+    } },
+    { id: 'chat.terminal', title: 'Abrir o cerrar la terminal', group: 'Chat', run: () => {
+      if (!sessions.activeId) return false;
+      terminal.toggle();
     } },
   ];
 }

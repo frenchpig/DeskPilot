@@ -134,9 +134,9 @@ export class BoxState {
 /** Estado de los diálogos del panel (F12 y Alt+W). */
 export class PanelDialogs {
   swarm = $state(false);
+  /** Clave del subagente abierto en el historial (`agentKey`); vacío ve las rondas. */
   agent = $state('');
   worktrees = $state(false);
-  /** `task_id` del subagente cuyo detalle está abierto. */
 }
 
 /** Series de uso de la sesión de la app: una muestra por lectura de `usage_get`, para las sparklines. */

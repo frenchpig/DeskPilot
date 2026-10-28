@@ -1,5 +1,5 @@
 /**
- * Piel Glassmorphism: capturas de todas las vistas x full/subtle/none, axe sobre el fondo translúcido
+ * Piel Neo Wiwo (id `glass`): capturas de todas las vistas x full/subtle/none, axe sobre el lienzo cálido
  * y las reglas de presupuesto (backdrop-filter solo en efímeros, low-gpu, ruido, fallback opaco).
  */
 import AxeBuilder from '@axe-core/playwright';

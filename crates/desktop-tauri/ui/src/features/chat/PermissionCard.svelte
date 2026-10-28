@@ -1,5 +1,7 @@
 <script lang="ts">
   import ShieldWarning from 'phosphor-svelte/lib/ShieldWarning';
+  import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
+  import { sessions } from '../../lib/stores/index.ts';
   import type { Interaction } from '../../lib/types.ts';
   import { stepVar } from '../../lib/motion/reveal.ts';
   import { resolvePermission } from './actions.ts';
@@ -7,6 +9,7 @@
   import { counts, hunks, lineDiff } from './diff.ts';
   import DenyReasonDialog from './DenyReasonDialog.svelte';
   import { permissionView, ruleText, rulesFor } from './interactions.ts';
+  import { terminal } from './terminal.svelte.ts';
 
   interface Props { interaction: Interaction; pending: number }
   let { interaction, pending }: Props = $props();
@@ -59,7 +62,15 @@
     }
   }
 
-  /** Y permite; S y A recuerdan las reglas propuestas; N deniega; D pide el motivo. */
+  /** Corre el comando en la terminal de la persona, sin conceder el permiso al agente. */
+  function runMyself(): void {
+    if (body.kind !== 'command' || !body.text.trim()) return;
+    const active = sessions.active;
+    if (!active) return;
+    terminal.prepare(active.id, active.cwd, body.text, true);
+  }
+
+  /** Y permite; S y A recuerdan las reglas propuestas; N deniega; D pide el motivo; E lo ejecuta la persona. */
   function onkeydown(e: KeyboardEvent): void {
     const key = cardKey(e);
     if (!key) return;
@@ -69,6 +80,7 @@
       : key === 'a' && savedRules.length > 0 ? () => choose('saved')
       : key === 'n' ? () => choose('deny')
       : key === 'd' ? () => { asking = true; }
+      : key === 'e' && body.kind === 'command' ? () => runMyself()
       : null;
     if (!act) return;
     e.preventDefault();
@@ -79,7 +91,7 @@
 <svelte:window {onkeydown} />
 
 <section class="card pop" role="group" aria-labelledby={titleId} data-kind="permission">
-  <p class="sr-only" role="alert">El agente pide permiso para usar {view.tool}. Y permite, N deniega, D deniega con un motivo.</p>
+  <p class="sr-only" role="alert">El agente pide permiso para usar {view.tool}. Y permite, N deniega, D deniega con un motivo{#if body.kind === 'command'}, E lo ejecuta la persona{/if}.</p>
   <header class="card__head">
     <ShieldWarning size={18} weight="fill" aria-hidden="true" />
     <h3 id={titleId} class="card__title">Permiso para usar <span class="card__tool">{view.tool}</span></h3>
@@ -106,11 +118,14 @@
     <pre class="card__cmd card__cmd--plain" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
   {/if}
   <div class="card__actions">
-    <button class="btn btn--primary" type="button" disabled={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
-    {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
-    {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
-    <button class="btn btn--danger" type="button" disabled={busy} onclick={() => void choose('deny')}>Denegar <span class="kbd">N</span></button>
+    <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
+    {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
+    {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
+    <button class="btn btn--danger" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('deny')}>Denegar <span class="kbd">N</span></button>
     <button class="btn btn--danger" type="button" disabled={busy} onclick={() => (asking = true)}>Denegar con motivo… <span class="kbd">D</span></button>
+    {#if body.kind === 'command'}
+      <button class="btn" type="button" onclick={() => runMyself()}><TerminalWindow size={14} aria-hidden="true" />Ejecutar yo <span class="kbd">E</span></button>
+    {/if}
     {#if busy}<span class="card__busy" role="status">Enviando…</span>{/if}
     {#if sessionText || savedText}
       <p class="card__rules">

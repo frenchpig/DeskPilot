@@ -9,7 +9,7 @@ use agent_team_core::agent::BackendKind;
 use agent_team_core::model::ChatItem;
 use agent_team_protocol::{AgentCapabilities, ChatEntry, Cursor, EventEnvelope, SessionEvent, SessionId, SessionStatus, SessionSummary};
 use serde_json::{Value, json};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, Semaphore, mpsc};
 
 use super::*;
 use crate::transport::{BoxFuture, Connection, LinkInfo, SupervisorConfig, Transport};
@@ -67,6 +67,12 @@ struct Fake {
     changed: Notify,
     calls: Mutex<Vec<(String, Value, Instant)>>,
     features: Vec<String>,
+    snapshot_gate: Mutex<Option<Arc<SnapshotGate>>>,
+}
+
+struct SnapshotGate {
+    started: Notify,
+    release: Semaphore,
 }
 
 fn all_features() -> Vec<&'static str> {
@@ -92,6 +98,7 @@ impl Fake {
             changed: Notify::new(),
             calls: Mutex::new(Vec::new()),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
+            snapshot_gate: Mutex::new(None),
         })
     }
 
@@ -160,7 +167,14 @@ impl Fake {
         match method {
             "status" => Ok(json!({"instance": "x", "features": self.features})),
             "sessions_watch" => self.watch(params).await,
-            "sessions_snapshot" => Ok(json!({"ok": self.snapshot(&params)})),
+            "sessions_snapshot" => {
+                let gate = self.snapshot_gate.lock().unwrap().take();
+                if let Some(gate) = gate {
+                    gate.started.notify_one();
+                    gate.release.acquire().await.unwrap().forget();
+                }
+                Ok(json!({"ok": self.snapshot(&params)}))
+            }
             "mission_board" => self.board(params).await,
             other => Err(CallError::Remote { message: format!("método desconocido: {other}") }),
         }
@@ -535,6 +549,64 @@ async fn pausar_detiene_el_delta_y_kick_lo_adelanta() {
 /// Parámetros de cada `sessions_snapshot` pedido a partir de la llamada número `skip`.
 fn snapshot_params_after(fake: &Fake, skip: usize) -> Vec<Value> {
     fake.calls_of("sessions_snapshot").into_iter().skip(skip).map(|(p, _)| p).collect()
+}
+
+#[test]
+fn seguimiento_rechaza_snapshot_de_otra_sesion() {
+    let fake = Fake::new(&all_features());
+    let caps = Caps { wait: true, delta: true, board_rev: true };
+    let mut follow = Follow::new(SESSION.into(), &Tuning::default());
+    let mut snapshot = fake.snapshot(&follow.params(caps));
+    snapshot["summary"]["id"] = json!("otra");
+    assert!(follow.apply(snapshot, caps).is_err());
+    assert!(follow.rev.is_none());
+    assert!(follow.panels_rev.is_none());
+}
+
+#[test]
+fn seguimiento_no_confirma_paneles_que_no_recibio() {
+    let fake = Fake::new(&all_features());
+    let caps = Caps { wait: true, delta: true, board_rev: true };
+    let mut follow = Follow::new(SESSION.into(), &Tuning::default());
+    let mut snapshot = fake.snapshot(&follow.params(caps));
+    snapshot.as_object_mut().unwrap().remove("panels");
+    follow.apply(snapshot, caps).unwrap();
+    assert_eq!(follow.params(caps)["panels_rev"], "");
+    let retry = fake.snapshot(&follow.params(caps));
+    assert!(retry.get("panels").is_some());
+    let messages = follow.apply(retry, caps).unwrap();
+    assert!(deltas(&messages).iter().any(|d| d.snapshot.panels.is_some()));
+    assert_ne!(follow.params(caps)["panels_rev"], "");
+}
+
+#[tokio::test(start_paused = true)]
+async fn respuesta_tardia_no_se_emite_si_la_sesion_deja_de_ser_visible() {
+    let mut h = harness(&all_features());
+    let gate = Arc::new(SnapshotGate { started: Notify::new(), release: Semaphore::new(0) });
+    *h.fake.snapshot_gate.lock().unwrap() = Some(gate.clone());
+    h.hub.select_session(Some(SESSION.into()));
+    gate.started.notified().await;
+    h.hub.select_session(None);
+    gate.release.add_permits(1);
+    let msgs = h.run(Duration::from_millis(200)).await;
+    assert!(deltas(&msgs).is_empty(), "la respuesta pendiente no debe llegar a la UI");
+}
+
+#[tokio::test(start_paused = true)]
+async fn respuesta_tardia_a_b_a_no_reemplaza_la_copia_nueva() {
+    let mut h = harness(&all_features());
+    let gate = Arc::new(SnapshotGate { started: Notify::new(), release: Semaphore::new(0) });
+    *h.fake.snapshot_gate.lock().unwrap() = Some(gate.clone());
+    h.hub.select_session(Some(SESSION.into()));
+    gate.started.notified().await;
+    h.hub.select_session(Some("otra".into()));
+    h.hub.select_session(Some(SESSION.into()));
+    gate.release.add_permits(1);
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, 1);
+    assert!(!params.is_empty(), "se debe consultar de nuevo tras A→B→A");
+    assert!(params[0].get("after_rev").is_none(), "el seguimiento nuevo pide una página completa");
+    assert_eq!(deltas(&msgs).len(), 1, "solo se emite la respuesta del seguimiento nuevo");
 }
 
 #[tokio::test(start_paused = true)]

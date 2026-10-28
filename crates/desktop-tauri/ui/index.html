@@ -31,7 +31,7 @@
           if (matchMedia('(prefers-reduced-motion: reduce)').matches) motion = 'none';
           root.dataset.skin = skin;
           root.dataset.motion = motion;
-          root.style.colorScheme = skin === 'aero' ? 'light' : 'dark';
+          root.style.colorScheme = skin === 'aero' || skin === 'glass' ? 'light' : 'dark';
         } catch (e) {
           root.dataset.skin = 'crt';
           root.dataset.motion = 'full';

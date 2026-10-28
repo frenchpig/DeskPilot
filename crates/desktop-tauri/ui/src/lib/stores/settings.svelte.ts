@@ -1,6 +1,7 @@
 import type { IpcClient } from '../ipc/client.ts';
 import { DEFAULT_KEYS, type KeysCfg } from '../keys/config.ts';
 import { Keymap } from '../keys/keymap.ts';
+import type { NotifyMode } from '../sound/engine.ts';
 
 /**
  * Identificador de una vista. Las registra cada feature (`features/<x>/views.ts`, ver `features/shell/registry.ts`),
@@ -23,6 +24,8 @@ export class SettingsStore {
   keymap = $state.raw(Keymap.defaults());
   /** Motivo por el que `[keys]` no es válido; mientras tanto rigen los atajos por defecto. */
   keysError = $state<string | null>(null);
+  /** `ui.notify` del perfil: `off` silencia los sonidos de la app. */
+  notify = $state<NotifyMode>('bell');
 
   /** El panel lateral está a la vista según el ancho de la ventana. */
   get sideShown(): boolean {
@@ -52,15 +55,34 @@ export class SettingsStore {
     }
   }
 
+  setNotify(value: string): void {
+    this.notify = value === 'off' || value === 'osc9' || value === 'bell' ? value : 'bell';
+  }
+
   /** Lee los ajustes del servicio; si falla, rigen los de por defecto. */
   async load(ipc: IpcClient): Promise<void> {
     try {
       const doc = await ipc.call('settings_get', {});
       this.setKeys({ ...DEFAULT_KEYS, ...doc.keys });
+      this.setNotify(notifyFromFields(doc.fields));
     } catch {
       this.setKeys({ ...DEFAULT_KEYS });
     }
   }
+}
+
+/** Lee `ui.notify` de los campos de `settings_get`. */
+function notifyFromFields(fields: unknown): NotifyMode {
+  if (!Array.isArray(fields)) return 'bell';
+  for (const item of fields) {
+    if (!item || typeof item !== 'object') continue;
+    const f = item as { section?: unknown; key?: unknown; value?: unknown };
+    if (f.section === 'ui' && f.key === 'notify') {
+      const v = String(f.value ?? '');
+      if (v === 'off' || v === 'osc9' || v === 'bell') return v;
+    }
+  }
+  return 'bell';
 }
 
 /**

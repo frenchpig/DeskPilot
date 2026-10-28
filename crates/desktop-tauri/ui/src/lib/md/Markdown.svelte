@@ -18,9 +18,9 @@
 
   let { blocks, source = '', caret = false, anchors = false }: Props = $props();
 
-  /** Respuesta del núcleo para el texto actual; mientras llega (o sin núcleo) se usa el parser local. */
-  let remote = $state.raw<Block[] | null>(null);
-  const nodes = $derived(blocks ?? remote ?? toBlocks(source));
+  /** Respuesta del núcleo ligada a la fuente que la produjo. */
+  let remote = $state.raw<{ source: string; blocks: Block[] | null } | null>(null);
+  const nodes = $derived(blocks ?? (remote?.source === source ? remote.blocks : null) ?? toBlocks(source));
 
   /** Durante el streaming el texto cambia a 20 Hz: no se envía al núcleo hasta que el mensaje termina. */
   $effect(() => {
@@ -31,7 +31,7 @@
     }
     let live = true;
     void renderMarkdown(text).then((result) => {
-      if (live) remote = result;
+      if (live) remote = { source: text, blocks: result };
     });
     return () => {
       live = false;

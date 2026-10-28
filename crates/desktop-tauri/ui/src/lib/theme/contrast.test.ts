@@ -12,7 +12,7 @@ const AA_NON_TEXT = 3;
 const BACKDROPS: Record<(typeof SKIN_ORDER)[number], string[]> = {
   crt: ['#0d0900'],
   tui: ['#070b09'],
-  glass: ['#0f1c22', '#18394a', '#4a2b39', '#141922'],
+  glass: ['#f8fad7', '#d8d8ff', '#fffffc', '#f4f3ee', '#edefdd'],
   aero: ['#a9dcf5', '#d3eefb', '#e6f7ee', '#c5e8c0', '#ffffff'],
 };
 

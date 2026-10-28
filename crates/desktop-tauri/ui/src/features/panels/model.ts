@@ -56,6 +56,8 @@ export interface SwarmAgent {
   tokens: number;
   summary: string;
   lastTool: string;
+  /** Familia de la última herramienta; `null` si aún no usó ninguna. */
+  lastKind: ActionKind | null;
   streaming: string;
   trace: AgentStep[];
   /** Duración en ms hasta la lectura. */
@@ -224,6 +226,7 @@ function agentOf(a: Obj, now: number): SwarmAgent {
     tokens: num(a.tokens),
     summary: str(a.summary),
     lastTool: str(a.last_tool),
+    lastKind: isKind(str(a.last_kind)) ? (a.last_kind as ActionKind) : null,
     streaming: str(a.streaming),
     trace: stepsOf(a.trace),
     elapsedMs: reported !== null && (reported > 0 || span === 0) ? reported : span,

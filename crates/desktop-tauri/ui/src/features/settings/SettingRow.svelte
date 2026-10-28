@@ -78,11 +78,11 @@
     {#if error}<p class="row__error" id={errorId} role="alert">{error}</p>{/if}
     <div class="row__actions">
       {#if dirty}
-        <button class="btn btn--primary" type="button" disabled={busy} onclick={() => onsave(field.id)}>Guardar</button>
+        <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => onsave(field.id)}>{busy ? 'Guardando…' : 'Guardar'}</button>
         <button class="btn" type="button" disabled={busy} onclick={() => editor.discard(field.id)}>Descartar</button>
       {/if}
       {#if field.modified && !dirty}
-        <button class="btn" type="button" disabled={busy} aria-label="Restaurar {field.id} a su valor por defecto" onclick={() => onreset(field.id)}><ArrowCounterClockwise size={14} aria-hidden="true" />Restaurar</button>
+        <button class="btn" type="button" disabled={busy} aria-busy={busy} aria-label="Restaurar {field.id} a su valor por defecto" onclick={() => onreset(field.id)}><ArrowCounterClockwise size={14} aria-hidden="true" />{busy ? 'Restaurando…' : 'Restaurar'}</button>
       {/if}
     </div>
   </div>

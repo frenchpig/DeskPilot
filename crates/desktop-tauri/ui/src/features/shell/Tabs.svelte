@@ -3,7 +3,8 @@
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
-  import { sessions, settings } from '../../lib/stores/index.ts';
+  import { sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import AgentMark from './AgentMark.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import PendingBadge from './PendingBadge.svelte';
   import { sessionPending, sessionPhase } from './phase.ts';
@@ -33,17 +34,20 @@
   <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0}>
+      {@const ready = pending === 0 && unseen.has(s.id)}
+      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready}>
         <button
           class="tab__main hv"
           type="button"
           aria-current={sessions.activeId === s.id && inChat ? 'true' : undefined}
-          title="{s.label} · {s.project}. Doble clic para renombrar"
+          title="{s.label} · {s.project}{ready ? ' · Listo' : ''}. Doble clic para renombrar"
           onclick={() => { sessions.open(s.id); void navigate('chat'); }}
           ondblclick={() => dialogs.open('rename', { session: s.id })}
         >
           <StatusMark status={sessionPhase(s.id, s.status)} compact />
+          <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
           <span class="tab__label" title={s.label}>{s.label}</span>
+          {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
           <PendingBadge count={pending} />
         </button>
         <button class="tab__close hv" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
@@ -69,7 +73,8 @@
      * llevan contador no se comprimen por debajo de unos 12 caracteres de etiqueta (marca + etiqueta + contador + cierre).
      */
     .tab { position: relative; display: inline-flex; align-items: center; flex: 0 1 220px; min-width: 112px; border-radius: var(--btn-radius); color: var(--fg-muted); }
-    .tab[data-active='true'], .tab[data-pending='true'] { min-width: 184px; }
+    .tab[data-active='true'], .tab[data-pending='true'], .tab[data-unseen='true'] { min-width: 184px; }
+    .tab[data-unseen='true'] { color: var(--ok); }
     .tab[data-active='true'] { flex-shrink: 0; }
     .tab[data-active='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tab__main { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; height: 32px; padding: 0 4px 0 var(--space-3); border-radius: inherit; font-size: var(--fs-2); }

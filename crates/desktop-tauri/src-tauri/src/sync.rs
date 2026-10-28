@@ -283,6 +283,20 @@ pub fn normalize_snapshot(value: Value) -> Result<SnapshotDelta, CallError> {
     })
 }
 
+/// Normaliza un snapshot y comprueba que pertenece a la sesión solicitada.
+///
+/// `value` es la respuesta del servicio y `session` la identidad solicitada.
+/// Devuelve el delta normalizado o `InvalidResponse` si la respuesta es inválida o tiene otra identidad.
+pub fn normalize_session_snapshot(value: Value, session: &str) -> Result<SnapshotDelta, CallError> {
+    let snapshot = normalize_snapshot(value)?;
+    if snapshot.summary.id.0 != session {
+        return Err(CallError::InvalidResponse {
+            message: format!("snapshot de sesión {} recibido para {session}", snapshot.summary.id.0),
+        });
+    }
+    Ok(snapshot)
+}
+
 /// Lo que se compara entre sondeos para decidir si hay algo que enviar además de las entradas.
 #[derive(Debug, Clone, PartialEq)]
 struct Meta {
@@ -345,7 +359,7 @@ impl Follow {
 
     /// Aplica una respuesta y devuelve los mensajes a emitir (vacío si no cambió nada).
     fn apply(&mut self, value: Value, caps: Caps) -> Result<Vec<SyncMsg>, CallError> {
-        let mut snapshot = normalize_snapshot(value)?;
+        let mut snapshot = normalize_session_snapshot(value, &self.session)?;
         let first = self.meta.is_none();
         let session = self.session.clone();
         let mut out = Vec::new();
@@ -367,7 +381,7 @@ impl Follow {
         };
         let instance_changed = caps.delta && self.instance.as_ref().is_some_and(|known| *known != snapshot.history_instance);
         let panels_known = self.panels_rev.as_deref() == Some(snapshot.panels_rev.as_str());
-        let panels_changed = if caps.delta { snapshot.panels.is_some() } else { !panels_known };
+        let panels_changed = snapshot.panels.is_some() && (caps.delta || !panels_known);
         if !caps.delta && panels_known {
             snapshot.panels = None;
         }
@@ -379,7 +393,9 @@ impl Follow {
         }
         self.rev = Some(snapshot.history_rev);
         self.instance = Some(snapshot.history_instance.clone());
-        self.panels_rev = Some(snapshot.panels_rev.clone());
+        if snapshot.panels.is_some() {
+            self.panels_rev = Some(snapshot.panels_rev.clone());
+        }
         self.meta = Some(meta);
         if first || history_changed || meta_changed || panels_changed {
             out.push(SyncMsg::Delta(DeltaMsg { session, snapshot }));
@@ -440,9 +456,16 @@ async fn delta_loop(ctx: Arc<Ctx>) {
         if let Some(rest) = last_poll.and_then(|at| ctx.tuning.delta_min.checked_sub(at.elapsed())) {
             tokio::time::sleep(rest).await;
         }
+        if ctx.follow_gen.load(Ordering::Acquire) != generation || visible.borrow().as_deref() != Some(session.as_str()) {
+            continue;
+        }
         last_poll = Some(Instant::now());
         let params = state.params(caps);
-        let result = ctx.call_session("sessions_snapshot", params, crate::transport::CALL_TIMEOUT).await.and_then(|value| state.apply(value, caps));
+        let response = ctx.call_session("sessions_snapshot", params, crate::transport::CALL_TIMEOUT).await;
+        if ctx.follow_gen.load(Ordering::Acquire) != generation || visible.borrow().as_deref() != Some(session.as_str()) {
+            continue;
+        }
+        let result = response.and_then(|value| state.apply(value, caps));
         let wait = match result {
             Ok(messages) => {
                 let changed = !messages.is_empty();

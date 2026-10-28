@@ -1,4 +1,5 @@
 /** Acciones del usuario sobre la sesión activa. Todas son `session_command` con `request_id`; los errores salen como aviso. */
+import { sound } from '../../lib/sound/engine.ts';
 import { interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
 import type { Interaction } from '../../lib/types.ts';
 import { attachments } from './attachments.svelte.ts';
@@ -46,7 +47,10 @@ export async function sendMessage(text: string): Promise<boolean> {
     return false;
   }
   const ok = await rt().actions.run({ type: 'send', data: { session: s.id, text: clean, attachments: files } });
-  if (ok) attachments.consumed(s.id);
+  if (ok) {
+    attachments.consumed(s.id);
+    sound.play('send');
+  }
   return ok;
 }
 
@@ -156,8 +160,10 @@ export async function resolveInteraction(head: Interaction, reply: InteractionRe
   if (!s) return false;
   // La tarjeta no desaparece hasta que el servicio confirma: si falla, la persona sigue viéndola y puede reintentar.
   const ok = await rt().actions.run({ type: 'resolve', data: { session: s.id, interaction_id: head.id, expected_revision: head.revision, reply } });
-  if (ok) interactions.set(s.id, interactions.list(s.id).filter((i) => i.id !== head.id));
-  else await rt().sync.fetch(s.id);
+  if (ok) {
+    interactions.set(s.id, interactions.list(s.id).filter((i) => i.id !== head.id));
+    sound.play('ok');
+  } else await rt().sync.fetch(s.id);
   return ok;
 }
 

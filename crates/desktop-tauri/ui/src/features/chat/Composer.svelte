@@ -1,6 +1,7 @@
 <script lang="ts">
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRight';
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
+  import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { onFlush } from '../../lib/persist/flush.ts';
   import { chat, connection, palette, rt, settings } from '../../lib/stores/index.ts';
@@ -16,6 +17,7 @@
   import { fileIndex } from './file-index.ts';
   import { drafts, histories } from './history.ts';
   import { runLocalCommand } from './local-commands.ts';
+  import { terminal } from './terminal.svelte.ts';
 
   interface Props { session: string; cwd: string; busy: boolean; acceptsWhileBusy: boolean }
   let { session, cwd, busy, acceptsWhileBusy }: Props = $props();
@@ -263,8 +265,9 @@
   <div class="composer__bar">
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
+    <button class="btn btn--icon" type="button" aria-label={terminal.open ? 'Cerrar la terminal' : 'Abrir la terminal'} aria-pressed={terminal.open} title="Terminal: corre comandos con tus permisos, no con los del agente" onclick={() => terminal.toggle()}><TerminalWindow size={16} aria-hidden="true" /></button>
     <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
-    <button class="btn btn--primary" type="submit" disabled={!canSend} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{busy ? 'Encolar' : 'Enviar'}</button>
+    <button class="btn btn--primary" type="submit" disabled={!canSend} aria-busy={sending} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{sending ? 'Enviando…' : busy ? 'Encolar' : 'Enviar'}</button>
   </div>
   {#if offline}<p class="composer__note" id="composer-offline" data-tone="warn">Sin conexión con el servicio: el envío está desactivado hasta que vuelva. Tu texto se conserva.</p>{/if}
   {#if sendError}<p class="composer__note" data-tone="danger" role="alert">{sendError}</p>{/if}

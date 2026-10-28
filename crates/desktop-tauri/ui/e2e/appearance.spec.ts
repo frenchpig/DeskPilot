@@ -21,9 +21,9 @@ test.describe('apariencia', () => {
     await openAppearance(page);
     await expect(page.getByText('Todo guardado.')).toBeVisible();
     await expect(saveButton(page)).toBeDisabled();
-    await page.getByText('Glassmorphism', { exact: true }).click();
+    await page.getByText('Neo Wiwo', { exact: true }).click();
     await expect(html(page)).toHaveAttribute('data-skin', 'glass');
-    await expect(page.getByText('Sin guardar: piel.')).toBeVisible();
+    await expect(page.getByText('Sin guardar: piel, mascota.')).toBeVisible();
     await saveButton(page).click();
     await expect(page.getByText('Apariencia guardada.')).toBeVisible();
     await expect(saveButton(page)).toBeDisabled();
@@ -37,7 +37,7 @@ test.describe('apariencia', () => {
     await page.getByText('Muy grande', { exact: true }).click();
     await expect(html(page)).toHaveAttribute('data-skin', 'aero');
     await expect(html(page)).toHaveAttribute('data-size', 'xl');
-    await expect(page.getByText('Sin guardar: piel, movimiento, tamaño.')).toBeVisible();
+    await expect(page.getByText('Sin guardar: piel, movimiento, tamaño, mascota.')).toBeVisible();
     await cancelButton(page).click();
     await expect(html(page)).toHaveAttribute('data-skin', 'crt');
     await expect(html(page)).toHaveAttribute('data-motion', 'full');
@@ -80,7 +80,7 @@ test.describe('apariencia', () => {
   test('exportar: el JSON refleja las preferencias, se copia y se descarga', async ({ page }) => {
     await openAppearance(page, { skin: 'tui', motion: 'subtle', size: 'sm' });
     const box = page.getByRole('textbox', { name: 'Archivo de apariencia (JSON)' });
-    expect(JSON.parse(await box.inputValue())).toEqual({ format: 'agent-team-appearance', version: 1, skin: 'tui', motion: 'subtle', size: 'sm', mascot: 'drop' });
+    expect(JSON.parse(await box.inputValue())).toEqual({ format: 'agent-team-appearance', version: 1, skin: 'tui', motion: 'subtle', size: 'sm', mascot: 'robot' });
     await page.getByRole('button', { name: 'Copiar' }).click();
     await expect(page.getByText('JSON copiado al portapapeles.')).toBeVisible();
     expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toMatchObject({ skin: 'tui', size: 'sm' });
@@ -98,7 +98,7 @@ test.describe('apariencia', () => {
     await page.getByRole('button', { name: 'Aplicar el JSON' }).click();
     await expect(html(page)).toHaveAttribute('data-skin', 'aero');
     await expect(html(page)).toHaveAttribute('data-size', 'xl');
-    await expect(page.getByText('Importado: cambia piel, tamaño. Guarda para conservarlo.')).toBeVisible();
+    await expect(page.getByText('Importado: cambia piel, tamaño, mascota. Guarda para conservarlo.')).toBeVisible();
 
     await box.fill(JSON.stringify({ format: 'agent-team-appearance', version: 1, skin: 'glass', motion: 'turbo' }));
     await page.getByRole('button', { name: 'Aplicar el JSON' }).click();

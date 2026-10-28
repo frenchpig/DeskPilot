@@ -12,6 +12,7 @@
   import type { ToolKind, ToolStatus } from '../../lib/types.ts';
   import { clock, feed } from '../panels/feed.svelte.ts';
   import { openAgentInspector, openSwarmHistory } from '../panels/api.ts';
+  import SwarmAgent from '../panels/SwarmAgent.svelte';
   import { durationText, observeTool } from './tool-timing.ts';
 
   interface Props { id?: string; name: string; label: string; kind: ToolKind; status: ToolStatus; detail: string }
@@ -53,6 +54,13 @@
     </span>
     <CaretDown size={12} weight="bold" aria-hidden="true" class="tool__caret" />
   </button>
+  {#if kind === 'Spawn' && live.length > 0}
+    <ul class="tool__live" aria-label="Subagentes trabajando">
+      {#each live as a (a.id || a.label)}
+        <li><SwarmAgent agent={a} compact /></li>
+      {/each}
+    </ul>
+  {/if}
   {#if open}
     <div class="tool__more">
       <p class="tool__full">{label}</p>
@@ -94,6 +102,7 @@
     .tool__more { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
     .tool__full { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; }
     .tool__detail { margin: 0; padding: var(--space-2) var(--space-3); overflow-x: auto; font-size: var(--fs-1); line-height: 1.5; color: var(--danger); background: var(--code-bg); border-radius: calc(var(--btn-radius) / 2); white-space: pre-wrap; }
+    .tool__live { display: grid; gap: var(--space-1); padding: 4px var(--space-3) var(--space-2); }
     .tool__agents { display: grid; gap: 2px; }
     .tool__agent { display: flex; gap: var(--space-3); min-width: 0; font-size: var(--fs-1); color: var(--fg-muted); }
     .tool__agent[data-live='true'] { color: var(--accent-text); }

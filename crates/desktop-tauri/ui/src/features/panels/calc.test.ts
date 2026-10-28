@@ -107,7 +107,7 @@ describe('sparklines y franja', () => {
 
 describe('gantt', () => {
   const agent = (over: Partial<SwarmAgent>): SwarmAgent => ({
-    id: 'x', label: 'x', kind: 'k', done: null, tools: 0, tokens: 0, summary: '', lastTool: '', streaming: '', trace: [], elapsedMs: 0, startedAgo: null, endedAgo: null, ...over,
+    id: 'x', label: 'x', kind: 'k', done: null, tools: 0, tokens: 0, summary: '', lastTool: '', lastKind: null, streaming: '', trace: [], elapsedMs: 0, startedAgo: null, endedAgo: null, ...over,
   });
 
   it('sin edades de inicio compara duraciones desde cero', () => {

@@ -36,7 +36,7 @@ function feedMock(mock: MockIpc, panels: unknown, disk: { worktrees: string; flo
 function text(el: Element | null): string {
   if (!el) return '';
   const copy = el.cloneNode(true) as Element;
-  for (const figure of copy.querySelectorAll('.mascot, .am, .gm')) figure.remove();
+  for (const figure of copy.querySelectorAll('.mascot, .am, .gm, .cm, .ca, .ca-cq')) figure.remove();
   return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -130,9 +130,9 @@ describe('SidePanel con la sesión completa', () => {
   });
   afterAll(clear);
 
-  it('muestra las 13 cajas en el orden de config::MODULES', () => {
+  it('muestra las 13 cajas y, con el turno en curso, el orquestador bajo el agente', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log',
+      'header', 'said', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log',
     ]);
   });
 
@@ -200,9 +200,9 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 5);
+    await settle(side, 6);
     const b = boxes(side);
-    expect(Object.keys(b)).toEqual(['header', 'swarm', 'activity', 'recap', 'log']);
+    expect(Object.keys(b)).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
     expect(b).toMatchSnapshot();
   });
 

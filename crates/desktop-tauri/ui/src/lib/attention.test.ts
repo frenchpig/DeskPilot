@@ -5,9 +5,11 @@ import type { SessionSummary } from './types.ts';
 const s = (id: string, status: SessionSummary['status']): SessionSummary => ({ id, label: `sesión ${id}`, project: 'p', status } as SessionSummary);
 
 describe('señales de atención', () => {
-  it('el título lleva el contador solo si alguien espera', () => {
+  it('el título lleva el contador de quien espera; si nadie espera, el de listos', () => {
     expect(titleFor(0)).toBe('DeskPilot');
     expect(titleFor(2)).toBe('(2) esperando · DeskPilot');
+    expect(titleFor(0, 3)).toBe('(3) listo · DeskPilot');
+    expect(titleFor(1, 3)).toBe('(1) esperando · DeskPilot');
   });
 
   it('separa las sesiones que esperan y las que acaban de empezar a esperar', () => {

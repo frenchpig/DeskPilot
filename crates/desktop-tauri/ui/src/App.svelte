@@ -12,7 +12,8 @@
   import { startKeyboard } from './lib/stores/keyboard.ts';
   import NoticeHost from './features/shell/NoticeHost.svelte';
   import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions } from './lib/attention.ts';
-  import { chat, connection, palette, prefs, rt, sessions, settings } from './lib/stores/index.ts';
+  import { sound } from './lib/sound/engine.ts';
+  import { chat, connection, palette, prefs, rt, sessions, settings, unseen } from './lib/stores/index.ts';
 
   /** Por debajo de este ancho el panel lateral parte oculto (el CSS reduce además las columnas). */
   const NARROW_PX = 1099;
@@ -24,10 +25,25 @@
   const showSide = $derived(settings.sideShown && (current.side !== undefined || current.sideLoad !== undefined));
   /** Sesiones que esperan a la persona: título de la ventana, aviso del sistema y destello de la barra de tareas. */
   const waiting = $derived(waitingSessions(sessions.list));
+  const visibleId = $derived(settings.view === 'chat' ? sessions.activeId : null);
   let knownWaiting = new Set<string>();
 
   $effect(() => {
-    document.title = titleFor(waiting.length);
+    document.title = titleFor(waiting.length, unseen.count);
+  });
+
+  $effect(() => {
+    const list = sessions.list;
+    const visible = visibleId;
+    const enabled = prefs.sound;
+    const reduced = prefs.reducedMotion;
+    const notify = settings.notify;
+    untrack(() => {
+      sound.enabled = enabled;
+      sound.reducedMotion = reduced;
+      sound.notify = notify;
+      for (const hit of unseen.observe(list, visible)) sound.play(hit.kind);
+    });
   });
 
   $effect(() => {
@@ -65,9 +81,15 @@
     const track = (): void => { settings.narrow = query.matches; };
     track();
     query.addEventListener('change', track);
+    if (typeof AudioContext !== 'undefined') sound.bind(() => new AudioContext());
+    const unlock = (): void => sound.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
     return () => {
       stopKeyboard?.();
       query.removeEventListener('change', track);
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
     };
   });
 </script>

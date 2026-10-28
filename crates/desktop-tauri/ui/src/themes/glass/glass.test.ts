@@ -1,6 +1,6 @@
 /**
- * Piel Glass: contraste AA en el peor caso del fondo translúcido (degradado completo y Mica nativo claro u
- * oscuro), presupuesto de backdrop-filter y ayudantes de low-gpu.
+ * Piel Neo Wiwo (id `glass`): contraste AA sobre el lienzo cálido y el Mica nativo,
+ * presupuesto de backdrop-filter y ayudantes de low-gpu.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -20,12 +20,9 @@ const color = (name: string): Rgba => parseColor(tokens.get(name) ?? (() => { th
 /** Todas las paradas hexadecimales del degradado de fondo (el fallback del Mica). */
 const GRADIENT_STOPS = [...new Set((tokens.get('--page-bg') ?? '').match(/#[0-9a-f]{6}/gi) ?? [])];
 
-/** Lámina más clara posible: degradado superior (0,075) bajo la capa de superficie más intensa (0,11). */
-const PANE_TOP = { r: 255, g: 255, b: 255, a: 0.075 } satisfies Rgba;
-
 function worstSurfaceOn(base: Rgba, tint?: Rgba): Rgba {
-  const pane = over(PANE_TOP, tint ? over(tint, base) : base);
-  return over(color('--surface-3'), pane);
+  const ground = tint ? over(tint, base) : base;
+  return over(color('--surface-3'), over(color('--surface-1'), ground));
 }
 
 describe('degradado del fallback sin Mica', () => {

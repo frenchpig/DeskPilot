@@ -49,6 +49,7 @@ export type { SessionSnapshot } from './SessionSnapshot';
 export type { SessionStatus } from './SessionStatus';
 export type { SessionSummary } from './SessionSummary';
 export type { SettingsDoc } from './SettingsDoc';
+export type { ShellResult } from './ShellResult';
 export type { SnapshotDelta } from './SnapshotDelta';
 export type { SyncMsg } from './SyncMsg';
 export type { ToolKind } from './ToolKind';

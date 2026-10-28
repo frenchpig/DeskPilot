@@ -13,6 +13,8 @@ export interface LayoutInput {
   busy: boolean;
   /** Texto del turno que llega por streaming. */
   streaming: string;
+  /** Último Assistant persistido (no el stream). */
+  lastAssistant?: string;
   /** Worktrees leídos del proyecto; `null` mientras no se conocen. */
   worktrees: number | null;
   /** Ejecuciones de workflow encontradas. */
@@ -24,6 +26,7 @@ export interface LayoutInput {
  *
  * Siempre están: agente, swarm, actividad, recap y log. El resto aparece solo con datos: plan (o el aviso de
  * Cursor), worktrees (más de uno), diff, código, origen (si difiere del último mensaje), usuario, orquestador y workflows.
+ * Con el turno en curso la caja de la última respuesta sube justo debajo del agente.
  *
  * @param i datos de la sesión.
  */
@@ -37,17 +40,21 @@ export function visibleBoxes(i: LayoutInput): BoxId[] {
     code: data.typing !== null,
     origin: data.origin !== '' && data.origin !== data.asked,
     asked: data.asked !== '',
-    said: data.said !== '' || (i.busy && (i.streaming !== '' || data.asked !== '')),
+    said: data.said !== '' || (i.lastAssistant ?? '') !== '',
     flows: i.flows > 0,
     swarm: true,
     activity: true,
     recap: true,
     log: true,
   };
-  const order = BOX_ORDER.filter((id) => show[id]);
+  const boxes = BOX_ORDER.filter((id) => show[id]);
+  const order = (!i.busy || !show.said)
+    ? [...boxes]
+    : (['header', 'said', ...boxes.filter((id) => id !== 'header' && id !== 'said')] as BoxId[]);
   if (data.agents.some((a) => a.done === null)) {
-    order.splice(order.indexOf('swarm'), 1);
-    order.splice(1, 0, 'swarm');
+    const swarmAt = order.indexOf('swarm');
+    if (swarmAt >= 0) order.splice(swarmAt, 1);
+    order.splice((i.busy && show.said) ? 2 : 1, 0, 'swarm');
   }
   return order;
 }

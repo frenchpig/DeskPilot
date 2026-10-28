@@ -13,14 +13,19 @@
   import ExportDialog from './ExportDialog.svelte';
   import { jumpToSequence } from './jump.ts';
   import { liveActivity } from './live-activity.ts';
+  import OrchestratorDock from './OrchestratorDock.svelte';
+  import SwarmLive from './SwarmLive.svelte';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
   import QuestionForm from './QuestionForm.svelte';
+  import { feed } from '../panels/feed.svelte.ts';
   import QueueStrip from './QueueStrip.svelte';
   import SearchBar from './SearchBar.svelte';
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
   import ThinkingRow from './ThinkingRow.svelte';
   import { chatView } from './view.svelte.ts';
+  import TerminalDock from './TerminalDock.svelte';
+  import { terminal } from './terminal.svelte.ts';
   import WorkingRow from './WorkingRow.svelte';
 
   const STREAM_KEY = 'streaming';
@@ -35,6 +40,7 @@
   const summary = $derived(sessions.active);
   const slice = $derived(chat.slice(session));
   const loaded = $derived(session !== null && chat.has(session));
+  const syncError = $derived(chat.syncError(session));
   const hasStream = $derived(slice.streaming.length > 0);
   const hasThink = $derived(slice.thinking.length > 0 && !hasStream);
   const busy = $derived(hasStream || summary?.status === 'busy');
@@ -44,6 +50,7 @@
   const older = $derived(session !== null && chat.loadingOlder.has(session));
   /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
   const activity = $derived(liveActivity(session));
+  const swarmWorking = $derived(feed.entry(session)?.data.agents.filter((a) => a.done === null) ?? []);
   /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
   const working = $derived(activity !== null && !hasStream && !hasThink);
   const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
@@ -147,7 +154,14 @@
   {#if session === null}
     <FirstRun />
   {:else if !loaded}
-    <div class="chat__loading"><Skeleton lines={6} label="Cargando la conversación" /></div>
+    {#if syncError}
+      <div class="chat__loading chat__failure" role="alert">
+        <p>No se pudo cargar la conversación. {syncError}</p>
+        <button class="btn" type="button" onclick={() => void rt().sync.fetch(session)}>Reintentar</button>
+      </div>
+    {:else}
+      <div class="chat__loading"><Skeleton lines={6} label="Cargando la conversación" /></div>
+    {/if}
   {:else}
     {#if count === 0}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
     {#if older}<p class="chat__older" role="status">Cargando historia anterior…</p>{/if}
@@ -187,8 +201,11 @@
     </div>
   {/if}
   {#if session !== null && summary}
+    {#if busy}<OrchestratorDock {busy} working={swarmWorking.length} pose={activity?.pose ?? (swarmWorking.length > 0 ? 'spawn' : 'think')} />{/if}
+    {#if swarmWorking.length > 0}<SwarmLive agents={swarmWorking} />{/if}
     <ActivityPill {activity} />
     <QueueStrip {session} />
+    {#if terminal.open}<TerminalDock {session} cwd={summary.cwd} />{/if}
     <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />
   {/if}
   {#if dragOver}<div class="chat__drop" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}
@@ -199,6 +216,8 @@
   @layer components {
     .chat { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat__loading { flex: 1; padding: var(--space-5); }
+    .chat__failure { display: grid; align-content: start; justify-items: start; gap: var(--space-3); color: var(--fg-muted); }
+    .chat__failure p { margin: 0; }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
     /* El dock es la única región con scroll de la tarjeta pendiente: se encoge antes que la conversación (mínimo 140 px) y nunca recorta opciones por dentro. */

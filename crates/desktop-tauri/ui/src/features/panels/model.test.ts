@@ -35,7 +35,8 @@ describe('parsePanelData con la forma real de panel_data', () => {
     expect(d.agents[0].startedAgo).toBeNull();
     expect(d.pastRounds).toHaveLength(2);
     expect(d.pastRounds[1].map((a) => a.done)).toEqual(['completed', 'failed', 'killed']);
-    expect(d.pastRounds[0][0]).toMatchObject({ id: 'a1', lastTool: 'Grep', startedAgo: 1_300_000, endedAgo: 1_240_000, elapsedMs: 60_000 });
+    expect(d.pastRounds[0][0]).toMatchObject({ id: 'a1', lastTool: 'Grep', lastKind: 'Search', startedAgo: 1_300_000, endedAgo: 1_240_000, elapsedMs: 60_000 });
+    expect(d.agents[0]).toMatchObject({ lastTool: 'Bash cargo test', lastKind: 'Shell' });
   });
 
   it('estadísticas, archivos, log y recap; lo que el servicio aún no envía queda vacío', () => {

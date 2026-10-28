@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { asciiFrames, asciiMini, POSE_ORDER, SCREENS, type AsciiKind } from './mascot-ascii.ts';
 import { mascotState, POSE_OF_TOOL, type MascotState } from './mascot.ts';
 
-const KINDS: AsciiKind[] = ['terminal', 'robot'];
+const KINDS: AsciiKind[] = ['terminal', 'robot', 'owl', 'cassette'];
 const STATES = Object.keys(SCREENS) as MascotState[];
-const MAX_COLS = 8;
+const MAX_COLS = 10;
 
 describe('mascotas ASCII (mascot.rs)', () => {
   it('todos los fotogramas son de tres líneas y caben en el ancho del dibujo', () => {

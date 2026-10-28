@@ -59,6 +59,8 @@ interface Input {
   status: SessionStatus | undefined;
   /** Interacción pendiente de la sesión (permiso, plan o pregunta). */
   head: Interaction | null;
+  /** El turno terminó y la persona aún no abrió la pestaña. */
+  unseen?: boolean;
 }
 
 /** Cuántas entradas finales se miran para encontrar la herramienta en curso. */
@@ -117,6 +119,7 @@ export function sessionLine(input: Input): string {
   if (input.status === 'busy') return 'Trabajando…';
   if (input.status === 'interrupted') return 'Interrumpida';
   if (input.status === 'ended') return 'Terminada';
+  if (input.unseen) return 'Listo';
   return '';
 }
 

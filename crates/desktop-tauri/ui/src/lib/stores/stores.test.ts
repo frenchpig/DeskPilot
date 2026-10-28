@@ -498,8 +498,9 @@ describe('SettingsStore y PaletteStore', () => {
 
   it('load lee settings_get y tolera un fallo', async () => {
     const s = new SettingsStore();
-    await s.load({ call: async () => ({ keys: { ...DEFAULT_KEYS, quit: 'f11' } }) } as never);
+    await s.load({ call: async () => ({ keys: { ...DEFAULT_KEYS, quit: 'f11' }, fields: [{ section: 'ui', key: 'notify', value: 'off' }] }) } as never);
     expect(s.keymap.label('quit')).toBe('F11');
+    expect(s.notify).toBe('off');
     await s.load({ call: async () => { throw new IpcError('unavailable', 'x'); } } as never);
     expect(s.keymap.label('quit')).toBe('F10');
   });

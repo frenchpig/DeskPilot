@@ -74,10 +74,10 @@ test.describe('mascotas de Aero', () => {
     expect(chunks.some((c) => /^(MonitorMascot|AeroMascot|GlassMascot)/.test(c))).toBe(false);
   });
 
-  test('otras pieles no ofrecen la elección y conservan su mascota', async ({ page }) => {
+  test('otras pieles ofrecen su propio catálogo y ignoran una mascota ajena', async ({ page }) => {
     await openApp(page, { skin: 'glass', view: 'appearance', mascot: 'monitor', motion: 'none' });
-    await expect(page.locator('[data-mascot-option]')).toHaveCount(0);
-    await expect(page.locator('.tree__foot svg.gm')).toBeVisible();
+    await expect(page.locator('[data-mascot-option]')).toHaveCount(3);
+    await expect(page.locator('.tree__foot .gm')).toHaveAttribute('data-kind', 'orb');
   });
 
   for (const option of ['monitor', 'clip'] as const) {

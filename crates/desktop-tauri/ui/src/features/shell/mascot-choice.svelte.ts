@@ -1,18 +1,21 @@
-import { DEFAULT_AERO_MASCOT, MASCOT_KEY, parseAeroMascot, type AeroMascot } from './mascot-choice.ts';
+import { parseSkin } from '../../lib/theme/registry.ts';
+import type { SkinId } from '../../lib/theme/registry.ts';
+import { MASCOT_KEY, parseMascotPicks, parseSkinMascot, SKIN_MASCOTS, type SkinMascotPicks } from './mascot-choice.ts';
+import type { MascotKind } from './mascot.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /**
- * Mascota elegida para la piel Aero. Se guarda en `localStorage` (`atc.mascot`); la URL admite `?mascot=` para fijarla
- * sin guardarla (capturas y pruebas).
+ * Mascota elegida por piel. Se guarda en `localStorage` (`atc.mascot`); la URL admite `?mascot=` (con `?skin=`) para
+ * fijarla sin guardarla (capturas y pruebas).
  */
 export class MascotChoice {
-  aero = $state<AeroMascot>(DEFAULT_AERO_MASCOT);
+  picks = $state<SkinMascotPicks>({});
   private persist = true;
   private storage: Store | undefined;
 
   /**
-   * Lee la mascota guardada o la de la URL.
+   * Lee las mascotas guardadas o la de la URL.
    *
    * @param search cadena de consulta de la URL.
    * @param storage almacenamiento donde se guarda.
@@ -21,26 +24,38 @@ export class MascotChoice {
     this.storage = storage;
     const params = new URLSearchParams(search);
     this.persist = !params.has('mascot');
-    this.aero = parseAeroMascot(params.get('mascot'), this.read());
+    this.picks = this.read();
+    const urlKind = params.get('mascot');
+    if (urlKind) {
+      const skin = parseSkin(params.get('skin'));
+      if ((SKIN_MASCOTS[skin] as readonly string[]).includes(urlKind)) {
+        this.picks = { ...this.picks, [skin]: urlKind as MascotKind };
+      }
+    }
   }
 
-  /** Cambia la mascota y la guarda. */
-  set(mascot: AeroMascot): void {
-    this.aero = mascot;
+  /** Figura activa de una piel. */
+  of(skin: SkinId, own: MascotKind): MascotKind {
+    return parseSkinMascot(skin, this.picks[skin], own);
+  }
+
+  /** Cambia la mascota de una piel y la guarda. */
+  set(skin: SkinId, mascot: MascotKind): void {
+    if (!(SKIN_MASCOTS[skin] as readonly string[]).includes(mascot)) return;
+    this.picks = { ...this.picks, [skin]: mascot };
     if (!this.persist || !this.storage) return;
     try {
-      this.storage.setItem(MASCOT_KEY, JSON.stringify({ aero: mascot }));
+      this.storage.setItem(MASCOT_KEY, JSON.stringify(this.picks));
     } catch {
       // Sin almacenamiento (modo privado): la elección dura solo la sesión.
     }
   }
 
-  private read(): AeroMascot {
+  private read(): SkinMascotPicks {
     try {
-      const raw = JSON.parse(this.storage?.getItem(MASCOT_KEY) ?? '{}') as { aero?: unknown };
-      return parseAeroMascot(raw.aero);
+      return parseMascotPicks(JSON.parse(this.storage?.getItem(MASCOT_KEY) ?? '{}'));
     } catch {
-      return DEFAULT_AERO_MASCOT;
+      return {};
     }
   }
 }

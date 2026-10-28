@@ -135,6 +135,7 @@ describe('SyncController con el servidor simulado', () => {
     const last = entries.at(-1)?.sequence as number;
     sync.handle(push(stores, 's1', historyInstance, historyRev + 1, true, [note(last + 1)]));
     sync.handle(push(stores, 's1', historyInstance, historyRev + 2, true, [note(last + 2)]));
+    await flush();
     expect(stores.chat.has('s1')).toBe(false);
     expect(resets).toHaveLength(1);
     sync.handle(push(stores, 's1', historyInstance, historyRev + 2, false, [...entries, note(last + 1), note(last + 2)]));
@@ -186,6 +187,106 @@ describe('SyncController con el servidor simulado', () => {
     await flush();
     expect(stores.chat.has('s2')).toBe(true);
     expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('rechaza un snapshot etiquetado con otra sesión sin alterar el historial', async () => {
+    await sync.show('s1');
+    const before = stores.chat.slice('s1');
+    const msg = push(stores, 's2', 'foreign', 99, false, [note(999)]);
+    if (msg.type !== 'delta') throw new Error('delta esperado');
+    const errors = vi.fn();
+    sync.onError = errors;
+    sync.handle({ type: 'delta', data: { ...msg.data, session: 's1' } });
+    expect(stores.chat.slice('s1')).toEqual(before);
+    expect(errors).toHaveBeenCalledOnce();
+  });
+
+  it('serializa una selección tardía para que prevalezca la última pestaña', async () => {
+    const original = ipc.call.bind(ipc) as (...args: unknown[]) => Promise<unknown>;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, args: { session?: string }) => {
+      if (cmd === 'set_visible_session' && args.session === 's1') await held;
+      return original(cmd, args);
+    }) as typeof ipc.call);
+    const first = sync.show('s1');
+    await flush();
+    const second = sync.show('s2');
+    release();
+    await Promise.all([first, second]);
+    expect(ipc.calls.filter((c) => c.cmd === 'set_visible_session').at(-1)?.args).toEqual({ session: 's2' });
+  });
+
+  it('reintenta paneles ausentes aunque el chat ya llegó y conserva su historial', async () => {
+    await sync.show('s1');
+    const before = stores.chat.slice('s1').entries;
+    stores.panels.drop('s1');
+    const handle = sync.handle.bind(sync);
+    const incoming = vi.spyOn(sync, 'handle').mockImplementation((msg) => {
+      if (msg.type === 'delta') {
+        const { panels: _panels, ...snapshot } = msg.data.snapshot;
+        handle({ type: 'delta', data: { ...msg.data, snapshot } });
+      } else handle(msg);
+    });
+    await sync.show('s1');
+    const original = ipc.call.bind(ipc) as (...args: unknown[]) => Promise<unknown>;
+    const calls = vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'sync_reset_follow') return undefined;
+      return original(cmd, ...args);
+    }) as typeof ipc.call);
+    await flush(5_000);
+    expect(calls.mock.calls.filter(([cmd]) => cmd === 'sync_reset_follow')).toHaveLength(1);
+    await flush(5_000);
+    expect(stores.chat.syncError('s1')).toMatch(/No se pudo cargar/);
+    expect(stores.chat.slice('s1').entries).toEqual(before);
+    expect(stores.panels.raw('s1')).toBeNull();
+    calls.mockRestore();
+    incoming.mockRestore();
+    await sync.fetch('s1');
+    expect(stores.panels.raw('s1')).not.toBeNull();
+    expect(stores.chat.syncError('s1')).toBeNull();
+  });
+
+  it('una carga ausente termina en error sin fabricar una conversación vacía', async () => {
+    const original = ipc.call.bind(ipc) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'set_visible_session' || cmd === 'sync_reset_follow') return undefined;
+      return original(cmd, ...args);
+    }) as typeof ipc.call);
+    await sync.show('s1');
+    await flush(10_000);
+    expect(stores.chat.has('s1')).toBe(false);
+    expect(stores.chat.syncError('s1')).not.toBeNull();
+    await sync.show('s2');
+    sync.dispose();
+    await flush(10_000);
+    expect(stores.chat.syncError('s2')).toBeNull();
+  });
+
+  it('también recupera una copia que no llegó después de resync', async () => {
+    await sync.show('s1');
+    sync.handle({ type: 'resync', data: { session: 's1', reason: 'reinicio' } });
+    expect(stores.chat.has('s1')).toBe(false);
+    await flush(5_000);
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.syncError('s1')).toBeNull();
+  });
+
+  it('reintenta la selección rechazada antes de reiniciar el seguimiento', async () => {
+    const original = ipc.call.bind(ipc) as (...args: unknown[]) => Promise<unknown>;
+    let failed = false;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'set_visible_session' && !failed) {
+        failed = true;
+        throw new IpcError('unavailable', 'puente ocupado');
+      }
+      return original(cmd, ...args);
+    }) as typeof ipc.call);
+    await sync.show('s1');
+    expect(stores.chat.has('s1')).toBe(false);
+    await flush(5_000);
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.panels.raw('s1')).not.toBeNull();
   });
 
   it('resync de una sesión solo la olvida y no pide nada: la copia completa llega por el canal', async () => {

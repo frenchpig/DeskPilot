@@ -8,7 +8,7 @@ use ts_rs::TS;
 use super::{CmdResult, CoreState, inner, poll_ready, require, typed};
 use crate::attachments::{self, Attachment};
 use crate::error::CallError;
-use crate::sync::{SnapshotDelta, normalize_snapshot};
+use crate::sync::{SnapshotDelta, normalize_session_snapshot};
 
 /// Sesión anterior reanudable de una carpeta.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -54,7 +54,7 @@ pub async fn sessions_snapshot(
     if let Some(panels) = panels_rev {
         params["panels_rev"] = json!(panels);
     }
-    normalize_snapshot(core.session_rpc("sessions_snapshot", params).await?)
+    normalize_session_snapshot(core.session_rpc("sessions_snapshot", params).await?, &session)
 }
 
 /// Estado de la sesión tal como lo proyecta el servicio (paneles, resumen e interacciones).

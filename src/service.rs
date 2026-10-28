@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 const PROTOCOL: u64 = 1;
 /// Capacidades aditivas del protocolo 1; un cliente nuevo oculta lo que un servicio antiguo no anuncia.
 pub const FEATURES: &[&str] = &[
-    "block", "resolve", "board_rev", agent_team_protocol::FEATURE,
+    "block", "resolve", "board_rev", "followup", agent_team_protocol::FEATURE,
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
     "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup",
@@ -1391,7 +1391,7 @@ mod tests {
 
     #[test]
     fn el_servicio_anuncia_las_capacidades_nuevas() {
-        for feature in ["panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1"] {
+        for feature in ["followup", "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1"] {
             assert!(FEATURES.contains(&feature), "{feature}");
         }
         assert!(SESSION_METHODS.contains(&"models_list"));

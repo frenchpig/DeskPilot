@@ -7,10 +7,10 @@
   import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
-  import { THEMES, type SkinId } from '../../lib/theme/registry.ts';
+  import { THEMES, themeById, type SkinId } from '../../lib/theme/registry.ts';
   import Mascot from '../shell/Mascot.svelte';
   import { mascotChoice } from '../shell/mascot-choice.svelte.ts';
-  import { AERO_MASCOTS, AERO_MASCOT_COPY } from '../shell/mascot-choice.ts';
+  import { MASCOT_COPY, SKIN_MASCOTS } from '../shell/mascot-choice.ts';
   import type { MascotPose, MascotState } from '../shell/mascot.ts';
   import {
     APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
@@ -37,7 +37,7 @@
   /** Aviso ligado a las preferencias con que se produjo: deja de mostrarse en cuanto estas cambian. */
   type Status = { tone: 'ok' | 'error'; text: string; key: string };
 
-  const snapshot = (): Appearance => ({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.aero });
+  const snapshot = (): Appearance => ({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.of(prefs.skin, themeById(prefs.skin).mascot) });
   const keyOf = (a: Appearance): string => `${a.skin}|${a.motion}|${a.size}|${a.mascot}`;
 
   /** Lo guardado: la vista cambia las preferencias al instante (vista previa) y esto marca a qué volver al cancelar. */
@@ -48,7 +48,8 @@
   let edited = $state(false);
   let fileInput = $state<HTMLInputElement>();
 
-  const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.aero });
+  const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.of(prefs.skin, themeById(prefs.skin).mascot) });
+  const catalog = $derived(SKIN_MASCOTS[prefs.skin]);
   const dirty = $derived(!sameAppearance(current, saved));
   const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
 
@@ -67,7 +68,7 @@
     prefs.setSkin(a.skin);
     prefs.setMotion(a.motion);
     sizePref.set(a.size);
-    mascotChoice.set(a.mascot);
+    mascotChoice.set(a.skin, a.mascot);
   }
 
   /**
@@ -196,24 +197,29 @@
     </div>
   </fieldset>
 
+  <fieldset class="group">
+    <legend class="group__legend">Sonido</legend>
+    <label class="motion hv">
+      <input class="sr-only" type="checkbox" role="switch" checked={prefs.sound} onchange={(e) => prefs.setSound(e.currentTarget.checked)} />
+      <span class="motion__name">{prefs.sound ? 'Sonidos de la app' : 'Sonidos silenciados'}{#if prefs.sound} <span class="chip" data-tone="accent">Activo</span>{/if}</span>
+      <span class="motion__text">Duda, fallo, fin de turno, envío y confirmación. El ajuste ui.notify en off los apaga del todo; reducir el movimiento del sistema también.</span>
+    </label>
+  </fieldset>
+
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
-    {#if prefs.skin === 'aero'}
-      <div class="figures" role="radiogroup" aria-label="Mascota de Frutiger Aero">
-        {#each AERO_MASCOTS as id (id)}
-          <label class="figure hv" data-mascot-option={id}>
-            <input class="sr-only" type="radio" name="mascot" value={id} checked={mascotChoice.aero === id} onchange={() => mascotChoice.set(id)} />
-            <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
-            <span class="figure__text">
-              <span class="figure__name">{AERO_MASCOT_COPY[id].name}{#if mascotChoice.aero === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
-              <span class="figure__tag">{AERO_MASCOT_COPY[id].text}</span>
-            </span>
-          </label>
-        {/each}
-      </div>
-    {:else}
-      <p class="group__note">Frutiger Aero permite elegir entre monitor CRT, pinza asistente y gota. Las demás pieles traen su propia mascota.</p>
-    {/if}
+    <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">
+      {#each catalog as id (id)}
+        <label class="figure hv" data-mascot-option={id}>
+          <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mascotChoice.set(prefs.skin, id)} />
+          <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
+          <span class="figure__text">
+            <span class="figure__name">{MASCOT_COPY[id].name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+            <span class="figure__tag">{MASCOT_COPY[id].text}</span>
+          </span>
+        </label>
+      {/each}
+    </div>
     <ul class="mascots" aria-label="Estados de la mascota">
       {#each MASCOT_STATES as m (m.mood)}
         <li class="mascots__cell" data-mascot-state={m.mood}><Mascot mood={m.mood} /><span class="mascots__label">{m.label}</span></li>

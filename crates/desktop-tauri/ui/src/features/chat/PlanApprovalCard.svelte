@@ -12,6 +12,7 @@
   let { interaction, session, agent, pending }: Props = $props();
 
   let asking = $state(false);
+  let busy = $state(false);
 
   const view = $derived(permissionView(interaction));
   const modes = $derived(offeredModes(extras.of(session).permissionModes));
@@ -19,17 +20,28 @@
   const canApprove = $derived(true);
   const titleId = $derived(`plan-${interaction.id}`);
 
+  async function send(choice: Parameters<typeof resolvePermission>[1]): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      await resolvePermission(interaction, choice);
+    } finally {
+      busy = false;
+    }
+  }
+
   function approve(mode: string | null): void {
-    if (mode) void resolvePermission(interaction, { kind: 'plan', mode });
-    else void resolvePermission(interaction, { kind: 'allow' });
+    if (mode) void send({ kind: 'plan', mode });
+    else void send({ kind: 'allow' });
   }
 
   function reject(): void {
-    void resolvePermission(interaction, { kind: 'deny' });
+    void send({ kind: 'deny' });
   }
 
   /** Y aprueba; E aprueba aceptando ediciones; M aprueba en modo manual; D pide cambios; N rechaza. */
   function onkeydown(e: KeyboardEvent): void {
+    if (busy) return;
     const key = cardKey(e);
     if (!key) return;
     const act =
@@ -58,12 +70,13 @@
   <div class="plan__body" tabindex="0" role="region" aria-label="Texto del plan"><Markdown source={planText(view)} /></div>
   <div class="plan__actions">
     {#if canApprove}
-      <button class="btn btn--primary" type="button" disabled={approveMode === null} title={approveMode ? `Aprobar y pasar al modo ${approveMode}` : 'Ningún modo disponible para aprobar planes'} onclick={() => approve(approveMode)}>Aprobar <span class="kbd">Y</span></button>
-      {#if modes.includes('acceptEdits')}<button class="btn" type="button" onclick={() => approve('acceptEdits')}>Aprobar · aceptar ediciones <span class="kbd">E</span></button>{/if}
-      {#if modes.includes('default')}<button class="btn" type="button" onclick={() => approve('default')}>Aprobar · manual <span class="kbd">M</span></button>{/if}
-      <button class="btn" type="button" onclick={() => (asking = true)}>Pedir cambios… <span class="kbd">D</span></button>
+      <button class="btn btn--primary" type="button" disabled={approveMode === null || busy} aria-busy={busy} title={approveMode ? `Aprobar y pasar al modo ${approveMode}` : 'Ningún modo disponible para aprobar planes'} onclick={() => approve(approveMode)}>Aprobar <span class="kbd">Y</span></button>
+      {#if modes.includes('acceptEdits')}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => approve('acceptEdits')}>Aprobar · aceptar ediciones <span class="kbd">E</span></button>{/if}
+      {#if modes.includes('default')}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => approve('default')}>Aprobar · manual <span class="kbd">M</span></button>{/if}
+      <button class="btn" type="button" disabled={busy} onclick={() => (asking = true)}>Pedir cambios… <span class="kbd">D</span></button>
     {/if}
-    <button class="btn btn--danger" type="button" onclick={reject}>Rechazar <span class="kbd">N</span></button>
+    <button class="btn btn--danger" type="button" disabled={busy} aria-busy={busy} onclick={reject}>Rechazar <span class="kbd">N</span></button>
+    {#if busy}<span role="status">Enviando…</span>{/if}
   </div>
   {#if canApprove && approveMode === null}<p class="plan__warn" role="status">Ningún modo para aprobar planes (default, acceptEdits, auto) está disponible en este perfil.</p>{/if}
 </section>

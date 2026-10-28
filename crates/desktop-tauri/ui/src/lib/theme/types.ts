@@ -37,10 +37,9 @@ export interface ThemeManifest {
   /** Presupuesto de RAM objetivo en MiB para esta piel. */
   ramBudgetMiB: number;
   /**
-   * Mascota de la piel (pie del árbol, chat y cabecera del panel): `terminal` (ASCII del CRT, `mascot.rs::TERMINAL`), `robot`
-   * (ASCII de la TUI, `mascot.rs::ROBOT`), `drop` (la gota SVG de Aero) u `orb` (el orbe de cristal SVG de Glass).
+   * Mascota por defecto de la piel. El selector de Apariencia ofrece al menos tres por piel (`mascot-choice.ts`).
    */
-  mascot: 'terminal' | 'robot' | 'drop' | 'orb';
+  mascot: 'terminal' | 'robot' | 'owl' | 'cassette' | 'drop' | 'orb' | 'prism' | 'lens' | 'monitor' | 'clip';
   /** Textos de marca de la piel (tomados de `look.rs`). */
   voice: {
     brand: string;

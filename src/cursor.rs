@@ -4,7 +4,7 @@
 //! y la conversación sigue con `--resume <session_id>`. Tampoco hay aprobaciones por turno:
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -204,8 +204,8 @@ fn task_summary(result: &Value, output: &str) -> String {
 }
 
 /// Cierra el nodo con el id que mandó el CLI; sin id no emite `TaskDone`.
-fn task_done(call_id: &str, args: &Value, result: &Value, is_error: bool, output: &str) -> Option<Event> {
-    let task_id = task_text(args, &["task_id", "id"]).unwrap_or_else(|| call_id.to_string());
+fn task_done(known_task_id: Option<&str>, call_id: &str, args: &Value, result: &Value, is_error: bool, output: &str) -> Option<Event> {
+    let task_id = known_task_id.map(str::to_string).or_else(|| task_text(args, &["task_id", "id"])).unwrap_or_else(|| call_id.to_string());
     if task_id.is_empty() {
         return None;
     }
@@ -213,8 +213,8 @@ fn task_done(call_id: &str, args: &Value, result: &Value, is_error: bool, output
 }
 
 /// Progreso de un subagente si el evento trae `task_id` o `call_id`.
-fn task_progress_event(call_id: &str, sources: &[&Value]) -> Option<Event> {
-    let task_id = sources.iter().find_map(|s| first_text(s, &["task_id", "id"])).or_else(|| {
+fn task_progress_event(known_task_id: Option<&str>, call_id: &str, sources: &[&Value]) -> Option<Event> {
+    let task_id = known_task_id.map(str::to_string).or_else(|| sources.iter().find_map(|s| first_text(s, &["task_id", "id"]))).or_else(|| {
         let id = call_id.trim();
         if id.is_empty() { None } else { Some(id.to_string()) }
     })?;
@@ -232,11 +232,11 @@ fn task_progress_event(call_id: &str, sources: &[&Value]) -> Option<Event> {
     Some(Event::TaskProgress { task_id, tokens, tool_uses, last_tool })
 }
 
-fn sub_agent_activity(v: &Value) -> Vec<Event> {
+fn sub_agent_activity(v: &Value, known_task_id: Option<&str>) -> Vec<Event> {
     let id = text(v, "call_id");
     let body = v.get("subAgentActivity").unwrap_or(v);
     let progress = body.get("progress").unwrap_or(body);
-    task_progress_event(&id, &[v, body, progress]).into_iter().collect()
+    task_progress_event(known_task_id, &id, &[v, body, progress]).into_iter().collect()
 }
 
 fn is_switch_mode_tool(key: &str) -> bool {
@@ -407,6 +407,8 @@ pub struct Translator {
     in_tools: bool,
     /// `call_id` de Ask ya emitidos (started o completed, no ambos).
     asked_ids: HashSet<String>,
+    /// Id de tarea registrado al iniciar cada llamada; `completed` puede omitir sus args.
+    task_ids: HashMap<String, String>,
     /// Si el turno emitió un `Event::Ask`.
     saw_ask: bool,
     /// Si hubo texto, Ask o plan visible.
@@ -425,6 +427,7 @@ impl Default for Translator {
             model_calls: 1,
             in_tools: false,
             asked_ids: HashSet::new(),
+            task_ids: HashMap::new(),
             saw_ask: false,
             saw_output: false,
             prose_question: false,
@@ -476,7 +479,10 @@ impl Translator {
                 }
                 self.tool_call(v)
             }
-            Some("subAgentActivity") | Some("sub_agent_activity") => sub_agent_activity(v),
+            Some("subAgentActivity") | Some("sub_agent_activity") => {
+                let call_id = text(v, "call_id");
+                sub_agent_activity(v, self.task_ids.get(&call_id).map(String::as_str))
+            }
             Some("interaction_query") if v["subtype"] == "request" => self.interaction_query(v),
             Some("result") => self.result(v),
             _ => Vec::new(),
@@ -532,11 +538,17 @@ impl Translator {
         let Some((key, body)) = tool_entry(v) else { return Vec::new() };
         let id = text(v, "call_id");
         let args = &body["args"];
+        let known_task_id = self.task_ids.get(&id).cloned();
         match v["subtype"].as_str() {
             Some("started") => {
                 let mut out = vec![Event::ToolUse { parent: None, tool: ToolUse { id: id.clone(), name: tool_name(key, args), input: tool_input(key, args) } }];
                 if is_task_tool(key, args) {
-                    out.extend(task_started(&id, args));
+                    if let Some(started) = task_started(&id, args) {
+                        if let Event::TaskStarted { task_id, .. } = &started && !id.is_empty() {
+                            self.task_ids.insert(id.clone(), task_id.clone());
+                        }
+                        out.push(started);
+                    }
                 } else if is_ask_question_tool(key) {
                     match ask_input_from_args(args) {
                         Some(input) => out.extend(self.emit_ask(id, input)),
@@ -546,11 +558,11 @@ impl Translator {
                 out
             }
             Some("progress") => {
-                if !is_task_tool(key, args) {
+                if known_task_id.is_none() && !is_task_tool(key, args) {
                     return Vec::new();
                 }
                 let progress = body.get("progress").unwrap_or(body);
-                task_progress_event(&id, &[v, args, task_args(args), progress]).into_iter().collect()
+                task_progress_event(known_task_id.as_deref(), &id, &[v, args, task_args(args), progress]).into_iter().collect()
             }
             Some("completed") => {
                 let (output, is_error) = tool_output(key, &body["result"]);
@@ -577,8 +589,9 @@ impl Translator {
                         None if !self.asked_ids.contains(&id) => out.push(Event::Status("AskQuestion sin preguntas legibles".into())),
                         None => {}
                     }
-                } else if is_task_tool(key, args) {
-                    out.extend(task_done(&id, args, &body["result"], is_error, &output));
+                } else if known_task_id.is_some() || is_task_tool(key, args) {
+                    out.extend(task_done(known_task_id.as_deref(), &id, args, &body["result"], is_error, &output));
+                    self.task_ids.remove(&id);
                 } else if is_switch_mode_tool(key) {
                     let mode = args["target_mode_id"].as_str().or_else(|| args["mode"].as_str()).unwrap_or("?");
                     out.push(Event::Status(format!("Cursor pidió modo {mode} (cámbialo con Shift+Tab antes del siguiente mensaje)")));
@@ -1354,5 +1367,73 @@ mod tests {
         assert_eq!(state.agents[0].tokens, 12);
         assert_eq!(state.agents[0].tools, 3);
         assert_eq!(state.agents[0].last_tool, "Read");
+    }
+
+    #[test]
+    fn task_completed_sin_args_cierra_el_task_id_del_inicio() {
+        let mut translator = Translator::default();
+        let mut state = crate::model::State::default();
+        let started = json!({
+            "type": "tool_call", "subtype": "started", "call_id": "call-1",
+            "tool_call": { "taskToolCall": { "args": { "task_id": "agent-1", "description": "investigar" } } }
+        });
+        let completed = json!({
+            "type": "tool_call", "subtype": "completed", "call_id": "call-1",
+            "tool_call": { "taskToolCall": { "result": { "success": { "summary": "listo" } } } }
+        });
+        for event in translator.translate(&started).into_iter().chain(translator.translate(&completed)) {
+            state.apply(event);
+        }
+        assert_eq!(state.working_agents(), 0);
+        assert_eq!(state.past_rounds[0][0].task_id, "agent-1");
+        assert_eq!(state.past_rounds[0][0].summary, "listo");
+    }
+
+    #[test]
+    fn task_completions_desordenadas_conservan_la_identidad_de_cada_llamada() {
+        let mut translator = Translator::default();
+        let mut state = crate::model::State::default();
+        for (call, task, key) in [("call-a", "agent-a", "taskToolCall"), ("call-b", "agent-b", "mcpToolCall")] {
+            let started = if key == "mcpToolCall" {
+                json!({
+                    "type": "tool_call", "subtype": "started", "call_id": call,
+                    "tool_call": { "mcpToolCall": { "args": { "name": "Task", "args": { "task_id": task, "description": task } } } }
+                })
+            } else {
+                json!({
+                    "type": "tool_call", "subtype": "started", "call_id": call,
+                    "tool_call": { "taskToolCall": { "args": { "task_id": task, "description": task } } }
+                })
+            };
+            for event in translator.translate(&started) {
+                state.apply(event);
+            }
+        }
+        let progress = json!({
+            "type": "tool_call", "subtype": "progress", "call_id": "call-b",
+            "tool_call": { "mcpToolCall": { "progress": { "tool_uses": 1, "last_tool": "Read" } } }
+        });
+        for event in translator.translate(&progress) {
+            state.apply(event);
+        }
+        assert_eq!(state.agents.iter().find(|agent| agent.task_id == "agent-b").unwrap().last_tool, "Read");
+        for (call, key, summary) in [("call-b", "mcpToolCall", "segundo"), ("call-a", "taskToolCall", "primero")] {
+            let completed = if key == "mcpToolCall" {
+                json!({
+                    "type": "tool_call", "subtype": "completed", "call_id": call,
+                    "tool_call": { "mcpToolCall": { "result": { "success": { "summary": summary } } } }
+                })
+            } else {
+                json!({
+                    "type": "tool_call", "subtype": "completed", "call_id": call,
+                    "tool_call": { "taskToolCall": { "result": { "success": { "summary": summary } } } }
+                })
+            };
+            for event in translator.translate(&completed) {
+                state.apply(event);
+            }
+        }
+        assert_eq!(state.working_agents(), 0);
+        assert_eq!(state.past_rounds[0].iter().map(|agent| (agent.task_id.as_str(), agent.summary.as_str())).collect::<Vec<_>>(), [("agent-a", "primero"), ("agent-b", "segundo")]);
     }
 }

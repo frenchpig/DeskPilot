@@ -135,7 +135,7 @@ test.describe('paleta y selector', () => {
 
   test('el selector de piel y de movimiento de Apariencia funciona con teclado', async ({ page }) => {
     await openApp(page, { view: 'appearance', stream: 'off' });
-    await page.getByText('Glassmorphism', { exact: true }).click();
+    await page.getByText('Neo Wiwo', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'glass');
     await page.getByText('Sutil', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'subtle');
@@ -179,6 +179,16 @@ test.describe('interacciones del chat', () => {
     const active = page.locator('.cmd[data-active="true"]');
     await expect(active).toBeInViewport();
     await expect(page.locator('.palette__search')).toBeVisible();
+  });
+
+  test('Ejecutar yo abre la terminal sin conceder el permiso al agente', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
+    await page.getByRole('button', { name: /Ejecutar yo/ }).click();
+    const term = page.getByRole('region', { name: 'Terminal' });
+    await expect(term).toBeVisible();
+    await expect(term.locator('.term__cmd')).toContainText('cargo test -p desktop-tauri supervisor');
+    await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeVisible();
   });
 
   test('resolver el permiso muestra la pregunta; enviar un mensaje lo añade a la lista', async ({ page }) => {

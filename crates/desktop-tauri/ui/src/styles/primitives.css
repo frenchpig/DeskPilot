@@ -56,6 +56,18 @@
   }
   .btn[disabled]:hover::after, .btn[aria-disabled='true']:hover::after { opacity: 0; }
   .btn[disabled]:active, .btn[aria-disabled='true']:active { transform: none; }
+  .btn[aria-busy='true'] {
+    color: var(--fg-subtle); background: var(--surface-2); border: 1px dashed var(--line-strong, var(--line)); box-shadow: none; cursor: wait; pointer-events: none;
+  }
+  /* `:root` gana al brillo de Aero (`.btn::before` absoluto) para que el spinner no desaparezca. */
+  :root .btn[aria-busy='true']::before {
+    content: ''; position: static; inset: auto; width: 0.85em; height: 0.85em; flex: none;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    background: none; box-shadow: none; z-index: auto;
+    animation: btn-spin 0.7s linear infinite;
+  }
+  :root[data-motion='none'] .btn[aria-busy='true']::before { animation: none; border-right-color: currentColor; opacity: 0.55; }
+  @keyframes btn-spin { to { transform: rotate(360deg); } }
 
   .chip {
     display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 var(--space-2); flex: none;
@@ -106,7 +118,8 @@
 
   .agent-badge {
     display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none;
-    font-size: 11px; font-weight: 700; line-height: 1; font-family: var(--font-mono);
     color: var(--badge-fg); background: var(--badge-bg); border: var(--badge-border); border-radius: var(--chip-radius);
   }
+  .agent-badge svg { display: block; }
+  .agent-badge--tab { width: 16px; height: 16px; background: transparent; border: 0; }
 }

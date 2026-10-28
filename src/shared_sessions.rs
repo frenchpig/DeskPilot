@@ -1325,7 +1325,7 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
 fn agent_json(a: &crate::model::Agent) -> Value {
     json!({
         "id":a.task_id,"tool_use_id":a.tool_use_id,"label":a.label,"kind":a.kind,"done":a.done,"tools":a.tools,
-        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,
+        "tokens":a.tokens,"summary":a.summary,"last_tool":a.last_tool,"last_kind":a.last_kind,
         "streaming":a.streaming,"trace":a.trace,
         "elapsed_ms":a.ended.map_or(0, |ended| ended.saturating_duration_since(a.started).as_millis()),
         "started_at_ms":panel_items::instant_ms(a.started),"ended_at_ms":a.ended.map(panel_items::instant_ms),
@@ -1888,7 +1888,7 @@ mod tests {
         let started = Instant::now() - Duration::from_secs(10);
         state.agents.push(Agent {
             task_id: "t".into(), tool_use_id: "u".into(), label: "L".into(), kind: "k".into(), done: Some("completed".into()),
-            tools: 3, tokens: 9, last_tool: "Read".into(), last_kind: None, summary: "s".into(),
+            tools: 3, tokens: 9, last_tool: "Read".into(), last_kind: Some(Kind::Search), summary: "s".into(),
             trace: Default::default(), streaming: String::new(),
             started, ended: Some(started + Duration::from_secs(4)),
         });
@@ -1913,7 +1913,7 @@ mod tests {
         let (done, running) = (&panels["agents"][0], &panels["agents"][1]);
         assert!((9_900..11_000).contains(&(now_ms - at(&done["started_at_ms"]))));
         assert_eq!(at(&done["ended_at_ms"]) - at(&done["started_at_ms"]), 4_000);
-        assert_eq!((done["last_tool"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!(4_000)));
+        assert_eq!((done["last_tool"].clone(), done["last_kind"].clone(), done["elapsed_ms"].clone()), (json!("Read"), json!("Search"), json!(4_000)));
         assert!(running["ended_at_ms"].is_null() && running["elapsed_ms"] == 0, "lo que corre no lleva duración: la calcula el cliente");
         assert!(done.get("started_ms").is_none() && done.get("ended_ms").is_none());
         let (round, phase) = (&panels["past_rounds"][0][0], &panels["phases"][0]);
