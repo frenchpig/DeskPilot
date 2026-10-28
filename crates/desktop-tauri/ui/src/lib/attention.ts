@@ -10,10 +10,13 @@ export const APP_TITLE = 'Agent Team';
  * Título de la ventana.
  *
  * @param waiting sesiones que esperan a la persona.
- * @returns «Agent Team» o «(N) esperando · Agent Team».
+ * @param unseen sesiones con un turno recién terminado aún no abierto.
+ * @returns «Agent Team», «(N) esperando · Agent Team» o «(N) listo · Agent Team».
  */
-export function titleFor(waiting: number): string {
-  return waiting > 0 ? `(${waiting}) esperando · ${APP_TITLE}` : APP_TITLE;
+export function titleFor(waiting: number, unseen = 0): string {
+  if (waiting > 0) return `(${waiting}) esperando · ${APP_TITLE}`;
+  if (unseen > 0) return `(${unseen}) listo · ${APP_TITLE}`;
+  return APP_TITLE;
 }
 
 /** Sesiones que esperan a la persona (permiso, pregunta o aprobación de plan). */

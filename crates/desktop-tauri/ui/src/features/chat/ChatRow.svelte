@@ -2,6 +2,7 @@
   import Copy from 'phosphor-svelte/lib/Copy';
   import WarningOctagon from 'phosphor-svelte/lib/WarningOctagon';
   import Markdown from '../../lib/md/Markdown.svelte';
+  import { sound } from '../../lib/sound/engine.ts';
   import { palette } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
@@ -31,6 +32,7 @@
   async function copy(): Promise<void> {
     try {
       await navigator.clipboard.writeText(entryText(item as ChatItem));
+      sound.play('send');
       palette.say('Mensaje copiado.');
     } catch {
       palette.say('No se pudo copiar al portapapeles.');
@@ -90,6 +92,17 @@
     .msg__head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 4px; font-size: var(--fs-1); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .msg__head :global(svg), .msg__head :global(.ca-cq) { flex: none; }
     .msg--assistant .msg__who { color: var(--accent-text); }
+    .msg--assistant {
+      padding: var(--space-3) var(--space-4);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-left-color: var(--accent);
+      border-radius: var(--pane-radius);
+      max-width: min(78ch, 100%);
+      font-size: var(--fs-3);
+      line-height: 1.55;
+    }
+    .msg--assistant :global(.md) { font-size: inherit; }
     .msg__text { white-space: pre-wrap; line-height: 1.6; max-width: 78ch; }
     .msg--user { padding: var(--space-2) var(--space-3); background: var(--bubble-user-bg); border: var(--bubble-user-border); border-radius: var(--pane-radius); width: fit-content; max-width: min(78ch, 100%); }
     .note { margin: 0 var(--space-5); display: flex; align-items: center; gap: var(--space-3); font-size: var(--fs-1); color: var(--fg-subtle); }

@@ -131,7 +131,7 @@
 
   {#snippet footer()}
     <button class="btn" type="button" onclick={() => dialogs.close()}>Cancelar</button>
-    <button class="btn btn--primary" type="button" disabled={busy} onclick={() => void launch()}>Nueva sesión con {agentLabel(agent)} <span class="kbd">Enter</span></button>
+    <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => void launch()}>{busy ? 'Creando…' : `Nueva sesión con ${agentLabel(agent)}`} <span class="kbd">Enter</span></button>
   {/snippet}
 </Dialog>
 

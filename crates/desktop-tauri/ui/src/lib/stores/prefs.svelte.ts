@@ -9,14 +9,15 @@ export const PREFS_KEY = 'atc.prefs';
 interface StoredPrefs {
   skin: SkinId;
   motion: MotionLevel;
+  sound: boolean;
 }
 
 function readStored(): StoredPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<StoredPrefs>;
-    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion) };
+    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), sound: raw.sound !== false };
   } catch {
-    return { skin: DEFAULT_SKIN, motion: 'full' };
+    return { skin: DEFAULT_SKIN, motion: 'full', sound: true };
   }
 }
 
@@ -27,6 +28,8 @@ function readStored(): StoredPrefs {
 class Prefs {
   skin = $state<SkinId>(DEFAULT_SKIN);
   motion = $state<MotionLevel>('full');
+  /** Efectos de sonido de la app (Apariencia). `ui.notify=off` los silencia igual. */
+  sound = $state(true);
   reducedMotion = $state(false);
   /** Ventana con foco y visible. */
   active = $state(true);
@@ -52,6 +55,7 @@ class Prefs {
     this.persist = !params.has('skin') && !params.has('motion');
     this.skin = parseSkin(params.get('skin'), stored.skin);
     this.motion = parseMotion(params.get('motion'), stored.motion);
+    this.sound = stored.sound;
 
     const mq = matchMedia('(prefers-reduced-motion: reduce)');
     this.reducedMotion = mq.matches;
@@ -110,6 +114,11 @@ class Prefs {
     this.sync();
   }
 
+  setSound(on: boolean): void {
+    this.sound = on;
+    this.save();
+  }
+
   /**
    * Cambia de vista con View Transition según el movimiento efectivo.
    *
@@ -122,7 +131,7 @@ class Prefs {
   private save(): void {
     if (!this.persist) return;
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion, sound: this.sound }));
     } catch {
       // Sin almacenamiento (modo privado): las preferencias duran solo la sesión.
     }

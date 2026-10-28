@@ -58,6 +58,25 @@ test.describe('actividad en vivo', () => {
     await expect(running.locator('.tool__full')).toContainText('cargo test -p desktop-tauri supervisor');
   });
 
+  test('una pestaña de fondo que deja de trabajar muestra Listo hasta abrirla', async ({ page }) => {
+    await page.evaluate(() => {
+      const mock = (window as unknown as { __mockIpc: { call: (cmd: string, args: unknown) => Promise<unknown> } }).__mockIpc;
+      return mock.call('session_command', { request_id: 'e2e-unseen-send', command: { type: 'send', data: { session: 's3', text: 'ping', attachments: [] } } });
+    });
+    const tab = page.locator('.tab', { hasText: 'revisión del servicio' });
+    await expect(tab.locator('.status[data-s="busy"]')).toBeVisible();
+    await page.evaluate(() => {
+      const mock = (window as unknown as { __mockIpc: { call: (cmd: string, args: unknown) => Promise<unknown> } }).__mockIpc;
+      return mock.call('session_command', { request_id: 'e2e-unseen', command: { type: 'interrupt', data: { session: 's3' } } });
+    });
+    await expect(tab).toHaveAttribute('data-unseen', 'true');
+    await expect(tab.getByLabel('Listo para ver')).toBeVisible();
+    await expect(page.locator('.sess-item[data-unseen="true"] .sess', { hasText: 'revisión del servicio' })).toBeVisible();
+    await tab.locator('.tab__main').click();
+    await expect(tab).toHaveAttribute('data-unseen', 'false');
+    await expect(tab.getByLabel('Listo para ver')).toHaveCount(0);
+  });
+
   test('las sesiones con algo pendiente se ven en pestañas, árbol y título de la ventana', async ({ page }) => {
     await expect(page).toHaveTitle(/^\(\d+\) esperando · Agent Team$/);
     const waitingTab = page.locator('.tab', { hasText: 'puente stdio' });
@@ -89,6 +108,14 @@ test.describe('actividad en vivo', () => {
 
   test('un lector de pantalla recibe un aviso de estado sin ruido', async ({ page }) => {
     await expect(page.locator('.chat p.sr-only[role="status"]').first()).toContainText(/Esperando tu permiso|trabajando/);
+  });
+
+  test('el panel Última respuesta conserva el Assistant persistido mientras hay stream', async ({ page }) => {
+    await openApp(page, { stream: 'frozen', motion: 'none' });
+    const said = page.locator('[data-box="said"]');
+    await expect(said.locator('.box__name')).toContainText('Última respuesta');
+    await expect(said).toContainText('esqueleto del transporte');
+    await expect(said).not.toContainText('Voy a cubrir tres casos');
   });
 });
 
@@ -244,7 +271,8 @@ test.describe('mascota de la piel Aero', () => {
     await expect(drop).toHaveAttribute('data-state', 'waiting');
     await expect(drop).toHaveAttribute('data-run', 'true');
     await expect(drop.locator('.am__q')).toBeVisible();
-    await page.locator('.sess', { hasText: 'migración de medios' }).click();
+    await page.getByRole('button', { name: 'Conversaciones', exact: true }).click();
+    await page.getByRole('button', { name: /migración de medios.*Cerrada/ }).click();
     await expect(drop).toHaveAttribute('data-state', 'ok');
     await page.locator('.sess', { hasText: 'formulario de contacto' }).click();
     await expect(drop).toHaveAttribute('data-state', 'killed');

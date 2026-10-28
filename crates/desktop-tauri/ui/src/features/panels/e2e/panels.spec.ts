@@ -212,7 +212,8 @@ test.describe('comportamiento', () => {
     await expect(page.locator('.slive')).toBeVisible();
     await expect(page.locator('.slive .sa[data-live="true"]')).toHaveCount(2);
     await expect(page.locator('[data-box="swarm"] .sa[data-live="true"]')).toHaveCount(2);
-    await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'live');
+    await expect(page.locator('[data-box="said"] .box__name')).toContainText('Última respuesta');
+    await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'plain');
     await expect(page.locator('.side [data-box]').first()).toHaveAttribute('data-box', 'header');
     await expect(page.locator('.side [data-box]').nth(1)).toHaveAttribute('data-box', 'said');
   });

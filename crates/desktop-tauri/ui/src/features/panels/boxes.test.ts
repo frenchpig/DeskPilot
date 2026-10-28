@@ -200,9 +200,9 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 5);
+    await settle(side, 6);
     const b = boxes(side);
-    expect(Object.keys(b)).toEqual(['header', 'swarm', 'activity', 'recap', 'log']);
+    expect(Object.keys(b)).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
     expect(b).toMatchSnapshot();
   });
 

@@ -7,6 +7,7 @@ import { ConnectionStore } from './connection.svelte.ts';
 import { LibraryStore } from './library.svelte.ts';
 import { PaletteStore } from './palette.svelte.ts';
 import { prefs } from './prefs.svelte.ts';
+import { unseen } from '../unseen.svelte.ts';
 import { SessionsStore } from './sessions.svelte.ts';
 import { SettingsStore } from './settings.svelte.ts';
 import { setRemoteMarkdown } from '../md/provider.ts';
@@ -21,7 +22,7 @@ export const missions = new MissionsStore();
 export const library = new LibraryStore();
 export const settings = new SettingsStore();
 export const palette = new PaletteStore();
-export { prefs };
+export { prefs, unseen };
 
 export interface Runtime {
   ipc: IpcClient;

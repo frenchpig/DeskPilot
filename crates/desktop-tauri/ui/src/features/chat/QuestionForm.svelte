@@ -88,9 +88,9 @@
     {/each}
   </div>
   <div class="qform__actions">
-    <button class="btn btn--primary" type="submit" disabled={!complete || busy}>Enviar respuestas</button>
-    <button class="btn" type="button" onclick={cancel}>Cancelar <span class="kbd">Esc</span></button>
-    <p class="qform__hint" aria-live="polite">{complete ? 'Listo para enviar.' : 'Responde todas las preguntas.'}</p>
+    <button class="btn btn--primary" type="submit" disabled={!complete || busy} aria-busy={busy}>{busy ? 'Enviando…' : 'Enviar respuestas'}</button>
+    <button class="btn" type="button" disabled={busy} onclick={cancel}>Cancelar <span class="kbd">Esc</span></button>
+    <p class="qform__hint" aria-live="polite">{busy ? 'Enviando…' : complete ? 'Listo para enviar.' : 'Responde todas las preguntas.'}</p>
   </div>
 </form>
 

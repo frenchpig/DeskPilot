@@ -197,6 +197,15 @@
     </div>
   </fieldset>
 
+  <fieldset class="group">
+    <legend class="group__legend">Sonido</legend>
+    <label class="motion hv">
+      <input class="sr-only" type="checkbox" role="switch" checked={prefs.sound} onchange={(e) => prefs.setSound(e.currentTarget.checked)} />
+      <span class="motion__name">{prefs.sound ? 'Sonidos de la app' : 'Sonidos silenciados'}{#if prefs.sound} <span class="chip" data-tone="accent">Activo</span>{/if}</span>
+      <span class="motion__text">Duda, fallo, fin de turno, envío y confirmación. El ajuste ui.notify en off los apaga del todo; reducir el movimiento del sistema también.</span>
+    </label>
+  </fieldset>
+
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
     <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">

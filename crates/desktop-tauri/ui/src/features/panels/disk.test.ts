@@ -105,8 +105,9 @@ describe('visibleBoxes', () => {
   it('plan para Cursor, un solo worktree, origen igual al último mensaje y orquestador en curso', () => {
     const d = parsePanelData({ origin: 'hola', asked: 'hola' });
     expect(visibleBoxes({ ...base, agent: 'cursor', data: d, worktrees: 1 })).toEqual(['header', 'plan', 'asked', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: true, data: d })).toEqual(['header', 'said', 'asked', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: true, streaming: 'x', data: parsePanelData({}) })).toContain('said');
+    expect(visibleBoxes({ ...base, busy: true, data: d })).toEqual(['header', 'asked', 'swarm', 'activity', 'recap', 'log']);
+    expect(visibleBoxes({ ...base, busy: true, streaming: 'x', data: parsePanelData({}) })).not.toContain('said');
+    expect(visibleBoxes({ ...base, busy: true, lastAssistant: 'sigo aquí', streaming: 'nuevo', data: parsePanelData({}) })).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
     expect(visibleBoxes({ ...base, busy: false, lastAssistant: 'sigo aquí', data: parsePanelData({}) })).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
     expect(visibleBoxes({ ...base, busy: false, data: d })).not.toContain('said');
     expect(visibleBoxes({ ...base, data: parsePanelData({ plan_markdown: '# Plan' }) })).toContain('plan');

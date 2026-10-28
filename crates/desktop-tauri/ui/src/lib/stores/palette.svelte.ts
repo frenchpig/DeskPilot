@@ -1,3 +1,5 @@
+import { sound } from '../sound/engine.ts';
+
 /** Duración del aviso breve informativo. */
 export const NOTICE_MS = 4000;
 /** Duración de un aviso con acción (p. ej. «Deshacer»): da tiempo a leerlo y pulsar. */
@@ -45,6 +47,7 @@ export class PaletteStore {
    */
   error(text: string): void {
     this.show({ text, tone: 'danger' }, null);
+    sound.play('fail');
   }
 
   /**

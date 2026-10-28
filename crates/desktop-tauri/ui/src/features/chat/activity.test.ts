@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatEntry, Interaction } from '../../lib/types.ts';
-import { activityText, currentActivity, describeTool, elapsedText } from './activity.ts';
+import { activityText, currentActivity, describeTool, elapsedText, sessionLine } from './activity.ts';
 
 const tool = (sequence: number, name: string, label: string, kind: 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other', status: 'Running' | 'Done' | 'Failed'): ChatEntry =>
   ({ sequence, item: { Tool: { id: `t${sequence}`, name, label, kind, status, detail: '' } } });
@@ -43,5 +43,13 @@ describe('actividad actual', () => {
 
   it('formatea el tiempo transcurrido', () => {
     expect([0, 4_900, 59_999, 65_000, 3_725_000].map(elapsedText)).toEqual(['0 s', '4 s', '59 s', '1 min 05 s', '62 min 05 s']);
+  });
+});
+
+describe('línea del árbol', () => {
+  it('idle recién terminado dice Listo; la espera manda sobre esa marca', () => {
+    expect(sessionLine({ ...base, status: 'idle', unseen: true })).toBe('Listo');
+    expect(sessionLine({ ...base, status: 'idle' })).toBe('');
+    expect(sessionLine({ ...base, status: 'waiting', unseen: true, head: permission })).toContain('Esperando');
   });
 });

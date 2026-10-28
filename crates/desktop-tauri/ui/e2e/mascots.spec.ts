@@ -96,7 +96,8 @@ test('sin movimiento no se superponen fotogramas de la mascota ASCII y no corre 
 
 test('TUI: el robot sigue ROBOT.status (terminada = Completed, interrumpida = Killed)', async ({ page }) => {
   await openApp(page, { skin: 'tui', stream: 'off', motion: 'none' });
-  await page.locator('.sess', { hasText: 'migración de medios' }).click();
+  await page.getByRole('button', { name: 'Conversaciones', exact: true }).click();
+  await page.getByRole('button', { name: /migración de medios.*Cerrada/ }).click();
   await expect(page.locator('.tree__foot .mascot')).toContainText('[^_^]');
   await expect(page.locator('.tree__foot .mascot')).toContainText('✓');
   await page.locator('.sess', { hasText: 'formulario de contacto' }).click();

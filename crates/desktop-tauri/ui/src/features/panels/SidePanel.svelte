@@ -4,7 +4,7 @@
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import ActivityBox from './ActivityBox.svelte';
   import CodeBox from './CodeBox.svelte';
-  import { turnAssistant } from '../chat/orchestrator.ts';
+  import { lastCommittedAssistant } from '../chat/orchestrator.ts';
   import { flowsOf, worktreesOf } from './disk.ts';
   import DiffBox from './DiffBox.svelte';
   import { disk, feed } from './feed.svelte.ts';
@@ -24,11 +24,12 @@
   const DISK_REFRESH_MS = 15_000;
 
   const id = $derived(sessions.activeId);
+  const syncError = $derived(chat.syncError(id));
   const entry = $derived(feed.entry(id));
   const data = $derived(entry?.data ?? null);
   const session = $derived(sessions.active);
   const slice = $derived(id ? chat.slice(id) : null);
-  const lastAssistant = $derived(slice ? turnAssistant(slice.entries, slice.streaming) : '');
+  const lastAssistant = $derived(slice ? lastCommittedAssistant(slice.entries) : '');
   const worktrees = $derived(worktreesOf(disk.entry(id, 'worktrees')));
   const flows = $derived(flowsOf(disk.entry(id, 'flows')));
   const hasWorktrees = $derived(disk.entry(id, 'worktrees')?.status === 'ready');
@@ -72,7 +73,14 @@
   {#if id === null}
     <p class="side__note box__empty">Sin sesión activa.</p>
   {:else if !data || !entry}
-    <div class="side__note"><Skeleton lines={4} label="Cargando el panel" /></div>
+    {#if syncError}
+      <div class="side__note side__failure" role="alert">
+        <p>No se pudo cargar el panel. {syncError}</p>
+        <button class="btn" type="button" onclick={() => void rt().sync.fetch(id)}>Reintentar</button>
+      </div>
+    {:else}
+      <div class="side__note"><Skeleton lines={4} label="Cargando el panel" /></div>
+    {/if}
   {:else}
     {#each visible as box (box)}
       {#if box === 'header'}<HeaderBox {data} />
@@ -82,7 +90,7 @@
       {:else if box === 'code' && data.typing}<CodeBox code={data.typing} />
       {:else if box === 'origin'}<TextBox id="origin" title="Origen" text={data.origin} lines={4} />
       {:else if box === 'asked'}<TextBox id="asked" title="Usuario" text={data.asked} lines={6} />
-      {:else if box === 'said'}<SaidBox said={data.said} streaming={slice?.streaming ?? ''} {lastAssistant} busy={session?.status === 'busy'} />
+      {:else if box === 'said'}<SaidBox said={data.said} {lastAssistant} />
       {:else if box === 'flows'}<FlowsBox runs={flows.runs} />
       {:else if box === 'swarm'}<SwarmBox {data} at={entry.at} />
       {:else if box === 'activity'}<ActivityBox {data} />
@@ -99,5 +107,7 @@
     .side { grid-area: side; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
     .side > :global(.box) { flex: none; }
     .side__note { padding: var(--space-3); }
+    .side__failure { display: grid; justify-items: start; gap: var(--space-3); color: var(--fg-muted); }
+    .side__failure p { margin: 0; }
   }
 </style>

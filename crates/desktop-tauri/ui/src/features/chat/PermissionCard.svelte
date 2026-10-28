@@ -118,10 +118,10 @@
     <pre class="card__cmd card__cmd--plain" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
   {/if}
   <div class="card__actions">
-    <button class="btn btn--primary" type="button" disabled={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
-    {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
-    {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
-    <button class="btn btn--danger" type="button" disabled={busy} onclick={() => void choose('deny')}>Denegar <span class="kbd">N</span></button>
+    <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
+    {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
+    {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}
+    <button class="btn btn--danger" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('deny')}>Denegar <span class="kbd">N</span></button>
     <button class="btn btn--danger" type="button" disabled={busy} onclick={() => (asking = true)}>Denegar con motivo… <span class="kbd">D</span></button>
     {#if body.kind === 'command'}
       <button class="btn" type="button" onclick={() => runMyself()}><TerminalWindow size={14} aria-hidden="true" />Ejecutar yo <span class="kbd">E</span></button>

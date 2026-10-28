@@ -38,6 +38,20 @@ export class ChatStore {
   onEvict: ((session: string) => void) | null = null;
   /** Sesiones con una carga de historia anterior en curso. */
   loadingOlder = $state.raw(new Set<string>());
+  private syncErrors = $state.raw(new Map<string, string>());
+
+  /** Error de carga de la sesión; no sustituye su historial ni sus paneles. */
+  syncError(session: string | null): string | null {
+    return session ? this.syncErrors.get(session) ?? null : null;
+  }
+
+  /** Guarda o borra el error recuperable de carga de una sesión. */
+  setSyncError(session: string, error: string | null): void {
+    const next = new Map(this.syncErrors);
+    if (error === null) next.delete(session);
+    else next.set(session, error);
+    this.syncErrors = next;
+  }
 
   /** La rebanada de una sesión (vacía si aún no se cargó). */
   slice(session: string | null): ChatSlice {
@@ -130,9 +144,11 @@ export class ChatStore {
   drop(session: string | null): void {
     if (session === null) {
       this.slices = new Map();
+      this.syncErrors = new Map();
       this.recency = [];
       return;
     }
+    this.setSyncError(session, null);
     if (!this.slices.delete(session)) return;
     this.slices = new Map(this.slices);
     this.recency = this.recency.filter((s) => s !== session);
@@ -160,6 +176,7 @@ export class ChatStore {
       const next = new Map(this.slices);
       next.delete(victim);
       this.slices = next;
+      this.setSyncError(victim, null);
       this.onEvict?.(victim);
     }
   }

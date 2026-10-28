@@ -17,6 +17,7 @@
   const editor = new ConfigEditor({
     onSaved: (field) => {
       if (field.section === 'keys') void settings.load(rt().ipc);
+      if (field.id === 'ui.notify') settings.setNotify(field.value);
     },
   });
 

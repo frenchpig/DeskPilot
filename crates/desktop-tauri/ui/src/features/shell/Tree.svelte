@@ -6,7 +6,7 @@
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
-  import { chat, connection, interactions, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import { chat, connection, interactions, palette, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
@@ -52,7 +52,7 @@
     const slice = chat.has(s.id) ? chat.slice(s.id) : null;
     return sessionLine({
       entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id),
+      status: s.status, head: interactions.head(s.id), unseen: unseen.has(s.id),
     });
   }
 
@@ -103,7 +103,8 @@
               {@const line = lineOf(s)}
               {@const pending = sessionPending(s.id, s.status)}
               {@const phase = phaseOf(s.status, pending)}
-              <li class="sess-item">
+              {@const ready = pending === 0 && unseen.has(s.id)}
+              <li class="sess-item" data-unseen={ready}>
                 <button
                   class="sess hv"
                   type="button"
@@ -116,6 +117,7 @@
                     <span class="sess__label">{s.label}</span>
                     {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
                   </span>
+                  {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
                   <PendingBadge count={pending} />
                   <StatusMark status={phase} compact />
                 </button>
@@ -180,6 +182,7 @@
     .sess__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
     .sess__act[data-status='waiting'] { color: var(--warn); }
+    .sess-item[data-unseen='true'] .sess__act { color: var(--ok); }
     .sess[aria-current='true'] .sess__act { color: inherit; }
     .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }

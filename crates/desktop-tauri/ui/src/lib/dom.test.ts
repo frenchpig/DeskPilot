@@ -191,7 +191,7 @@ describe('prefs', () => {
     expect(prefs.skin).toBe('crt');
     prefs.setSkin('tui');
     prefs.setMotion('subtle');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle' });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', sound: true });
     stop();
     localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none' }));
     const stop2 = prefs.init('');

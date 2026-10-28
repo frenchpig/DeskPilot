@@ -9,6 +9,8 @@ import type { SessionsStore } from './sessions.svelte.ts';
 /** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
 export const RESET_BACKOFF_MS = 1_000;
 export const RESET_BACKOFF_MAX_MS = 30_000;
+/** Plazo de carga inicial y del único reintento automático antes de ofrecer recuperación manual. */
+export const SHOW_WAIT_MS = 5_000;
 
 export interface SyncStores {
   connection: ConnectionStore;
@@ -27,6 +29,11 @@ export interface SyncStores {
 export class SyncController {
   private stop: (() => void) | null = null;
   private visible: string | null = null;
+  /** Última selección confirmada por el núcleo; undefined cuando su resultado es desconocido. */
+  private selected: string | null | undefined;
+  private showGen = 0;
+  private showChain: Promise<void> = Promise.resolve();
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
   /** Sesiones con un reinicio del seguimiento pedido y aún sin copia nueva (evita repetirlo en cada delta huérfano). */
   private resetting = new Set<string>();
   /** Fallos seguidos de `sync_reset_follow` y hasta cuándo no se reintenta por un delta huérfano. */
@@ -51,6 +58,9 @@ export class SyncController {
   }
 
   dispose(): void {
+    this.showGen += 1;
+    this.visible = null;
+    this.clearWait();
     this.stop?.();
     this.stop = null;
   }
@@ -71,10 +81,21 @@ export class SyncController {
         break;
       }
       case 'delta': this.applySnapshot(msg.data.session, msg.data.snapshot); break;
-      case 'panels': panels.set(msg.data.session, toPanels(msg.data.panels), msg.data.panels_rev, msg.data.panels); break;
+      case 'panels': {
+        panels.set(msg.data.session, toPanels(msg.data.panels), msg.data.panels_rev, msg.data.panels);
+        this.finishLoad(msg.data.session);
+        break;
+      }
       case 'missions': missions.set(msg.data); break;
       // El núcleo emite el resync de una sesión junto con la copia completa que le sigue.
-      case 'resync': if (msg.data.session !== null) chat.drop(msg.data.session); break;
+      case 'resync': {
+        const session = msg.data.session;
+        if (session !== null) {
+          chat.drop(session);
+          if (session === this.visible) this.armWait(session, this.showGen);
+        }
+        break;
+      }
     }
   }
 
@@ -84,14 +105,27 @@ export class SyncController {
    * @param session sesión visible, o `null` si no hay ninguna.
    */
   async show(session: string | null): Promise<void> {
+    const generation = ++this.showGen;
     this.visible = session;
     this.resetting.clear();
-    try {
-      if (session) this.s.chat.touch(session);
-      await this.ipc.call('set_visible_session', { session });
-    } catch (e) {
-      this.onError(e as Error);
+    this.clearWait();
+    if (session) {
+      this.s.chat.touch(session);
+      this.s.chat.setSyncError(session, null);
+      this.armWait(session, generation);
     }
+    const select = async (): Promise<void> => {
+      if (generation !== this.showGen) return;
+      try {
+        await this.ipc.call('set_visible_session', { session });
+        this.selected = session;
+      } catch (e) {
+        this.selected = undefined;
+        this.onError(e as Error);
+      }
+    };
+    this.showChain = this.showChain.then(select, select);
+    await this.showChain;
   }
 
   /**
@@ -99,7 +133,44 @@ export class SyncController {
    * La respuesta llega por el canal; la UI no consulta al servicio.
    */
   async fetch(session: string): Promise<void> {
-    if (session === this.visible) await this.resetFollow(session);
+    if (session !== this.visible) return;
+    this.s.chat.setSyncError(session, null);
+    this.armWait(session, this.showGen);
+    await this.resetFollow(session);
+  }
+
+  /** Cancela el plazo de la selección anterior o de una carga ya recibida. */
+  private clearWait(): void {
+    if (this.waitTimer !== null) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+  }
+
+  /** Solo confirma una carga cuando llegaron tanto el historial como los paneles. */
+  private finishLoad(session: string): boolean {
+    if (!this.s.chat.has(session) || this.s.panels.raw(session) === null) return false;
+    this.s.chat.setSyncError(session, null);
+    if (session === this.visible) this.clearWait();
+    return true;
+  }
+
+  /**
+   * Espera los datos de una selección y reintenta una vez sin fabricar snapshots.
+   * @param session sesión seguida.
+   * @param generation generación que invalida plazos al cambiar de pestaña.
+   * @param retried indica que ya se solicitó la recuperación automática.
+   */
+  private armWait(session: string, generation: number, retried = false): void {
+    this.clearWait();
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      if (generation !== this.showGen || session !== this.visible || this.finishLoad(session)) return;
+      if (retried) {
+        this.s.chat.setSyncError(session, 'No se pudo cargar la sesión completa. Reintenta para recuperar los datos.');
+        return;
+      }
+      this.armWait(session, generation, true);
+      void this.resetFollow(session);
+    }, SHOW_WAIT_MS);
   }
 
   /**
@@ -124,19 +195,34 @@ export class SyncController {
 
   /** Reinicia el seguimiento del núcleo: el siguiente empuje es la última página completa. */
   private async resetFollow(session: string): Promise<void> {
+    const generation = this.showGen;
     this.resetting.add(session);
-    try {
-      await this.ipc.call('sync_reset_follow');
-      this.resetFailures = 0;
-    } catch (e) {
-      this.resetting.delete(session);
-      this.resetFailures += 1;
-      this.resetBlockedUntil = Date.now() + Math.min(RESET_BACKOFF_MS * 2 ** (this.resetFailures - 1), RESET_BACKOFF_MAX_MS);
-      this.onError(e as Error);
-    }
+    const reset = async (): Promise<void> => {
+      if (generation !== this.showGen || session !== this.visible) return;
+      try {
+        if (this.selected !== session) {
+          await this.ipc.call('set_visible_session', { session });
+          this.selected = session;
+        }
+        if (generation !== this.showGen) return;
+        await this.ipc.call('sync_reset_follow');
+        this.resetFailures = 0;
+      } catch (e) {
+        this.resetting.delete(session);
+        this.resetFailures += 1;
+        this.resetBlockedUntil = Date.now() + Math.min(RESET_BACKOFF_MS * 2 ** (this.resetFailures - 1), RESET_BACKOFF_MAX_MS);
+        this.onError(e as Error);
+      }
+    };
+    this.showChain = this.showChain.then(reset, reset);
+    await this.showChain;
   }
 
   private applySnapshot(session: string, snapshot: SnapshotDelta): void {
+    if (snapshot.summary.id !== session) {
+      this.onError(new Error('La respuesta recibida pertenece a otra sesión.'));
+      return;
+    }
     const { chat, interactions, sessions, panels } = this.s;
     const result = chat.apply(session, snapshot, this.visible);
     if (result === 'stale') return;
@@ -150,5 +236,6 @@ export class SyncController {
     sessions.upsert(snapshot.summary);
     sessions.setMeta(session, { model: snapshot.model, permissionMode: snapshot.permission_mode, collaborationMode: snapshot.collaboration_mode });
     if (snapshot.panels !== undefined) panels.set(session, toPanels(snapshot.panels), snapshot.panels_rev, snapshot.panels);
+    this.finishLoad(session);
   }
 }

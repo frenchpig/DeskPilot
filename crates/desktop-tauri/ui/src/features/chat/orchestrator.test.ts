@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatEntry } from '../../lib/types.ts';
-import { turnAssistant } from './orchestrator.ts';
+import { lastCommittedAssistant, turnAssistant } from './orchestrator.ts';
 
 const user = (sequence: number, text: string): ChatEntry => ({ sequence, item: { User: text } });
 const assistant = (sequence: number, text: string): ChatEntry => ({ sequence, item: { Assistant: text } });
@@ -23,5 +23,15 @@ describe('texto del orquestador en el turno', () => {
 
   it('sin texto ni stream queda vacío', () => {
     expect(turnAssistant([user(1, 'hola'), tool(2)], '')).toBe('');
+  });
+});
+
+describe('última respuesta enviada', () => {
+  it('ignora el stream y no se corta en el User nuevo', () => {
+    expect(lastCommittedAssistant([assistant(1, 'ayer'), user(2, 'sigue')])).toBe('ayer');
+    expect(lastCommittedAssistant([assistant(1, 'ayer'), user(2, 'sigue'), assistant(3, 'hoy')])).toBe('hoy');
+    expect(lastCommittedAssistant([user(1, 'hola'), tool(2)])).toBe('');
+    expect(turnAssistant([assistant(1, 'ayer')], 'stream vivo')).toBe('stream vivo');
+    expect(lastCommittedAssistant([assistant(1, 'ayer')])).toBe('ayer');
   });
 });
