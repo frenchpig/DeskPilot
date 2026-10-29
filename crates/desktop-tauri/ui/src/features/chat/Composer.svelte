@@ -12,6 +12,7 @@
   import { attachFiles } from './attach-input.ts';
   import { attachments, EXTENSIONS } from './attachments.svelte.ts';
   import AttachmentStrip from './AttachmentStrip.svelte';
+  import ShipIt from './ShipIt.svelte';
   import { applySuggestion, localCommand, suggest } from './completion.ts';
   import { extras } from './extras.svelte.ts';
   import { fileIndex } from './file-index.ts';
@@ -267,6 +268,7 @@
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
     <button class="btn btn--icon" type="button" aria-label={terminal.open ? 'Cerrar la terminal' : 'Abrir la terminal'} aria-pressed={terminal.open} title="Terminal: corre comandos con tus permisos, no con los del agente" onclick={() => terminal.toggle()}><TerminalWindow size={16} aria-hidden="true" /></button>
     <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
+    <ShipIt {session} {busy} />
     <button class="btn btn--primary" type="submit" disabled={!canSend} aria-busy={sending} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{sending ? 'Enviando…' : busy ? 'Encolar' : 'Enviar'}</button>
   </div>
   {#if offline}<p class="composer__note" id="composer-offline" data-tone="warn">Sin conexión con el servicio: el envío está desactivado hasta que vuelva. Tu texto se conserva.</p>{/if}
