@@ -11,26 +11,23 @@
     text: string;
     /** El turno sigue abierto. */
     busy: boolean;
-    /** Subagentes de la ronda que aún trabajan. */
-    working: number;
     pose: MascotPose | null;
   }
-  let { text, busy, working, pose }: Props = $props();
+  let { text, busy, pose }: Props = $props();
 
   const voice = $derived(themeById(prefs.skin).voice);
   const preview = $derived(foldLines(text, 4, 72).visible.join('\n'));
   const empty = $derived(text.trim() === '');
-  const label = $derived(empty ? (working > 0 ? `Delegando a ${working} ${working === 1 ? 'subagente' : 'subagentes'}` : 'Respondiendo…') : '');
 </script>
 
 <section class="orch" data-busy={busy} aria-label="Orquestador">
   <header class="orch__head">
     <Mascot mood={busy ? 'running' : 'ok'} {pose} size="xs" />
     <span class="orch__who">{voice.assistant}</span>
-    {#if busy}<span class="chip" data-tone="accent">{working > 0 ? `${working} en swarm` : voice.live}</span>{/if}
+    {#if busy}<span class="chip" data-tone="accent">{voice.live}</span>{/if}
   </header>
   {#if empty}
-    <p class="orch__empty">{label}</p>
+    <p class="orch__empty">Respondiendo…</p>
   {:else}
     <div class="orch__body"><Markdown source={preview} caret={busy && text !== ''} /></div>
   {/if}

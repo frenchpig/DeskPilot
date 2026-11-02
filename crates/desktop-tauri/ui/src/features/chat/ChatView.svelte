@@ -195,8 +195,11 @@
     </div>
   {/if}
   {#if session !== null && summary}
-    {#if busy}<OrchestratorDock text={orchText} {busy} working={swarmWorking.length} pose={activity?.pose ?? (swarmWorking.length > 0 ? 'spawn' : 'think')} />{/if}
-    {#if swarmWorking.length > 0}<SwarmLive agents={swarmWorking} />{/if}
+    {#if swarmWorking.length > 0}
+      <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} />
+    {:else if busy}
+      <OrchestratorDock text={orchText} {busy} pose={activity?.pose ?? 'think'} />
+    {/if}
     <ActivityPill {activity} />
     <QueueStrip {session} />
     {#if terminal.open}<TerminalDock {session} cwd={summary.cwd} />{/if}
