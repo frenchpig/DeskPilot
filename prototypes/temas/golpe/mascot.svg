@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <!-- Fondo de collage: tajos de papel recortado -->
+  <g data-part="stage">
+    <polygon data-part="cut" points="4,74 66,6 98,6 98,32 34,96 4,96" fill="var(--mascot-red, #e0001f)"/>
+    <polygon data-part="cut-b" points="0,88 88,0 100,0 100,9 16,100 0,100" fill="var(--mascot-face, #fafafa)"/>
+    <polygon data-part="cut-c" points="58,100 100,58 100,76 76,100" fill="var(--mascot-ink, #0e0e0f)" stroke="var(--mascot-face, #fafafa)" stroke-width="2"/>
+  </g>
+  <g data-part="speed" stroke="var(--mascot-face, #fafafa)" stroke-width="3" stroke-linecap="square">
+    <path data-part="speed-a" d="M0 40h18"/>
+    <path data-part="speed-b" d="M2 54h26"/>
+    <path data-part="speed-c" d="M0 68h14"/>
+  </g>
+
+  <g data-part="figure">
+    <!-- Sombra dura desplazada -->
+    <path data-part="shadow" transform="translate(3 3)" d="M20 34L24 6 44 22Q50 21 56 22L76 6 80 34Q90 52 78 70Q68 90 50 94 32 90 22 70 10 52 20 34Z" fill="var(--mascot-ink, #0e0e0f)"/>
+    <g data-part="mask">
+      <path data-part="face" d="M20 34L24 6 44 22Q50 21 56 22L76 6 80 34Q90 52 78 70Q68 90 50 94 32 90 22 70 10 52 20 34Z" fill="var(--mascot-face, #fafafa)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2.5" stroke-linejoin="round"/>
+      <path data-part="ear-l" d="M27 16L38 25 26 31Z" fill="var(--mascot-red, #e0001f)"/>
+      <path data-part="ear-r" d="M73 16L62 25 74 31Z" fill="var(--mascot-red, #e0001f)"/>
+      <path data-part="brow" d="M47 27h6l-2 13h-2z" fill="var(--mascot-red, #e0001f)"/>
+      <g data-part="eyes">
+        <path data-part="eye-l" d="M24 46Q34 42 46 48L44 58Q34 60 26 54Z" fill="var(--mascot-ink, #0e0e0f)"/>
+        <path data-part="eye-r" d="M76 46Q66 42 54 48L56 58Q66 60 74 54Z" fill="var(--mascot-ink, #0e0e0f)"/>
+        <path data-part="glint-l" d="M33 49l5 1-3 4z" fill="var(--mascot-face, #fafafa)"/>
+        <path data-part="glint-r" d="M67 49l-5 1 3 4z" fill="var(--mascot-face, #fafafa)"/>
+      </g>
+      <path data-part="wink" d="M58 54Q66 45 75 53" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="4.5" stroke-linecap="round"/>
+      <g data-part="eye-x" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="4.5" stroke-linecap="square">
+        <path d="M28 46l14 12M42 46L28 58"/>
+        <path d="M58 46l14 12M72 46L58 58"/>
+      </g>
+      <path data-part="nose" d="M46 66h8l-4 5z" fill="var(--mascot-red, #e0001f)"/>
+      <path data-part="mouth" d="M50 71v4M50 75Q45 80 40 76M50 75Q55 80 60 76" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2" stroke-linecap="round"/>
+      <path data-part="whiskers" d="M13 62l17 2M12 70l18-1M87 62L70 64M88 70L70 69" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <!-- Cristal roto: fisuras y dos esquirlas desplazadas -->
+    <g data-part="shatter">
+      <path data-part="shard-a" d="M62 8L80 34 78 42 54 33Z" fill="var(--mascot-dim, #9a9a9e)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2" stroke-linejoin="round"/>
+      <path data-part="shard-b" d="M44 64L22 70Q30 88 50 94L50 80Z" fill="var(--mascot-dim, #9a9a9e)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2" stroke-linejoin="round"/>
+      <path data-part="cracks" d="M62 8L54 33 60 48 44 64 50 80 38 95M60 48L80 56M44 64L24 60M54 33L40 40" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- waiting: cartel «TAKE YOUR TIME» -->
+  <g data-part="mark-waiting">
+    <g data-part="sign">
+      <rect x="7" y="62" width="86" height="33" fill="var(--mascot-face, #fafafa)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2.5"/>
+      <rect x="7" y="62" width="86" height="7" fill="var(--mascot-red, #e0001f)"/>
+      <text x="50" y="80" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="12" letter-spacing="0.6" fill="var(--mascot-ink, #0e0e0f)">TAKE YOUR</text>
+      <text x="50" y="92" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="12" letter-spacing="0.6" fill="var(--mascot-red, #e0001f)">TIME</text>
+    </g>
+  </g>
+  <!-- ok: destello de pose -->
+  <g data-part="mark-ok">
+    <path data-part="burst" d="M82 0l5 13 13 5-13 5-5 13-5-13-13-5 13-5z" fill="var(--mascot-sel, #ffd60a)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="2" stroke-linejoin="round"/>
+    <path data-part="burst-s" d="M12 14l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="var(--mascot-face, #fafafa)" stroke="var(--mascot-ink, #0e0e0f)" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+</svg>

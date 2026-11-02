@@ -11,13 +11,20 @@
     header { max-width: 64ch; margin-bottom: 40px; }
     h1 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 44px); line-height: 1.1; letter-spacing: -0.02em; }
     header p { margin: 0; color: var(--ink-2); }
-    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-    a.card { display: grid; gap: 28px; min-height: 160px; padding: 18px; color: inherit; text-decoration: none; background: var(--card); border: 1px solid var(--line); border-radius: 14px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms; }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    a.card { display: grid; grid-template-rows: auto 1fr; gap: 14px; height: 100%; padding: 18px; color: inherit; text-decoration: none; background: var(--card); border: 1px solid var(--line); border-radius: 14px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms; }
     a.card:hover { transform: translateY(-3px); border-color: var(--ink); }
     a.card:focus-visible { outline: 2px solid var(--mark); outline-offset: 3px; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; }
+    .mascot { width: 64px; height: 64px; object-fit: contain; }
+    .body { display: grid; gap: 6px; align-content: start; }
     .n { font: 600 13px ui-monospace, Menlo, monospace; color: var(--mark); }
-    .id { align-self: end; font: 600 26px/1.1 ui-monospace, Menlo, monospace; letter-spacing: -0.02em; }
-    .st { font-size: 13px; color: var(--ink-2); }
+    .name { font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+    .world { font-size: 14px; color: var(--ink-2); }
+    .mas { font-size: 13px; color: var(--ink-2); }
+    .sw { display: flex; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; height: 18px; }
+    .sw i { flex: 1; }
+    .id { font: 12px ui-monospace, Menlo, monospace; color: var(--ink-2); }
     footer { margin-top: 40px; font-size: 14px; color: var(--ink-2); }
     footer a { color: var(--ink); }
     @media (prefers-reduced-motion: reduce) { a.card { transition: none; } a.card:hover { transform: none; } }
@@ -26,17 +33,15 @@
 <body>
   <header>
     <h1>Temas de la app de escritorio</h1>
-    <p>Ocho prototipos estáticos sobre la misma maqueta. Cada tarjeta abre su carpeta; las vacías aún no tienen tema.</p>
+    <p>Prototipos estáticos sobre la misma maqueta. Cada tarjeta abre su carpeta; vendrán más temas.</p>
   </header>
+  <!-- Para añadir un tema: copiar un <li>, cambiar href, número, imagen, textos y los tres colores de su tokens.css. -->
   <ul>
-    <li><a class="card" href="expediente/"><span class="n">01</span><span><span class="id">expediente</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="bitacora/"><span class="n">02</span><span><span class="id">bitacora</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="manivela/"><span class="n">03</span><span><span class="id">manivela</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="alebrije/"><span class="n">04</span><span><span class="id">alebrije</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="golpe/"><span class="n">05</span><span><span class="id">golpe</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="llama/"><span class="n">06</span><span><span class="id">llama</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="leshy/"><span class="n">07</span><span><span class="id">leshy</span><br><span class="st">Pendiente</span></span></a></li>
-    <li><a class="card" href="riso/"><span class="n">08</span><span><span class="id">riso</span><br><span class="st">Pendiente</span></span></a></li>
+    <li><a class="card" href="expediente/"><span class="top"><span class="n">01</span><img class="mascot" src="expediente/mascot.svg" alt="" width="64" height="64"></span><span class="body"><span class="name">Expediente</span><span class="world">Detective a lo Disco Elysium: voces interiores que opinan de cada turno.</span><span class="mas">Mascota: corbata viva</span><span class="sw" aria-hidden="true"><i style="background:oklch(0.18 0.025 248)"></i><i style="background:oklch(0.9 0.045 88)"></i><i style="background:oklch(0.79 0.135 80)"></i></span><span class="id">expediente</span></span></a></li>
+    <li><a class="card" href="bitacora/"><span class="top"><span class="n">02</span><img class="mascot" src="bitacora/mascot.svg" alt="" width="64" height="64"></span><span class="body"><span class="name">Bitácora</span><span class="world">Ship Log a lo Outer Wilds: rumores que viajan entre planetas.</span><span class="mas">Mascota: malvavisco</span><span class="sw" aria-hidden="true"><i style="background:oklch(0.14 0.035 285)"></i><i style="background:oklch(0.93 0.032 88)"></i><i style="background:oklch(0.78 0.16 62)"></i></span><span class="id">bitacora</span></span></a></li>
+    <li><a class="card" href="manivela/"><span class="top"><span class="n">03</span><img class="mascot" src="manivela/mascot.svg" alt="" width="64" height="64"></span><span class="body"><span class="name">Manivela</span><span class="world">1-bit a lo Playdate: pantalla de papel y una manivela.</span><span class="mas">Mascota: pato de píxeles</span><span class="sw" aria-hidden="true"><i style="background:oklch(0.915 0.075 98)"></i><i style="background:oklch(0.19 0.012 95)"></i></span><span class="id">manivela</span></span></a></li>
+    <li><a class="card" href="golpe/"><span class="top"><span class="n">04</span><img class="mascot" src="golpe/mascot.svg" alt="" width="64" height="64"></span><span class="body"><span class="name">Golpe de Teatro</span><span class="world">Persona 5: rojo, negro y recortes con actitud.</span><span class="mas">Mascota: máscara de gato</span><span class="sw" aria-hidden="true"><i style="background:oklch(0.13 0.004 20)"></i><i style="background:oklch(0.56 0.235 27)"></i><i style="background:oklch(0.98 0.004 90)"></i></span><span class="id">golpe</span></span></a></li>
+    <li><a class="card" href="llama/"><span class="top"><span class="n">05</span><img class="mascot" src="llama/mascot.svg" alt="" width="64" height="64"></span><span class="body"><span class="name">Llama Skin</span><span class="world">Winamp del 99: metal biselado y pantalla LCD verde.</span><span class="mas">Mascota: llama</span><span class="sw" aria-hidden="true"><i style="background:oklch(0.54 0.095 196)"></i><i style="background:oklch(0.16 0.025 155)"></i><i style="background:oklch(0.87 0.21 148)"></i></span><span class="id">llama</span></span></a></li>
   </ul>
   <footer>Contrato y receta en <a href="README.md">README.md</a> · referencia de funcionamiento: <a href="_ejemplo/">_ejemplo</a> (neutro, no es un tema).</footer>
 </body>

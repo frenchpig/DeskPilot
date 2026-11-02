@@ -1,0 +1,239 @@
+/*
+ * Piel «manivela»: pantalla 1-bit de consola de bolsillo con manivela. Solo dos tintas (--ink, --paper).
+ * Reglas del mundo:
+ *  - los grises son tramado Bayer 4x4 en celdas de 2 px (máscaras SVG con <pattern>), nunca un tercer color;
+ *  - bordes de 2 px y esquinas con chaflán de un píxel (cruz de sombras duras, ver --outline-2);
+ *  - hover/seleccionado = inversión de tintas; el movimiento va a saltos (steps), nunca suave;
+ *  - el estado se lee por forma y tramado, no por color.
+ * Fuentes (ambas OFL, vía Google Fonts solo para el prototipo): Pixelify Sans (interfaz) y VT323 (código).
+ */
+@import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=VT323&display=swap');
+
+@layer skin {
+  :root[data-skin='manivela'] {
+    /* Tramado Bayer 4x4 (celdas de 2 px) como máscara: el color lo pone la tinta del elemento. */
+    --dither-12: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpattern id='p' width='8' height='8' patternUnits='userSpaceOnUse'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3C/pattern%3E%3Crect width='8' height='8' fill='url(%23p)'/%3E%3C/svg%3E");
+    --dither-25: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpattern id='p' width='8' height='8' patternUnits='userSpaceOnUse'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='4' y='0' width='2' height='2'/%3E%3Crect x='0' y='4' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3C/pattern%3E%3Crect width='8' height='8' fill='url(%23p)'/%3E%3C/svg%3E");
+    --dither-50: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpattern id='p' width='8' height='8' patternUnits='userSpaceOnUse'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='4' y='0' width='2' height='2'/%3E%3Crect x='2' y='2' width='2' height='2'/%3E%3Crect x='6' y='2' width='2' height='2'/%3E%3Crect x='0' y='4' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3Crect x='2' y='6' width='2' height='2'/%3E%3Crect x='6' y='6' width='2' height='2'/%3E%3C/pattern%3E%3Crect width='8' height='8' fill='url(%23p)'/%3E%3C/svg%3E");
+    --stripes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpattern id='p' width='8' height='8' patternUnits='userSpaceOnUse'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='2' y='0' width='2' height='2'/%3E%3Crect x='0' y='2' width='2' height='2'/%3E%3Crect x='6' y='2' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3Crect x='6' y='4' width='2' height='2'/%3E%3Crect x='2' y='6' width='2' height='2'/%3E%3Crect x='4' y='6' width='2' height='2'/%3E%3C/pattern%3E%3Crect width='8' height='8' fill='url(%23p)'/%3E%3C/svg%3E");
+    --px-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='14' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='2' height='14'/%3E%3Crect x='2' y='2' width='2' height='10'/%3E%3Crect x='4' y='4' width='2' height='6'/%3E%3Crect x='6' y='6' width='2' height='2'/%3E%3C/svg%3E");
+
+    --crank-step: 0.8s;
+    font-smooth: never;
+    -webkit-font-smoothing: none;
+    text-rendering: optimizeSpeed;
+  }
+
+  /* Elementos de tramado: tinta + máscara. `mask-size` en múltiplos de la celda para que no se difumine. */
+  :root[data-skin='manivela'] body::before, :root[data-skin='manivela'] .abar::after, :root[data-skin='manivela'] .pane__title::after,
+  :root[data-skin='manivela'] .tab[data-pending='true']::after, :root[data-skin='manivela'] .msg--assistant::before,
+  :root[data-skin='manivela'] .tool[data-status='Running']::after {
+    content: ''; background: var(--ink); image-rendering: pixelated;
+    -webkit-mask-image: var(--dither-50); mask-image: var(--dither-50); -webkit-mask-size: 8px 8px; mask-size: 8px 8px;
+  }
+  :root[data-skin='manivela'] body { background: var(--paper); color: var(--ink); }
+  :root[data-skin='manivela'] body::before { position: fixed; inset: 0; z-index: 0; pointer-events: none; -webkit-mask-image: var(--dither-12); mask-image: var(--dither-12); }
+  :root[data-skin='manivela'] .shell { position: relative; z-index: 1; }
+  :root[data-skin='manivela'] ::selection { background: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] * { scrollbar-width: thin; scrollbar-color: var(--ink) var(--paper); }
+
+  /* ---------- Superficies ---------- */
+  :root[data-skin='manivela'] .pane { margin: 2px; }
+  :root[data-skin='manivela'] .pane__title { position: relative; font-weight: 700; font-size: var(--fs-2); }
+  :root[data-skin='manivela'] .pane__title::after { position: absolute; left: 0; right: 0; top: 100%; height: 6px; pointer-events: none; }
+  :root[data-skin='manivela'] :is(.tree__brand, .tree__nav, .tree__tools, .tabs, .abar) { border-bottom-width: 2px; }
+  :root[data-skin='manivela'] .tree__foot { border-top-width: 2px; }
+
+  /* ---------- Árbol: marca con manivela, navegación, proyectos como carpeta con conectores ---------- */
+  :root[data-skin='manivela'] .tree__brand { --brand-fg: var(--paper); background: var(--ink); font-size: var(--fs-4); text-transform: uppercase; letter-spacing: 0.1em; }
+  :root[data-skin='manivela'] .tree__brand-name { display: inline-flex; align-items: center; }
+  :root[data-skin='manivela'] .tree__brand-name::before { content: ''; flex: none; width: 10px; height: 10px; margin-right: 12px; border-left: 3px solid currentColor; border-bottom: 3px solid currentColor; }
+  :root[data-skin='manivela'] .navbtn { position: relative; font-weight: 600; padding-left: var(--space-3); }
+  :root[data-skin='manivela'] .navbtn[aria-current='page'] { padding-left: calc(var(--space-3) + 14px); }
+  :root[data-skin='manivela'] .navbtn[aria-current='page']::before { content: ''; position: absolute; left: 10px; top: 50%; width: 8px; height: 14px; margin-top: -7px; background: currentColor; -webkit-mask: var(--px-arrow) no-repeat; mask: var(--px-arrow) no-repeat; }
+  :root[data-skin='manivela'] .hv:hover { background-color: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .hv:hover :is(.sess__act, .proj__count) { color: inherit; }
+  :root[data-skin='manivela'] .hv:hover .agent-badge { background: var(--paper); color: var(--ink); }
+  :root[data-skin='manivela'] .proj__head { font-weight: 700; }
+  :root[data-skin='manivela'] .proj__list { row-gap: 0; margin-left: 10px; padding-left: 10px; }
+  :root[data-skin='manivela'] .proj__list > li { position: relative; }
+  :root[data-skin='manivela'] .proj__list > li::before { content: ''; position: absolute; left: -10px; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+  :root[data-skin='manivela'] .proj__list > li:last-child::before { bottom: 50%; }
+  :root[data-skin='manivela'] .proj__list > li::after { content: ''; position: absolute; left: -10px; top: calc(50% - 1px); width: 8px; height: 2px; background: var(--ink); }
+  :root[data-skin='manivela'] .sess__act { font-family: var(--font-mono); font-size: 18px; line-height: 1; }
+  :root[data-skin='manivela'] .sess__act[data-status='busy']::before { content: '» '; }
+  :root[data-skin='manivela'] .sess__act[data-status='waiting']::before { content: 'zZ '; }
+  :root[data-skin='manivela'] .sess__act[data-status='waiting'] { color: inherit; }
+  :root[data-skin='manivela'] .tree__foot { justify-items: stretch; }
+  :root[data-skin='manivela'] .tree__foot .mascot-slot { justify-self: center; }
+
+  /* ---------- Marcas de estado: forma y tramado, sin color ---------- */
+  :root[data-skin='manivela'] .status[data-s] { color: inherit; }
+  :root[data-skin='manivela'] .status__mark { position: relative; width: 8px; height: 8px; border-radius: 0; animation: none; }
+  :root[data-skin='manivela'] .status[data-s='busy'] .status__mark {
+    width: 6px; height: 6px; margin: 1px; background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 6px 6px;
+    box-shadow: 0 0 0 2px currentColor;
+  }
+  /* Ocupado: el tablero parpadea con la fase invertida, a saltos (el «motor» de la consola). */
+  :root[data-skin='manivela'] .status[data-s='busy'] .status__mark::after { content: ''; position: absolute; inset: 0; background: repeating-conic-gradient(transparent 0 25%, currentColor 0 50%) 0 0 / 6px 6px; animation: mn-phase calc(0.5s * var(--ms) + 0.001s) steps(1) infinite; }
+  :root[data-skin='manivela'] .status[data-s='waiting'] .status__mark { width: 4px; height: 4px; margin: 2px; box-shadow: 0 0 0 2px transparent, 0 0 0 4px currentColor; animation: mn-blink calc(1.2s * var(--ms) + 0.001s) steps(1) infinite; }
+  :root[data-skin='manivela'] .status[data-s='idle'] .status__mark { background: transparent; box-shadow: inset 0 0 0 2px currentColor; }
+  :root[data-skin='manivela'] .status[data-s='interrupted'] .status__mark { background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
+
+  /* ---------- Pestañas: chaflán de píxel; activa invertida; con pendientes, borde inferior tramado ---------- */
+  :root[data-skin='manivela'] .tabs { gap: var(--space-3); }
+  :root[data-skin='manivela'] .tabs__list { gap: var(--space-3); padding: 5px 4px; }
+  :root[data-skin='manivela'] .tab { border-radius: 0; background: var(--paper); box-shadow: var(--outline-2); }
+  :root[data-skin='manivela'] .tab[data-active='true'] { background: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .tab[data-pending='true']::after { position: absolute; left: 0; right: 0; bottom: -8px; height: 4px; pointer-events: none; }
+  :root[data-skin='manivela'] .tab__close { border-radius: 0; opacity: 1; font-weight: 700; }
+  :root[data-skin='manivela'] .tab[data-active='true'] .badge { background: var(--paper); color: var(--ink); }
+
+  /* Contador ×N: «vueltas de manivela». Una L de píxeles que gira de a cuarto de vuelta mientras haya trabajo. */
+  :root[data-skin='manivela'] .subs { position: relative; padding: 0 6px 0 22px; color: var(--ink); background: var(--paper); border: 0; border-radius: 0; box-shadow: var(--outline-2); font-weight: 700; }
+  :root[data-skin='manivela'] .subs::before { content: ''; position: absolute; left: 7px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; }
+  :root[data-skin='manivela'] .tab:has(.status[data-s='busy']) .subs::before { animation: mn-turn calc(0.8s * var(--ms) + 0.001s) steps(4) infinite; }
+  :root[data-skin='manivela'][data-mood='running']:not([data-subagents='0']) .tab[data-active='true'] .subs::before { animation-duration: calc(0.4s * var(--ms) + 0.001s); }
+  :root[data-skin='manivela'][data-mood='running'] .tree__brand-name::before { animation: mn-turn calc(1.2s * var(--ms) + 0.001s) steps(4) infinite; }
+
+  /* ---------- Cabecera, chat ---------- */
+  :root[data-skin='manivela'] .abar { position: relative; margin-bottom: 8px; }
+  :root[data-skin='manivela'] .abar::after { position: absolute; left: 0; right: 0; top: 100%; height: 6px; pointer-events: none; }
+  :root[data-skin='manivela'] .abar__title { font-size: var(--fs-5); font-weight: 700; line-height: 1.1; }
+  :root[data-skin='manivela'] :is(.abar__cwd, .card__code, .sbar__cwd, .tool__live, .agent__act) { font-family: var(--font-mono); font-size: 18px; }
+  :root[data-skin='manivela'] .chat { gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-4) var(--space-4); }
+  :root[data-skin='manivela'] .msg__who { color: var(--ink); text-transform: uppercase; letter-spacing: 0.08em; font-size: var(--fs-1); }
+  :root[data-skin='manivela'] .msg--assistant { position: relative; padding-left: 20px; }
+  :root[data-skin='manivela'] .msg--assistant::before { position: absolute; left: 0; top: 0; bottom: 0; width: 8px; -webkit-mask-image: var(--dither-25); mask-image: var(--dither-25); }
+  :root[data-skin='manivela'] .msg--user { margin: 2px 6px 6px 2px; padding: var(--space-2) var(--space-4); box-shadow: var(--outline-2), 6px 6px 0 0 var(--ink); }
+  :root[data-skin='manivela'] .msg__text { font-size: var(--fs-3); }
+  :root[data-skin='manivela'] code { font-family: var(--font-mono); font-size: 1.1em; padding: 0 5px; background: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .caret { animation-timing-function: steps(1); }
+  :root[data-skin='manivela'] .note { color: var(--ink); text-transform: uppercase; letter-spacing: 0.1em; box-shadow: var(--outline-2); padding: 0 var(--space-3); }
+  :root[data-skin='manivela'] .err { color: var(--paper); background: var(--ink); border: 0; border-radius: 0; box-shadow: var(--outline-2); font-weight: 600; padding: var(--space-2) var(--space-4); }
+  :root[data-skin='manivela'] .err > span { display: grid; place-items: center; width: 22px; height: 22px; background: var(--paper); color: var(--ink); font-weight: 700; }
+
+  /* Llamada a herramienta: caja con contorno; en curso = franja diagonal que avanza; pendiente = trazo discontinuo; falla = invertida */
+  :root[data-skin='manivela'] .tool { position: relative; margin: 2px; border: 0; border-radius: 0; overflow: hidden; box-shadow: var(--outline-2); }
+  :root[data-skin='manivela'] .tool__kind { display: inline-grid; place-items: center; min-width: 22px; height: 22px; background: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .tool__name { text-transform: uppercase; letter-spacing: 0.06em; }
+  :root[data-skin='manivela'] .tool__label { color: inherit; }
+  :root[data-skin='manivela'] .tool__state { color: inherit; }
+  :root[data-skin='manivela'] .tool__state-text { padding: 0 6px; text-transform: uppercase; font-size: 13px; letter-spacing: 0.06em; box-shadow: inset 0 0 0 2px currentColor; }
+  :root[data-skin='manivela'] .tool[data-status='Pending'] { box-shadow: var(--outline-2), inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); }
+  :root[data-skin='manivela'] .tool[data-status='Pending'] .tool__state-text { animation: mn-blink calc(1.2s * var(--ms) + 0.001s) steps(1) infinite; }
+  :root[data-skin='manivela'] .tool[data-status='Running'] { padding-bottom: 8px; }
+  :root[data-skin='manivela'] .tool[data-status='Running']::after { position: absolute; left: 0; bottom: 0; width: calc(100% + 8px); height: 6px; -webkit-mask-image: var(--stripes); mask-image: var(--stripes); animation: mn-march calc(0.6s * var(--ms) + 0.001s) steps(4) infinite; }
+  :root[data-skin='manivela'] .tool[data-status='Failed'] { background: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .tool[data-status='Failed'] .tool__kind { background: var(--paper); color: var(--ink); }
+  :root[data-skin='manivela'] .tool[data-status='Failed'] :is(.tool__label, .tool__time) { color: var(--paper); }
+  :root[data-skin='manivela'] .tool__spin { width: 10px; height: 10px; border-radius: 0; border: 0; border-left: 3px solid currentColor; border-bottom: 3px solid currentColor; animation: mn-turn calc(0.8s * var(--ms) + 0.001s) steps(4) infinite; }
+  :root[data-skin='manivela'] .tool__live li { align-items: center; }
+  :root[data-skin='manivela'] .tool__live li::before { content: ''; flex: none; width: 6px; height: 6px; background: var(--ink); animation: mn-blink calc(0.8s * var(--ms) + 0.001s) steps(1) infinite; }
+  :root[data-skin='manivela'] .tool__live li:nth-child(even)::before { animation-delay: calc(0.4s * var(--ms)); }
+  :root[data-skin='manivela'] .tool__live strong { font-weight: 700; }
+
+  /* Diálogo de permiso: ventana de sistema con barra de título invertida y sombra dura */
+  :root[data-skin='manivela'] .card { padding: 0 0 var(--space-3); margin: 2px 6px 6px 2px; border: 0; border-radius: 0; box-shadow: var(--outline-2), 6px 6px 0 0 var(--ink); }
+  :root[data-skin='manivela'] .card > * { margin-left: var(--space-3); margin-right: var(--space-3); }
+  :root[data-skin='manivela'] .card__title { margin: 0 0 var(--space-2); padding: 4px var(--space-3); background: var(--ink); color: var(--paper); text-transform: uppercase; letter-spacing: 0.08em; }
+  :root[data-skin='manivela'] .card__code { padding: 4px var(--space-2); background: var(--paper); color: var(--ink); border-radius: 0; box-shadow: var(--outline-2); margin-block: var(--space-3); }
+  :root[data-skin='manivela'] .card__actions { gap: var(--space-4); }
+
+  /* ---------- Botones: contorno de chaflán; hover invierte; pulsar hunde un paso ---------- */
+  :root[data-skin='manivela'] .btn { margin: 2px; font-weight: 600; transition: none; }
+  :root[data-skin='manivela'] .btn:hover:not(.btn--primary) { background-color: var(--ink); color: var(--paper); }
+  :root[data-skin='manivela'] .btn--primary:hover { background-color: var(--paper); color: var(--ink); }
+  :root[data-skin='manivela'] .btn:active { transform: translate(2px, 2px); }
+  :root[data-skin='manivela'] .btn--danger { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  :root[data-skin='manivela'] .kbd { border-radius: 0; border-width: 2px; }
+  :root[data-skin='manivela'] .chip[data-tone='accent'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  :root[data-skin='manivela'] .badge, :root[data-skin='manivela'] .agent-badge { border-radius: 0; box-shadow: var(--outline-2); border: 0; }
+  :root[data-skin='manivela'] .sess[aria-current='true'] .badge { background: var(--paper); color: var(--ink); }
+  :root[data-skin='manivela'] :focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }
+  :root[data-skin='manivela'] :is(.hv, .btn--primary, .tab[data-active='true']) :focus-visible,
+  :root[data-skin='manivela'] :is(.hv, .btn--primary):focus-visible { outline-color: var(--paper); outline-offset: -5px; }
+  :root[data-skin='manivela'] .tab__main:focus-visible, :root[data-skin='manivela'] .tab__close:focus-visible { outline-color: currentColor; outline-offset: -5px; }
+
+  /* ---------- Composer ---------- */
+  :root[data-skin='manivela'] .composer { padding-top: var(--space-2); }
+  :root[data-skin='manivela'] .composer__box { margin: 2px; border: 0; border-radius: 0; box-shadow: var(--outline-2); gap: var(--space-3); }
+  :root[data-skin='manivela'] .composer__box:focus-within { outline: 2px dashed var(--ink); outline-offset: 4px; }
+  :root[data-skin='manivela'] .composer__prompt { font-family: var(--font-mono); font-size: 22px; padding-bottom: 3px; }
+  :root[data-skin='manivela'] .composer__input { font-size: var(--fs-3); caret-color: var(--ink); }
+
+  /* ---------- Panel de agentes: fichas con contorno; medidor en bloques de 6 px ---------- */
+  :root[data-skin='manivela'] .side__body { padding: var(--space-3); gap: var(--space-4); }
+  :root[data-skin='manivela'] .agents { gap: var(--space-4); }
+  :root[data-skin='manivela'] .agent { margin: 2px; border: 0; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); }
+  :root[data-skin='manivela'] .agent__name { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-1); }
+  :root[data-skin='manivela'] .agents__empty { box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); text-align: center; }
+  :root[data-skin='manivela'] .gauge { color: var(--ink); text-transform: uppercase; letter-spacing: 0.06em; }
+  :root[data-skin='manivela'] .gauge__track { padding: 2px; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); height: calc(var(--gauge-bar-h) + 4px); margin: 2px; }
+  :root[data-skin='manivela'] .gauge__bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 8px); }
+
+  /* ---------- Barra de estado: tira invertida ---------- */
+  :root[data-skin='manivela'] .sbar { margin: 2px; padding: 0 var(--space-4); background: var(--ink); color: var(--paper); box-shadow: var(--outline-2); font-family: var(--font-mono); font-size: 18px; }
+  :root[data-skin='manivela'] .sbar__dot { width: 8px; height: 8px; border-radius: 0; background: var(--paper); }
+  :root[data-skin='manivela'] .sbar__link[data-state='offline'] { color: var(--paper); }
+  :root[data-skin='manivela'] .sbar__link[data-state='offline'] .sbar__dot { background: transparent; box-shadow: inset 0 0 0 2px var(--paper); animation: mn-blink calc(1s * var(--ms) + 0.001s) steps(1) infinite; }
+
+  /* ---------- Mascota: pato de píxeles con manivela lateral. Cada mood enciende sus partes. ---------- */
+  :root[data-skin='manivela'] .mascot { color: var(--ink); image-rendering: pixelated; }
+  :root[data-skin='manivela'] .mascot :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='mark-run'], [data-part='eye-closed'], [data-part='eye-happy'], [data-part='eye-x']) { opacity: 0; }
+  :root[data-skin='manivela'] .mascot [data-part='crank'] { transform-origin: 14px 23px; }
+
+  /* idle: respira a saltos de un píxel y pestañea de vez en cuando */
+  :root[data-skin='manivela'][data-mood='idle'] .mascot [data-part='figure'] { animation: mn-bob 1.8s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='idle'] .mascot [data-part='eye-open'] { animation: mn-blink-open 4s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='idle'] .mascot [data-part='eye-closed'] { animation: mn-blink-closed 4s steps(1) infinite; }
+
+  /* running: gira la manivela (más rápido con subagentes) y la figura trepida */
+  :root[data-skin='manivela'][data-mood='running'] .mascot [data-part='crank'] { transform: rotate(90deg); animation: mn-turn 0.8s steps(4) infinite; }
+  :root[data-skin='manivela'][data-mood='running']:not([data-subagents='0']) .mascot [data-part='crank'] { animation-duration: 0.5s; }
+  :root[data-skin='manivela'][data-mood='running'][data-subagents='5'] .mascot [data-part='crank'],
+  :root[data-skin='manivela'][data-mood='running'][data-subagents='6'] .mascot [data-part='crank'],
+  :root[data-skin='manivela'][data-mood='running'][data-subagents='7'] .mascot [data-part='crank'],
+  :root[data-skin='manivela'][data-mood='running'][data-subagents='8'] .mascot [data-part='crank'] { animation-duration: 0.28s; }
+  :root[data-skin='manivela'][data-mood='running'] .mascot [data-part='figure'] { animation: mn-jitter 0.4s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='running'] .mascot [data-part='mark-run'] { opacity: 1; animation: mn-blink 0.4s steps(1) infinite; }
+
+  /* waiting: duerme con los ojos cerrados y Zzz encima, que aparecen de a uno */
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='eye-open'] { opacity: 0; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='eye-closed'] { opacity: 1; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='figure'] { transform: translateY(1px); animation: mn-sleep 2.4s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='z1'] { animation: mn-zz 2.4s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='z2'] { animation: mn-zz 2.4s steps(1) 0.6s infinite backwards; }
+  :root[data-skin='manivela'][data-mood='waiting'] .mascot [data-part='z3'] { animation: mn-zz 2.4s steps(1) 1.2s infinite backwards; }
+
+  /* ok: salta con ojos felices y chispas */
+  :root[data-skin='manivela'][data-mood='ok'] .mascot [data-part='eye-open'] { opacity: 0; }
+  :root[data-skin='manivela'][data-mood='ok'] .mascot [data-part='eye-happy'] { opacity: 1; }
+  :root[data-skin='manivela'][data-mood='ok'] .mascot [data-part='mark-ok'] { opacity: 1; animation: mn-blink 0.6s steps(1) infinite; }
+  :root[data-skin='manivela'][data-mood='ok'] .mascot [data-part='figure'] { transform: translateY(-3px); animation: mn-hop 1s steps(1) infinite; }
+
+  /* error: ojos en X, manivela colgando, marco de ajedrez y pantalla invertida (tokens.css intercambia las tintas) */
+  :root[data-skin='manivela'][data-mood='error'] .mascot :is([data-part='eye-open'], [data-part='eye-closed']) { opacity: 0; }
+  :root[data-skin='manivela'][data-mood='error'] .mascot :is([data-part='eye-x'], [data-part='mark-error']) { opacity: 1; }
+  :root[data-skin='manivela'][data-mood='error'] .mascot [data-part='crank'] { transform: rotate(180deg); }
+  :root[data-skin='manivela'][data-mood='error'] .mascot [data-part='figure'] { animation: mn-jitter 0.3s steps(1) 4; }
+  :root[data-skin='manivela'][data-mood='error'] body::after { content: ''; position: fixed; inset: 0; z-index: 900; pointer-events: none; background: var(--ink); -webkit-mask-image: var(--dither-50); mask-image: var(--dither-50); -webkit-mask-size: 8px 8px; mask-size: 8px 8px; opacity: 0; animation: mn-flash 0.4s steps(1) 1; }
+
+  /* Movimiento reducido: la base no alcanza los pseudo-elementos, así que se anulan aquí. Cada estado queda legible en su fotograma estático. */
+  :root[data-skin='manivela'].reduced-motion *, :root[data-skin='manivela'].reduced-motion *::before, :root[data-skin='manivela'].reduced-motion *::after { animation: none !important; transition: none !important; }
+  :root[data-skin='manivela'].reduced-motion .status[data-s='busy'] .status__mark::after { display: none; }
+
+  @keyframes mn-phase { 50% { opacity: 0; } }
+  @keyframes mn-blink { 50% { opacity: 0; } }
+  @keyframes mn-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes mn-march { to { transform: translateX(-8px); } }
+  @keyframes mn-bob { 50% { transform: translateY(-1px); } }
+  @keyframes mn-jitter { 50% { transform: translateX(1px); } }
+  @keyframes mn-sleep { 50% { transform: translateY(2px); } }
+  @keyframes mn-hop { 0%, 100% { transform: translateY(0); } 20%, 60% { transform: translateY(-4px); } 40% { transform: translateY(-6px); } }
+  @keyframes mn-zz { 0%, 100% { opacity: 0; } 25%, 90% { opacity: 1; } }
+  @keyframes mn-blink-open { 90% { opacity: 0; } 96% { opacity: 1; } }
+  @keyframes mn-blink-closed { 0% { opacity: 0; } 90% { opacity: 1; } 96% { opacity: 0; } }
+  @keyframes mn-flash { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+}
