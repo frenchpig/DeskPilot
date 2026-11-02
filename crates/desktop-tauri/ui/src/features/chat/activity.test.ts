@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatEntry, Interaction } from '../../lib/types.ts';
-import { activityText, currentActivity, describeTool, elapsedText } from './activity.ts';
+import { activityText, agentsText, currentActivity, describeTool, elapsedText, sessionLine } from './activity.ts';
 
 const tool = (sequence: number, name: string, label: string, kind: 'Search' | 'Edit' | 'Shell' | 'Spawn' | 'Web' | 'Other', status: 'Running' | 'Done' | 'Failed'): ChatEntry =>
   ({ sequence, item: { Tool: { id: `t${sequence}`, name, label, kind, status, detail: '' } } });
@@ -39,6 +39,21 @@ describe('actividad actual', () => {
     expect(currentActivity({ ...base, thinking: true })?.pose).toBe('think');
     expect(currentActivity(base)?.pose).toBe('think');
     expect(currentActivity({ ...base, head: permission })?.pose).toBeNull();
+  });
+
+  it('la línea del árbol cuenta los subagentes en singular y plural', () => {
+    expect(agentsText(1)).toBe('1 subagente');
+    expect(agentsText(3)).toBe('3 subagentes');
+    expect(sessionLine({ ...base, agents: 1 })).toBe('Trabajando · 1 subagente');
+    expect(sessionLine({ ...base, agents: 2 })).toBe('Trabajando · 2 subagentes');
+    expect(sessionLine({ ...base, agents: 2, entries: [tool(1, 'Bash', 'cargo test', 'Shell', 'Running')] })).toBe('Ejecutando cargo test · 2 subagentes');
+  });
+
+  it('sin subagentes la línea no cambia y esperar a la persona manda sobre los subagentes', () => {
+    expect(sessionLine({ ...base, agents: 0 })).toBe('Trabajando…');
+    expect(sessionLine({ ...base, status: 'idle', agents: 0 })).toBe('');
+    expect(sessionLine({ ...base, status: 'waiting', agents: 2 })).toBe('Esperando tu respuesta');
+    expect(sessionLine({ ...base, head: permission, agents: 2 })).toBe('Esperando tu permiso Bash');
   });
 
   it('formatea el tiempo transcurrido', () => {

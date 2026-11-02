@@ -11,7 +11,7 @@
   import ViewHost from './features/shell/ViewHost.svelte';
   import { startKeyboard } from './lib/stores/keyboard.ts';
   import NoticeHost from './features/shell/NoticeHost.svelte';
-  import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions } from './lib/attention.ts';
+  import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions, workingSessions } from './lib/attention.ts';
   import { chat, connection, palette, prefs, rt, sessions, settings } from './lib/stores/index.ts';
 
   /** Por debajo de este ancho el panel lateral parte oculto (el CSS reduce además las columnas). */
@@ -24,10 +24,12 @@
   const showSide = $derived(settings.sideShown && (current.side !== undefined || current.sideLoad !== undefined));
   /** Sesiones que esperan a la persona: título de la ventana, aviso del sistema y destello de la barra de tareas. */
   const waiting = $derived(waitingSessions(sessions.list));
+  /** Sesiones trabajando (también solo con subagentes): se suman al título, sin aviso ni destello. */
+  const working = $derived(workingSessions(sessions.list));
   let knownWaiting = new Set<string>();
 
   $effect(() => {
-    document.title = titleFor(waiting.length);
+    document.title = titleFor(waiting.length, working.length);
   });
 
   $effect(() => {

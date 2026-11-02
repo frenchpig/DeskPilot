@@ -668,7 +668,7 @@ impl Sessions {
         live.state.context_window = self.usage.initial_window(agent, live.state.context_window);
         let summary = SessionSummary {
             id: id.clone(), label: agent.label().into(), project: Path::new(&cwd).file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            cwd, agent, status: SessionStatus::Starting, revision: 0,
+            cwd, agent, status: SessionStatus::Starting, active_agents: 0, revision: 0,
             capabilities: AgentCapabilities {
                 compact: agent.can_compact(), permissions: true, questions: true,
                 images: true, model_selection: true, collaboration_mode: agent == BackendKind::Codex,
@@ -954,7 +954,8 @@ impl Sessions {
         snapshot.summary.revision += 1;
         snapshot.summary.status = if live.state.pending.is_some() || live.state.pending_ask.is_some() {
             SessionStatus::Waiting
-        } else if live.state.busy { SessionStatus::Busy } else { SessionStatus::Idle };
+        } else if live.state.is_working() { SessionStatus::Busy } else { SessionStatus::Idle };
+        snapshot.summary.active_agents = u32::try_from(live.state.working_agents()).unwrap_or(u32::MAX);
         let previous = std::mem::take(&mut snapshot.interactions);
         if let Some(form) = &live.state.pending_ask {
             let revision = previous.iter().find(|i| i.id == form.request_id)
@@ -1564,6 +1565,29 @@ mod tests {
         drop(sessions);
         let recovered = Sessions::open(&fixture.dir).unwrap();
         assert_eq!(recovered.usage.of(BackendKind::Claude).unwrap().five_hour.unwrap().utilization, 0.8);
+    }
+
+    #[test]
+    fn subagent_without_done_keeps_session_busy_after_main_turn_ends() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let (sender, events) = std::sync::mpsc::channel();
+        sessions.live.get_mut(&id).unwrap().events = events;
+        let started = crate::event::Event::TaskStarted {
+            task_id: "t1".into(), tool_use_id: "tu-t1".into(), description: "explorar".into(), agent_type: "explore".into(),
+        };
+        let turn_end = crate::event::Event::TurnResult {
+            cost_usd: 0.0, is_error: false, stop_reason: "end_turn".into(), duration_ms: 0, context_window: 0, usage: Default::default(),
+        };
+        sender.send(HostMsg::Events(vec![started, turn_end])).unwrap();
+        until(&mut sessions, |s| s.saved[&id].snapshot.summary.active_agents == 1);
+        assert!(!sessions.live[&id].state.busy, "el turno principal ya terminó");
+        assert_eq!(sessions.saved[&id].snapshot.summary.status, SessionStatus::Busy);
+        let done = crate::event::Event::TaskDone { task_id: "t1".into(), status: "completed".into(), summary: "ok".into() };
+        sender.send(HostMsg::Events(vec![done])).unwrap();
+        until(&mut sessions, |s| s.saved[&id].snapshot.summary.active_agents == 0);
+        assert_eq!(sessions.saved[&id].snapshot.summary.status, SessionStatus::Idle);
     }
 
     #[test]

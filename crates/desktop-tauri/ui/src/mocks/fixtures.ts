@@ -9,7 +9,7 @@ const CAPS = { compact: true, permissions: true, questions: true, images: true, 
 export const MOCK_NOW = 1_791_991_960;
 
 function session(id: string, label: string, project: string, agent: SessionSummary['agent'], status: SessionSummary['status']): SessionSummary {
-  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, revision: 12, capabilities: CAPS };
+  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, active_agents: 0, revision: 12, capabilities: CAPS };
 }
 
 /** Uso por agente para la vista de uso. Cursor no tiene fuente de ventanas en el CLI. */

@@ -4,4 +4,4 @@ import type { AgentKind } from "./AgentKind";
 import type { SessionId } from "./SessionId";
 import type { SessionStatus } from "./SessionStatus";
 
-export type SessionSummary = { id: SessionId, label: string, project: string, cwd: string, agent: AgentKind, status: SessionStatus, revision: number, capabilities: AgentCapabilities, };
+export type SessionSummary = { id: SessionId, label: string, project: string, cwd: string, agent: AgentKind, status: SessionStatus, active_agents: number, revision: number, capabilities: AgentCapabilities, };

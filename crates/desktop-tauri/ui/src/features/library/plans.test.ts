@@ -5,7 +5,7 @@ import { FakeIpc } from '../../mocks/fake-ipc.ts';
 import { implementPlan, parseSessionPlan, planBlockReason, readSessionPlan } from './plans.ts';
 
 const session = (over: Partial<SessionSummary> = {}): SessionSummary => ({
-  id: 's1', label: 's1', project: 'p', cwd: '/w/p', agent: 'claude', status: 'idle', revision: 7,
+  id: 's1', label: 's1', project: 'p', cwd: '/w/p', agent: 'claude', status: 'idle', active_agents: 0, revision: 7,
   capabilities: { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true },
   ...over,
 });

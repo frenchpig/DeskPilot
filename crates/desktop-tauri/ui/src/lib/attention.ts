@@ -10,10 +10,17 @@ export const APP_TITLE = 'Agent Team';
  * Título de la ventana.
  *
  * @param waiting sesiones que esperan a la persona.
- * @returns «Agent Team» o «(N) esperando · Agent Team».
+ * @param working sesiones trabajando (turno principal o subagentes); las que esperan no cuentan.
+ * @returns «Agent Team», «(N) esperando · Agent Team», «M trabajando · Agent Team» o «(N) esperando · M trabajando · Agent Team».
  */
-export function titleFor(waiting: number): string {
-  return waiting > 0 ? `(${waiting}) esperando · ${APP_TITLE}` : APP_TITLE;
+export function titleFor(waiting: number, working = 0): string {
+  const parts = [waiting > 0 ? `(${waiting}) esperando` : '', working > 0 ? `${working} trabajando` : '', APP_TITLE];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** Sesiones trabajando: el turno principal o algún subagente siguen en curso (el servicio las marca `busy`). */
+export function workingSessions(list: readonly SessionSummary[]): SessionSummary[] {
+  return list.filter((s) => s.status === 'busy');
 }
 
 /** Sesiones que esperan a la persona (permiso, pregunta o aprobación de plan). */

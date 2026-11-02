@@ -62,7 +62,7 @@
   <div class="abar__id">
     <div class="abar__line">
       <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}>{summary.label}</button></h2>
-      <StatusMark status={phase} />
+      <StatusMark status={phase} agents={summary.active_agents} />
     </div>
     <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
   </div>

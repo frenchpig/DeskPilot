@@ -68,6 +68,7 @@
   :root[data-skin='glass'] .composer__box { border-radius: var(--r-3); box-shadow: var(--hl); }
   :root[data-skin='glass'] .sbar { color: var(--fg-muted); }
   :root[data-skin='glass'] .status__mark { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+  :root[data-skin='glass'] .status__dots i { box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent); }
 
   :root[data-skin='glass'] :is(.palette, .dlg, .menu__list, .suggest) {
     border-color: rgba(255, 255, 252, 0.42); box-shadow: var(--elev-3);

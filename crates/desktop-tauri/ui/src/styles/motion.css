@@ -75,7 +75,7 @@
   }
 
   /* Sin foco se pausan solo las animaciones infinitas. Las de entrada (.enter, .pop) deben terminar siempre. */
-  :root[data-focus='false'] :is(.caret, .status__mark, .tool__spin, .mascot__f, .fx-crt-flicker) {
+  :root[data-focus='false'] :is(.caret, .status__mark, .status__dots i, .tool__spin, .mascot__f, .fx-crt-flicker) {
     animation-play-state: paused !important;
   }
 

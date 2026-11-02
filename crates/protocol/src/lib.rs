@@ -59,6 +59,9 @@ pub struct SessionSummary {
     #[cfg_attr(feature = "ts", ts(as = "ts_mirror::AgentKind"))]
     pub agent: AgentKind,
     pub status: SessionStatus,
+    // Subagentes que siguen trabajando; el turno principal puede haber terminado ya.
+    #[serde(default)]
+    pub active_agents: u32,
     pub revision: u64,
     pub capabilities: AgentCapabilities,
 }

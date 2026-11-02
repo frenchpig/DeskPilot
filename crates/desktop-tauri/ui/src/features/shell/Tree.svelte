@@ -52,7 +52,7 @@
     const slice = chat.has(s.id) ? chat.slice(s.id) : null;
     return sessionLine({
       entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id),
+      status: s.status, head: interactions.head(s.id), agents: s.active_agents,
     });
   }
 
@@ -117,7 +117,7 @@
                     {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
                   </span>
                   <PendingBadge count={pending} />
-                  <StatusMark status={phase} compact />
+                  <StatusMark status={phase} agents={s.active_agents} compact />
                 </button>
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
                   <PencilSimple size={12} aria-hidden="true" />
