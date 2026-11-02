@@ -32,7 +32,7 @@
   let open = $state(loadSwarmOpen());
   const voice = $derived(themeById(prefs.skin).voice);
   const recent = $derived(recentTools(agents));
-  const preview = $derived(foldLines(text, 4, 72).visible.join('\n'));
+  const preview = $derived(foldLines(text, 3, 72).visible.join('\n'));
 
   function toggle(): void {
     open = !open;
@@ -70,7 +70,7 @@
 
 <style>
   @layer components {
-    .slive { flex: none; display: grid; gap: var(--space-1); margin: 0 var(--space-4) var(--space-2); padding: var(--space-1) var(--space-3); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--pane-radius); }
+    .slive { --slive-row-h: 2.5rem; flex: none; display: grid; gap: var(--space-1); margin: 0 var(--space-4) var(--space-2); padding: var(--space-1) var(--space-3); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--pane-radius); }
     .slive__bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-1); }
     .slive__toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-1); border-radius: var(--btn-radius); color: var(--fg-muted); text-align: left; }
     .slive__fig { flex: none; display: inline-flex; }
@@ -78,10 +78,13 @@
     /* Las herramientas recientes ceden ancho antes que nada: una línea, con elipsis. */
     .slive__recent { flex: 1; min-width: 0; display: flex; gap: var(--space-2); overflow: hidden; font-family: var(--font-mono); }
     .slive__tool { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .slive__tool + .slive__tool::before { content: '·'; margin-right: var(--space-2); color: var(--fg-subtle); }
     .slive__all { flex: none; height: 24px; font-size: var(--fs-1); }
     .slive__body { display: grid; gap: var(--space-2); padding-bottom: var(--space-1); }
-    .slive__said { min-width: 0; font-size: var(--fs-2); overflow-wrap: anywhere; max-height: 7.2em; overflow: hidden; }
+    .slive__said { min-width: 0; font-size: var(--fs-2); overflow-wrap: anywhere; max-height: 5.4em; overflow: hidden; }
     /* Tres filas a la vista; el resto se desplaza dentro de la lista (el chat conserva su altura). */
-    .slive__list { display: grid; gap: var(--space-1); max-height: calc(var(--slive-rows) * 2.25rem + (var(--slive-rows) - 1) * var(--space-1)); overflow-y: auto; overscroll-behavior: contain; }
+    .slive__list { display: grid; gap: var(--space-1); max-height: calc(var(--slive-rows) * (var(--slive-row-h) + var(--space-1))); overflow-y: auto; overscroll-behavior: contain; }
+    /* Todas las filas miden lo mismo en cualquier piel, así «tres filas» es una altura fija. */
+    .slive__list > li { display: grid; align-items: center; min-height: var(--slive-row-h); }
   }
 </style>
