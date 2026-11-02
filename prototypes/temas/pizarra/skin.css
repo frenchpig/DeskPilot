@@ -1,0 +1,279 @@
+/*
+ * Piel «pizarra»: Pizarra Loca (Kid Pix). Paleta de iconos gordos a la izquierda, lápiz enorme como cursor, subagentes como
+ * sellos estampados, logs con subrayado de pincel loco y llamadas a herramienta como herramientas (la dinamita borra).
+ * Movimiento: todo lo animado vive en un único bloque `:not(.reduced-motion)` al final; los estilos base son el fotograma estático.
+ */
+@layer skin {
+  :root[data-skin='pizarra'] {
+    --pace: 1.4s;
+    --brush: var(--pz-blue);
+    --pz-wood: oklch(0.78 0.13 70);
+    --pz-wood-d: oklch(0.62 0.12 62);
+    --cursor-pencil: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M3 29l2-7L22 5l5 5L10 27z' fill='%23ffd23f' stroke='%23161a24' stroke-width='2' stroke-linejoin='round'/><path d='M3 29l2-7 5 5z' fill='%23f6d7a7' stroke='%23161a24' stroke-width='2' stroke-linejoin='round'/><path d='M22 5l3-3 5 5-3 3z' fill='%23ff5d8f' stroke='%23161a24' stroke-width='2' stroke-linejoin='round'/><path d='M3 29l1.5-4.5 3 3z' fill='%23161a24'/></svg>") 3 29;
+    --wave: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'><path d='M0 4q3-4 6 0t6 0 6 0 6 0' stroke='black' stroke-width='3' fill='none' stroke-linecap='round'/></svg>");
+    --dots: radial-gradient(oklch(0.74 0.1 232 / 0.55) 1.6px, transparent 1.8px);
+    --ico-chat: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'><path d='M6 8h28a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H21l-8 7v-7H6a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3z' fill='%23fff'/><circle cx='12' cy='18.5' r='2' fill='%23e8312f' stroke='none'/><circle cx='20' cy='18.5' r='2' fill='%23ffd23f' stroke='none'/><circle cx='28' cy='18.5' r='2' fill='%233b6fe0' stroke='none'/></svg>");
+    --ico-mision: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'><path d='M20 4l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z' fill='%23ffd23f'/></svg>");
+    --ico-uso: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'><rect x='5' y='20' width='8' height='15' fill='%23e8312f'/><rect x='16' y='9' width='8' height='26' fill='%233b6fe0'/><rect x='27' y='15' width='8' height='20' fill='%2330b858'/></svg>");
+    --ico-ajustes: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'><path d='M20 4v6M20 30v6M4 20h6M30 20h6M9 9l4 4M27 27l4 4M31 9l-4 4M13 27l-4 4'/><circle cx='20' cy='20' r='8' fill='%23ffd23f'/></svg>");
+    --ico-carpeta: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3.4' stroke-linejoin='round'><path d='M4 12a3 3 0 0 1 3-3h8l4 4h14a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z' fill='%23ffd23f'/></svg>");
+    --ico-sonido-on: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3.4' stroke-linejoin='round' stroke-linecap='round'><path d='M6 15h7l9-8v26l-9-8H6z' fill='%23ffd23f'/><path d='M28 14q5 6 0 12M33 9q9 11 0 22'/></svg>");
+    --ico-sonido-off: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none' stroke='%23161a24' stroke-width='3.4' stroke-linejoin='round' stroke-linecap='round'><path d='M6 15h7l9-8v26l-9-8H6z' fill='%23fff'/><path d='M28 15l9 10M37 15l-9 10' stroke='%23e8312f'/></svg>");
+    --tool-brush: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23161a24' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'><path d='M12 17L23 6l3 3-11 11z' fill='%23ffd23f'/><path d='M12 17l3 3c-1 4-4 6-10 6 1-3 1-6 3-8z' fill='%233b6fe0'/></svg>");
+    --tool-wait: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23161a24' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'><circle cx='14' cy='14' r='11' fill='%23ffd23f'/><path d='M10 11q0-4 4-4t4 4q0 3-4 4v2'/><circle cx='14' cy='21' r='.6' fill='%23161a24'/></svg>");
+    --tool-done: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23161a24' stroke-width='2.4' stroke-linejoin='round'><path d='M14 2l3.5 7.6 8.3.8-6.2 5.6 1.9 8.2L14 19.8 6.5 24.2l1.9-8.2L2.2 10.4l8.3-.8z' fill='%2330b858'/></svg>");
+    --tool-dynamite: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23161a24' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'><rect x='8' y='11' width='11' height='15' rx='2' fill='%23e8312f'/><path d='M8 16h11M8 21h11'/><path d='M13.5 11Q13.5 6 18 5'/><path d='M18 5l-2-3M18 5l3-1M18 5l2 3' stroke='%23ff9f1c' stroke-width='2.4'/></svg>");
+    cursor: var(--cursor-pencil), auto;
+  }
+  :root[data-skin='pizarra']:is([data-subagents='1'], [data-subagents='2']) { --pace: 1.1s; }
+  :root[data-skin='pizarra']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --pace: 0.85s; }
+  :root[data-skin='pizarra']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --pace: 0.65s; }
+  :root[data-skin='pizarra'][data-mood='running'] { --brush: var(--pz-red); }
+  :root[data-skin='pizarra'][data-mood='waiting'] { --brush: var(--pz-orange); }
+  :root[data-skin='pizarra'][data-mood='ok'] { --brush: var(--pz-green); }
+  :root[data-skin='pizarra'][data-mood='error'] { --brush: var(--pz-red); }
+  :root[data-skin='pizarra'] :is(button, [role='radio'], summary, a) { cursor: var(--cursor-pencil), pointer; }
+  :root[data-skin='pizarra'] :is(input, textarea) { cursor: text; }
+
+  /* ---------- Escritorio: azul punteado, y el lienzo blanco encima ---------- */
+  :root[data-skin='pizarra'] body { background: var(--dots) 0 0 / 18px 18px, var(--page-bg); }
+  :root[data-skin='pizarra'][data-mood='error'] .shell { transform-origin: 50% 50%; }
+
+  :root[data-skin='pizarra'] .pane__title { font: 400 17px/1.2 var(--font-display); letter-spacing: 0.04em; color: var(--pz-ink); padding: 0 var(--space-4); }
+  :root[data-skin='pizarra'] .side .pane__title { background: var(--pz-yellow); }
+  :root[data-skin='pizarra'] .main { background: radial-gradient(60% 40% at 100% 100%, oklch(0.93 0.07 95 / 0.55), transparent 70%), var(--pane-bg); }
+
+  /* ---------- Árbol: la paleta de herramientas ---------- */
+  :root[data-skin='pizarra'] .tree { background: var(--pz-cream); }
+  :root[data-skin='pizarra'] .tree__brand { min-height: 48px; padding: 0 var(--space-4); background: var(--pz-ink); border-bottom: 3px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .tree__brand-name { font: 400 25px/1 var(--font-display); letter-spacing: 0.03em; background: linear-gradient(90deg, oklch(0.78 0.2 20), oklch(0.82 0.17 60), oklch(0.9 0.17 100), oklch(0.82 0.19 148), oklch(0.8 0.14 225), oklch(0.78 0.17 330)); -webkit-background-clip: text; background-clip: text; color: transparent; transform: rotate(-2deg); }
+  :root[data-skin='pizarra'] .tree__nav { grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; border-bottom: 3px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .tree__nav li { display: contents; }
+  :root[data-skin='pizarra'] .navbtn { flex-direction: column; justify-content: center; gap: 1px; min-height: 58px; padding: 4px 4px 3px; font: 400 14px/1 var(--font-display); letter-spacing: 0.03em; text-transform: none; color: var(--pz-ink); background: var(--pz-canvas); border: 3px solid var(--pz-ink); border-radius: 13px 11px 14px 10px / 11px 14px 10px 13px; box-shadow: 3px 3px 0 var(--pz-ink); text-align: center; transition: transform var(--dur-fast) var(--ease-move), box-shadow var(--dur-fast); }
+  :root[data-skin='pizarra'] .navbtn::before { content: ''; width: 30px; height: 30px; background: var(--ico) center / contain no-repeat; }
+  :root[data-skin='pizarra'] .tree__nav li:nth-child(1) .navbtn { --ico: var(--ico-chat); }
+  :root[data-skin='pizarra'] .tree__nav li:nth-child(2) .navbtn { --ico: var(--ico-mision); }
+  :root[data-skin='pizarra'] .tree__nav li:nth-child(3) .navbtn { --ico: var(--ico-uso); }
+  :root[data-skin='pizarra'] .tree__nav li:nth-child(4) .navbtn { --ico: var(--ico-ajustes); }
+  :root[data-skin='pizarra'] .navbtn:hover { transform: translate(-1px, -1px) rotate(-1.5deg); box-shadow: 4px 4px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .navbtn[aria-current='page'] { background: var(--pz-yellow); font-weight: 400; transform: translate(3px, 3px); box-shadow: 0 0 0 var(--pz-ink), inset 2px 2px 0 oklch(0.2 0.025 265 / 0.25); }
+  :root[data-skin='pizarra'] .tree__tools { padding: 10px 12px; border-bottom: 3px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .tree__tool { gap: 10px; min-height: 40px; font: 400 16px/1 var(--font-display); letter-spacing: 0.03em; }
+  :root[data-skin='pizarra'] .tree__tool::before { content: ''; width: 24px; height: 24px; background: var(--ico-carpeta) center / contain no-repeat; }
+  :root[data-skin='pizarra'] .proj__head { font: 400 14px/1.2 var(--font-display); letter-spacing: 0.06em; color: var(--pz-ink); text-transform: none; padding: 4px 6px; }
+  :root[data-skin='pizarra'] .proj__name { text-decoration: underline wavy var(--pz-orange); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+  :root[data-skin='pizarra'] .proj__count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; color: var(--pz-ink); background: var(--pz-yellow); border: 2px solid var(--pz-ink); border-radius: 50%; font: 400 12px var(--font-display); }
+  :root[data-skin='pizarra'] .sess { gap: 10px; padding: 6px 8px; border: 2.5px solid transparent; border-radius: 12px 14px 11px 13px / 13px 11px 14px 12px; transition: transform var(--dur-fast) var(--ease-move); }
+  :root[data-skin='pizarra'] .sess:hover { background-color: var(--pz-canvas); border-color: var(--pz-ink); transform: rotate(-0.8deg); }
+  :root[data-skin='pizarra'] .sess[aria-current='true'] { border-color: var(--pz-ink); box-shadow: 3px 3px 0 var(--pz-ink); transform: rotate(-0.6deg); }
+  :root[data-skin='pizarra'] .sess__label { font-size: 15px; font-weight: 500; }
+  :root[data-skin='pizarra'] .sess__act { font-size: 12.5px; color: var(--fg-muted); }
+  :root[data-skin='pizarra'] .sess[aria-current='true'] .sess__act { color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .tree__foot { gap: 10px; padding: 12px; border-top: 3px solid var(--pz-ink); background: radial-gradient(70% 55% at 50% 38%, oklch(0.93 0.07 95), transparent 75%); }
+  :root[data-skin='pizarra'] .tree__palette .kbd { border: 2px solid var(--pz-ink); border-radius: 6px; font-family: var(--font-mono); font-size: 11px; background: var(--pz-canvas); }
+  /* Paleta de colores, como la de abajo del Kid Pix. */
+  :root[data-skin='pizarra'] .tree__foot::after { content: ''; width: 100%; height: 26px; border: 3px solid var(--pz-ink); border-radius: 8px; background: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 3px), var(--pz-ink) calc(12.5% - 3px) 12.5%), linear-gradient(90deg, var(--pz-red) 0 12.5%, var(--pz-orange) 0 25%, var(--pz-yellow) 0 37.5%, var(--pz-green) 0 50%, oklch(0.8 0.12 215) 0 62.5%, var(--pz-blue) 0 75%, var(--pz-pink) 0 87.5%, var(--pz-ink) 0); }
+  :root[data-skin='pizarra'] .tree__sound { width: 100%; justify-content: flex-start; gap: 10px; font-weight: 500; }
+  :root[data-skin='pizarra'] .tree__sound[aria-pressed='true'] { background: var(--pz-green); }
+  :root[data-skin='pizarra'] .snd__icon { width: 22px; height: 22px; background: var(--ico-sonido-off) center / contain no-repeat; }
+  :root[data-skin='pizarra'] .tree__sound[aria-pressed='true'] .snd__icon { background-image: var(--ico-sonido-on); }
+
+  /* Colores de la caja de crayones, por orden: rojo, azul, amarillo, verde. */
+  :root[data-skin='pizarra'] .agent-badge { width: 24px; height: 24px; font: 400 13px/1 var(--font-display); color: var(--ci, #fff); background: var(--c, var(--pz-red-text)); border: 2.5px solid var(--pz-ink); border-radius: 50%; box-shadow: 2px 2px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] :is(.proj__list li, .tab, .agent):nth-child(4n + 2) { --c: var(--pz-blue-text); --ci: #fff; --stripe: var(--pz-blue); }
+  :root[data-skin='pizarra'] :is(.proj__list li, .tab, .agent):nth-child(4n + 3) { --c: var(--pz-yellow); --ci: var(--pz-ink); --stripe: var(--pz-yellow); }
+  :root[data-skin='pizarra'] :is(.proj__list li, .tab, .agent):nth-child(4n + 4) { --c: var(--pz-green-text); --ci: #fff; --stripe: var(--pz-green); }
+  :root[data-skin='pizarra'] :is(.proj__list li, .tab, .agent):nth-child(4n + 1) { --stripe: var(--pz-red); }
+  :root[data-skin='pizarra'] .badge { display: inline-grid; place-items: center; min-width: 0; width: 1.7em; height: 1.7em; padding: 0; border: 2px solid var(--pz-ink); border-radius: 50%; font: 400 13px/1 var(--font-display); box-shadow: 2px 2px 0 var(--pz-ink); }
+
+  /* Indicador de estado: ocupado = estrella amarilla, espera = rombo naranja, listo = círculo verde, reposo = aro vacío. */
+  :root[data-skin='pizarra'] .status__mark { position: relative; width: 18px; height: 18px; border-radius: 0; background: var(--pz-ink); box-shadow: none; clip-path: circle(50%); }
+  :root[data-skin='pizarra'] .status__mark::after { content: ''; position: absolute; inset: 3px; background: var(--pz-canvas); clip-path: circle(50%); }
+  :root[data-skin='pizarra'] .status[data-s='busy'] .status__mark { clip-path: polygon(50% 0, 62% 34%, 98% 36%, 70% 58%, 80% 94%, 50% 73%, 20% 94%, 30% 58%, 2% 36%, 38% 34%); }
+  :root[data-skin='pizarra'] .status[data-s='busy'] .status__mark::after { background: var(--pz-yellow); inset: 2px; clip-path: polygon(50% 0, 62% 34%, 98% 36%, 70% 58%, 80% 94%, 50% 73%, 20% 94%, 30% 58%, 2% 36%, 38% 34%); }
+  :root[data-skin='pizarra'] .status[data-s='waiting'] .status__mark { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+  :root[data-skin='pizarra'] .status[data-s='waiting'] .status__mark::after { background: var(--pz-orange); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); inset: 4px; }
+  :root[data-skin='pizarra'] .status[data-s='ended'] .status__mark::after { background: var(--pz-green); }
+  :root[data-skin='pizarra'] .status[data-s='idle'] .status__mark { background: var(--pz-ink); box-shadow: none; }
+  :root[data-skin='pizarra'] .status[data-s='interrupted'] .status__mark::after { background: var(--pz-red); }
+
+  /* ×N: sellos de tinta roja, torcidos y con el borde gastado. */
+  :root[data-skin='pizarra'] :is(.subs, #side-count) { display: inline-flex; align-items: center; padding: 0 8px; height: 24px; font: 400 15px/1 var(--font-display); letter-spacing: 0.04em; white-space: nowrap; color: var(--pz-red-text); background: transparent; border: 3px double var(--pz-red-text); border-radius: 8px 6px 9px 5px; transform: rotate(-6deg); mix-blend-mode: multiply; }
+  :root[data-skin='pizarra'] #side-count:empty { display: none; }
+  :root[data-skin='pizarra'] #side-count::after { content: '\00a0sellos'; }
+
+  /* ---------- Pestañas: carpetas de colores ---------- */
+  :root[data-skin='pizarra'] .tabs { align-items: flex-end; padding: 10px var(--space-3) 0; background: var(--pz-sun-soft); border-bottom: 3px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .tabs__list { align-items: flex-end; margin-bottom: -3px; }
+  :root[data-skin='pizarra'] .tab { height: 37px; background: var(--pz-canvas); border: 3px solid var(--pz-ink); border-radius: 12px 14px 0 0; box-shadow: inset 0 -6px 0 oklch(0.2 0.025 265 / 0.07); }
+  :root[data-skin='pizarra'] .tab[data-active='true'] { background: var(--pz-yellow); border-bottom-color: var(--pz-yellow); box-shadow: inset 0 5px 0 var(--stripe, var(--pz-red)); font-weight: 600; }
+  :root[data-skin='pizarra'] .tab__main { gap: 8px; height: 32px; padding-left: 10px; }
+  :root[data-skin='pizarra'] .tab__label { font-size: 14.5px; }
+  :root[data-skin='pizarra'] .tab__main .agent-badge { width: 22px; height: 22px; font-size: 12px; }
+  :root[data-skin='pizarra'] .tab__close { font: 400 18px/1 var(--font-display); border: 2px solid transparent; opacity: 1; }
+  :root[data-skin='pizarra'] .tab__close:hover { background: var(--pz-red); color: #fff; border-color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .tabs > .btn { margin-bottom: 4px; width: 30px; min-height: 30px; font: 400 22px/1 var(--font-display); }
+
+  /* ---------- Cabecera del agente: el pincel loco debajo del título es el indicador de ocupado ---------- */
+  :root[data-skin='pizarra'] .abar { position: relative; overflow: hidden; padding: var(--space-3) var(--space-5) 18px; border-bottom: 3px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .abar__title { font: 400 27px/1.1 var(--font-display); letter-spacing: 0.02em; }
+  :root[data-skin='pizarra'] .abar__cwd { color: var(--fg-muted); font-family: var(--font-mono); }
+  :root[data-skin='pizarra'] .abar::after { content: ''; position: absolute; left: -24px; right: -24px; bottom: 3px; height: 9px; background: var(--brush); -webkit-mask: var(--wave) repeat-x 0 0 / 24px 8px; mask: var(--wave) repeat-x 0 0 / 24px 8px; }
+  :root[data-skin='pizarra'] .btn--danger { color: var(--pz-red-text); }
+
+  /* ---------- Chat: globos de cómic sobre el lienzo ---------- */
+  :root[data-skin='pizarra'] .chat { gap: var(--space-5); padding: var(--space-5); }
+  :root[data-skin='pizarra'] .msg__text { font-size: 16px; line-height: 1.5; }
+  :root[data-skin='pizarra'] .msg__text code { padding: 0 6px; font: 700 13px var(--font-mono); background: var(--pz-sun-soft); border: 2px solid var(--pz-ink); border-radius: 6px; }
+  :root[data-skin='pizarra'] .msg--user { padding: 10px 18px 12px; border-radius: 20px 22px 6px 22px / 22px 18px 6px 20px; box-shadow: 5px 5px 0 var(--pz-blue); }
+  :root[data-skin='pizarra'] .msg--assistant { padding: 10px 18px 12px; background: var(--pz-sun-soft); border: 3px solid var(--pz-ink); border-radius: 6px 22px 20px 22px / 6px 20px 22px 18px; box-shadow: 5px 5px 0 var(--pz-yellow), 5px 5px 0 3px var(--pz-ink); }
+  :root[data-skin='pizarra'] .msg__who { padding: 1px 10px; font: 400 14px/1.3 var(--font-display); letter-spacing: 0.05em; color: var(--pz-ink); border: 2px solid var(--pz-ink); border-radius: 999px; }
+  :root[data-skin='pizarra'] .msg--user .msg__who { background: oklch(0.86 0.09 225); color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .msg--assistant .msg__who { background: var(--pz-yellow); color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .msg__head .chip { font: 400 14px var(--font-display); color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .caret { border-radius: 2px; }
+  :root[data-skin='pizarra'] .note { font: 400 14px var(--font-display); color: var(--fg-muted); letter-spacing: 0.04em; }
+
+  /* Llamadas a herramienta: cada una es una herramienta de la paleta; la que falla es la dinamita. */
+  :root[data-skin='pizarra'] .tool { border: 3px solid var(--pz-ink); border-radius: 14px 16px 13px 15px / 15px 13px 16px 14px; box-shadow: 4px 4px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .tool__line { gap: 10px; padding: 8px var(--space-3); }
+  :root[data-skin='pizarra'] .tool__kind { flex: none; width: 28px; height: 28px; font-size: 0; background: var(--tool-brush) center / contain no-repeat; }
+  :root[data-skin='pizarra'] .tool[data-status='Pending'] .tool__kind { background-image: var(--tool-wait); }
+  :root[data-skin='pizarra'] .tool[data-status='Completed'] .tool__kind { background-image: var(--tool-done); }
+  :root[data-skin='pizarra'] .tool[data-status='Failed'] .tool__kind { background-image: var(--tool-dynamite); }
+  :root[data-skin='pizarra'] .tool__name { font: 400 18px/1 var(--font-display); letter-spacing: 0.03em; }
+  :root[data-skin='pizarra'] .tool__state { padding: 1px 10px; font: 500 12.5px var(--font-ui); border: 2px solid var(--pz-ink); border-radius: 999px; color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .tool__state[data-status='Running'] { background: oklch(0.9 0.07 250); }
+  :root[data-skin='pizarra'] .tool__state[data-status='Pending'] { background: var(--pz-yellow); }
+  :root[data-skin='pizarra'] .tool__state[data-status='Completed'] { background: oklch(0.9 0.12 150); }
+  :root[data-skin='pizarra'] .tool__state[data-status='Failed'] { background: oklch(0.88 0.09 27); }
+  :root[data-skin='pizarra'] .tool__spin { width: 12px; height: 12px; border-color: var(--pz-blue) var(--pz-blue) var(--pz-blue) transparent; border-width: 3px; }
+  :root[data-skin='pizarra'] .tool__live { gap: 8px; padding-bottom: var(--space-3); }
+  /* Logs como trazos de pincel loco: subrayado ondulado de un color por línea. */
+  :root[data-skin='pizarra'] .tool__live li span, :root[data-skin='pizarra'] .agent__act { text-decoration: underline wavy var(--brush-c, var(--pz-red)); text-decoration-thickness: 2.5px; text-underline-offset: 5px; }
+  :root[data-skin='pizarra'] .tool__live li:nth-child(4n + 1) { --brush-c: var(--pz-red); }
+  :root[data-skin='pizarra'] .tool__live li:nth-child(4n + 2) { --brush-c: var(--pz-blue); }
+  :root[data-skin='pizarra'] .tool__live li:nth-child(4n + 3) { --brush-c: var(--pz-orange); }
+  :root[data-skin='pizarra'] .tool__live li:nth-child(4n + 4) { --brush-c: var(--pz-green); }
+  :root[data-skin='pizarra'] .tool__live strong { font: 400 14px var(--font-display); letter-spacing: 0.03em; color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .tool__live li { color: var(--fg-muted); }
+
+  :root[data-skin='pizarra'] .card { padding: var(--space-4) var(--space-5); background: var(--pz-yellow); border: 3px solid var(--pz-ink); border-radius: 18px 14px 20px 14px / 14px 20px 14px 18px; box-shadow: 6px 6px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .card__title { font: 400 21px/1.2 var(--font-display); letter-spacing: 0.03em; }
+  :root[data-skin='pizarra'] .card__code { padding: 6px 12px; background: var(--pz-canvas); border: 2.5px dashed var(--pz-ink); border-radius: 8px; font-family: var(--font-mono); font-weight: 700; }
+  :root[data-skin='pizarra'] .err { padding: 10px 18px; color: oklch(0.42 0.2 27); background: oklch(0.92 0.06 27); border: 3px solid var(--pz-ink); border-radius: 18px 8px 20px 10px / 10px 18px 8px 20px; box-shadow: 5px 5px 0 var(--pz-red); font-weight: 500; }
+  :root[data-skin='pizarra'] .err > span { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; color: var(--pz-ink); background: var(--pz-yellow); border: 2.5px solid var(--pz-ink); border-radius: 50%; font: 400 20px/1 var(--font-display); }
+
+  /* ---------- Compositor: la caja de selección ---------- */
+  :root[data-skin='pizarra'] .composer { padding: var(--space-3) var(--space-5) var(--space-5); }
+  :root[data-skin='pizarra'] .composer__box { padding: 8px 10px 8px 16px; border-radius: 16px 18px 15px 17px / 17px 15px 18px 16px; box-shadow: 5px 5px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .composer__prompt { font-family: var(--font-display); font-size: 20px; color: var(--pz-red-text); }
+  :root[data-skin='pizarra'] .composer__box:focus-within { outline: 3px dashed var(--pz-blue); outline-offset: 4px; }
+
+  /* ---------- Botones: botones de juguete que se hunden al pulsar ---------- */
+  :root[data-skin='pizarra'] .btn { min-height: 34px; padding: 0 16px; font: 400 16px/1 var(--font-display); letter-spacing: 0.04em; transition: transform var(--dur-fast) var(--ease-move), box-shadow var(--dur-fast); }
+  :root[data-skin='pizarra'] .btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .btn--primary { font-weight: 400; }
+  :root[data-skin='pizarra'] .btn--icon { padding: 0; }
+
+  /* Subagentes: sellos estampados, cada uno con su color de la caja y ligeramente torcido. */
+  :root[data-skin='pizarra'] .agent { padding: 8px 14px 8px 18px; background: var(--pz-canvas); border: 3px solid var(--pz-ink); border-radius: 12px 16px 11px 15px / 15px 11px 16px 12px; box-shadow: inset 9px 0 0 var(--stripe, var(--pz-red)), inset 12px 0 0 var(--pz-ink), 3px 3px 0 var(--pz-ink); transform: rotate(-0.8deg); }
+  :root[data-skin='pizarra'] .agent:nth-child(even) { transform: rotate(0.9deg); }
+  :root[data-skin='pizarra'] .agent__name { font: 400 16px/1.2 var(--font-display); letter-spacing: 0.03em; }
+  :root[data-skin='pizarra'] .agent__act { color: var(--fg-muted); }
+  :root[data-skin='pizarra'] .agents__empty { font-style: italic; color: var(--fg-muted); }
+  :root[data-skin='pizarra'] .gauge { padding: var(--space-3); font: 400 15px var(--font-display); letter-spacing: 0.04em; color: var(--pz-ink); }
+  :root[data-skin='pizarra'] .gauge__track { border: 3px solid var(--pz-ink); border-radius: 10px; box-shadow: 3px 3px 0 var(--pz-ink); }
+  :root[data-skin='pizarra'] .gauge__bar { border-radius: 0; border-right: 3px solid var(--pz-ink); background: repeating-linear-gradient(-45deg, var(--pz-red) 0 9px, oklch(0.76 0.17 27) 9px 18px); }
+
+  /* ---------- Barra de estado ---------- */
+  :root[data-skin='pizarra'] .sbar { color: var(--pz-ink); font-weight: 500; padding: 0 var(--space-4); }
+  :root[data-skin='pizarra'] .sbar__dot { width: 12px; height: 12px; background: var(--pz-green); border: 2.5px solid var(--pz-ink); }
+  :root[data-skin='pizarra'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--pz-red); }
+  :root[data-skin='pizarra'] .sbar__link[data-state='offline'] { color: var(--pz-red-text); }
+
+  /* ---------- Mascota: sello de goma con cara ---------- */
+  :root[data-skin='pizarra'] .mascot [data-part] { transform-box: fill-box; transform-origin: center; }
+  :root[data-skin='pizarra'] .mascot [data-part='stamp'] { transform-origin: 50% 100%; }
+  :root[data-skin='pizarra'] .mascot :is([data-part='imprint'], [data-part='blast'], [data-part='notes'], [data-part='stars'], [data-part='dyn'], [data-part='boing'], [data-part='pum'], [data-part='eyes-happy'], [data-part='eyes-x'], [data-part='mouth-run'], [data-part='mouth-wait'], [data-part='mouth-ok'], [data-part='mouth-err']) { opacity: 0; }
+  :root[data-skin='pizarra'] .mascot [data-part='stamp'] { transform: rotate(-2deg); }
+
+  :root[data-skin='pizarra'][data-mood='running'] .mascot [data-part='stamp'] { transform: translateY(6px) scale(1.07, 0.9); }
+  :root[data-skin='pizarra'][data-mood='running'] .mascot :is([data-part='imprint'], [data-part='boing'], [data-part='mouth-run']) { opacity: 1; }
+  :root[data-skin='pizarra'][data-mood='running'] .mascot [data-part='mouth-idle'] { opacity: 0; }
+
+  :root[data-skin='pizarra'][data-mood='waiting'] .mascot [data-part='stamp'] { transform: rotate(4deg); }
+  :root[data-skin='pizarra'][data-mood='waiting'] .mascot :is([data-part='notes'], [data-part='mouth-wait']) { opacity: 1; }
+  :root[data-skin='pizarra'][data-mood='waiting'] .mascot [data-part='mouth-idle'] { opacity: 0; }
+  :root[data-skin='pizarra'][data-mood='waiting'] .mascot [data-part='pupil'] { transform: translate(2.2px, -1.5px); }
+
+  :root[data-skin='pizarra'][data-mood='ok'] .mascot [data-part='stamp'] { transform: none; }
+  :root[data-skin='pizarra'][data-mood='ok'] .mascot :is([data-part='stars'], [data-part='eyes-happy'], [data-part='mouth-ok']) { opacity: 1; }
+  :root[data-skin='pizarra'][data-mood='ok'] .mascot :is([data-part='eyes'], [data-part='mouth-idle']) { opacity: 0; }
+
+  :root[data-skin='pizarra'][data-mood='error'] .mascot [data-part='stamp'] { transform: rotate(9deg) scale(0.95); }
+  :root[data-skin='pizarra'][data-mood='error'] .mascot :is([data-part='blast'], [data-part='dyn'], [data-part='pum'], [data-part='eyes-x'], [data-part='mouth-err']) { opacity: 1; }
+  :root[data-skin='pizarra'][data-mood='error'] .mascot [data-part='soot'] { opacity: 0.3; }
+  :root[data-skin='pizarra'][data-mood='error'] .mascot :is([data-part='eyes'], [data-part='mouth-idle']) { opacity: 0; }
+  :root[data-skin='pizarra'] .mascot [data-part='spark'] { opacity: 0; }
+
+  /* ---------- Movimiento: todo vive aquí; sin él, los estilos base son el fotograma ---------- */
+  :root[data-skin='pizarra']:not(.reduced-motion):not([data-motion='none']) {
+    & .agent { animation-name: pz-stamp; }
+    & .status[data-s='busy'] .status__mark { animation: pz-spin var(--pace) steps(8, end) infinite; }
+    & .status[data-s='waiting'] .status__mark { animation: pz-bob 1s ease-in-out infinite; }
+    & .tool[data-status='Running'] .tool__kind { animation: pz-paint 0.5s ease-in-out infinite alternate; transform-origin: 20% 80%; }
+    & .tool[data-status='Failed'] .tool__kind { animation: pz-fuse 0.12s linear 8 alternate; }
+    &[data-mood='running'] .abar::after { animation: pz-brush calc(var(--pace) * 0.6) linear infinite; }
+    &[data-mood='waiting'] .abar::after { animation: pz-brush 2.4s linear infinite; }
+    &[data-mood='error'] .shell { animation: pz-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97) 1; }
+
+    &[data-mood='idle'] .mascot [data-part='stamp'] { animation: pz-sway 3.4s ease-in-out infinite alternate; }
+    &[data-mood='idle'] .mascot [data-part='eyes'] { animation: pz-blink 4.2s ease-in-out infinite; }
+
+    &[data-mood='running'] .mascot [data-part='stamp'] { animation: pz-slam var(--pace) cubic-bezier(0.5, 0, 0.7, 1) infinite; }
+    &[data-mood='running'] .mascot [data-part='imprint'] { animation: pz-print var(--pace) ease-out infinite; }
+    &[data-mood='running'] .mascot [data-part='boing'] { animation: pz-boing var(--pace) ease-out infinite; }
+
+    &[data-mood='waiting'] .mascot [data-part='stamp'] { animation: pz-sway 1.8s ease-in-out infinite alternate; }
+    &[data-mood='waiting'] .mascot [data-part='note-1'] { animation: pz-note 2.2s ease-out infinite; }
+    &[data-mood='waiting'] .mascot [data-part='note-2'] { animation: pz-note 2.2s ease-out -1.1s infinite; }
+    &[data-mood='waiting'] .mascot [data-part='pupil'] { animation: pz-glance 2.8s ease-in-out infinite; }
+
+    &[data-mood='ok'] .mascot [data-part='stamp'] { animation: pz-hop 0.7s cubic-bezier(0.34, 1.6, 0.5, 1) 1; }
+    &[data-mood='ok'] .mascot [data-part^='star-'] { animation: pz-rain 2.2s linear infinite; }
+    &[data-mood='ok'] .mascot [data-part='star-2'] { animation-delay: -0.4s; }
+    &[data-mood='ok'] .mascot [data-part='star-3'] { animation-delay: -1.2s; }
+    &[data-mood='ok'] .mascot [data-part='star-4'] { animation-delay: -0.8s; }
+    &[data-mood='ok'] .mascot [data-part='star-5'] { animation-delay: -1.6s; }
+    &[data-mood='ok'] .mascot [data-part='star-6'] { animation-delay: -0.2s; }
+    &[data-mood='ok'] .mascot [data-part='star-7'] { animation-delay: -1.9s; }
+
+    &[data-mood='error'] .mascot [data-part='blast'] { animation: pz-boom 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.35s 1 backwards; }
+    &[data-mood='error'] .mascot [data-part='pum'] { animation: pz-boom 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.45s 1 backwards; }
+    &[data-mood='error'] .mascot [data-part='stamp'] { animation: pz-blown 0.6s ease-out 0.35s 1 backwards; }
+    &[data-mood='error'] .mascot [data-part='spark'] { animation: pz-spark 0.35s steps(2, end) 1 both; }
+  }
+
+  @keyframes pz-pop { from { opacity: 0; transform: translateY(8px) scale(0.92) rotate(-1deg); } }
+  @keyframes pz-stamp { from { opacity: 0; transform: scale(1.7) rotate(-9deg); } 60% { transform: scale(0.94) rotate(1deg); opacity: 1; } }
+  @keyframes pz-spin { to { transform: rotate(360deg); } }
+  @keyframes pz-bob { 50% { transform: translateY(-3px) rotate(10deg); } }
+  @keyframes pz-paint { to { transform: rotate(-14deg) translate(2px, -2px); } }
+  @keyframes pz-fuse { to { transform: scale(1.18) rotate(6deg); } }
+  @keyframes pz-brush { to { transform: translateX(-24px); } }
+  @keyframes pz-shake { 0%, 100% { transform: none; } 12% { transform: translate(-7px, 3px) rotate(-0.4deg); } 28% { transform: translate(6px, -4px) rotate(0.35deg); } 44% { transform: translate(-4px, 3px); } 60% { transform: translate(3px, -2px); } 78% { transform: translate(-1px, 1px); } }
+  @keyframes pz-sway { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+  @keyframes pz-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.1); } }
+  @keyframes pz-slam { 0%, 8% { transform: translateY(-16px) scale(0.94, 1.1); } 46% { transform: translateY(-16px) scale(0.94, 1.1); } 52% { transform: translateY(8px) scale(1.12, 0.86); } 64% { transform: translateY(-2px) scale(0.98, 1.04); } 78%, 100% { transform: translateY(-16px) scale(0.94, 1.1); } }
+  @keyframes pz-print { 0%, 48% { opacity: 0; transform: scale(0.6); } 54% { opacity: 1; transform: scale(1.08); } 100% { opacity: 0.2; transform: scale(1); } }
+  @keyframes pz-boing { 0%, 48% { opacity: 0; transform: scale(0.3) rotate(-18deg); } 58% { opacity: 1; transform: scale(1.3) rotate(4deg); } 72% { opacity: 1; transform: scale(1) rotate(0); } 94%, 100% { opacity: 0; transform: translateY(-5px) scale(1); } }
+  @keyframes pz-note { 0% { opacity: 0; transform: translate(0, 6px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -14px) rotate(8deg); } }
+  @keyframes pz-glance { 0%, 100% { transform: translate(2.2px, -1.5px); } 50% { transform: translate(-2.2px, -1.5px); } }
+  @keyframes pz-hop { 0% { transform: translateY(0) scale(1.1, 0.88); } 45% { transform: translateY(-9px) scale(0.94, 1.08); } 100% { transform: none; } }
+  @keyframes pz-rain { 0% { transform: translateY(-14px) rotate(0); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(18px) rotate(180deg); opacity: 0; } }
+  @keyframes pz-boom { 0% { transform: scale(0.1); } 100% { transform: scale(1); } }
+  @keyframes pz-blown { 0% { transform: rotate(-6deg) translateY(-6px); } 100% { transform: rotate(9deg) scale(0.95); } }
+  @keyframes pz-spark { 0% { opacity: 1; } 100% { opacity: 0; } }
+}

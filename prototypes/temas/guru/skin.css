@@ -1,0 +1,281 @@
+/*
+ * Piel «guru»: Amiga Workbench 1.3. Ventanas de borde blanco con gadgets de cierre, profundidad y tamaño; el árbol es un cajón
+ * azul con discos como sesiones; la consola es negra; las herramientas son órdenes «Run»; los permisos son un «System Request»;
+ * el error es el recuadro rojo del Guru Meditation, que parpadea despacio (< 1 Hz). Las pestañas son barras de título y el ×N
+ * es una pila de ventanas (gadget de profundidad). El indicador de ocupado es el LED de la disquetera.
+ * Movimiento: lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base son el fotograma estático.
+ */
+@layer skin {
+  :root[data-skin='guru'] { --k: 1; --stack: 0; }
+  :root[data-skin='guru']:is([data-subagents='1'], [data-subagents='2']) { --k: 0.85; }
+  :root[data-skin='guru']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --k: 0.7; }
+  :root[data-skin='guru']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --k: 0.55; }
+
+  :root[data-skin='guru'] body { -webkit-font-smoothing: none; font-smooth: never; }
+
+  /* ---------- Ventanas: borde blanco, barra de título, gadget de tamaño en el borde inferior ---------- */
+  :root[data-skin='guru'] .pane { overflow: visible; background: var(--ami-blue); border: 3px solid var(--ami-white); border-top: 0; border-bottom-width: 12px; box-shadow: 0 0 0 1px var(--ami-black); }
+  :root[data-skin='guru'] .main { background: var(--ami-black); }
+  :root[data-skin='guru'] .pane::after {
+    content: ''; position: absolute; right: -3px; bottom: -12px; width: 26px; height: 12px; z-index: 5;
+    background: linear-gradient(135deg, var(--ami-white) 0 38%, var(--ami-black) 38% 50%, var(--ami-white) 50% 62%, var(--ami-black) 62% 74%, var(--ami-white) 74%);
+    border-left: 2px solid var(--ami-black);
+  }
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .pane__title) {
+    flex: none; align-items: center; gap: var(--space-2); min-height: 34px; margin: 0 -3px; padding: 0 var(--space-2);
+    color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black);
+  }
+  /* Gadget de cierre (izquierda) y de profundidad (derecha, dos ventanas superpuestas). */
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .pane__title)::before {
+    content: ''; flex: none; width: 20px; height: 20px; border: 2px solid var(--ami-black);
+    background: linear-gradient(var(--ami-black), var(--ami-black)) center / 6px 6px no-repeat, var(--ami-white);
+  }
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .pane__title)::after {
+    content: ''; flex: none; align-self: center; margin: 0 6px 0 auto; width: 12px; height: 10px; border: 2px solid var(--ami-black); background: var(--ami-white);
+    box-shadow: -6px -5px 0 0 var(--ami-white), -6px -5px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru'] .tabs::after { margin-left: 0; }
+
+  /* ---------- Árbol: cajón azul con discos ---------- */
+  :root[data-skin='guru'] .tree__brand-name { font: 24px/1 var(--font-ui); color: var(--ami-black); }
+  :root[data-skin='guru'] .tree__nav { padding: var(--space-2); gap: 0; border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .navbtn { padding: 1px var(--space-2); color: var(--ami-white); font-size: 22px; }
+  :root[data-skin='guru'] .navbtn::before { content: '>'; width: 1.2ch; color: var(--ami-white); }
+  :root[data-skin='guru'] .navbtn[aria-current='page'] { color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .navbtn[aria-current='page']::before { color: var(--ami-black); }
+  :root[data-skin='guru'] :is(.navbtn, .sess, .proj__head):hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] :is(.navbtn, .sess, .proj__head):active { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .tree__tools { border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .tree__scroll { padding: var(--space-3) var(--space-2); }
+  :root[data-skin='guru'] .proj + .proj { margin-top: var(--space-4); }
+  :root[data-skin='guru'] .proj__head { font: 22px/1.1 var(--font-ui); color: var(--ami-white); padding: 1px 6px; }
+  :root[data-skin='guru'] .proj__head::before { content: ''; flex: none; width: 22px; height: 16px; background: linear-gradient(var(--ami-orange) 0 5px, var(--ami-white) 5px); border: 2px solid var(--ami-black); box-shadow: 0 0 0 1px var(--ami-white); }
+  :root[data-skin='guru'] .proj__head:hover::before { box-shadow: 0 0 0 1px var(--ami-black); }
+  :root[data-skin='guru'] .proj__count { color: inherit; }
+  :root[data-skin='guru'] .proj__list { margin-top: var(--space-1); gap: 2px; padding-left: 14px; }
+  :root[data-skin='guru'] .sess { padding: 3px 6px; }
+  :root[data-skin='guru'] .sess__label { font-size: 22px; line-height: 1.05; }
+  :root[data-skin='guru'] .sess__act { font-size: 17px; line-height: 1; color: inherit; }
+  :root[data-skin='guru'] .sess__act[data-status='waiting'] { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  :root[data-skin='guru'] .sess[aria-current='true'] { color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .tree__foot { padding: var(--space-3) var(--space-2); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .tree__palette { font-size: 20px; }
+  :root[data-skin='guru'] .kbd { color: var(--ami-black); font: 17px var(--font-mono); border: 0; padding: 0 4px; background: var(--ami-white); box-shadow: inset 0 0 0 1px var(--ami-black); }
+
+  /* Disco: el distintivo del agente. Seleccionado se invierte, como el icono alterno del Workbench. */
+  :root[data-skin='guru'] .agent-badge {
+    width: 24px; height: 24px; color: var(--ami-black); background: var(--ami-white); border: 0; border-radius: 0;
+    clip-path: polygon(0 0, 72% 0, 100% 28%, 100% 100%, 0 100%); font: 19px/24px var(--font-ui); padding-left: 2px;
+  }
+  :root[data-skin='guru'] :is(.sess[aria-current='true'], .tab, .agent) .agent-badge { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .badge { min-width: 22px; padding: 0 5px; border: 2px solid var(--ami-black); border-radius: 0; font: 19px/18px var(--font-ui); }
+  :root[data-skin='guru'] :is(.tab, .sess[aria-current='true']) .badge { color: var(--ami-white); background: var(--ami-black); border-color: var(--ami-black); }
+
+  /* ---------- Gadgets ---------- */
+  :root[data-skin='guru'] .btn { font-size: 20px; min-height: 32px; font-weight: 400; }
+  :root[data-skin='guru'] .btn:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .btn--primary:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .btn:active { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .main .btn { border-color: var(--ami-white); }
+  :root[data-skin='guru'] .main .btn--primary { border-color: var(--ami-black); }
+  :root[data-skin='guru'] .btn--danger { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); }
+  :root[data-skin='guru'] .btn--danger:hover { color: var(--ami-black); background: var(--ami-red); }
+  :root[data-skin='guru'] .btn--icon { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-black); }
+
+  /* ---------- LED de la disquetera: ocupado parpadea; los demás estados se distinguen por forma ---------- */
+  :root[data-skin='guru'] .status { --mk: var(--ami-orange); color: var(--mk); gap: 0; }
+  :root[data-skin='guru'] :is(.tab, .agent, .sess[aria-current='true']) .status { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status__mark { width: 12px; height: 12px; border-radius: 0; background: var(--mk); box-shadow: none; }
+  :root[data-skin='guru'] .status[data-s='waiting'] .status__mark { background: transparent; box-shadow: inset 0 0 0 3px var(--mk); }
+  :root[data-skin='guru'] .status[data-s='idle'] .status__mark { background: transparent; box-shadow: inset 0 0 0 2px var(--mk); opacity: 0.85; }
+  :root[data-skin='guru'] .status[data-s='idle'] { --mk: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tab, .agent, .sess[aria-current='true']) .status[data-s='idle'] { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status[data-s='ended'] { --mk: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tab, .agent, .sess[aria-current='true']) .status[data-s='ended'] { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status[data-s='interrupted'] .status__mark {
+    background: linear-gradient(45deg, transparent 38%, var(--mk) 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, var(--mk) 38% 62%, transparent 62%);
+  }
+
+  /* ---------- ×N: una pila de ventanas ---------- */
+  :root[data-skin='guru'] .subs,
+  :root[data-skin='guru'] #side-count { display: inline-flex; align-items: center; gap: 9px; padding: 0 6px 0 14px; color: var(--ami-black); background: var(--ami-orange); border: 2px solid var(--ami-black); border-radius: 0; font: 20px/20px var(--font-ui); }
+  :root[data-skin='guru'] :is(.subs, #side-count)::before {
+    content: ''; width: 9px; height: 8px; margin-left: -4px; border: 2px solid var(--ami-black); background: var(--ami-white);
+    box-shadow: -5px -4px 0 0 var(--ami-white), -5px -4px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5'], [data-subagents='6'], [data-subagents='7'], [data-subagents='8']) :is(.subs, #side-count)::before {
+    box-shadow: -5px -4px 0 0 var(--ami-white), -5px -4px 0 2px var(--ami-black), -10px -8px 0 0 var(--ami-white), -10px -8px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru'] #side-count { margin-left: auto; }
+  :root[data-skin='guru'] #side-count:empty { display: none; }
+  :root[data-skin='guru'] #side-count::after { content: ' tareas'; }
+
+  /* ---------- Pestañas: barras de título; la sesión activa se tiñe de naranja ---------- */
+  :root[data-skin='guru'] .tabs { gap: var(--space-2); padding: 0 var(--space-2); }
+  :root[data-skin='guru'] .tabs__list { gap: 8px; align-items: center; padding: 3px 0; }
+  :root[data-skin='guru'] .tab { flex: 0 1 220px; min-width: 150px; height: 28px; color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; }
+  :root[data-skin='guru'] .tab[data-active='true'] { flex: 0 0 auto; min-width: 250px; background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .tab__main { height: 24px; gap: 8px; padding: 0 4px; font-size: 20px; }
+  :root[data-skin='guru'] .tab__main:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .tab__main:hover .status { --mk: var(--ami-white); }
+  :root[data-skin='guru'] .tab__main:hover .agent-badge { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .tab__close { order: -1; width: 18px; height: 18px; margin: 0 0 0 4px; font-size: 0; color: transparent; border-radius: 0; opacity: 1; border: 2px solid var(--ami-black); background: linear-gradient(var(--ami-black), var(--ami-black)) center / 5px 5px no-repeat, var(--ami-white); }
+  :root[data-skin='guru'] .tab__close:hover { background: linear-gradient(var(--ami-white), var(--ami-white)) center / 5px 5px no-repeat, var(--ami-black); }
+  :root[data-skin='guru'] .tab .subs { padding: 0 6px 0 16px; border-width: 2px; }
+  :root[data-skin='guru'] .tab:not([data-active='true']) .subs { background: var(--ami-white); }
+  :root[data-skin='guru'] .tab .subs::before { background: var(--ami-white); }
+
+  /* ---------- Cabecera, chat y composer: consola negra ---------- */
+  :root[data-skin='guru'] .abar { padding: var(--space-3) var(--space-4); border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .abar__title { font: 30px/1 var(--font-ui); }
+  :root[data-skin='guru'] .abar__cwd { font-size: 18px; color: var(--ami-orange); }
+  :root[data-skin='guru'] .chat { gap: var(--space-4); padding: var(--space-4) var(--space-5); }
+  :root[data-skin='guru'] .msg__text { font-size: 22px; line-height: 1.15; }
+  :root[data-skin='guru'] .msg__text code { color: var(--ami-orange); font-family: var(--font-mono); }
+  :root[data-skin='guru'] .msg__head { font-size: 18px; }
+  :root[data-skin='guru'] .msg--assistant .msg__who { color: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .msg--assistant .msg__who::after { content: ':'; }
+  :root[data-skin='guru'] .msg__head .chip { padding: 0 6px; font-size: 17px; color: var(--ami-black); background: var(--ami-orange); border: 0; }
+  :root[data-skin='guru'] .msg--user { padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); color: var(--ami-black); background: var(--ami-white); border: 0; box-shadow: inset 6px 0 0 var(--ami-orange); }
+  :root[data-skin='guru'] .msg--user .msg__who { color: var(--ami-black); font-weight: 400; }
+  :root[data-skin='guru'] .note { font-size: 18px; }
+  :root[data-skin='guru'] .note::before { content: '[ '; }
+  :root[data-skin='guru'] .note::after { content: ' ]'; }
+  :root[data-skin='guru'] .caret { width: 0.5em; margin-left: 3px; }
+
+  /* Herramienta = una orden «Run» sobre un cajón azul. */
+  :root[data-skin='guru'] .tool { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .tool[data-status='Failed'] { border-color: var(--ami-orange); }
+  :root[data-skin='guru'] .tool__line { padding: 3px var(--space-3); font-size: 21px; }
+  :root[data-skin='guru'] .tool__kind { font-size: 0; }
+  :root[data-skin='guru'] .tool__name { font-weight: 400; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__name::before { content: 'Run '; }
+  :root[data-skin='guru'] .tool__label { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__time { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__state { color: var(--ami-white); font-size: 19px; }
+  :root[data-skin='guru'] .tool__state::before { content: '['; }
+  :root[data-skin='guru'] .tool__state::after { content: ']'; }
+  :root[data-skin='guru'] .tool__state[data-status] { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__state[data-status='Failed'] { color: var(--ami-black); background: var(--ami-orange); padding: 0 4px; }
+  :root[data-skin='guru'] .tool__spin { width: auto; height: auto; border: 0; border-radius: 0; background: none; font-size: 0; }
+  :root[data-skin='guru'] .tool__spin::before { content: 'Zz'; font-size: 19px; line-height: 1; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__live { padding: 0 var(--space-3) var(--space-2) var(--space-3); font-size: 18px; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__live li::before { content: '>'; }
+  :root[data-skin='guru'] .tool__live strong { font-weight: 400; color: var(--ami-white); text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Permiso = System Request. */
+  :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); border-radius: 0; outline: 2px solid var(--ami-white); outline-offset: 0; box-shadow: none; }
+  :root[data-skin='guru'] .card::before { content: 'System Request'; display: block; margin: 0 calc(var(--space-3) * -1) var(--space-2); padding: 1px var(--space-3); color: var(--ami-orange); background: var(--ami-black); font-size: 20px; }
+  :root[data-skin='guru'] .card__title { font-size: 24px; font-weight: 400; }
+  :root[data-skin='guru'] .card__code { color: var(--ami-white); background: var(--ami-black); font-size: 20px; }
+  :root[data-skin='guru'] .card__actions { margin-top: var(--space-3); }
+  :root[data-skin='guru'] .card .btn { padding: 0 var(--space-5); }
+
+  /* Error = recuadro rojo del Guru Meditation; el borde lo parpadea el pseudo de la fila (ver movimiento). */
+  :root[data-skin='guru'] .row:has(> .err) { position: relative; }
+  :root[data-skin='guru'] .row:has(> .err)::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 5px solid var(--ami-red); }
+  :root[data-skin='guru'] .err {
+    display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-5); color: var(--ami-white); background: var(--ami-black); border: 5px solid var(--ami-black); border-radius: 0; text-align: center; align-items: center;
+  }
+  :root[data-skin='guru'] .err > span { display: none; }
+  :root[data-skin='guru'] .err::before { content: 'Software Failure.   Press left mouse button to continue.'; order: 1; color: var(--ami-red); font-size: 24px; line-height: 1.15; }
+  :root[data-skin='guru'] .err::after { content: 'Guru Meditation #8000000B.0000AAC4'; order: 2; color: var(--ami-red); font-size: 24px; line-height: 1.15; }
+  :root[data-skin='guru'] .err > p { order: 3; margin-top: var(--space-3); color: var(--ami-white); font-size: 18px; }
+
+  :root[data-skin='guru'] .composer__box { padding: 2px var(--space-2); }
+  :root[data-skin='guru'] .composer__prompt { color: var(--ami-orange); font-size: 22px; }
+  :root[data-skin='guru'] .composer__input { font-size: 22px; }
+
+  /* ---------- Panel de agentes ---------- */
+  :root[data-skin='guru'] .side .pane__title { min-height: 34px; position: relative; }
+  :root[data-skin='guru'] .side .pane__title > span:first-child { font: 24px/1 var(--font-ui); color: var(--ami-black); }
+  /* La mascota cuelga bajo la barra de título: no toca el contador ni el gadget de profundidad. */
+  :root[data-skin='guru'] .side .pane__tail { position: absolute; right: 14px; top: 40px; z-index: 6; margin: 0; }
+  :root[data-skin='guru'] .side .pane__title::after { margin-left: 8px; }
+  :root[data-skin='guru'] #side-count { margin-left: auto; }
+  :root[data-skin='guru'] .side__body { padding: 52px var(--space-3) var(--space-3); gap: var(--space-4); }
+  :root[data-skin='guru'] .agents { gap: var(--space-2); }
+  :root[data-skin='guru'] .agent { padding: 4px var(--space-2); color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; }
+  :root[data-skin='guru'] .agent__name { font-size: 22px; }
+  :root[data-skin='guru'] .agent__act { font-size: 17px; color: var(--ami-black); }
+  :root[data-skin='guru'] .agents__empty { padding: var(--space-2); font-size: 20px; color: var(--ami-white); border: 2px dashed var(--ami-white); }
+  :root[data-skin='guru'] .gauge { font-size: 19px; color: var(--ami-white); }
+  :root[data-skin='guru'] .gauge__track { padding: 2px; border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .gauge__bar { background: var(--ami-orange); border-radius: 0; }
+
+  /* ---------- Barra de estado: barra de título de la pantalla ---------- */
+  :root[data-skin='guru'] .sbar { padding: 0 var(--space-3); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); font-size: 19px; }
+  :root[data-skin='guru'] .sbar::before { content: 'AgentTeam Workbench'; margin-right: var(--space-3); padding-right: var(--space-4); border-right: 2px solid var(--ami-black); }
+  :root[data-skin='guru'] .sbar__dot { width: 12px; height: 8px; border-radius: 0; background: var(--ami-black); }
+  :root[data-skin='guru'] .sbar__link[data-state='offline'] { color: var(--ami-black); font-weight: 400; }
+  :root[data-skin='guru'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--ami-red); box-shadow: 0 0 0 2px var(--ami-black); }
+  :root[data-skin='guru'] .sbar__cwd { font-size: 18px; }
+
+  /* ---------- Mascota: la Boing Ball ---------- */
+  :root[data-skin='guru'] .mascot { color: var(--ami-black); }
+  :root[data-skin='guru'] .mascot [data-part] { transform-box: fill-box; transform-origin: center; }
+  :root[data-skin='guru'] .mascot [data-part='ball'] { transform-origin: 50% 100%; }
+  :root[data-skin='guru'] .mascot [data-part='shadow'] { fill: var(--ami-black); }
+  :root[data-skin='guru'] .mascot [data-part='frame'] { opacity: 0; }
+  :root[data-skin='guru'] .mascot [data-part='frame']:first-child { opacity: 1; }
+  :root[data-skin='guru'] .mascot :is([data-part='glints'], [data-part='glow'], [data-part='mark-waiting'], [data-part='mark-error']) { opacity: 0; }
+
+  /* waiting: suspendida en lo alto del rebote, con la sombra pequeña en el suelo y las Zz de «ocupado» */
+  :root[data-skin='guru'][data-mood='waiting'] .mascot [data-part='ball'] { transform: translateY(-13px); }
+  :root[data-skin='guru'][data-mood='waiting'] .mascot [data-part='shadow'] { transform: scale(0.55, 0.7); opacity: 0.3; }
+  :root[data-skin='guru'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; }
+  /* ok: brillo, aro naranja y destellos */
+  :root[data-skin='guru'][data-mood='ok'] .mascot :is([data-part='glints'], [data-part='glow']) { opacity: 1; }
+  :root[data-skin='guru'][data-mood='ok'] .mascot [data-part='glow'] { opacity: 0.9; }
+  :root[data-skin='guru'][data-mood='ok'] .mascot [data-part='ball'] { transform: translateY(-4px); }
+  /* error: la bola queda atenuada tras el recuadro del Guru */
+  :root[data-skin='guru'][data-mood='error'] .mascot [data-part='ball'] { opacity: 0.4; }
+  :root[data-skin='guru'][data-mood='error'] .mascot [data-part='mark-error'] { opacity: 1; }
+
+  /* ---------- Movimiento (solo transform y opacity). Sin él, los estilos de arriba son el fotograma legible. ---------- */
+  :root[data-skin='guru']:not(.reduced-motion):not([data-motion='none']) {
+    & .status[data-s='busy'] .status__mark { animation: gu-led calc(1s * var(--k)) steps(1, end) infinite; }
+    & .tool__spin::before { animation: gu-led 1s steps(1, end) infinite; }
+    & .tab[data-active='true'] .status[data-s='busy'] .status__mark { animation-duration: calc(0.8s * var(--k)); }
+    &[data-mood='error'] .row:has(> .err)::after { animation: gu-guru 1.8s steps(1, end) infinite; }
+    & .err { animation: gu-appear 0.45s steps(3, end) 1; }
+    & .tab[data-active='true'] { animation: gu-appear 0.3s steps(3, end) 1 both; }
+    & .agent { animation: gu-appear 0.3s steps(3, end) 1 both; }
+
+    /* Mascota */
+    &[data-mood='idle'] .mascot [data-part='ball'] { animation: gu-bounce-slow 2.8s infinite; }
+    &[data-mood='idle'] .mascot [data-part='shadow'] { animation: gu-shadow-slow 2.8s infinite; }
+    &[data-mood='running'] .mascot [data-part='ball'] { animation: gu-bounce calc(0.66s * var(--k)) infinite; }
+    &[data-mood='running'] .mascot [data-part='shadow'] { animation: gu-shadow calc(0.66s * var(--k)) infinite; }
+    &[data-mood='running'] .mascot [data-part='frame'] { animation: gu-frame calc(0.9s * var(--k)) steps(1, end) infinite; }
+    &[data-mood='running'] .mascot [data-part='frame']:nth-child(2) { animation-delay: calc(0.15s * var(--k)); }
+    &[data-mood='running'] .mascot [data-part='frame']:nth-child(3) { animation-delay: calc(0.3s * var(--k)); }
+    &[data-mood='running'] .mascot [data-part='frame']:nth-child(4) { animation-delay: calc(0.45s * var(--k)); }
+    &[data-mood='running'] .mascot [data-part='frame']:nth-child(5) { animation-delay: calc(0.6s * var(--k)); }
+    &[data-mood='running'] .mascot [data-part='frame']:nth-child(6) { animation-delay: calc(0.75s * var(--k)); }
+    &[data-mood='waiting'] .mascot [data-part='ball'] { animation: gu-float 2.4s ease-in-out infinite; }
+    &[data-mood='waiting'] .mascot [data-part='z'] { animation: gu-z 1.5s steps(1, end) infinite; }
+    &[data-mood='waiting'] .mascot [data-part='z']:nth-child(2) { animation-delay: 0.5s; }
+    &[data-mood='waiting'] .mascot [data-part='z']:nth-child(3) { animation-delay: 1s; }
+    &[data-mood='ok'] .mascot [data-part='ball'] { animation: gu-hop 0.7s 1; }
+    &[data-mood='ok'] .mascot [data-part='glint'] { animation: gu-twinkle 1.2s steps(1, end) infinite; }
+    &[data-mood='ok'] .mascot [data-part='glint']:nth-child(2) { animation-delay: 0.4s; }
+    &[data-mood='ok'] .mascot [data-part='glint']:nth-child(3) { animation-delay: 0.8s; }
+    &[data-mood='ok'] .mascot [data-part='glow'] { animation: gu-glow 1.8s ease-in-out infinite; }
+    &[data-mood='error'] .mascot [data-part='guru-border'] { animation: gu-guru 1.8s steps(1, end) infinite; }
+  }
+
+  @keyframes gu-led { 50% { opacity: 0.12; } }
+  @keyframes gu-guru { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+  @keyframes gu-appear { from { opacity: 0; } }
+  @keyframes gu-bounce-slow { 0%, 100% { transform: translateY(0) scale(1.05, 0.95); animation-timing-function: cubic-bezier(0.25, 0.8, 0.4, 1); } 50% { transform: translateY(-12px) scale(1, 1); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); } }
+  @keyframes gu-shadow-slow { 0%, 100% { transform: scale(1); opacity: 0.55; animation-timing-function: cubic-bezier(0.25, 0.8, 0.4, 1); } 50% { transform: scale(0.65, 0.8); opacity: 0.28; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); } }
+  @keyframes gu-bounce { 0%, 100% { transform: translateY(0) scale(1.09, 0.9); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 50% { transform: translateY(-17px) scale(0.98, 1.03); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); } }
+  @keyframes gu-shadow { 0%, 100% { transform: scale(1.05); opacity: 0.6; animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 50% { transform: scale(0.55, 0.75); opacity: 0.25; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); } }
+  @keyframes gu-frame { 0% { opacity: 1; } 16.667%, 100% { opacity: 0; } }
+  @keyframes gu-float { 50% { transform: translateY(-16px); } }
+  @keyframes gu-z { 0% { opacity: 0.2; } 34% { opacity: 1; } }
+  @keyframes gu-hop { 40% { transform: translateY(-14px); } }
+  @keyframes gu-twinkle { 0% { transform: scale(0.4); } 50% { transform: scale(1.1); } 100% { transform: scale(0.7); } }
+  @keyframes gu-glow { 50% { opacity: 0.35; transform: scale(1.04); } }
+}

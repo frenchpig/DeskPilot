@@ -1,0 +1,307 @@
+/*
+ * Piel «pestana»: BeOS R5. Cada sesión es una ventana con su pestaña amarilla (no ocupa todo el ancho); los subagentes son
+ * pestañas que asoman apiladas por el borde superior; las herramientas son replicants con su manija punteada; el árbol es la
+ * Deskbar y el indicador de ocupado son los LED de Pulse. El ×N se lee como una pila de pestañas.
+ * Movimiento: lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base son el fotograma estático.
+ */
+@layer skin {
+  :root[data-skin='pestana'] { --pace: 1.6s; --n: 0; --stack: 0 0 0 0; }
+  :root[data-skin='pestana'][data-subagents='1'] { --n: 1; }
+  :root[data-skin='pestana'][data-subagents='2'] { --n: 2; }
+  :root[data-skin='pestana'][data-subagents='3'] { --n: 3; }
+  :root[data-skin='pestana'][data-subagents='4'] { --n: 4; }
+  :root[data-skin='pestana'][data-subagents='5'] { --n: 5; }
+  :root[data-skin='pestana'][data-subagents='6'] { --n: 6; }
+  :root[data-skin='pestana'][data-subagents='7'] { --n: 7; }
+  :root[data-skin='pestana'][data-subagents='8'] { --n: 8; }
+  :root[data-skin='pestana']:is([data-subagents='1'], [data-subagents='2']) { --pace: 1.2s; }
+  :root[data-skin='pestana']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --pace: 0.9s; }
+  :root[data-skin='pestana']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --pace: 0.65s; }
+
+  /* ---------- Ventanas: marco con bisel; la pestaña vive fuera del marco ---------- */
+  :root[data-skin='pestana'] .main,
+  :root[data-skin='pestana'] .side { overflow: visible; background: none; box-shadow: none; }
+  :root[data-skin='pestana'] .main::before,
+  :root[data-skin='pestana'] .side::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; z-index: 0; background: var(--be-face); box-shadow: var(--window); }
+  :root[data-skin='pestana'] .main::before { top: 30px; }
+  :root[data-skin='pestana'] .side::before { top: 56px; }
+  :root[data-skin='pestana'] .main > :not(.tabs),
+  :root[data-skin='pestana'] .side > :not(.pane__title) { position: relative; z-index: 1; }
+
+  /* Pestaña: esquina superior izquierda redondeada y borde derecho en diagonal (la diagonal es un pseudo skew). */
+  :root[data-skin='pestana'] :is(.tab, .side .pane__title > span:first-child) {
+    --tab-bg: var(--be-tab-idle);
+    position: relative; isolation: isolate; height: 24px; background: var(--tab-bg); color: var(--be-black);
+    border: 1px solid var(--be-black); border-bottom: 0; border-right: 0; border-radius: 6px 0 0 0; box-shadow: inset 1px 1px 0 var(--be-white);
+  }
+  :root[data-skin='pestana'] :is(.tab, .side .pane__title > span:first-child)::after {
+    content: ''; position: absolute; z-index: -1; top: -1px; right: -9px; bottom: 0; width: 18px; background: var(--tab-bg);
+    border-top: 1px solid var(--be-black); border-right: 1px solid var(--be-black); transform: skewX(24deg); transform-origin: 0 100%;
+  }
+  :root[data-skin='pestana'] :is(.tab[data-active='true'], .side .pane__title > span:first-child) { --tab-bg: var(--tab); color: var(--tab-fg); height: 26px; }
+
+  /* ---------- Deskbar (árbol) ---------- */
+  :root[data-skin='pestana'] .tree__brand { min-height: 34px; padding: 0 var(--space-3); border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); }
+  :root[data-skin='pestana'] .tree__brand-name { display: inline-flex; align-items: center; font: 700 14px/1 var(--font-ui); letter-spacing: 0.01em; }
+  :root[data-skin='pestana'] .tree__brand-name::before {
+    content: 'Be'; display: inline-grid; place-items: center; width: 28px; height: 20px; margin-right: 9px; padding-right: 3px;
+    background: var(--be-yellow); color: var(--be-black); border: 1px solid var(--be-black); border-radius: 6px 0 0 0;
+    box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset -1px -1px 0 var(--be-yellow-lo); font: 700 13px/1 var(--font-ui); letter-spacing: -0.04em;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  }
+  :root[data-skin='pestana'] .tree__nav { padding: var(--space-2) 6px; border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); gap: 1px; }
+  :root[data-skin='pestana'] .navbtn { min-height: 26px; padding: 3px var(--space-2); border-radius: 0; color: var(--be-black); font-size: 13px; }
+  :root[data-skin='pestana'] .navbtn::before { content: ''; flex: none; width: 13px; height: 11px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 4px 0 0 0; box-shadow: inset 1px 1px 0 var(--be-white); }
+  :root[data-skin='pestana'] .navbtn[aria-current='page'] { font-weight: 600; box-shadow: inset 3px 0 0 var(--be-yellow), inset 4px 0 0 var(--be-black); padding-left: 10px; }
+  :root[data-skin='pestana'] .navbtn[aria-current='page']::before { background: var(--be-yellow); }
+  :root[data-skin='pestana'] .tree__tools { padding: 6px; border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); }
+  :root[data-skin='pestana'] .tree__scroll { flex: 1; margin: 6px; padding: 6px 4px; background: var(--be-field); box-shadow: var(--bevel-in); scrollbar-color: var(--scroll-thumb) var(--be-field); }
+  :root[data-skin='pestana'] .proj__head { position: relative; padding-left: 20px; border-radius: 0; font: 700 12px/1.4 var(--font-ui); color: var(--be-black); }
+  :root[data-skin='pestana'] .proj__head::before { content: ''; position: absolute; left: 6px; top: 50%; width: 0; height: 0; margin-top: -4px; border: 4px solid transparent; border-left: 6px solid var(--be-black); border-right: 0; }
+  :root[data-skin='pestana'] .proj__head[aria-expanded='true']::before { margin-top: -2px; margin-left: -1px; border: 4px solid transparent; border-top: 6px solid var(--be-black); border-bottom: 0; }
+  :root[data-skin='pestana'] .proj__count { color: var(--fg-subtle); font-weight: 400; }
+  :root[data-skin='pestana'] .proj__list { margin-top: 1px; padding-left: 12px; }
+  :root[data-skin='pestana'] .sess { border-radius: 0; padding: 4px 6px; }
+  :root[data-skin='pestana'] .sess__label { font-size: 13px; }
+  :root[data-skin='pestana'] .sess__act { font: 11.5px/1.3 var(--font-mono); }
+  :root[data-skin='pestana'] .sess[aria-current='true'] { box-shadow: inset 3px 0 0 var(--be-yellow), inset 4px 0 0 var(--be-black); padding-left: 10px; }
+  :root[data-skin='pestana'] .agent-badge { width: 17px; height: 17px; color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black); border-radius: 4px 0 0 0; box-shadow: inset 1px 1px 0 var(--be-white); font: 700 10px var(--font-ui); }
+  :root[data-skin='pestana'] .sess[aria-current='true'] .agent-badge { background: var(--be-yellow); box-shadow: inset 1px 1px 0 var(--be-yellow-hi); }
+  :root[data-skin='pestana'] .badge { min-width: 17px; height: 17px; padding: 0 4px; line-height: 15px; border-radius: 0; border: 1px solid var(--be-black); font: 700 11px/15px var(--font-ui); }
+  :root[data-skin='pestana'] .tree__foot { margin: 0 6px 6px; padding: var(--space-2) var(--space-2) 6px; background: var(--be-face); border-top: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='pestana'] .kbd { font: 11px var(--font-mono); border-radius: 0; border-color: var(--be-shade); color: var(--fg-muted); }
+
+  /* ---------- Botones: relieve de 1 px; el principal es el «por defecto» de Be, con doble aro ---------- */
+  :root[data-skin='pestana'] .btn { font-weight: 500; }
+  :root[data-skin='pestana'] .btn:active { box-shadow: inset 1px 1px 0 var(--be-dark), inset -1px -1px 0 var(--be-white); padding-top: 1px; }
+  :root[data-skin='pestana'] .btn--primary { margin: 2px; }
+  :root[data-skin='pestana'] .btn:focus-visible { outline: 1px dotted var(--be-black); outline-offset: -4px; }
+
+  /* ---------- LED de Pulse: tres barras; ocupado las mueve, el resto las deja fijas ---------- */
+  :root[data-skin='pestana'] .status { --led: var(--be-led-off); --h1: 0.3; --h2: 0.3; --h3: 0.3; color: var(--fg-muted); }
+  :root[data-skin='pestana'] .status[data-s='busy'] { --led: var(--be-led-on); --h1: 0.5; --h2: 1; --h3: 0.7; }
+  :root[data-skin='pestana'] .status[data-s='waiting'] { --led: var(--be-led-warn); --h1: 1; --h2: 0.35; --h3: 1; }
+  :root[data-skin='pestana'] .status[data-s='ended'] { --led: var(--be-led-on); --h1: 1; --h2: 1; --h3: 1; }
+  :root[data-skin='pestana'] .status[data-s='interrupted'] { --led: var(--be-led-err); --h1: 1; --h2: 1; --h3: 1; }
+  :root[data-skin='pestana'] .status { gap: 2px; align-items: flex-end; }
+  :root[data-skin='pestana'] .status[data-s='idle'] .status__mark { box-shadow: none; }
+  :root[data-skin='pestana'] .status::before,
+  :root[data-skin='pestana'] .status::after,
+  :root[data-skin='pestana'] .status__mark { content: ''; flex: none; width: 3px; height: 11px; border-radius: 0; background: var(--led); transform-origin: 50% 100%; }
+  :root[data-skin='pestana'] .status::before { transform: scaleY(var(--h1)); }
+  :root[data-skin='pestana'] .status__mark { transform: scaleY(var(--h2)); }
+  :root[data-skin='pestana'] .status::after { transform: scaleY(var(--h3)); }
+
+  /* ---------- ×N: una pila de pestañas ---------- */
+  :root[data-skin='pestana'] .subs,
+  :root[data-skin='pestana'] #side-count {
+    position: relative; margin: 0 7px 0 2px; padding: 0 6px; color: var(--be-black); background: var(--be-yellow); border: 0; border-radius: 0;
+    box-shadow: 0 0 0 1px var(--be-black), 3px -3px 0 0 var(--be-yellow-lo), 3px -3px 0 1px var(--be-black), 6px -6px 0 0 var(--be-yellow), 6px -6px 0 1px var(--be-black);
+    font: 700 12px/16px var(--font-ui);
+  }
+  :root[data-skin='pestana'] #side-count { margin: 0 8px 3px 4px; }
+  :root[data-skin='pestana'] #side-count:empty { display: none; }
+  :root[data-skin='pestana'] #side-count::after { content: ' hilos'; font-weight: 500; }
+
+  /* ---------- Pestañas de sesión ---------- */
+  :root[data-skin='pestana'] .tabs { position: relative; z-index: 2; align-items: flex-end; min-height: var(--tabs-h); padding: 0 12px 0 14px; gap: var(--space-3); border-bottom: 0; }
+  :root[data-skin='pestana'] .tabs__list { align-items: flex-end; gap: 14px; padding: 8px 14px 0 0; }
+  :root[data-skin='pestana'] .tabs > .btn--icon { align-self: center; width: 22px; min-height: 22px; margin: 4px 0 0; color: var(--be-black); }
+  :root[data-skin='pestana'] .tab { flex: 0 1 190px; min-width: 150px; padding-left: 4px; }
+  :root[data-skin='pestana'] .tab[data-active='true'] { flex: 0 0 240px; }
+  :root[data-skin='pestana'] .tab__main { gap: 7px; height: 22px; padding: 0 2px 0 2px; font-size: 12.5px; }
+  :root[data-skin='pestana'] .tab[data-active='true'] .tab__main { height: 24px; }
+  :root[data-skin='pestana'] .tab__label { font-weight: 600; letter-spacing: 0; }
+  :root[data-skin='pestana'] .tab[data-active='true'] .tab__label { font-weight: 700; }
+  :root[data-skin='pestana'] .tab__close { order: -1; width: 12px; height: 12px; margin: 0 2px 0 4px; font-size: 10px; line-height: 1; color: transparent; background: var(--be-hi); border: 1px solid var(--be-black); border-radius: 0; opacity: 1; box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade); }
+  :root[data-skin='pestana'] .tab__close:hover { color: var(--be-black); }
+  :root[data-skin='pestana'] .tab .badge { margin-right: 4px; }
+  /* Pestañas apiladas de los subagentes: asoman por el borde superior de la pestaña activa. */
+  :root[data-skin='pestana'] .tab[data-active='true']::before {
+    content: ''; position: absolute; z-index: -1; left: 20px; top: -7px; height: 6px; width: calc(var(--n) * 13px);
+    background: repeating-linear-gradient(90deg, var(--be-black) 0 1px, var(--tab) 1px 11px, var(--be-black) 11px 12px, transparent 12px 13px);
+    border-top: 1px solid var(--be-black); border-radius: 3px 0 0 0;
+  }
+  :root[data-skin='pestana'][data-subagents='0'] .tab[data-active='true']::before { display: none; }
+
+  /* ---------- Cabecera, chat, composer ---------- */
+  :root[data-skin='pestana'] .abar { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); }
+  :root[data-skin='pestana'] .abar__title { font: 700 16px/1.25 var(--font-ui); }
+  :root[data-skin='pestana'] .abar__cwd { font-family: var(--font-mono); font-size: 12px; }
+  :root[data-skin='pestana'] .chat { flex: 1; margin: 8px 8px 0; padding: var(--space-4) var(--space-5); gap: 14px; background: var(--be-field); box-shadow: var(--bevel-in); }
+  :root[data-skin='pestana'] .msg__text { font-size: 14px; line-height: 1.55; }
+  :root[data-skin='pestana'] .msg__text code { padding: 0 3px; font: 700 13px var(--font-mono); background: var(--be-hi); border: 1px solid var(--be-shade); }
+  :root[data-skin='pestana'] .msg__head { font-size: 12px; }
+  :root[data-skin='pestana'] .msg--assistant .msg__who { font-weight: 700; letter-spacing: 0.01em; }
+  :root[data-skin='pestana'] .msg--assistant .msg__who::after { content: ':'; }
+  :root[data-skin='pestana'] .msg__head .chip { padding: 0 6px; font: 600 12px var(--font-ui); color: var(--be-black); background: var(--be-yellow); border: 1px solid var(--be-black); border-radius: 0; }
+
+  /* Mensaje del usuario: una mini ventana con su pestaña. */
+  :root[data-skin='pestana'] .row[data-kind='User'] { align-self: flex-end; margin-top: 16px; }
+  :root[data-skin='pestana'] .msg--user { position: relative; padding: 8px 12px 9px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }
+  :root[data-skin='pestana'] .msg--user .msg__head { position: absolute; left: 0; top: -17px; margin: 0; padding: 0 14px 0 8px; height: 17px; align-items: center; background: var(--be-yellow); box-shadow: 0 -1px 0 var(--be-black), -1px 0 0 var(--be-black); border-radius: 5px 0 0 0; clip-path: polygon(-2px -2px, calc(100% - 9px) -2px, 100% 100%, -2px 100%); }
+  :root[data-skin='pestana'] .msg--user .msg__who { color: var(--be-black); font-family: var(--font-mono); font-weight: 700; }
+  :root[data-skin='pestana'] .msg--user .msg__text { font-size: 14px; }
+
+  :root[data-skin='pestana'] .note { font: 12px var(--font-mono); }
+  :root[data-skin='pestana'] .caret { animation-timing-function: steps(1, end); }
+
+  /* Herramienta = replicant: caja con relieve y su manija (triángulo de puntos) en la esquina. */
+  :root[data-skin='pestana'] .tool { position: relative; background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-out); }
+  :root[data-skin='pestana'] .tool::after {
+    content: ''; position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; pointer-events: none;
+    background: radial-gradient(circle at 1px 1px, var(--be-black) 0.9px, transparent 1.1px) 0 0 / 3px 3px; clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  }
+  :root[data-skin='pestana'] .tool[data-status='Failed'] { box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-out), inset 4px 0 0 var(--be-red); }
+  :root[data-skin='pestana'] .tool__line { padding: 7px 18px 7px var(--space-3); }
+  :root[data-skin='pestana'] .tool__kind { color: var(--be-black); }
+  :root[data-skin='pestana'] .tool__name { font: 700 13px var(--font-ui); }
+  :root[data-skin='pestana'] .tool__label { color: var(--fg-muted); }
+  :root[data-skin='pestana'] .tool__state { font: 600 12px var(--font-ui); }
+  :root[data-skin='pestana'] .tool__state[data-status='Running'] { color: var(--be-black); }
+  :root[data-skin='pestana'] .tool__spin { width: 9px; height: 9px; border: 1px solid var(--be-black); border-radius: 0; background: var(--be-led-on); }
+  :root[data-skin='pestana'] .tool__state[data-status='Pending']::before,
+  :root[data-skin='pestana'] .tool__state[data-status='Completed']::before,
+  :root[data-skin='pestana'] .tool__state[data-status='Failed']::before { content: ''; width: 9px; height: 9px; border: 1px solid var(--be-black); background: var(--be-led-warn); }
+  :root[data-skin='pestana'] .tool__state[data-status='Completed']::before { background: var(--be-led-on); }
+  :root[data-skin='pestana'] .tool__state[data-status='Failed']::before { background: var(--be-led-err); }
+  :root[data-skin='pestana'] .tool__live { gap: 3px; padding: 0 18px var(--space-2) calc(var(--space-3) + 20px); }
+  :root[data-skin='pestana'] .tool__live li { align-items: baseline; font: 12px var(--font-mono); }
+  :root[data-skin='pestana'] .tool__live li::before { content: ''; flex: none; width: 3px; height: 9px; margin-right: 1px; align-self: center; background: var(--be-led-on); }
+  :root[data-skin='pestana'] .tool__live strong { font: 700 12px var(--font-ui); color: var(--be-black); }
+
+  /* Permiso = BAlert: franja de iconos a la izquierda, botones a la derecha. */
+  :root[data-skin='pestana'] .card { position: relative; padding: 12px 14px 12px 56px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }
+  :root[data-skin='pestana'] .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 40px; background: repeating-linear-gradient(135deg, oklch(0.8 0 90) 0 2px, oklch(0.88 0 90) 2px 4px); border-right: 1px solid var(--be-shade); }
+  :root[data-skin='pestana'] .card::after {
+    content: '!'; position: absolute; left: 8px; top: 12px; width: 24px; height: 22px; padding-top: 7px; text-align: center; color: var(--be-black);
+    background: var(--be-yellow); font: 800 14px/1 var(--font-ui); clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  :root[data-skin='pestana'] .card__title { font: 700 14px var(--font-ui); }
+  :root[data-skin='pestana'] .card__code { font-family: var(--font-mono); font-size: 12.5px; background: var(--be-field); box-shadow: var(--bevel-in); border-radius: 0; padding: 5px var(--space-2); }
+  :root[data-skin='pestana'] .card__actions { justify-content: flex-end; }
+
+  /* Error = ventana del Debugger con su pestaña roja. */
+  :root[data-skin='pestana'] .err { position: relative; margin-top: 18px; align-items: flex-start; padding: 12px 14px; color: var(--be-black); background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-black), var(--bevel-out); }
+  :root[data-skin='pestana'] .err::before {
+    content: 'Debugger'; position: absolute; left: 0; top: -19px; height: 19px; padding: 0 18px 0 9px; color: var(--be-white); background: var(--be-red);
+    font: 700 12px/19px var(--font-ui); border-radius: 6px 0 0 0; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 100%, 0 100%);
+  }
+  :root[data-skin='pestana'] .err > span { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--be-white); background: var(--be-red); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font: 800 14px/1 var(--font-ui); }
+
+  :root[data-skin='pestana'] .composer { padding: var(--space-3) 8px 8px; }
+  :root[data-skin='pestana'] .composer__box { padding: 4px 4px 4px var(--space-3); background: var(--be-field); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='pestana'] .composer__box:focus-within { outline: 1px dotted var(--be-black); outline-offset: -4px; }
+  :root[data-skin='pestana'] .composer__prompt { font-weight: 700; color: var(--be-black); }
+  :root[data-skin='pestana'] .composer__input { font-size: 14px; }
+
+  /* ---------- Panel de agentes: la pestaña vive en el título; cada subagente es otra ventana apilada ---------- */
+  :root[data-skin='pestana'] .side .pane__title { position: relative; z-index: 2; min-height: 56px; padding: 0 12px 0 14px; gap: 6px; align-items: flex-end; font-size: 13px; }
+  :root[data-skin='pestana'] .side .pane__title > span:first-child { display: inline-flex; align-items: center; padding: 0 12px 0 11px; font: 700 13px/1 var(--font-ui); }
+  :root[data-skin='pestana'] .side .pane__tail { align-self: flex-end; margin-bottom: 1px; }
+  :root[data-skin='pestana'] .side__body { padding: 14px 10px 10px; gap: 14px; }
+  :root[data-skin='pestana'] .agents { gap: 13px; }
+  :root[data-skin='pestana'] .agent { position: relative; padding: 7px var(--space-3); background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-black), var(--bevel-out); }
+  :root[data-skin='pestana'] .agent::before {
+    content: ''; position: absolute; left: var(--off, 10px); top: -7px; width: 38px; height: 6px; background: var(--tab); border: 1px solid var(--be-black); border-bottom: 0; border-radius: 3px 0 0 0;
+    box-shadow: inset 1px 1px 0 var(--be-white);
+  }
+  :root[data-skin='pestana'] .agent:nth-child(5n + 2) { --off: 54px; }
+  :root[data-skin='pestana'] .agent:nth-child(5n + 3) { --off: 98px; }
+  :root[data-skin='pestana'] .agent:nth-child(5n + 4) { --off: 142px; }
+  :root[data-skin='pestana'] .agent:nth-child(5n + 5) { --off: 186px; }
+  :root[data-skin='pestana'] .agent__name { font-weight: 700; font-size: 13px; }
+  :root[data-skin='pestana'] .agent__act { font-size: 12px; }
+  :root[data-skin='pestana'] .agents__empty { padding: var(--space-3); background: var(--be-field); box-shadow: var(--bevel-in); font: 12.5px/1.5 var(--font-mono); color: var(--fg-muted); }
+  :root[data-skin='pestana'] .gauge { padding: var(--space-2) 2px; gap: 5px; color: var(--be-black); font-weight: 500; }
+  :root[data-skin='pestana'] .gauge__track { height: 12px; padding: 1px; background: var(--be-field); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='pestana'] .gauge__bar { background: oklch(0.62 0.16 250); border-radius: 0; box-shadow: inset 0 1px 0 oklch(0.8 0.1 250); }
+
+  /* ---------- Barra de estado: franja de la Deskbar ---------- */
+  :root[data-skin='pestana'] .sbar { padding: 0 var(--space-3); color: var(--be-black); background: var(--be-face); box-shadow: var(--window); }
+  :root[data-skin='pestana'] .sbar__dot { width: 8px; height: 8px; border-radius: 0; border: 1px solid var(--be-black); background: var(--be-led-on); }
+  :root[data-skin='pestana'] .sbar__link[data-state='offline'] { color: var(--danger); font-weight: 600; }
+  :root[data-skin='pestana'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--be-led-err); }
+  :root[data-skin='pestana'] .sbar__cwd { font-family: var(--font-mono); font-size: 12px; }
+
+  /* ---------- Mascota: «Be» como ventana; las letras son los ojos ---------- */
+  :root[data-skin='pestana'] .mascot { color: oklch(0.25 0.03 250); --m-screen: #fafafa; --m-letter: #262626; --m-led: var(--be-led-off); --m-led-h: 0.3; --m-px: 0px; --m-py: 0px; }
+  :root[data-skin='pestana'] .mascot [data-part] { transform-box: fill-box; transform-origin: center; }
+  :root[data-skin='pestana'] .mascot [data-part='figure'] { transform-origin: 50% 100%; }
+  :root[data-skin='pestana'] .mascot [data-part='tab'] { transform-origin: 0 100%; }
+  :root[data-skin='pestana'] .mascot [data-part='tab-body'] { fill: var(--tab); }
+  :root[data-skin='pestana'] .mascot [data-part='tab-box'] { fill: color-mix(in oklch, var(--tab), white 45%); }
+  :root[data-skin='pestana'] .mascot [data-part='screen'] { fill: var(--m-screen); }
+  :root[data-skin='pestana'] .mascot [data-part='letters'] { stroke: var(--m-letter); }
+  :root[data-skin='pestana'] .mascot [data-part='pupils'] { transform: translate(var(--m-px), var(--m-py)); }
+  :root[data-skin='pestana'] .mascot [data-part='led'] { fill: var(--m-led); transform-origin: 50% 100%; transform: scaleY(var(--m-led-h)); }
+  :root[data-skin='pestana'] .mascot :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error']) { opacity: 0; }
+
+  /* waiting: la pestaña queda ladeada (fotograma estático) y los ojos miran de reojo hacia arriba */
+  :root[data-skin='pestana'][data-mood='waiting'] .mascot { --m-led: var(--be-led-warn); --m-led-h: 0.55; --m-px: 1.4px; --m-py: -1.2px; }
+  :root[data-skin='pestana'][data-mood='waiting'] .mascot [data-part='tab'] { transform: rotate(-4deg); }
+  :root[data-skin='pestana'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; }
+  :root[data-skin='pestana'][data-mood='running'] .mascot { --m-led: var(--be-led-on); --m-led-h: 0.75; }
+  :root[data-skin='pestana'][data-mood='running'] .mascot [data-part='led']:nth-child(2n) { --m-led-h: 0.45; }
+  :root[data-skin='pestana'][data-mood='running'] .mascot [data-part='led']:nth-child(3) { --m-led-h: 1; }
+  :root[data-skin='pestana'][data-mood='ok'] .mascot { --m-led: var(--be-led-on); --m-led-h: 1; }
+  :root[data-skin='pestana'][data-mood='ok'] .mascot [data-part='mark-ok'] { opacity: 1; }
+  /* error: ventana del Debugger (pantalla oscura, letras claras, ojos en cruz) con la pestaña roja */
+  :root[data-skin='pestana'][data-mood='error'] .mascot { --m-screen: #1f1f1f; --m-letter: #f2f2f2; --m-led: var(--be-led-err); --m-led-h: 1; }
+  :root[data-skin='pestana'][data-mood='error'] .mascot [data-part='pupils'] { opacity: 0; }
+  :root[data-skin='pestana'][data-mood='error'] .mascot [data-part='crosses'] { opacity: 1; }
+  :root[data-skin='pestana'][data-mood='error'] .mascot [data-part='mark-error'] { opacity: 1; }
+  :root[data-skin='pestana'][data-mood='error'] .mascot [data-part='tab-box'] { fill: #f2f2f2; }
+
+  /* ---------- Movimiento (solo transform y opacity). Sin él, los estilos de arriba son el fotograma legible. ---------- */
+  :root[data-skin='pestana']:not(.reduced-motion):not([data-motion='none']) {
+    & .tab { animation: pe-open var(--dur-base) var(--ease-enter) both; }
+    & .tab[data-active='true']::before { animation: pe-peek calc(var(--dur-slow) + 80ms) var(--ease-enter) both; }
+    & .agent { animation: pe-open var(--dur-base) var(--ease-enter) both; }
+    & .status[data-s='busy'] .status__mark { animation: pe-bar-b calc(var(--pace) * 0.9) ease-in-out infinite; }
+    & .status[data-s='busy']::before { animation: pe-bar-a calc(var(--pace) * 1.1) ease-in-out infinite; }
+    & .status[data-s='busy']::after { animation: pe-bar-c var(--pace) ease-in-out infinite; }
+    & .tool__spin { animation: pe-led calc(var(--pace) * 0.7) steps(2, jump-none) infinite; }
+    & .tool__live li::before { animation: pe-bar-a calc(var(--pace) * 1.1) ease-in-out infinite; transform-origin: 50% 100%; }
+    & .tool__live li:nth-child(2n)::before { animation-delay: -0.4s; }
+    &[data-mood='running'] .tab[data-active='true']::before { animation: pe-peek calc(var(--dur-slow) + 80ms) var(--ease-enter) both, pe-slide calc(var(--pace) * 3) ease-in-out 0.4s infinite; }
+    &[data-mood='waiting'] .tab[data-active='true'] { animation: pe-tremble 1.8s ease-in-out infinite; transform-origin: 0 100%; }
+    &[data-mood='error'] .main .tabs { animation: pe-shake 0.4s steps(4, end) 1; }
+    &[data-mood='ok'] .tab[data-active='true'] { animation: pe-open var(--dur-base) var(--ease-enter) both, pe-hop 0.5s ease-out 1; }
+    & .sbar__link[data-state='offline'] .sbar__dot { animation: pe-led 1.2s steps(2, jump-none) infinite; }
+
+    /* Mascota */
+    &[data-mood='idle'] .mascot [data-part='figure'] { animation: pe-breathe 3.8s ease-in-out infinite; }
+    &[data-mood='idle'] .mascot [data-part='letters'] { animation: pe-blink 5.5s ease-in-out infinite; }
+    &[data-mood='idle'] .mascot [data-part='pupils'] { animation: pe-blink 5.5s ease-in-out infinite; }
+    &[data-mood='running'] .mascot [data-part='led'] { animation: pe-led-bar calc(var(--pace) * 0.7) ease-in-out infinite; }
+    &[data-mood='running'] .mascot [data-part='led']:nth-child(2) { animation-delay: -0.17s; animation-duration: calc(var(--pace) * 0.55); }
+    &[data-mood='running'] .mascot [data-part='led']:nth-child(3) { animation-delay: -0.31s; animation-duration: calc(var(--pace) * 0.8); }
+    &[data-mood='running'] .mascot [data-part='led']:nth-child(4) { animation-delay: -0.08s; animation-duration: calc(var(--pace) * 0.6); }
+    &[data-mood='running'] .mascot [data-part='led']:nth-child(5) { animation-delay: -0.44s; animation-duration: calc(var(--pace) * 0.9); }
+    &[data-mood='running'] .mascot [data-part='pupils'] { animation: pe-dart calc(var(--pace) * 1.4) steps(1, end) infinite; }
+    &[data-mood='running'] .mascot [data-part='tab'] { animation: pe-bob calc(var(--pace) * 0.7) ease-in-out infinite; }
+    &[data-mood='waiting'] .mascot [data-part='tab'] { animation: pe-tab-tremble 1.6s ease-in-out infinite; }
+    &[data-mood='waiting'] .mascot [data-part='mark-waiting'] { animation: pe-dots 1.4s steps(1, end) infinite; }
+    &[data-mood='ok'] .mascot [data-part='figure'] { animation: pe-hop 0.6s ease-out 1; }
+    &[data-mood='error'] .mascot [data-part='figure'] { animation: pe-shake 0.4s steps(4, end) 1; }
+  }
+
+  @keyframes pe-open { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes pe-peek { from { opacity: 0; transform: translateY(7px); } }
+  @keyframes pe-slide { 50% { transform: translateX(8px); } }
+  @keyframes pe-bar-a { 0%, 100% { transform: scaleY(0.35); } 40% { transform: scaleY(1); } 70% { transform: scaleY(0.6); } }
+  @keyframes pe-bar-b { 0%, 100% { transform: scaleY(0.9); } 35% { transform: scaleY(0.3); } 65% { transform: scaleY(1); } }
+  @keyframes pe-bar-c { 0%, 100% { transform: scaleY(0.5); } 55% { transform: scaleY(1); } 80% { transform: scaleY(0.25); } }
+  @keyframes pe-led { 50% { opacity: 0.35; } }
+  @keyframes pe-tremble { 0%, 55%, 100% { transform: translateX(0); } 60% { transform: translateX(-1.5px); } 66% { transform: translateX(1.5px); } 72% { transform: translateX(-1px); } 78% { transform: translateX(1px); } 84% { transform: translateX(0); } }
+  @keyframes pe-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  @keyframes pe-hop { 40% { transform: translateY(-4px); } }
+  @keyframes pe-breathe { 50% { transform: scale(1.025, 0.972); } }
+  @keyframes pe-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.12); } }
+  @keyframes pe-led-bar { 0%, 100% { transform: scaleY(0.2); } 45% { transform: scaleY(1); } 70% { transform: scaleY(0.55); } }
+  @keyframes pe-dart { 0%, 100% { transform: translate(-1.6px, 0); } 25% { transform: translate(1.6px, -0.6px); } 50% { transform: translate(1.6px, 0.8px); } 75% { transform: translate(-1.6px, 0.6px); } }
+  @keyframes pe-bob { 50% { transform: translateY(-1.5px); } }
+  @keyframes pe-tab-tremble { 0%, 50%, 100% { transform: rotate(-4deg); } 56% { transform: rotate(-7deg) translateX(-1px); } 62% { transform: rotate(0deg) translateX(1px); } 68% { transform: rotate(-7deg) translateX(-1px); } 74% { transform: rotate(-1deg) translateX(1px); } 80% { transform: rotate(-4deg); } }
+  @keyframes pe-dots { 0% { opacity: 0.25; } 33% { opacity: 0.6; } 66% { opacity: 1; } }
+}
