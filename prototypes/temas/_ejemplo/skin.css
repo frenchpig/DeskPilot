@@ -1,0 +1,45 @@
+/*
+ * Piel «ejemplo»: demuestra el contrato (mascota que reacciona a `html[data-mood]`, respeto de reduced-motion,
+ * hook por subagentes). No es un tema: una piel real pone aquí su personalidad.
+ */
+@layer skin {
+  :root[data-skin='ejemplo'] .tree__brand-name::before {
+    content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; background: var(--accent);
+  }
+  :root[data-skin='ejemplo'] .msg--user { box-shadow: var(--hl); }
+
+  /* Mascota: por defecto todo lo condicional está oculto; cada mood enciende su parte. */
+  :root[data-skin='ejemplo'] .mascot { color: var(--accent); --mascot-body: var(--accent); --mascot-mark: var(--warn); --mascot-ok: var(--ok); --mascot-err: var(--danger); }
+  :root[data-skin='ejemplo'] .mascot [data-part] { transform-box: fill-box; transform-origin: center; }
+  :root[data-skin='ejemplo'] .mascot :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error']) { opacity: 0; transition: opacity var(--dur-base); }
+
+  /* idle: respira despacio */
+  :root[data-skin='ejemplo'][data-mood='idle'] .mascot [data-part='body'] { animation: ej-breathe 3.6s ease-in-out infinite; }
+
+  /* running: rebota y la cuenta de subagentes acelera el paso */
+  :root[data-skin='ejemplo'][data-mood='running'] .mascot [data-part='figure'] { animation: ej-hop 0.7s ease-in-out infinite; }
+  :root[data-skin='ejemplo'][data-mood='running'] .mascot [data-part='aura'] { opacity: 0.14; animation: ej-aura 1.4s ease-in-out infinite; }
+  :root[data-skin='ejemplo'][data-mood='running'][data-subagents='0'] .mascot [data-part='figure'] { animation-duration: 1.1s; }
+  :root[data-skin='ejemplo'][data-mood='running']:not([data-subagents='0']) .mascot [data-part='aura'] { animation-duration: 0.9s; }
+
+  /* waiting: mira de lado y pulsan los puntos de espera */
+  :root[data-skin='ejemplo'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; animation: ej-blink 1.2s steps(1) infinite; }
+  :root[data-skin='ejemplo'][data-mood='waiting'] .mascot [data-part='eyes'] { transform: translateX(4px); }
+  :root[data-skin='ejemplo'][data-mood='waiting'] .mascot [data-part='mouth'] { d: path('M42 63h16'); }
+
+  /* ok: sonríe con la marca de listo */
+  :root[data-skin='ejemplo'][data-mood='ok'] .mascot [data-part='mark-ok'] { opacity: 1; }
+  :root[data-skin='ejemplo'][data-mood='ok'] .mascot [data-part='mouth'] { d: path('M38 59q12 12 24 0'); }
+
+  /* error: se apaga y tiembla una vez */
+  :root[data-skin='ejemplo'][data-mood='error'] .mascot { --mascot-body: var(--fg-subtle); }
+  :root[data-skin='ejemplo'][data-mood='error'] .mascot [data-part='mark-error'] { opacity: 1; }
+  :root[data-skin='ejemplo'][data-mood='error'] .mascot [data-part='mouth'] { d: path('M41 67q9 -7 18 0'); }
+  :root[data-skin='ejemplo'][data-mood='error'] .mascot [data-part='figure'] { animation: ej-shake 0.4s ease-in-out 1; }
+
+  @keyframes ej-breathe { 50% { transform: scale(1.03, 0.97); } }
+  @keyframes ej-hop { 50% { transform: translateY(-6px); } }
+  @keyframes ej-aura { 50% { transform: scale(1.12); opacity: 0.05; } }
+  @keyframes ej-blink { 50% { opacity: 0.25; } }
+  @keyframes ej-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+}

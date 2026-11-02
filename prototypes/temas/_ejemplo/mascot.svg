@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <circle data-part="aura" cx="50" cy="52" r="40" fill="currentColor" opacity="0"/>
+  <g data-part="figure">
+    <ellipse data-part="shadow" cx="50" cy="90" rx="22" ry="4" fill="currentColor" opacity="0.18"/>
+    <path data-part="body" d="M50 14c20 0 34 14 34 34 0 20-12 36-34 36S16 68 16 48c0-20 14-34 34-34z" fill="var(--mascot-body, #0f766e)"/>
+    <g data-part="eyes" fill="#fff">
+      <circle data-part="eye-l" cx="38" cy="46" r="5"/>
+      <circle data-part="eye-r" cx="62" cy="46" r="5"/>
+    </g>
+    <path data-part="mouth" d="M41 62q9 7 18 0" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+  <g data-part="mark-waiting" fill="var(--mascot-mark, #b7791f)"><circle cx="40" cy="8" r="3"/><circle cx="50" cy="8" r="3"/><circle cx="60" cy="8" r="3"/></g>
+  <path data-part="mark-ok" d="M70 12l7 7 13-14" stroke="var(--mascot-ok, #1c7a38)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path data-part="mark-error" d="M72 6l16 16M88 6L72 22" stroke="var(--mascot-err, #b3261e)" stroke-width="5" stroke-linecap="round"/>
+</svg>
