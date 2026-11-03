@@ -9,12 +9,14 @@ export const PREFS_KEY = 'atc.prefs';
 interface StoredPrefs {
   skin: SkinId;
   motion: MotionLevel;
+  /** `scheme` tal como estaba guardado (`undefined` en prefs antiguas), para migrarlo. */
+  scheme?: string;
 }
 
 function readStored(): StoredPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<StoredPrefs>;
-    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion) };
+    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), scheme: raw.scheme };
   } catch {
     return { skin: DEFAULT_SKIN, motion: 'full' };
   }
@@ -52,6 +54,8 @@ class Prefs {
     this.persist = !params.has('skin') && !params.has('motion');
     this.skin = parseSkin(params.get('skin'), stored.skin);
     this.motion = parseMotion(params.get('motion'), stored.motion);
+    // Prefs antiguas sin `scheme`: lo añade para que el anti-destello acierte desde el siguiente arranque.
+    if (stored.scheme !== themeById(this.skin).scheme) this.save();
 
     const mq = matchMedia('(prefers-reduced-motion: reduce)');
     this.reducedMotion = mq.matches;
@@ -122,7 +126,8 @@ class Prefs {
   private save(): void {
     if (!this.persist) return;
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion }));
+      const scheme = themeById(this.skin).scheme;
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion, scheme }));
     } catch {
       // Sin almacenamiento (modo privado): las preferencias duran solo la sesión.
     }

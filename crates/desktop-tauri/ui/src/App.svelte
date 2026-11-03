@@ -12,6 +12,7 @@
   import { startKeyboard } from './lib/stores/keyboard.ts';
   import NoticeHost from './features/shell/NoticeHost.svelte';
   import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions, workingSessions } from './lib/attention.ts';
+  import { startRootState } from './lib/theme/root-state.svelte.ts';
   import { chat, connection, palette, prefs, rt, sessions, settings } from './lib/stores/index.ts';
 
   /** Por debajo de este ancho el panel lateral parte oculto (el CSS reduce además las columnas). */
@@ -67,7 +68,9 @@
     const track = (): void => { settings.narrow = query.matches; };
     track();
     query.addEventListener('change', track);
+    const stopRootState = startRootState(document.documentElement);
     return () => {
+      stopRootState();
       stopKeyboard?.();
       query.removeEventListener('change', track);
     };

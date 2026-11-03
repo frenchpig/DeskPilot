@@ -10,7 +10,7 @@
   import { THEMES, themeById, type SkinId } from '../../lib/theme/registry.ts';
   import Mascot from '../shell/Mascot.svelte';
   import { mascotChoice } from '../shell/mascot-choice.svelte.ts';
-  import { MASCOT_COPY, SKIN_MASCOTS } from '../shell/mascot-choice.ts';
+  import { mascotsOf } from '../shell/mascot-choice.ts';
   import type { MascotPose, MascotState } from '../shell/mascot.ts';
   import {
     APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
@@ -49,7 +49,7 @@
   let fileInput = $state<HTMLInputElement>();
 
   const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.of(prefs.skin, themeById(prefs.skin).mascot) });
-  const catalog = $derived(SKIN_MASCOTS[prefs.skin]);
+  const catalog = $derived(mascotsOf(prefs.skin));
   const dirty = $derived(!sameAppearance(current, saved));
   const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
 
@@ -200,13 +200,13 @@
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
     <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">
-      {#each catalog as id (id)}
+      {#each catalog as { kind: id, name, text } (id)}
         <label class="figure hv" data-mascot-option={id}>
           <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mascotChoice.set(prefs.skin, id)} />
           <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
           <span class="figure__text">
-            <span class="figure__name">{MASCOT_COPY[id].name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
-            <span class="figure__tag">{MASCOT_COPY[id].text}</span>
+            <span class="figure__name">{name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+            <span class="figure__tag">{text}</span>
           </span>
         </label>
       {/each}

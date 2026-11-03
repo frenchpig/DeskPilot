@@ -17,7 +17,9 @@ function springsPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [springsPlugin(), svelte()],
-  build: { target: 'es2022', sourcemap: false },
+  // `cssTarget` por debajo de Chrome 120 / Safari 17.2 hace que lightningcss aplane el CSS nesting de las pieles
+  // (las pieles se escriben con `&` anidado; así el build no depende del soporte nativo del webview).
+  build: { target: 'es2022', cssTarget: ['chrome110', 'safari16'], sourcemap: false },
   server: { port: 5173, strictPort: true },
   // Svelte debe resolverse con la condición `browser` también en los tests (si no, `flushSync` es un no-op).
   resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,

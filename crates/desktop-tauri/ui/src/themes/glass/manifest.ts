@@ -2,6 +2,8 @@ import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import type { ThemeManifest } from '../../lib/theme/types.ts';
 
+const orb = () => import('../../features/shell/GlassMascot.svelte');
+
 const glass: ThemeManifest = {
   id: 'glass',
   order: 2,
@@ -14,6 +16,11 @@ const glass: ThemeManifest = {
   fonts: ['Plus Jakarta Sans', 'JetBrains Mono'],
   ramBudgetMiB: 140,
   mascot: 'orb',
+  mascots: [
+    { kind: 'orb', name: 'Thinking Orb', text: 'La mascota de Neo Wiwo. El orbe del login de ops.', load: orb },
+    { kind: 'prism', name: 'Thinking Orb (marca)', text: 'El mismo orbe, a la presencia del acceso.', load: orb },
+    { kind: 'lens', name: 'Thinking Orb (compacto)', text: 'El mismo orbe, más chico en cabecera y chat.', load: orb },
+  ],
   voice: {
     brand: 'agent team',
     prompt: '› ',

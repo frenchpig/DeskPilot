@@ -14,6 +14,11 @@ const aero: ThemeManifest = {
   fonts: ['Segoe UI', 'Open Sans'],
   ramBudgetMiB: 145,
   mascot: 'drop',
+  mascots: [
+    { kind: 'monitor', name: 'Monitor CRT', text: 'Pantalla de cristal con cara, burbujas y estática.', load: () => import('../../features/shell/MonitorMascot.svelte') },
+    { kind: 'clip', name: 'Pinza asistente', text: 'Ojos y cejas expresivas, con frases cortas.', narrates: true, load: () => import('../../features/shell/ClipMascot.svelte') },
+    { kind: 'drop', name: 'Gota', text: 'La gota de agua de siempre.', load: () => import('../../features/shell/AeroMascot.svelte') },
+  ],
   voice: {
     brand: 'Agent Team',
     prompt: '› ',

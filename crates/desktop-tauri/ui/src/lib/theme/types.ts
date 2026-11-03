@@ -1,5 +1,5 @@
 import type { Component } from 'svelte';
-import type { MascotState } from '../../features/shell/mascot.ts';
+import type { FigureProps, MascotState } from '../../features/shell/mascot.ts';
 import type { MotionLevel } from '../motion/engine.ts';
 
 /** Tipo de ventana nativa que la piel pide al núcleo Tauri (en navegador se simula). */
@@ -33,7 +33,10 @@ export interface ThemeMascot {
   kind: string;
   name: string;
   text: string;
-  load: () => Promise<{ default: Component }>;
+  /** `true` si la figura cuenta en el pie del árbol qué herramienta usa el agente (con una frase). */
+  narrates?: boolean;
+  /** Carga el componente de la figura; recibe `kind` para que uno solo sirva a varias. */
+  load: () => Promise<{ default: Component<FigureProps> }>;
 }
 
 /** Manifiesto de una piel: lo único que el motor necesita saber de ella. */
@@ -55,7 +58,7 @@ export interface ThemeManifest {
   /**
    * Mascota por defecto de la piel. El selector de Apariencia ofrece al menos tres por piel (`mascot-choice.ts`).
    */
-  mascot: 'terminal' | 'robot' | 'owl' | 'cassette' | 'drop' | 'orb' | 'prism' | 'lens' | 'monitor' | 'clip';
+  mascot: string;
   /** Textos de marca de la piel (tomados de `look.rs`). */
   voice: {
     brand: string;

@@ -1,22 +1,7 @@
 import type { SkinId } from '../../lib/theme/registry.ts';
-import { SKIN_ORDER } from '../../lib/theme/registry.ts';
+import { DEFAULT_SKIN, SKIN_ORDER, THEMES } from '../../lib/theme/registry.ts';
+import type { ThemeMascot } from '../../lib/theme/types.ts';
 import type { MascotKind } from './mascot.ts';
-
-/** Figuras que se pueden elegir en cada piel (al menos tres). El primero no es necesariamente el default del manifiesto. */
-const BUILTIN_MASCOTS = {
-  crt: ['terminal', 'owl', 'cassette'],
-  tui: ['robot', 'owl', 'cassette'],
-  glass: ['orb', 'prism', 'lens'],
-  aero: ['monitor', 'clip', 'drop'],
-} as const satisfies Record<SkinId, readonly MascotKind[]>;
-
-/** Catálogo por piel; indexable por cualquier `SkinId` porque el registro de pieles es abierto. */
-export const SKIN_MASCOTS: Readonly<Record<SkinId, readonly MascotKind[]>> = BUILTIN_MASCOTS;
-
-/** Alias del catálogo Aero (pruebas y JSON antiguos). */
-export const AERO_MASCOTS = BUILTIN_MASCOTS.aero;
-export type AeroMascot = (typeof AERO_MASCOTS)[number];
-export const DEFAULT_AERO_MASCOT: AeroMascot = 'drop';
 
 /** Elección persistida por piel. Las claves ausentes usan el default del manifiesto. */
 export type SkinMascotPicks = Partial<Record<SkinId, MascotKind>>;
@@ -24,25 +9,32 @@ export type SkinMascotPicks = Partial<Record<SkinId, MascotKind>>;
 /** Clave de `localStorage` de las mascotas elegidas. */
 export const MASCOT_KEY = 'atc.mascot';
 
-/** Nombre y descripción de cada figura para el selector de Apariencia. */
-export const MASCOT_COPY: Readonly<Record<MascotKind, { name: string; text: string }>> = {
-  terminal: { name: 'Terminal VT100', text: 'Pantalla ámbar que teclea comandos.' },
-  owl: { name: 'Búho', text: 'Gira la cabeza y parpadea.' },
-  cassette: { name: 'Casete', text: 'Las bobinas giran mientras trabaja.' },
-  robot: { name: 'Robot', text: 'El robot de siempre, con teclado.' },
-  orb: { name: 'Thinking Orb', text: 'La mascota de Neo Wiwo. El orbe del login de ops.' },
-  prism: { name: 'Thinking Orb (marca)', text: 'El mismo orbe, a la presencia del acceso.' },
-  lens: { name: 'Thinking Orb (compacto)', text: 'El mismo orbe, más chico en cabecera y chat.' },
-  monitor: { name: 'Monitor CRT', text: 'Pantalla de cristal con cara, burbujas y estática.' },
-  clip: { name: 'Pinza asistente', text: 'Ojos y cejas expresivas, con frases cortas.' },
-  drop: { name: 'Gota', text: 'La gota de agua de siempre.' },
-};
+/** Mascotas de la piel por defecto (la primera clásica con catálogo si esa no lo tiene): red de seguridad de las demás. */
+function fallbackMascots(): readonly ThemeMascot[] {
+  const own = THEMES.find((t) => t.id === DEFAULT_SKIN)?.mascots;
+  return own?.length ? own : (THEMES.find((t) => t.mascots?.length)?.mascots ?? []);
+}
 
-const ALL_KINDS: readonly MascotKind[] = ['terminal', 'robot', 'drop', 'orb', 'monitor', 'clip', 'owl', 'cassette', 'prism', 'lens'];
+/**
+ * Catálogo de figuras de una piel, tal como lo declara su manifiesto. Una piel sin `mascots` (o no registrada) ofrece
+ * las de la piel por defecto, así nunca queda sin figura.
+ *
+ * @param skin piel cuyo catálogo se pide.
+ * @returns las mascotas elegibles, en el orden del manifiesto.
+ */
+export function mascotsOf(skin: SkinId): readonly ThemeMascot[] {
+  const own = THEMES.find((t) => t.id === skin)?.mascots;
+  return own?.length ? own : fallbackMascots();
+}
 
-/** `true` si el valor es una figura conocida. */
+/** Figuras que se pueden elegir en cada piel. El primero no es necesariamente el default del manifiesto. */
+export const SKIN_MASCOTS: Readonly<Record<SkinId, readonly MascotKind[]>> = Object.fromEntries(
+  SKIN_ORDER.map((skin) => [skin, mascotsOf(skin).map((m) => m.kind)]),
+);
+
+/** `true` si el valor es una figura declarada por alguna piel registrada. */
 export function isMascotKind(value: unknown): value is MascotKind {
-  return typeof value === 'string' && (ALL_KINDS as readonly string[]).includes(value);
+  return typeof value === 'string' && THEMES.some((t) => t.mascots?.some((m) => m.kind === value));
 }
 
 /**
@@ -53,30 +45,28 @@ export function isMascotKind(value: unknown): value is MascotKind {
  * @param fallback mascota si el valor no existe en ese catálogo.
  */
 export function parseSkinMascot(skin: SkinId, value: unknown, fallback: MascotKind): MascotKind {
-  const catalog = SKIN_MASCOTS[skin] as readonly string[];
-  if (typeof value === 'string' && catalog.includes(value)) return value as MascotKind;
+  const catalog = mascotsOf(skin).map((m) => m.kind);
+  if (typeof value === 'string' && catalog.includes(value)) return value;
   return catalog.includes(fallback) ? fallback : (catalog[0] as MascotKind);
 }
 
 /**
- * Valida la mascota elegida de Aero.
+ * Descriptor de la figura de una piel.
  *
- * @param value valor desconocido (de `localStorage`, de la URL o de un archivo).
- * @param fallback mascota si el valor no existe.
+ * @param skin piel activa.
+ * @param kind figura pedida.
+ * @returns su entrada del manifiesto; si la piel no la ofrece, la de cualquier piel que la declare; si nadie, la primera
+ *   del catálogo de la piel.
  */
-export function parseAeroMascot(value: unknown, fallback: AeroMascot = DEFAULT_AERO_MASCOT): AeroMascot {
-  return parseSkinMascot('aero', value, fallback) as AeroMascot;
+export function mascotOf(skin: SkinId, kind: MascotKind): ThemeMascot {
+  const catalog = mascotsOf(skin);
+  const anywhere = THEMES.flatMap((t) => t.mascots ?? []);
+  return catalog.find((m) => m.kind === kind) ?? anywhere.find((m) => m.kind === kind) ?? (catalog[0] as ThemeMascot);
 }
 
-/**
- * Figuras que narran la herramienta en curso también en el pie del árbol (con una frase). Las demás se quedan con el
- * estado ahí: su pose solo se ve en la cabecera del panel y en el chat.
- */
-const NARRATES: readonly MascotKind[] = ['clip'];
-
-/** `true` si la figura cuenta en el pie del árbol qué herramienta usa el agente. */
+/** `true` si la figura cuenta en el pie del árbol qué herramienta usa el agente (`ThemeMascot.narrates`). */
 export function narratesTool(kind: MascotKind): boolean {
-  return NARRATES.includes(kind);
+  return THEMES.some((t) => t.mascots?.some((m) => m.kind === kind && m.narrates === true));
 }
 
 /**
@@ -97,9 +87,7 @@ export function parseMascotPicks(value: unknown): SkinMascotPicks {
   const picks: SkinMascotPicks = {};
   for (const skin of SKIN_ORDER) {
     const kind = raw[skin];
-    if (typeof kind === 'string' && (SKIN_MASCOTS[skin] as readonly string[]).includes(kind)) {
-      picks[skin] = kind as MascotKind;
-    }
+    if (typeof kind === 'string' && SKIN_MASCOTS[skin]?.includes(kind)) picks[skin] = kind;
   }
   return picks;
 }

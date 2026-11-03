@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLIP_FACES, CLIP_LINES, clipLine } from './clip-mascot.ts';
 import { MascotChoice } from './mascot-choice.svelte.ts';
-import { AERO_MASCOTS, DEFAULT_AERO_MASCOT, MASCOT_KEY, mascotKind, narratesTool, parseAeroMascot, SKIN_MASCOTS } from './mascot-choice.ts';
+import { isMascotKind, MASCOT_KEY, mascotKind, mascotOf, mascotsOf, narratesTool, parseSkinMascot, SKIN_MASCOTS } from './mascot-choice.ts';
 import type { MascotPose, MascotState } from './mascot.ts';
 
 const STATES: readonly MascotState[] = ['idle', 'running', 'waiting', 'ok', 'error', 'killed'];
@@ -18,8 +18,25 @@ describe('elección de mascota por piel', () => {
       expect(catalog.length, skin).toBeGreaterThanOrEqual(3);
       expect(new Set(catalog).size, skin).toBe(catalog.length);
     }
-    expect([...AERO_MASCOTS]).toEqual(['monitor', 'clip', 'drop']);
-    expect(DEFAULT_AERO_MASCOT).toBe('drop');
+    expect(SKIN_MASCOTS.aero).toEqual(['monitor', 'clip', 'drop']);
+  });
+
+  it('el catálogo sale del manifiesto y cada figura trae nombre, texto y cargador', () => {
+    for (const skin of Object.keys(SKIN_MASCOTS)) {
+      for (const m of mascotsOf(skin)) {
+        expect(m.name.length, m.kind).toBeGreaterThan(0);
+        expect(m.text.length, m.kind).toBeGreaterThan(0);
+        expect(typeof m.load, m.kind).toBe('function');
+        expect(isMascotKind(m.kind)).toBe(true);
+      }
+    }
+    expect(isMascotKind('dragon')).toBe(false);
+    expect(mascotOf('glass', 'prism').name).toBe('Thinking Orb (marca)');
+  });
+
+  it('una piel sin catálogo cae a la mascota de la piel por defecto', () => {
+    expect(mascotsOf('inexistente').map((m) => m.kind)).toEqual(SKIN_MASCOTS.crt);
+    expect(parseSkinMascot('inexistente', 'dragon', 'robot')).toBe('terminal');
   });
 
   it('manda la elección de esa piel y ignora la de las demás', () => {
@@ -76,10 +93,10 @@ describe('elección de mascota por piel', () => {
     expect(() => choice.set('aero', 'monitor')).not.toThrow();
   });
 
-  it('parseAeroMascot sigue validando el catálogo Aero', () => {
-    expect(parseAeroMascot('clip')).toBe('clip');
-    expect(parseAeroMascot('dragon')).toBe('drop');
-    expect(parseAeroMascot(undefined, 'monitor')).toBe('monitor');
+  it('parseSkinMascot valida contra el catálogo de la piel', () => {
+    expect(parseSkinMascot('aero', 'clip', 'drop')).toBe('clip');
+    expect(parseSkinMascot('aero', 'dragon', 'drop')).toBe('drop');
+    expect(parseSkinMascot('aero', undefined, 'monitor')).toBe('monitor');
   });
 });
 

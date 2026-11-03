@@ -1,6 +1,8 @@
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import type { ThemeManifest } from '../../lib/theme/types.ts';
 
+const ascii = () => import('../../features/shell/AsciiMascot.svelte');
+
 const tui: ThemeManifest = {
   id: 'tui',
   order: 1,
@@ -13,6 +15,11 @@ const tui: ThemeManifest = {
   fonts: ['Cascadia Mono', 'JetBrains Mono'],
   ramBudgetMiB: 120,
   mascot: 'robot',
+  mascots: [
+    { kind: 'robot', name: 'Robot', text: 'El robot de siempre, con teclado.', load: ascii },
+    { kind: 'owl', name: 'Búho', text: 'Gira la cabeza y parpadea.', load: ascii },
+    { kind: 'cassette', name: 'Casete', text: 'Las bobinas giran mientras trabaja.', load: ascii },
+  ],
   voice: {
     brand: '▓▒░ AGENT://TEAM ░▒▓',
     prompt: 'root@orquestador:~$ ',
