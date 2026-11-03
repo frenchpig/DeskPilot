@@ -13,7 +13,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const PROTOCOL: u64 = 1;
@@ -252,6 +254,54 @@ struct Request {
     reply: Sender<Value>,
 }
 
+/// Conexiones simultáneas que atiende el aceptador antes de dejar las demás en la cola del socket.
+const MAX_CONNECTIONS: usize = 64;
+
+/// Libera su plaza en el contador de conexiones vivas al terminar el hilo, incluso con pánico.
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Acepta conexiones bloqueando en `accept` y lanza un hilo `receive` por cada una; así una
+/// petición nueva llega al bucle principal sin esperar al siguiente tick.
+///
+/// Termina cuando `closing` está activo (el servicio abre una conexión para despertarlo) o si
+/// `accept` falla de forma irrecuperable; el bucle principal detecta el segundo caso.
+fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicBool>) {
+    let live = Arc::new(AtomicUsize::new(0));
+    loop {
+        if live.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+            std::thread::sleep(TICK);
+            if closing.load(Ordering::SeqCst) {
+                return;
+            }
+            continue;
+        }
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                eprintln!("accept falló: {e}");
+                return;
+            }
+        };
+        if closing.load(Ordering::SeqCst) {
+            return;
+        }
+        live.fetch_add(1, Ordering::SeqCst);
+        let slot = ConnectionSlot(Arc::clone(&live));
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _slot = slot;
+            receive(stream, tx);
+        });
+    }
+}
+
 /// Sirve una petición por conexión, con límites de tamaño y tiempo.
 fn receive(mut stream: UnixStream, tx: Sender<Request>) {
     let result = (|| -> Result<Value> {
@@ -321,7 +371,6 @@ fn serve() -> Result<()> {
     }
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
     store.recover()?;
@@ -330,24 +379,21 @@ fn serve() -> Result<()> {
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
-    let mut workers = Vec::new();
+    let closing = Arc::new(AtomicBool::new(false));
+    let acceptor = {
+        let (tx, closing) = (tx.clone(), Arc::clone(&closing));
+        std::thread::spawn(move || accept_loop(listener, tx, closing))
+    };
     let mut stop = false;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
+    let mut woken: Option<Request> = None;
     while !stop {
-        workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
-        for _ in workers.len()..64 {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    let tx = tx.clone();
-                    workers.push(std::thread::spawn(move || receive(stream, tx)));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e.to_string()),
-            }
+        if acceptor.is_finished() {
+            return Err("el aceptador de conexiones terminó".into());
         }
-        for req in rx.try_iter().take(64) {
+        for req in woken.take().into_iter().chain(rx.try_iter().take(64)) {
             if parkable(&req, &store, &runtime, &sessions) {
                 let is_session = req.method == "sessions_watch";
                 let (parked, cap) = if is_session {
@@ -415,11 +461,15 @@ fn serve() -> Result<()> {
             }
         }
         watchers = remaining;
-        std::thread::sleep(TICK);
+        if !stop {
+            woken = rx.recv_timeout(TICK).ok();
+        }
     }
     store.recover()?;
     drop(runtime);
-    drop(listener);
+    closing.store(true, Ordering::SeqCst);
+    let _ = UnixStream::connect(&socket);
+    let _ = acceptor.join();
     fs::remove_file(socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())
