@@ -4,7 +4,7 @@
  * reemplazar su copia, páginas de 200, `request_id` con deduplicación y empujes por el canal.
  */
 import { DEFAULT_KEYS } from '../keys/config.ts';
-import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot } from '../../mocks/fixtures.ts';
+import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot, swarmAgents, swarmWorking } from '../../mocks/fixtures.ts';
 import { DEFAULT_STUB_SEED, createServiceStub, type StubService } from '../../mocks/service-stub.ts';
 import { DOC_ENTRIES,DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
 import { parseMarkdown } from '../md/parse.ts';
@@ -99,7 +99,7 @@ export class MockIpc implements IpcClient {
     this.stopStream();
     this.seen.clear();
     this.service = createServiceStub(DEFAULT_STUB_SEED);
-    this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s })));
+    this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s, active_agents: s.id === MAIN_SESSION ? swarmWorking(this.opts.swarm) : s.active_agents })));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
     if (this.opts.stream === 'frozen' && !this.opts.empty) this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
@@ -121,6 +121,19 @@ export class MockIpc implements IpcClient {
       this.listener = null;
       this.stopStream();
     };
+  }
+
+  /**
+   * Cambia en caliente la ronda de subagentes de la sesión principal (las pruebas ven subir y hundirse los bloques).
+   *
+   * @param n subagentes de la ronda (`swarmAgents`); 0 la vacía.
+   */
+  setSwarm(n: number): void {
+    const d = this.mainData();
+    d.panels = { ...d.panels, agents: swarmAgents(n) } as Panels;
+    d.panelsRev += 1;
+    this.updateSummary(MAIN_SESSION, { active_agents: swarmWorking(n) });
+    if (this.visible === MAIN_SESSION) this.pushFull(MAIN_SESSION);
   }
 
   /** Adjunto simulado: valida el formato por los primeros bytes (PNG, JPEG, GIF, WebP, PDF) y devuelve un id propio. */
@@ -185,7 +198,8 @@ export class MockIpc implements IpcClient {
       return {
         transcript: snap.history.entries.map((entry: ChatEntry) => ({ entry, rev: entry.sequence })),
         rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: snap.interactions,
-        panels: snap.panels, panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
+        panels: this.opts.swarm > 0 ? ({ ...snap.panels, agents: swarmAgents(this.opts.swarm) } as Panels) : snap.panels,
+        panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
       };
     }
     const entries = makeHistory(8);

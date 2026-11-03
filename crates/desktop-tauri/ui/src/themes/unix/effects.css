@@ -36,6 +36,14 @@
   :root[data-skin='unix'] .fsn__tag--root { color: #bcd2ff; }
   :root[data-skin='unix'] .fsn__tag--mark { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; font: 800 20px/1 var(--font-ui); border: 2px solid #060b1c; }
   :root[data-skin='unix'] .fsn__tag--mark[hidden] { display: none; }
+  /* Etiqueta del subagente tocado o más reciente, y bloque agregado «+N». */
+  :root[data-skin='unix'] .fsn__tag--agent { max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: #aef0ff; border-color: #45d0ff; }
+  :root[data-skin='unix'] .fsn__tag--agent[data-state='waiting'] { color: #ffd27a; border-color: #ffb020; }
+  :root[data-skin='unix'] .fsn__tag--agent[data-state='failed'] { color: #ff8a99; border-color: #ff4d62; }
+  :root[data-skin='unix'] .fsn__tag--agent:is([data-state='done'], [data-state='stopped']) { color: #9fb0d8; border-color: #3f6ad0; }
+  :root[data-skin='unix'] .fsn__tag--more { color: #fff; border-color: #c9d6ff; font-weight: 800; }
+  :root[data-skin='unix'] .fsn__view:not([data-agents='0']) .fsn__tag:is(.fsn__tag--tower, .fsn__tag--proj, .fsn__tag--root) { visibility: hidden; }
+  :root[data-skin='unix'] .fsn__tag--agent[hidden],:root[data-skin='unix'] .fsn__tag--more[hidden] { display: none; }
   :root[data-skin='unix'] .fsn__tag--mark[data-mood='waiting'] { background: #ffb020; color: #1a1100; }
   :root[data-skin='unix'] .fsn__tag--mark[data-mood='ok'] { background: #55e08f; color: #04210f; }
   :root[data-skin='unix'] .fsn__tag--mark[data-mood='error'] { background: #c62338; color: #fff; }
@@ -70,9 +78,26 @@
   :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-l { fill: #d0344a; }
   :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-r { fill: #8e1c2e; }
   :root[data-skin='unix'][data-mood='error'] .fl-grid { stroke: #7a1f33; }
-  :root[data-skin='unix'] .fl-sub.fl-t { fill: #aef0ff; }
-  :root[data-skin='unix'] .fl-sub.fl-l { fill: #46c8ff; }
-  :root[data-skin='unix'] .fl-sub.fl-r { fill: #1f95c8; }
+  :root[data-skin='unix'] .fl-plaza.fl-t { fill: #10224f; }
+  :root[data-skin='unix'] .fl-plaza.fl-l { fill: #0b1a3e; }
+  :root[data-skin='unix'] .fl-plaza.fl-r { fill: #081431; }
+  /* Subagentes: cian al trabajar, ámbar al esperar, rojo al fallar, apagados al terminar o detenerse. */
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-t { fill: #aef0ff; }
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-l { fill: #46c8ff; }
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-r { fill: #1f95c8; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-t { fill: #ffd27a; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-l { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-r { fill: #b87800; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-t { fill: #ff8a99; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-l { fill: #d0344a; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-r { fill: #8e1c2e; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-t { fill: #3f7a63; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-l { fill: #1f3c6e; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-r { fill: #162b52; }
+  :root[data-skin='unix'] .fl-agent[data-state='stopped'] .fl-sub.fl-t { fill: #5a6a96; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-t { fill: #c9d6ff; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-l { fill: #4a5fa8; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-r { fill: #34457f; }
   :root[data-skin='unix'] .fl-label { font: 600 10px var(--font-mono); fill: #e8f0ff; paint-order: stroke; stroke: #060b1c; stroke-width: 2.6px; stroke-linejoin: round; }
   :root[data-skin='unix'] .fl-label--active { fill: #fff; font-weight: 700; font-size: 11px; }
   :root[data-skin='unix'] .fl-label--proj { fill: #bcd2ff; }
@@ -88,4 +113,8 @@
   /* La marca respira con la opacidad (≈0,6 Hz); su posición la fija scene.ts con transform en línea. */
   :root[data-skin='unix']:not([data-motion='none']) .fsn__tag--mark { animation: ux-mark 1.6s ease-in-out infinite; }
   @keyframes ux-mark { 50% { opacity: 0.6; } }
+  /* Plano con movimiento: respiran los que trabajan y parpadean los que esperan o fallan (con movimiento apagado, quietos). */
+  :root[data-skin='unix']:not([data-motion='none']) .fl-agent[data-state='working'] { animation: ux-mark 1.2s ease-in-out infinite; }
+  :root[data-skin='unix']:not([data-motion='none']) .fl-agent:is([data-state='waiting'], [data-state='failed']) { animation: ux-blink 0.8s steps(2, jump-none) infinite; }
+  @keyframes ux-blink { 50% { opacity: 0.35; } }
 }
