@@ -35,18 +35,22 @@
   {#if prefs.interfaceMode === 'classic'}
     <button class="btn sbar__world" type="button" onclick={() => prefs.setInterfaceMode('world')}>Modo Mundo</button>
   {/if}
-  <span class="sbar__item">{theme.name}</span>
-  <span class="sbar__item">{MOTION_LABEL[prefs.effective]}</span>
+  <span class="sbar__item sbar__theme">{theme.name}</span>
+  <span class="sbar__item sbar__motion">{MOTION_LABEL[prefs.effective]}</span>
 </footer>
 
 <style>
   @layer components {
-    .sbar { grid-area: status; display: flex; align-items: center; gap: var(--space-4); min-height: var(--status-h); padding: 0 var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); background: var(--status-bg, transparent); border: var(--status-border, 0); border-radius: var(--status-radius-box, 0); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
-    .sbar__item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sbar__world { flex: none; padding: 2px 8px; font-size: inherit; }
-    .sbar__cwd { flex: 0 1 28ch; }
-    .sbar__grow { flex: 1; display: flex; gap: var(--space-4); }
+    .sbar { grid-area: status; container: sbar / inline-size; display: flex; align-items: center; gap: var(--space-4); min-height: var(--status-h); padding: 0 var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); background: var(--status-bg, transparent); border: var(--status-border, 0); border-radius: var(--status-radius-box, 0); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .sbar__item { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sbar__cwd { flex: 0 1 28ch; min-width: 0; }
+    .sbar__grow { flex: 1 0 auto; display: flex; gap: var(--space-4); }
     .sbar__ticker { flex: 0 1 44ch; min-width: 0; font-style: italic; text-transform: none; letter-spacing: normal; }
+    @container sbar (max-width: 1180px) { .sbar__ticker { display: none; } }
+    @container sbar (max-width: 980px) { .sbar__cwd { display: none; } }
+    @container sbar (max-width: 1000px) { .sbar__motion { display: none; } }
+    @container sbar (max-width: 920px) { .sbar__theme { display: none; } }
     .sbar__agent { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__link { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__dot { width: 8px; height: 8px; flex: none; border-radius: var(--status-radius, 50%); background: var(--ok); }

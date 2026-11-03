@@ -23,6 +23,7 @@
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
   import { phaseOf, sessionPending, sessionPhase } from './phase.ts';
+  import { footMascotSize } from './layout.ts';
   import { allViews, navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
@@ -36,6 +37,9 @@
   const NAV = allViews().filter((v) => v.nav !== false);
 
   let collapsed = $state<Record<string, boolean>>({});
+  let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
+  /** La mascota del pie cede altura a la lista de sesiones cuando la ventana es baja. */
+  const footSize = $derived(footMascotSize(viewportHeight));
   const voice = $derived(activeVoice());
   /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
   const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
@@ -59,6 +63,8 @@
   }
 
 </script>
+
+<svelte:window bind:innerHeight={viewportHeight} />
 
 <nav class="tree pane" aria-label="Proyectos y sesiones">
   <div class="tree__brand">
@@ -146,8 +152,8 @@
     {/each}
   </div>
 
-  <div class="tree__foot">
-    <Mascot mood={mascot} {pose} />
+  <div class="tree__foot" data-mascot={footSize}>
+    {#if footSize !== 'none'}<Mascot mood={mascot} {pose} size={footSize} />{/if}
     <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
       <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
     </button>
@@ -158,13 +164,13 @@
   @layer components {
     .tree { grid-area: tree; overflow: hidden; }
     .tree__brand { flex: none; display: flex; align-items: center; min-height: var(--tabs-h); padding: 0 var(--space-4); font-weight: 700; font-size: var(--fs-2); letter-spacing: var(--label-tracking); color: var(--brand-fg, var(--accent-text)); border-bottom: 1px solid var(--line); text-shadow: var(--glow, none); white-space: nowrap; }
-    .tree__nav { flex: none; display: grid; gap: 2px; padding: var(--space-2); border-bottom: 1px solid var(--line); }
+    .tree__nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: grid; align-content: start; gap: 2px; padding: var(--space-2); border-bottom: 1px solid var(--line); }
     .navbtn, .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
     .navbtn { font-size: var(--fs-2); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .navbtn[aria-current='page'], .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tree__tools { flex: none; padding: var(--space-2); border-bottom: 1px solid var(--line); }
     .tree__tool { width: 100%; justify-content: flex-start; }
-    .tree__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+    .tree__scroll { flex: 1 1 13rem; min-height: 13rem; overflow-y: auto; padding: var(--space-2); }
     .tree__empty { padding: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
     .proj + .proj { margin-top: var(--space-3); }
     .proj__bar { display: flex; align-items: center; gap: 2px; }
@@ -192,5 +198,12 @@
     .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: center; padding: var(--space-3) var(--space-2) var(--space-2); border-top: 1px solid var(--line); }
     .tree__palette { width: 100%; justify-content: flex-start; }
     .tree__palette .kbd { margin-left: auto; }
+  }
+
+  /* Sin capa a propósito: las pieles reservan hueco para la mascota en el pie (`padding-top`) y esto debe ganarles. */
+  .tree__foot[data-mascot='none'] { padding-top: var(--space-3); }
+  .tree__foot[data-mascot='sm'] { padding-top: var(--space-5); }
+  @media (max-height: 719px) {
+    .tree .navbtn { padding-block: 3px; }
   }
 </style>
