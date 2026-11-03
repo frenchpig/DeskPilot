@@ -25,6 +25,11 @@ const SETTLE_MS = 120;
 const POLL_MS = 2000;
 /** Dónde engancha el panel: el aside lateral de la vista de chat. */
 const HOST_SELECTOR = 'aside.side';
+/**
+ * Rejilla de la aplicación: el árbol, la columna central y el panel lateral son hijos directos suyos, así que basta
+ * observar sus hijos (sin `subtree`) para ver aparecer o desaparecer el aside; los tokens del chat no la tocan.
+ */
+const SHELL_SELECTOR = '.shell';
 const OBSERVED_ATTRS = ['data-s', 'aria-current', 'data-active', 'data-dim'];
 
 /**
@@ -258,6 +263,7 @@ function createInstance(ctx: EffectContext): Instance {
   function refresh(force = false): void {
     if (!alive) return;
     attachPanel();
+    watchTree();
     const next = readModel(document);
     const sig = signatureOf(next);
     if (!force && sig === modelSig) return;
@@ -373,9 +379,11 @@ function createInstance(ctx: EffectContext): Instance {
 
   const rootObserver = new MutationObserver(scheduleRefresh);
   rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mood', 'data-subagents'] });
-  const bodyObserver = new MutationObserver(scheduleRefresh);
-  bodyObserver.observe(document.body, { childList: true, subtree: true });
-  observers.push(rootObserver, bodyObserver);
+  const shellObserver = new MutationObserver(scheduleRefresh);
+  const shell = document.querySelector(SHELL_SELECTOR);
+  if (shell) shellObserver.observe(shell, { childList: true });
+  else shellObserver.observe(document.body, { childList: true, subtree: true });
+  observers.push(rootObserver, shellObserver);
   const unsubscribe = ctx.subscribe(onEnvironment);
   document.addEventListener('visibilitychange', onEnvironment);
   window.addEventListener('pagehide', teardown);

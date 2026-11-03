@@ -44,7 +44,8 @@
     .tree__brand::before { content: 'El secreto de' / ''; font-size: var(--fs-1); line-height: 1; color: var(--v-cyan); letter-spacing: 0.08em; }
     .tree__brand-name { font-size: 40px; line-height: 0.95; color: var(--v-yellow); letter-spacing: 0.02em; text-shadow: 2px 2px 0 oklch(0.55 0.17 45), 3px 3px 0 #000, -1px -1px 0 #000; }
     .navbtn { padding: 2px var(--space-3); font-size: var(--fs-3); font-weight: 400; line-height: 1.15; color: var(--v-gray); }
-    .navbtn::before { content: 'Ir a ' / ''; color: var(--v-magenta); }
+    .navbtn { white-space: nowrap; letter-spacing: 0; }
+    .navbtn::before { content: 'Ir a ' / ''; flex: none; color: var(--v-magenta); }
     .navbtn svg { display: none; }
     .navbtn[aria-current='page'] { color: var(--v-yellow); background: transparent; box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
     .navbtn:hover { color: var(--v-white); }
@@ -77,6 +78,13 @@
     .tree__foot > .vbm { align-self: center; justify-self: center; }
     .tree__foot > .vbm::after { content: ''; position: absolute; left: -58px; right: -58px; bottom: -3px; height: 6px; background: repeating-linear-gradient(90deg, var(--v-line) 0 6px, transparent 6px 10px); opacity: 0.8; }
     .tree__foot > .vbm[data-size='md'] { --walk: 5; }
+    /* Ventanas bajas: el árbol compacta nav y mascota para que el pie (mascota y «Comandos») no se recorte. */
+    @media (max-height: 700px) {
+      .navbtn { padding-block: 0; }
+      .tree__foot { padding-top: 44px; gap: var(--space-2); }
+      .tree__foot > .vbm[data-size='md'] svg { width: 76px; height: 76px; }
+      .tree__foot > .vbm::after { left: -44px; right: -44px; }
+    }
 
     /* ---------- Pestañas: escenas ---------- */
     .tabs { gap: var(--space-3); padding: 0 var(--space-3); border-bottom: 2px solid var(--line); }
