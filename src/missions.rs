@@ -443,12 +443,15 @@ impl Task {
     }
 
     /// Suma el uso de un turno terminado a lo acumulado de la tarea.
+    ///
+    /// Un costo no finito (NaN, infinito) se ignora: con NaN la comparación estructural de
+    /// `Task` nunca daría igual y cada transacción reescribiría el estado.
     pub fn add_turn(&mut self, input: u64, output: u64, cost_usd: f64, duration_ms: u64) {
         if input + output > 0 {
             self.input_tokens = Some(self.input_tokens.unwrap_or(0) + input);
             self.output_tokens = Some(self.output_tokens.unwrap_or(0) + output);
         }
-        if cost_usd > 0.0 {
+        if cost_usd.is_finite() && cost_usd > 0.0 {
             self.cost_usd = Some(self.cost_usd.unwrap_or(0.0) + cost_usd);
         }
         self.duration_ms += duration_ms;
@@ -934,6 +937,10 @@ mod tests {
         m.tasks[0].add_turn(50, 5, 0.25, 1000);
         assert_eq!((m.tasks[0].input_tokens, m.tasks[0].output_tokens, m.tasks[0].duration_ms, m.tasks[0].turns), (Some(150), Some(15), 3000, 2));
         assert!((m.cost_usd() - 0.75).abs() < 1e-9);
+        m.tasks[0].add_turn(0, 0, f64::NAN, 0);
+        m.tasks[0].add_turn(0, 0, f64::INFINITY, 0);
+        assert!((m.cost_usd() - 0.75).abs() < 1e-9, "un costo no finito no se acumula");
+        assert_eq!(m.tasks[0], m.tasks[0].clone());
         assert_eq!(m.attention(), Attention::Running);
         m.tasks[0].status.state = State::AuthRequired;
         assert_eq!(m.attention(), Attention::Permission);

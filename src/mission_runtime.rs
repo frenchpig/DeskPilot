@@ -318,11 +318,12 @@ impl Runtime {
             return Ok(());
         }
         let seq = &mut self.activity_seq;
-        let finished = store.transaction(|db| apply_messages(run, messages, seq, db))?;
+        let mut finished = false;
+        let outcome = store.transaction(|db| Ok(apply_messages(run, messages, seq, db, &mut finished)))?;
         if finished {
             self.running.remove(key);
         }
-        Ok(())
+        outcome
     }
 
     pub fn pending(&self, mid: &str) -> Vec<Value> {
@@ -518,30 +519,31 @@ pub fn ready(mission: &Mission, task: &Task) -> bool {
 
 /// Aplica todos los mensajes de un sondeo sobre la misma copia de la base.
 ///
-/// El llamador los confirma en una única transacción: N eventos son una sola escritura, y si
-/// alguno falla no se publica ninguno.
+/// El llamador los confirma en una única transacción: N eventos son una sola escritura. Si un
+/// evento falla se detiene la aplicación, el prefijo ya aplicado con éxito queda en `db` para
+/// que el llamador lo confirme (p. ej. una sesión del proveedor) y el error se devuelve después.
 ///
 /// @param run tarea en ejecución a la que pertenecen los mensajes.
 /// @param messages mensajes drenados del proveedor, en orden.
 /// @param activity_seq contador de actividad visible que se avanza por cada herramienta.
 /// @param db copia de la base sobre la que se escribe.
-/// @return `true` si la tarea terminó (resultado o salida del proceso).
+/// @param finished se marca `true` si la tarea terminó (resultado o salida del proceso).
 /// @throws si falta la misión o la tarea, o si no se puede responder un permiso.
 fn apply_messages(
     run: &mut Running,
     messages: Vec<HostMsg>,
     activity_seq: &mut u64,
     db: &mut Database,
-) -> Result<bool> {
-    let mut finished = false;
+    finished: &mut bool,
+) -> Result<()> {
     for message in messages {
-        if finished {
+        if *finished {
             break;
         }
         match message {
             HostMsg::Events(events) => {
                 for event in events {
-                    if finished {
+                    if *finished {
                         break;
                     }
                     if let Event::ToolUse { parent: None, tool } = &event {
@@ -549,7 +551,7 @@ fn apply_messages(
                         *activity_seq += 1;
                         continue;
                     }
-                    finished = consume(run, event, db)?;
+                    *finished = consume(run, event, db)?;
                 }
             }
             HostMsg::Stderr(text) => note_stderr(run, &text),
@@ -562,11 +564,11 @@ fn apply_messages(
                 let (mission, task) = (run.mission.clone(), run.task.clone());
                 log(db, &mission, &task, EventKind::Error { text: why.describe() });
                 get_task(db, &mission, &task)?.block(why, Task::stopped_state(run.writing));
-                finished = true;
+                *finished = true;
             }
         }
     }
-    Ok(finished)
+    Ok(())
 }
 
 /// Normaliza un evento y lo aplica a `db`; la persistencia la confirma quien llama.
@@ -652,6 +654,8 @@ fn consume(run: &mut Running, event: Event, db: &mut Database) -> Result<bool> {
             };
             let stopped = (is_error || output.trim().is_empty()).then(|| turn_block(run, is_error, &stop_reason, &output));
             let why = stopped.or_else(|| (run.writing && !reports_complete(&output)).then_some(BlockReason::Incomplete));
+            // El id se obtiene antes de tocar `db`: si falla, el evento no deja efectos a medias.
+            let artifact_id = if output.trim().is_empty() { None } else { Some(id()?) };
             flush_activity(db, run);
             if let Some(why) = &why {
                 log(db, &run.mission, &run.task, EventKind::Error { text: why.describe() });
@@ -662,8 +666,8 @@ fn consume(run: &mut Running, event: Event, db: &mut Database) -> Result<bool> {
                 Some(why) => task.block(why, Task::stopped_state(run.writing)),
                 None => task.unblock(State::Completed),
             }
-            if !output.trim().is_empty() {
-                task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
+            if let Some(id) = artifact_id {
+                task.artifacts.push(Artifact { id, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
             }
             task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
             Ok(true)
@@ -807,13 +811,40 @@ mod tests {
     }
 
     #[test]
-    fn failed_poll_batch_publishes_nothing() {
+    fn failed_poll_batch_commits_the_applied_prefix_and_reports_the_error() {
+        let (mut store, dir, mid, tid) = open_store();
+        let (mut runtime, tx) = running(&mid, &tid);
+        let cfg = Config::parse("[cursor]\nmodel = \"composer-2.5\"\n").unwrap();
+        let (cursor, _unused) = backend::spawn(
+            BackendKind::Cursor,
+            &HostConfig::from_agent(cfg.agent(BackendKind::Cursor), None, None),
+        )
+        .unwrap();
+        runtime.running.get_mut(&tid).unwrap().host = cursor;
+        let before = store.writes();
+        tx.send(HostMsg::Events(vec![
+            Event::Init { session_id: "s1".into(), model: "m".into(), permission_mode: "plan".into() },
+            Event::AssistantText { parent: None, text: "antes".into() },
+            Event::Permission { request_id: "r".into(), input: json!({}), tool: "Bash".into(), suggestions: vec![], description: String::new() },
+            Event::AssistantText { parent: None, text: "despues".into() },
+        ]))
+        .unwrap();
+        assert!(runtime.poll(&tid, &mut store).is_err());
+        assert_eq!(store.writes(), before + 1, "el prefijo se confirma en una escritura");
+        let task = &store.data.missions[&mid].tasks[0];
+        assert_eq!(task.provider_session.as_deref(), Some("s1"));
+        assert_eq!(task.messages.len(), 1, "el evento fallido y los siguientes no se aplican");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_poll_batch_without_applied_events_writes_nothing() {
         let (mut store, dir, mid, _) = open_store();
         let (mut runtime, tx) = running(&mid, "fantasma");
         let before = (store.writes(), store.data.clone());
         tx.send(HostMsg::Events(vec![
-            Event::TurnError("x".into()),
             Event::Init { session_id: "s".into(), model: "m".into(), permission_mode: "plan".into() },
+            Event::TurnError("x".into()),
         ]))
         .unwrap();
         assert!(runtime.poll("fantasma", &mut store).is_err());
