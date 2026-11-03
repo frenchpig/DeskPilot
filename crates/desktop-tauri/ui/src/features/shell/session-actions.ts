@@ -8,11 +8,37 @@ import { feed } from '../panels/feed.svelte.ts';
 import { extras } from '../chat/extras.svelte.ts';
 import { attachments } from '../chat/attachments.svelte.ts';
 
+/** Error al crear una sesión: `text` es el mensaje para la persona y `detail` el texto técnico original, si difiere. */
+export interface CreateError {
+  text: string;
+  detail: string | null;
+}
+
 export interface CreateOptions {
   /** Id de la sesión anterior del proveedor que se retoma. */
   resume?: string;
   /** Opciones de lanzamiento; los campos vacíos usan los de la configuración del servicio. */
   options?: Partial<AgentCfg>;
+  /** Recibe el error en lugar del aviso global (p. ej. para mostrarlo dentro del diálogo modal, que tapa los avisos). */
+  onError?: (error: CreateError) => void;
+}
+
+/** El sistema no encontró el ejecutable del agente (ENOENT, «program not found», «command not found»). */
+const MISSING_BINARY = /no such file or directory|os error 2\b|program not found|command not found|cannot find the (?:file|path)|not found in path/i;
+
+/**
+ * Traduce el error técnico de crear una sesión a un mensaje comprensible.
+ *
+ * @param agent agente que se intentó lanzar.
+ * @param message mensaje original del servicio.
+ * @returns mensaje para la persona y, si se tradujo, el detalle técnico como texto secundario.
+ */
+export function describeCreateError(agent: AgentKind, message: string): CreateError {
+  const raw = message.trim();
+  if (MISSING_BINARY.test(raw)) {
+    return { text: `No se encontró el ejecutable de ${agent}; revisa la instalación o la ruta configurada.`, detail: raw };
+  }
+  return { text: raw || 'No se pudo crear la sesión.', detail: null };
 }
 
 const EMPTY_CFG: AgentCfg = {
@@ -59,7 +85,9 @@ export async function createSession(agent: AgentKind, cwd: string, opts: CreateO
     if (id) sessions.open(id);
     return id;
   } catch (e) {
-    palette.say(toIpcError(e).message);
+    const error = describeCreateError(agent, toIpcError(e).message);
+    if (opts.onError) opts.onError(error);
+    else palette.error(error.detail ? `${error.text} (${error.detail})` : error.text);
     return null;
   }
 }

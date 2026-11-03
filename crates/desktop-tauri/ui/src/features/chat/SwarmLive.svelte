@@ -25,6 +25,8 @@
     locked?: boolean;
   }
   let { agents, text, busy, pose, locked = false }: Props = $props();
+  const uid = $props.id();
+  const bodyId = `${uid}-body`;
 
   /**
    * Una sola tarjeta para el orquestador y su swarm: plegada es una línea (quién, cuántos y las últimas herramientas);
@@ -35,6 +37,24 @@
   const voice = $derived(activeVoice());
   const recent = $derived(recentTools(agents));
   const preview = $derived(foldLines(text, 3, 72).visible.join('\n'));
+  const rows = $derived(keyedAgents(agents));
+
+  /**
+   * Asigna a cada subagente una clave única para el `{#each}`: su id, o la etiqueta si aún no lo tiene; si dos
+   * coinciden, la repetida lleva su posición.
+   *
+   * @param list subagentes de la ronda.
+   * @returns cada subagente con su clave.
+   */
+  function keyedAgents(list: readonly SwarmAgent[]): { key: string; agent: SwarmAgent }[] {
+    const seen = new Set<string>();
+    return list.map((agent, index) => {
+      const base = agent.id || agent.label;
+      const key = seen.has(base) ? `${base}#${index}` : base;
+      seen.add(key);
+      return { key, agent };
+    });
+  }
 
   function toggle(): void {
     if (locked) return;
@@ -45,7 +65,7 @@
 
 <section class="slive" data-open={open} style:--slive-rows={SWARM_VISIBLE_ROWS} aria-label="Subagentes trabajando">
   <div class="slive__bar">
-    <button class="slive__toggle hv" type="button" aria-expanded={open} aria-controls="slive-body" disabled={locked} title={locked ? 'Hay una acción pendiente' : open ? 'Plegar el swarm' : 'Desplegar el swarm'} onclick={toggle}>
+    <button class="slive__toggle hv" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} disabled={locked} title={locked ? 'Hay una acción pendiente' : open ? 'Plegar el swarm' : 'Desplegar el swarm'} onclick={toggle}>
       {#if open}<CaretDown size={12} weight="bold" aria-hidden="true" />{:else}<CaretRight size={12} weight="bold" aria-hidden="true" />{/if}
       <span class="slive__fig" aria-hidden="true"><Mascot mood={busy ? 'running' : 'ok'} {pose} size="xs" /></span>
       <span class="slive__who">{voice.assistant}</span>
@@ -60,10 +80,10 @@
     <button class="btn slive__all" type="button" onclick={() => (dialogs.swarm = true)}>Ver todos</button>
   </div>
   {#if open}
-    <div class="slive__body" id="slive-body">
+    <div class="slive__body" id={bodyId}>
       {#if text.trim() !== ''}<div class="slive__said"><Markdown source={preview} caret={busy} /></div>{/if}
       <ul class="slive__list">
-        {#each agents as agent (agent.id || agent.label)}
+        {#each rows as { key, agent } (key)}
           <li><SwarmAgentCard {agent} compact /></li>
         {/each}
       </ul>

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import ArrowCounterClockwise from 'phosphor-svelte/lib/ArrowCounterClockwise';
   import Copy from 'phosphor-svelte/lib/Copy';
   import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
   import Play from 'phosphor-svelte/lib/Play';
   import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
+  import { palette } from '../../lib/stores/index.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { detailOf } from '../../lib/theme/detail.svelte.ts';
   import { THEMES, themeById, type SkinId } from '../../lib/theme/registry.ts';
@@ -48,6 +49,10 @@
 
   /** Lo guardado: la vista cambia las preferencias al instante (vista previa) y esto marca a qué volver al cancelar. */
   let saved = $state<Appearance>(snapshot());
+  /** Huella de las preferencias tras el último cambio hecho desde esta vista; si difiere de la vigente, el cambio vino de fuera. */
+  let expected = keyOf(snapshot());
+  /** Preferencias vigentes en la última comprobación, para saber qué campos cambiaron desde fuera. */
+  let lastSeen: Appearance = snapshot();
   let replay = $state(0);
   let status = $state<Status | null>(null);
   let text = $state(exportAppearance(snapshot()));
@@ -69,16 +74,47 @@
     if (!edited) text = next;
   });
 
-  /** Una vista previa sin guardar no sobrevive a salir de la pantalla. */
-  onDestroy(() => {
-    if (dirty) apply(saved);
+  /**
+   * Un cambio que no hizo esta vista (p. ej. «Siguiente piel» de la paleta) ya está aplicado y persistido: pasa a ser
+   * lo guardado en esos campos, sin tocar la vista previa pendiente de los demás.
+   */
+  $effect(() => {
+    const now = current;
+    untrack(() => {
+      if (keyOf(now) !== expected) {
+        const external = (Object.keys(now) as (keyof Appearance)[]).filter((k) => now[k] !== lastSeen[k]);
+        saved = { ...saved, ...Object.fromEntries(external.map((k) => [k, now[k]])) };
+        expected = keyOf(now);
+      }
+      lastSeen = { ...now };
+    });
   });
 
+  /** Una vista previa sin guardar no sobrevive a salir de la pantalla, y se avisa de que se descartó. */
+  onDestroy(() => {
+    if (!dirty) return;
+    const lost = changes.join(', ');
+    apply(saved);
+    palette.say(`Vista previa descartada: ${lost}.`);
+  });
+
+  /**
+   * Cambia preferencias desde esta vista y recuerda la huella resultante para distinguirlas de los cambios externos.
+   *
+   * @param change aplica el cambio (síncrono).
+   */
+  function mutate(change: () => void): void {
+    change();
+    expected = keyOf(snapshot());
+  }
+
   function apply(a: Appearance): void {
-    prefs.setSkin(a.skin);
-    prefs.setMotion(a.motion);
-    sizePref.set(a.size);
-    mascotChoice.set(a.skin, a.mascot);
+    mutate(() => {
+      prefs.setSkin(a.skin);
+      prefs.setMotion(a.motion);
+      sizePref.set(a.size);
+      mascotChoice.set(a.skin, a.mascot);
+    });
   }
 
   /**
@@ -172,12 +208,12 @@
         <div class="skins">
           {#each g.themes as t (t.id)}
             <label class="skin hv" data-skin-option={t.id}>
-              <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => prefs.setSkin(t.id as SkinId)} />
+              <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => mutate(() => prefs.setSkin(t.id as SkinId))} />
               <span class="skin__swatch" aria-hidden="true">
                 {#each t.swatch as c}<span style:background={c}></span>{/each}
               </span>
               <span class="skin__text">
-                <span class="skin__name">{t.name}{#if prefs.skin === t.id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+                <span class="skin__name"><span class="skin__title">{t.name}</span>{#if prefs.skin === t.id}<span class="chip" data-tone="accent">Activa</span>{/if}</span>
                 <span class="skin__tag">{t.tagline}</span>
               </span>
             </label>
@@ -192,7 +228,7 @@
     <div class="motions">
       {#each MOTION_LEVELS as level}
         <label class="motion hv">
-          <input class="sr-only" type="radio" name="motion" value={level} checked={prefs.motion === level} onchange={() => prefs.setMotion(level)} />
+          <input class="sr-only" type="radio" name="motion" value={level} checked={prefs.motion === level} onchange={() => mutate(() => prefs.setMotion(level))} />
           <span class="motion__name">{MOTION_COPY[level].name}{#if prefs.motion === level} <span class="chip" data-tone="accent">Activo</span>{/if}</span>
           <span class="motion__text">{MOTION_COPY[level].text}</span>
         </label>
@@ -225,7 +261,7 @@
     <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">
       {#each catalog as { kind: id, name } (id)}
         <label class="figure hv" data-mascot-option={id}>
-          <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mascotChoice.set(prefs.skin, id)} />
+          <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mutate(() => mascotChoice.set(prefs.skin, id))} />
           <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
           <span class="figure__text">
             <span class="figure__name">{name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
@@ -251,7 +287,7 @@
     <div class="sizes">
       {#each SIZES as size}
         <label class="size hv" data-size-option={size}>
-          <input class="sr-only" type="radio" name="size" value={size} checked={sizePref.size === size} onchange={() => sizePref.set(size)} />
+          <input class="sr-only" type="radio" name="size" value={size} checked={sizePref.size === size} onchange={() => mutate(() => sizePref.set(size))} />
           <span class="size__sample" aria-hidden="true" data-sample={size}>Aa</span>
           <span class="size__name">{SIZE_COPY[size].name}</span>
           <span class="size__text">{SIZE_COPY[size].text}</span>
@@ -307,7 +343,8 @@
     .skin__swatch { display: flex; width: 100%; height: 28px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); }
     .skin__swatch span { flex: 1; }
     .skin__text { display: grid; min-width: 0; }
-    .skin__name { font-weight: 600; font-size: var(--fs-2); overflow-wrap: anywhere; }
+    .skin__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-weight: 600; font-size: var(--fs-2); }
+    .skin__title { min-width: 0; overflow-wrap: anywhere; }
     .skin__tag { font-size: var(--fs-1); color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .motions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
     .motion { display: grid; align-items: start; gap: 2px; }

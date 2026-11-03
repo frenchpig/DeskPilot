@@ -2,6 +2,7 @@
  * Señales de «te necesitan» fuera de la vista: título de la ventana con el contador, aviso del sistema y destello de la
  * barra de tareas cuando una sesión pasa a esperar permiso o respuesta y la app no tiene el foco.
  */
+import { sessionPhase } from '../features/shell/phase.ts';
 import type { SessionSummary } from './types.ts';
 
 export const APP_TITLE = 'DeskPilot';
@@ -19,14 +20,17 @@ export function titleFor(waiting: number, unseen = 0, working = 0): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-/** Sesiones trabajando: el turno principal o algún subagente siguen en curso (el servicio las marca `busy`). */
+/**
+ * Sesiones trabajando: el turno principal o algún subagente siguen en curso. Usa la fase mostrable, de modo que una
+ * sesión `busy` con un permiso pendiente cuenta como «esperando» y no como «trabajando».
+ */
 export function workingSessions(list: readonly SessionSummary[]): SessionSummary[] {
-  return list.filter((s) => s.status === 'busy');
+  return list.filter((s) => sessionPhase(s.id, s.status) === 'busy');
 }
 
-/** Sesiones que esperan a la persona (permiso, pregunta o aprobación de plan). */
+/** Sesiones que esperan a la persona (permiso, pregunta o aprobación de plan), aunque el servicio las marque `busy`. */
 export function waitingSessions(list: readonly SessionSummary[]): SessionSummary[] {
-  return list.filter((s) => s.status === 'waiting');
+  return list.filter((s) => sessionPhase(s.id, s.status) === 'waiting');
 }
 
 /**
