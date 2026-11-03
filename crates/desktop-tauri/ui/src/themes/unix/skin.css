@@ -113,7 +113,7 @@
   :root[data-skin='unix'] .btn--primary:hover { color: #fff; }
   :root[data-skin='unix'] .btn--primary:active { box-shadow: inset 1px 1px 0 #14264d, inset -1px -1px 0 #7d97d2; transform: none; }
   :root[data-skin='unix'] .btn--danger { color: var(--danger); font-weight: 600; }
-  :root[data-skin='unix'] .kbd { font-family: var(--font-mono); background: #e8ecf3; border-color: var(--irix-shade); }
+  :root[data-skin='unix'] .kbd { font-family: var(--font-mono); color: var(--irix-ink); background: #e8ecf3; border-color: var(--irix-shade); }
   :root[data-skin='unix'] .agent-badge { font-family: var(--font-mono); box-shadow: var(--bevel-out); }
   :root[data-skin='unix'] .badge { font-family: var(--font-mono); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35); }
   :root[data-skin='unix'] .chip { font-weight: 500; }
