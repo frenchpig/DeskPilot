@@ -5,8 +5,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { onFlush } from '../../lib/persist/flush.ts';
   import { chat, connection, palette, rt, settings } from '../../lib/stores/index.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { itemKind } from '../../lib/types.ts';
   import { sendMessage } from './actions.ts';
   import { attachFiles } from './attach-input.ts';
@@ -38,7 +37,7 @@
   let shown = '';
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const info = $derived(extras.of(session));
   const popup = $derived(suggest(text, cursor, info.slashCommands, files));
   const listOpen = $derived(popup !== null && popup.word !== dismissed);

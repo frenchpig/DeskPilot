@@ -1,6 +1,6 @@
 import { effectiveMotion, parseMotion, transitionView, type MotionLevel } from '../motion/engine.ts';
 import { DEFAULT_SKIN, parseSkin, themeById, type SkinId } from '../theme/registry.ts';
-import type { EffectContext } from '../theme/types.ts';
+import type { EffectContext, EffectModule } from '../theme/types.ts';
 import { applyWindowFx, NATIVE_FX, type WindowEffectCall } from '../theme/window-fx.ts';
 
 /** Clave de `localStorage`; el script anti-destello de `index.html` lee la misma. */
@@ -36,6 +36,8 @@ class Prefs {
 
   private listeners = new Set<() => void>();
   private disposeEffect: (() => void) | null = null;
+  /** Módulo de efectos montado y piel a la que pertenece: al dejarla se llama a su `dispose()`. */
+  private effectModule: { mod: EffectModule; skin: SkinId } | null = null;
   private generation = 0;
   private persist = true;
   /** Piel cuyos recursos ya están cargados y que `data-skin` muestra; va por detrás de `skin` durante la carga. */
@@ -92,20 +94,38 @@ class Prefs {
     void this.activateSkin(skin);
   }
 
-  /** Carga la piel y, si sigue siendo la elegida, la muestra. Un fallo de carga se informa y la piel se muestra igualmente. */
+  /**
+   * Carga la piel y, si sigue siendo la elegida, la muestra y descarga la anterior: en memoria solo vive la piel activa.
+   * Un fallo de carga se informa y la piel se muestra igualmente.
+   */
   private async activateSkin(skin: SkinId): Promise<void> {
     const gen = ++this.skinGeneration;
+    let skins: typeof import('../../themes/index.ts') | null = null;
     try {
-      const { loadSkin } = await import('../../themes/index.ts');
-      await loadSkin(skin);
+      skins = await import('../../themes/index.ts');
+      await skins.loadSkin(skin);
     } catch (error) {
       console.error(`No se pudo cargar la piel «${skin}»`, error);
     }
-    if (gen !== this.skinGeneration) return;
+    if (gen !== this.skinGeneration) {
+      if (skins && skin !== this.skin && skin !== this.shown) skins.unloadSkin(skin);
+      return;
+    }
+    const previous = this.shown;
     this.shown = skin;
     this.sync();
     void this.mountEffect();
     void this.syncWindow();
+    if (previous !== skin) this.leaveSkin(previous, skins);
+  }
+
+  /** Suelta lo que la piel que se deja tenía en memoria: módulo de efectos (`dispose`), estilos, tipografías y detalle. */
+  private leaveSkin(previous: SkinId, skins: typeof import('../../themes/index.ts') | null): void {
+    if (this.effectModule?.skin === previous) {
+      this.effectModule.mod.dispose?.();
+      this.effectModule = null;
+    }
+    skins?.unloadSkin(previous);
   }
 
   /**
@@ -171,10 +191,12 @@ class Prefs {
   private async mountEffect(): Promise<void> {
     const gen = ++this.generation;
     this.unmountEffect();
-    const loader = themeById(this.shown).effects;
+    const skin = this.shown;
+    const loader = themeById(skin).effects;
     if (!loader) return;
     const mod = await loader();
     if (gen !== this.generation) return;
+    this.effectModule = { mod, skin };
     const ctx: EffectContext = {
       root: document.documentElement,
       motion: () => this.effective,

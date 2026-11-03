@@ -4,11 +4,10 @@
   Las letras van `aria-hidden`; el texto completo queda en `sr-only` para los lectores de pantalla.
 -->
 <script lang="ts">
-  import { prefs } from '../stores/prefs.svelte.ts';
-  import { themeById } from './registry.ts';
-  import type { ThemeManifest } from './types.ts';
+  import { activeVoice } from './detail.svelte.ts';
+  import type { ThemeVoice } from './types.ts';
 
-  type TitleKey = keyof NonNullable<ThemeManifest['voice']['titles']>;
+  type TitleKey = keyof NonNullable<ThemeVoice['titles']>;
 
   interface Props {
     /** Texto por defecto cuando la piel no define uno propio. */
@@ -18,7 +17,7 @@
   }
   let { text, titleKey }: Props = $props();
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const label = $derived((titleKey ? voice.titles?.[titleKey] : undefined) ?? text);
   const ransom = $derived(voice.decor === 'ransom');
   /** Un elemento por carácter; los espacios conservan su índice pero no llevan recorte. */

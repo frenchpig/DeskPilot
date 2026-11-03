@@ -2,11 +2,10 @@
 /** `ThemedTitle`: texto por defecto, título propio de la piel y letras recortadas con el texto completo para lectores. */
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ThemeManifest } from './types.ts';
+import type { ThemeVoice } from './types.ts';
 
-const voice = vi.hoisted(() => ({ current: {} as Partial<ThemeManifest['voice']> }));
-vi.mock('./registry.ts', () => ({ themeById: () => ({ voice: voice.current }) }));
-vi.mock('../stores/prefs.svelte.ts', () => ({ prefs: { skin: 'x' } }));
+const voice = vi.hoisted(() => ({ current: {} as Partial<ThemeVoice> }));
+vi.mock('./detail.svelte.ts', () => ({ activeVoice: () => voice.current }));
 
 import ThemedTitle from './ThemedTitle.svelte';
 

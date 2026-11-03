@@ -2,8 +2,7 @@
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import CaretRight from 'phosphor-svelte/lib/CaretRight';
   import Markdown from '../../lib/md/Markdown.svelte';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { foldLines } from '../panels/calc.ts';
   import { dialogs } from '../panels/feed.svelte.ts';
   import type { SwarmAgent } from '../panels/model.ts';
@@ -30,7 +29,7 @@
    * desplegada añade lo que dijo el orquestador y la lista de subagentes, con altura acotada. El estado se recuerda.
    */
   let open = $state(loadSwarmOpen());
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const recent = $derived(recentTools(agents));
   const preview = $derived(foldLines(text, 3, 72).visible.join('\n'));
 

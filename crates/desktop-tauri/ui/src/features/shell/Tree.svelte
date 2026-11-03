@@ -7,6 +7,7 @@
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
   import { chat, connection, interactions, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
@@ -35,7 +36,7 @@
   const NAV = allViews().filter((v) => v.nav !== false);
 
   let collapsed = $state<Record<string, boolean>>({});
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
   const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
   /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */

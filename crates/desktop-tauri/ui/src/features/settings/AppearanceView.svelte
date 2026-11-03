@@ -7,6 +7,7 @@
   import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { detailOf } from '../../lib/theme/detail.svelte.ts';
   import { THEMES, themeById, type SkinId } from '../../lib/theme/registry.ts';
   import type { ThemeFamily } from '../../lib/theme/types.ts';
   import Mascot from '../shell/Mascot.svelte';
@@ -57,6 +58,8 @@
   /** Pieles por familia; una familia sin pieles no se pinta. */
   const skinGroups = $derived(FAMILIES.map((f) => ({ ...f, themes: THEMES.filter((t) => t.family === f.family) })).filter((g) => g.themes.length > 0));
   const catalog = $derived(mascotsOf(prefs.skin));
+  /** Descripción de una figura: viene del detalle lazy de la piel activa (la galería no carga el de las demás). */
+  const mascotText = (kind: string): string => detailOf(prefs.skin)?.mascotTexts[kind] ?? '';
   const dirty = $derived(!sameAppearance(current, saved));
   const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
 
@@ -211,13 +214,13 @@
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
     <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">
-      {#each catalog as { kind: id, name, text } (id)}
+      {#each catalog as { kind: id, name } (id)}
         <label class="figure hv" data-mascot-option={id}>
           <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mascotChoice.set(prefs.skin, id)} />
           <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
           <span class="figure__text">
             <span class="figure__name">{name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
-            <span class="figure__tag">{text}</span>
+            <span class="figure__tag">{mascotText(id)}</span>
           </span>
         </label>
       {/each}

@@ -2,16 +2,19 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contrast, over, parseColor, readTokens } from './contrast.ts';
-import { THEMES } from './registry.ts';
+import { loadDetails } from './detail.svelte.ts';
+import { SKIN_ORDER, THEMES } from './registry.ts';
 import type { ThemeManifest } from './types.ts';
+
+const DETAILS = await loadDetails(SKIN_ORDER);
 
 const themesDir = resolve(import.meta.dirname, '../../themes');
 const AA = 4.5;
 const AA_NON_TEXT = 3;
 
 /**
- * Fondos de las pieles clásicas, que aún no declaran `backdrops` en su manifiesto (paradas del degradado). Una piel
- * con `manifest.backdrops` usa esos; una sin ellos y sin entrada aquí debe tener `--bg` opaco.
+ * Fondos de las pieles clásicas, que aún no declaran `backdrops` en su `detail.ts` (paradas del degradado). Una piel
+ * con `detail.backdrops` usa esos; una sin ellos y sin entrada aquí debe tener `--bg` opaco.
  */
 const CLASSIC_BACKDROPS: Record<string, string[]> = {
   crt: ['#0d0900'],
@@ -34,15 +37,15 @@ const LINE_STRONG_MIN: Record<string, number> = { glass: 0, aero: 1.5 };
  *
  * @param theme manifiesto de la piel.
  * @param tokens tokens resueltos de la piel.
- * @returns colores opacos de fondo: `manifest.backdrops`, los de las clásicas o `--bg` si es opaco.
+ * @returns colores opacos de fondo: `detail.backdrops`, los de las clásicas o `--bg` si es opaco.
  * @throws Error si la piel no declara fondos y su `--bg` es translúcido.
  */
 function backdropsOf(theme: ThemeManifest, tokens: Map<string, string>): string[] {
-  const declared = theme.backdrops ?? CLASSIC_BACKDROPS[theme.id];
+  const declared = DETAILS[theme.id]?.backdrops ?? CLASSIC_BACKDROPS[theme.id];
   if (declared?.length) return declared;
   const bg = tokens.get('--bg');
   if (bg && parseColor(bg).a === 1) return [bg];
-  throw new Error(`${theme.id}: declara \`backdrops\` en el manifiesto (su --bg no es opaco)`);
+  throw new Error(`${theme.id}: declara \`backdrops\` en su detail.ts (su --bg no es opaco)`);
 }
 
 function tokensOf(skin: string): Map<string, string> {

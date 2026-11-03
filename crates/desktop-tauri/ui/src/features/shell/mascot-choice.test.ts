@@ -21,11 +21,10 @@ describe('elección de mascota por piel', () => {
     expect(SKIN_MASCOTS.aero).toEqual(['monitor', 'clip', 'drop']);
   });
 
-  it('el catálogo sale del manifiesto y cada figura trae nombre, texto y cargador', () => {
+  it('el catálogo sale del manifiesto y cada figura trae nombre y cargador (el texto vive en el detalle lazy)', () => {
     for (const skin of Object.keys(SKIN_MASCOTS)) {
       for (const m of mascotsOf(skin)) {
         expect(m.name.length, m.kind).toBeGreaterThan(0);
-        expect(m.text.length, m.kind).toBeGreaterThan(0);
         expect(typeof m.load, m.kind).toBe('function');
         expect(isMascotKind(m.kind)).toBe(true);
       }

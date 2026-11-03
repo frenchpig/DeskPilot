@@ -1,5 +1,4 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
-import './effects.css';
 
 /** Máximo de burbujas simultáneas (presupuesto de la piel). */
 export const MAX_BUBBLES = 24;

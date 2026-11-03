@@ -1,5 +1,4 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
-import './effects.css';
 
 /** Vida de la huella de fósforo; el plan fija ≤90 ms. */
 export const GHOST_MS = 90;

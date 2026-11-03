@@ -1,7 +1,6 @@
 <script lang="ts">
   import Markdown from '../../lib/md/Markdown.svelte';
-  import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { foldLines } from '../panels/calc.ts';
   import Mascot from '../shell/Mascot.svelte';
   import type { MascotPose } from '../shell/mascot.ts';
@@ -15,7 +14,7 @@
   }
   let { text, busy, pose }: Props = $props();
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const preview = $derived(foldLines(text, 4, 72).visible.join('\n'));
   const empty = $derived(text.trim() === '');
 </script>

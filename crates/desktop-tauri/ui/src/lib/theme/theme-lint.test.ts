@@ -1,15 +1,20 @@
 /**
- * Reglas genéricas para CUALQUIER piel registrada (`themes/<id>/manifest.ts`): tokens planos, sin recursos remotos,
- * animaciones baratas y apagables, y un manifiesto completo. Las excepciones se declaran por id en las constantes
+ * Reglas genéricas para CUALQUIER piel registrada (`themes/<id>/manifest.ts` + `detail.ts`): tokens planos, sin
+ * recursos remotos, animaciones baratas y apagables, y un manifiesto y detalle completos. Las excepciones se declaran por id en las constantes
  * `*_EXCEPTIONS`; no se relaja nada en general.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readTokens } from './contrast.ts';
-import { THEMES } from './registry.ts';
+import { loadDetails } from './detail.svelte.ts';
+import { SKIN_ORDER, THEMES } from './registry.ts';
+
+const DETAILS = await loadDetails(SKIN_ORDER);
 
 const THEMES_DIR = resolve(import.meta.dirname, '../../themes');
+/** Tope de `manifest.ts` (eager, cuenta en el JS inicial): voz, textos y fondos van en `detail.ts`. */
+const MANIFEST_MAX_BYTES = 1400;
 const MOTION_CSS = resolve(import.meta.dirname, '../../styles/motion.css');
 
 /** Propiedades que un `@keyframes` puede animar sin coste de layout ni paint. */
@@ -159,29 +164,39 @@ for (const theme of THEMES) {
         expect(theme.name.trim()).not.toBe('');
         expect(theme.tagline.trim()).not.toBe('');
         expect(theme.swatch).toHaveLength(3);
-        expect(theme.fonts.length).toBeGreaterThan(0);
-        expect(theme.ramBudgetMiB).toBeGreaterThan(0);
+      });
+
+      it('el manifiesto eager es mínimo: lo demás vive en detail.ts (carga lazy)', () => {
+        expect(existsSync(join(THEMES_DIR, theme.id, 'detail.ts')), 'falta detail.ts').toBe(true);
+        expect(statSync(join(THEMES_DIR, theme.id, 'manifest.ts')).size, 'manifest.ts pesa demasiado para ser eager').toBeLessThanOrEqual(MANIFEST_MAX_BYTES);
+      });
+
+      it('su detalle trae tipografías, RAM y un texto por mascota', () => {
+        const d = DETAILS[theme.id];
+        expect(d.fonts.length).toBeGreaterThan(0);
+        expect(d.ramBudgetMiB).toBeGreaterThan(0);
+        for (const m of theme.mascots) expect(d.mascotTexts[m.kind]?.trim(), `${m.kind}: texto`).toBeTruthy();
+        expect(Object.keys(d.mascotTexts).sort()).toEqual(theme.mascots.map((m) => m.kind).sort());
       });
 
       it('ofrece al menos 3 mascotas, con la de por defecto entre ellas y kinds únicos en la piel', () => {
-        const kinds = (theme.mascots ?? []).map((m) => m.kind);
+        const kinds = theme.mascots.map((m) => m.kind);
         expect(kinds.length).toBeGreaterThanOrEqual(3);
         expect(new Set(kinds).size).toBe(kinds.length);
         expect(kinds).toContain(theme.mascot);
-        for (const m of theme.mascots ?? []) {
+        for (const m of theme.mascots) {
           expect(m.name.trim(), `${m.kind}: nombre`).not.toBe('');
-          expect(m.text.trim(), `${m.kind}: texto`).not.toBe('');
           expect(typeof m.load, `${m.kind}: load`).toBe('function');
         }
       });
 
       it('su voz está completa', () => {
-        for (const key of VOICE_REQUIRED) expect(theme.voice[key]?.trim(), `voice.${key}`).toBeTruthy();
+        for (const key of VOICE_REQUIRED) expect(DETAILS[theme.id].voice[key]?.trim(), `voice.${key}`).toBeTruthy();
       });
 
       it('una piel «alma» declara los fondos de su contraste', () => {
         if (theme.family !== 'alma') return;
-        expect(theme.backdrops?.length ?? 0).toBeGreaterThan(0);
+        expect(DETAILS[theme.id].backdrops?.length ?? 0).toBeGreaterThan(0);
       });
     });
 

@@ -26,6 +26,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Los CSS de piel se importan con `?inline` (cadenas que `loadSkin` inyecta): vitest los procesa solo en ese caso.
+    css: { include: /[?&]inline\b/ },
     coverage: {
       provider: 'v8',
       include: ['src/lib/**/*.ts'],

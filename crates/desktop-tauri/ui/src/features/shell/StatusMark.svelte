@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import type { SessionStatus } from '../../lib/types.ts';
   import { agentsText } from '../chat/activity.ts';
 
@@ -10,7 +9,7 @@
    */
   let { status, compact = false, agents = 0 }: { status: SessionStatus; compact?: boolean; agents?: number } = $props();
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const busy = $derived(status === 'busy');
   /** Texto de estado con la voz de la piel; la marca de color nunca es la única señal. */
   const text = $derived(
