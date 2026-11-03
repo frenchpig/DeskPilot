@@ -191,13 +191,23 @@ describe('prefs', () => {
     expect(prefs.skin).toBe('crt');
     prefs.setSkin('tui');
     prefs.setMotion('subtle');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle' });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', scheme: 'dark' });
     stop();
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none' }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none', scheme: 'light' }));
     const stop2 = prefs.init('');
     expect(prefs.skin).toBe('glass');
     expect(prefs.motion).toBe('none');
     stop2();
+  });
+
+  it('persiste el esquema de color de la piel y migra prefs antiguas sin él', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'aero', motion: 'none' }));
+    const stop = prefs.init('');
+    expect(prefs.skin).toBe('aero');
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'aero', motion: 'none', scheme: 'light' });
+    prefs.setSkin('crt');
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string).scheme).toBe('dark');
+    stop();
   });
 
   it('reaccionar al foco y a reduced-motion', () => {

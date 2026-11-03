@@ -2,14 +2,21 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contrast, over, parseColor, readTokens } from './contrast.ts';
-import { SKIN_ORDER } from './registry.ts';
+import { loadDetails } from './detail.svelte.ts';
+import { SKIN_ORDER, THEMES } from './registry.ts';
+import type { ThemeManifest } from './types.ts';
+
+const DETAILS = await loadDetails(SKIN_ORDER);
 
 const themesDir = resolve(import.meta.dirname, '../../themes');
 const AA = 4.5;
 const AA_NON_TEXT = 3;
 
-/** Fondos reales sobre los que se apoyan las superficies translúcidas (paradas del degradado). */
-const BACKDROPS: Record<(typeof SKIN_ORDER)[number], string[]> = {
+/**
+ * Fondos de las pieles clásicas, que aún no declaran `backdrops` en su `detail.ts` (paradas del degradado). Una piel
+ * con `detail.backdrops` usa esos; una sin ellos y sin entrada aquí debe tener `--bg` opaco.
+ */
+const CLASSIC_BACKDROPS: Record<string, string[]> = {
   crt: ['#0d0900'],
   tui: ['#070b09'],
   glass: ['#f8fad7', '#d8d8ff', '#fffffc', '#f4f3ee', '#edefdd'],
@@ -21,6 +28,25 @@ const SURFACES = ['--bg', '--surface-1', '--surface-2', '--surface-3', '--code-b
 const TEXT = ['--fg', '--fg-muted', '--fg-subtle', '--accent-text', '--ok', '--warn', '--danger', '--info'] as const;
 
 const NEUTRAL = new Set<string>(['--fg', '--fg-muted']);
+
+/** Razón mínima del borde fuerte contra `--bg` cuando no es el mínimo de texto no textual. Excepciones por id: `glass` (cristal, sin exigencia) y `aero` (borde de vidrio). */
+const LINE_STRONG_MIN: Record<string, number> = { glass: 0, aero: 1.5 };
+
+/**
+ * Fondos sobre los que se evalúa una piel.
+ *
+ * @param theme manifiesto de la piel.
+ * @param tokens tokens resueltos de la piel.
+ * @returns colores opacos de fondo: `detail.backdrops`, los de las clásicas o `--bg` si es opaco.
+ * @throws Error si la piel no declara fondos y su `--bg` es translúcido.
+ */
+function backdropsOf(theme: ThemeManifest, tokens: Map<string, string>): string[] {
+  const declared = DETAILS[theme.id]?.backdrops ?? CLASSIC_BACKDROPS[theme.id];
+  if (declared?.length) return declared;
+  const bg = tokens.get('--bg');
+  if (bg && parseColor(bg).a === 1) return [bg];
+  throw new Error(`${theme.id}: declara \`backdrops\` en su detail.ts (su --bg no es opaco)`);
+}
 
 function tokensOf(skin: string): Map<string, string> {
   return readTokens(readFileSync(resolve(themesDir, skin, 'tokens.css'), 'utf8'));
@@ -40,7 +66,8 @@ describe('utilidades de contraste', () => {
   });
 });
 
-for (const skin of SKIN_ORDER) {
+for (const theme of THEMES) {
+  const skin = theme.id;
   describe(`contraste AA de la piel ${skin}`, () => {
     const t = tokensOf(skin);
     const color = (name: string) => {
@@ -48,8 +75,13 @@ for (const skin of SKIN_ORDER) {
       if (!v) throw new Error(`${skin}: falta ${name}`);
       return parseColor(v);
     };
-    const bases = BACKDROPS[skin].map((b) => parseColor(b));
-    const translucent = skin === 'glass' || skin === 'aero';
+    const bases = backdropsOf(theme, t).map((b) => parseColor(b));
+    const translucent = color('--surface-1').a < 1;
+
+    it('declara fondos opacos', () => {
+      expect(bases.length).toBeGreaterThan(0);
+      for (const b of bases) expect(b.a).toBe(1);
+    });
 
     for (const base of bases) {
       for (const surface of SURFACES) {
@@ -70,9 +102,9 @@ for (const skin of SKIN_ORDER) {
       expect(contrast(color('--sel-fg'), over(color('--sel-bg'), color('--bg')))).toBeGreaterThanOrEqual(AA);
     });
 
-    it(`el borde fuerte se distingue del fondo (>= ${AA_NON_TEXT} salvo piel translúcida)`, () => {
-      if (skin === 'glass') return;
-      expect(contrast(color('--line-strong'), color('--bg'))).toBeGreaterThanOrEqual(skin === 'aero' ? 1.5 : AA_NON_TEXT);
+    const lineMin = LINE_STRONG_MIN[skin] ?? AA_NON_TEXT;
+    it(`el borde fuerte se distingue del fondo (>= ${lineMin})`, () => {
+      expect(contrast(color('--line-strong'), color('--bg'))).toBeGreaterThanOrEqual(lineMin);
     });
   });
 }

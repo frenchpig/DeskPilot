@@ -18,7 +18,7 @@ const range = (from: number, to: number): ChatEntry[] => Array.from({ length: to
 const seqs = (entries: readonly ChatEntry[]): number[] => entries.map((e) => e.sequence);
 
 const summary = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
-  id, label: id, project: 'p1', cwd: `/w/${id}`, agent: 'claude', status: 'idle', revision: 1,
+  id, label: id, project: 'p1', cwd: `/w/${id}`, agent: 'claude', status: 'idle', active_agents: 0, revision: 1,
   capabilities: { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true },
   ...over,
 });

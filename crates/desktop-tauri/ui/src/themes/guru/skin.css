@@ -1,0 +1,320 @@
+/*
+ * Piel «guru»: Amiga Workbench 1.3. Ventanas de borde blanco con gadgets de cierre, profundidad y tamaño; el árbol y el panel
+ * lateral son cajones azules; la consola del chat es negra; las herramientas son órdenes «Run» (prefijo de `voice.toolPrefix`);
+ * los permisos son un «System Request»; el error es el recuadro rojo del Guru Meditation, que parpadea despacio (0,55 Hz,
+ * solo opacity). Las pestañas son barras de título y el ×N es una pila de ventanas. El ocupado es el LED de la disquetera.
+ * Los textos con significado salen de `voice` (marca, estados, títulos, prefijo de órdenes, ticker); aquí solo van adornos.
+ * Movimiento: lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base son el fotograma estático.
+ */
+@layer skin {
+  :root[data-skin='guru'] {
+    color-scheme: dark;
+    --k: 1;
+    --gauge-thin-h: 14px;
+  }
+  :root[data-skin='guru']:is([data-subagents='1'], [data-subagents='2']) { --k: 0.85; }
+  :root[data-skin='guru']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --k: 0.7; }
+  :root[data-skin='guru']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --k: 0.55; }
+
+  :root[data-skin='guru'] body { -webkit-font-smoothing: none; font-smooth: never; }
+
+  /* En los cajones azules el texto es blanco: el naranja y el rojo del sistema no llegan a AA sobre azul, así que se reasignan. */
+  :root[data-skin='guru'] :is(.tree, .side) {
+    --accent-text: var(--ami-white);
+    --warn: var(--ami-white);
+    --danger: oklch(0.9 0.08 25);
+  }
+
+  /* ---------- Ventanas: borde blanco, barra de título y gadget de tamaño en el borde inferior ---------- */
+  :root[data-skin='guru'] .pane {
+    --pane-fill: var(--ami-blue);
+    border: 3px solid transparent;
+    border-top-width: 0;
+    border-bottom-width: 12px;
+    box-shadow: 0 0 0 1px var(--ami-black);
+    background:
+      linear-gradient(var(--ami-black), var(--ami-black)) right 24px bottom / 2px 12px no-repeat border-box,
+      linear-gradient(135deg, var(--ami-white) 0 38%, var(--ami-black) 38% 50%, var(--ami-white) 50% 62%, var(--ami-black) 62% 74%, var(--ami-white) 74%) right bottom / 26px 12px no-repeat border-box,
+      linear-gradient(var(--pane-fill), var(--pane-fill)) padding-box,
+      linear-gradient(var(--ami-white), var(--ami-white)) border-box;
+  }
+  :root[data-skin='guru'] .center { --pane-fill: var(--ami-black); }
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__title) {
+    flex: none; align-items: center; gap: var(--space-2); min-height: 34px; margin: 0 -3px; padding: 0 var(--space-2);
+    color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black);
+  }
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__title) :is(span, svg) { color: var(--ami-black); }
+  /* Gadget de cierre (izquierda) y de profundidad (derecha, dos ventanas superpuestas). */
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__toggle)::before {
+    content: ''; flex: none; width: 20px; height: 20px; border: 2px solid var(--ami-black);
+    background: linear-gradient(var(--ami-black), var(--ami-black)) center / 6px 6px no-repeat, var(--ami-white);
+  }
+  :root[data-skin='guru'] :is(.tree__brand, .tabs)::after {
+    content: ''; flex: none; align-self: center; margin: 0 6px 0 auto; width: 12px; height: 10px; border: 2px solid var(--ami-black); background: var(--ami-white);
+    box-shadow: -6px -5px 0 0 var(--ami-white), -6px -5px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru'] .tabs::after { margin-left: 0; }
+
+  /* ---------- Árbol: cajón azul con discos ---------- */
+  :root[data-skin='guru'] .tree__brand-name { font: 24px/1 var(--font-ui); color: var(--ami-black); }
+  :root[data-skin='guru'] .tree__nav { padding: var(--space-2); gap: 0; border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .navbtn { padding: 1px var(--space-2); color: var(--ami-white); font-size: 22px; }
+  :root[data-skin='guru'] .navbtn svg { display: none; }
+  :root[data-skin='guru'] .navbtn::before { content: '>'; width: 1.2ch; color: var(--ami-white); }
+  :root[data-skin='guru'] .navbtn[aria-current='page'] { color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .navbtn[aria-current='page']::before { color: var(--ami-black); }
+  :root[data-skin='guru'] :is(.navbtn, .sess, .proj__head):hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] :is(.navbtn, .sess, .proj__head):active { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] :is(.navbtn, .sess, .proj__head):hover::before { color: var(--ami-black); }
+  :root[data-skin='guru'] .tree__tools { border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .tree__scroll { padding: var(--space-3) var(--space-2); }
+  :root[data-skin='guru'] .tree__empty { color: var(--ami-white); font-size: 20px; }
+  :root[data-skin='guru'] .proj + .proj { margin-top: var(--space-4); }
+  :root[data-skin='guru'] .proj__head { font: 22px/1.1 var(--font-ui); color: var(--ami-white); padding: 1px 6px; }
+  :root[data-skin='guru'] .proj__head svg { display: none; }
+  :root[data-skin='guru'] .proj__head::before { content: ''; flex: none; width: 22px; height: 16px; background: linear-gradient(var(--ami-orange) 0 5px, var(--ami-white) 5px); border: 2px solid var(--ami-black); box-shadow: 0 0 0 1px var(--ami-white); }
+  :root[data-skin='guru'] .proj__head:hover::before { box-shadow: 0 0 0 1px var(--ami-black); }
+  :root[data-skin='guru'] .proj__count { color: inherit; }
+  :root[data-skin='guru'] .proj__list { margin-top: var(--space-1); gap: 2px; padding-left: 14px; }
+  :root[data-skin='guru'] .sess { padding: 3px 6px; }
+  :root[data-skin='guru'] .sess__label { font-size: 22px; line-height: 1.05; }
+  :root[data-skin='guru'] .sess__act { font-size: 17px; line-height: 1; color: inherit; }
+  :root[data-skin='guru'] .sess__act[data-status='waiting'] { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  :root[data-skin='guru'] .sess[aria-current='true'] { color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .tree .btn--icon { color: var(--ami-white); background: transparent; border-color: transparent; }
+  :root[data-skin='guru'] .tree .btn--icon:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .tree .sess__edit { background: var(--ami-blue); }
+  :root[data-skin='guru'] .mis__glyph { color: inherit; }
+  :root[data-skin='guru'] .tree__foot { padding: var(--space-3) var(--space-2); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .tree__palette { font-size: 20px; }
+  :root[data-skin='guru'] .kbd { color: var(--ami-black); font: 17px var(--font-mono); border: 0; padding: 0 4px; background: var(--ami-white); box-shadow: inset 0 0 0 1px var(--ami-black); }
+
+  /* Disco: el distintivo del agente. Seleccionado se invierte, como el icono alterno del Workbench. */
+  :root[data-skin='guru'] .agent-badge {
+    width: 24px; height: 24px; color: var(--ami-black); background: var(--ami-white); border: 0; border-radius: 0;
+    clip-path: polygon(0 0, 72% 0, 100% 28%, 100% 100%, 0 100%); font: 19px/24px var(--font-ui);
+  }
+  :root[data-skin='guru'] .agent-badge--tab { width: 20px; height: 20px; }
+  :root[data-skin='guru'] :is(.sess[aria-current='true'], .tab) .agent-badge { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .badge { min-width: 22px; padding: 0 5px; border: 2px solid var(--ami-black); border-radius: 0; font: 19px/18px var(--font-ui); }
+  :root[data-skin='guru'] :is(.tab, .sess[aria-current='true']) .badge { color: var(--ami-white); background: var(--ami-black); border-color: var(--ami-black); }
+
+  /* ---------- Gadgets ---------- */
+  :root[data-skin='guru'] .btn { font-size: 20px; min-height: 32px; font-weight: 400; }
+  :root[data-skin='guru'] .btn:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .btn--primary:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .btn:active { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .center .btn:not(.btn--primary, .btn--danger) { border-color: var(--ami-white); }
+  :root[data-skin='guru'] .btn--danger { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); }
+  :root[data-skin='guru'] .btn--danger:hover { color: var(--ami-black); background: var(--ami-red); }
+  :root[data-skin='guru'] .btn--icon { min-height: 0; }
+
+  /* ---------- LED de la disquetera: ocupado parpadea; los demás estados se distinguen por forma ---------- */
+  :root[data-skin='guru'] .status { --mk: var(--ami-orange); color: var(--mk); gap: 6px; }
+  :root[data-skin='guru'] :is(.tree, .side) .status { --mk: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tabs, .sess[aria-current='true']) .status { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status__mark { width: 12px; height: 12px; clip-path: none; border-radius: 0; background: var(--mk); box-shadow: none; transform: none; }
+  :root[data-skin='guru'] .status[data-s='waiting'] .status__mark { background: transparent; box-shadow: inset 0 0 0 3px var(--mk); }
+  :root[data-skin='guru'] .status:is([data-s='idle'], [data-s='starting']) { --mk: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tabs, .sess[aria-current='true']) .status:is([data-s='idle'], [data-s='starting'], [data-s='ended']) { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status:is([data-s='idle'], [data-s='starting']) .status__mark { background: transparent; box-shadow: inset 0 0 0 2px var(--mk); }
+  :root[data-skin='guru'] .status[data-s='ended'] { --mk: var(--ami-white); }
+  :root[data-skin='guru'] .status[data-s='ended'] .status__mark { width: 8px; height: 8px; margin: 2px; }
+  :root[data-skin='guru'] .status[data-s='interrupted'] { --mk: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tabs, .sess[aria-current='true']) .status[data-s='interrupted'] { --mk: var(--ami-black); }
+  :root[data-skin='guru'] .status[data-s='interrupted'] .status__mark {
+    background: linear-gradient(45deg, transparent 38%, var(--mk) 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, var(--mk) 38% 62%, transparent 62%);
+  }
+  /* En pestañas y árbol el ocupado compacto son tres puntos: aquí un solo cuadro de LED. */
+  :root[data-skin='guru'] .status__dots { gap: 0; }
+  :root[data-skin='guru'] .status__dots i { width: 12px; height: 12px; border-radius: 0; background: var(--mk); box-shadow: none; }
+  :root[data-skin='guru'] .status__dots i:nth-child(n + 2) { display: none; }
+
+  /* ---------- ×N: una pila de ventanas ---------- */
+  :root[data-skin='guru'] .status__agents {
+    display: inline-flex; align-items: center; gap: 9px; padding: 0 6px 0 14px; color: var(--ami-black); background: var(--ami-orange);
+    border: 2px solid var(--ami-black); border-radius: 0; font: 20px/20px var(--font-ui);
+  }
+  :root[data-skin='guru'] .status__agents::before {
+    content: ''; width: 9px; height: 8px; margin-left: -4px; border: 2px solid var(--ami-black); background: var(--ami-white);
+    box-shadow: -5px -4px 0 0 var(--ami-white), -5px -4px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5'], [data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .status__agents::before {
+    box-shadow: -5px -4px 0 0 var(--ami-white), -5px -4px 0 2px var(--ami-black), -10px -8px 0 0 var(--ami-white), -10px -8px 0 2px var(--ami-black);
+  }
+  :root[data-skin='guru'] .tab:not([data-active='true']) .status__agents { background: var(--ami-white); }
+
+  /* ---------- Pestañas: barras de título; la sesión activa se tiñe de naranja ---------- */
+  :root[data-skin='guru'] .tabs { gap: var(--space-2); padding: 0 var(--space-2); }
+  :root[data-skin='guru'] .tabs__list { gap: 8px; align-items: center; padding: 3px 0; }
+  :root[data-skin='guru'] .tab { flex: 0 1 220px; min-width: 150px; height: 28px; color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; }
+  :root[data-skin='guru'] .tab[data-active='true'] { flex: 0 0 auto; min-width: 250px; color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .tab__main { height: 24px; gap: 8px; padding: 0 4px; font-size: 20px; }
+  :root[data-skin='guru'] .tab__main:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .tab__main:hover .status { --mk: var(--ami-white); }
+  :root[data-skin='guru'] .tab__main:hover .agent-badge { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .tab__close { order: -1; width: 18px; height: 18px; margin: 0 0 0 4px; font-size: 0; color: transparent; border-radius: 0; opacity: 1; border: 2px solid var(--ami-black); background: linear-gradient(var(--ami-black), var(--ami-black)) center / 5px 5px no-repeat, var(--ami-white); }
+  :root[data-skin='guru'] .tab__close svg { display: none; }
+  :root[data-skin='guru'] .tab__close:hover { background: linear-gradient(var(--ami-white), var(--ami-white)) center / 5px 5px no-repeat, var(--ami-black); }
+  :root[data-skin='guru'] .tab[data-dim='true']::after { background: var(--ami-black); height: 3px; }
+  :root[data-skin='guru'] .tabs .btn--icon { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .tabs .btn--icon:hover { color: var(--ami-white); background: var(--ami-black); }
+
+  /* ---------- Cabecera, chat y composer: consola negra ---------- */
+  /* Compacta: título y ruta en una fila y los botones en otra (menú del modelo recortado para que no envuelvan a una tercera). */
+  :root[data-skin='guru'] .abar { gap: 4px var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .abar__tools { gap: 4px; }
+  :root[data-skin='guru'] .abar .menu__btn { max-width: 108px; }
+  :root[data-skin='guru'] .abar__title { font: 26px/1 var(--font-ui); }
+  :root[data-skin='guru'] .abar__cwd { font-size: 16px; line-height: 1.1; color: var(--ami-orange); }
+  :root[data-skin='guru'] .abar__sep { background: var(--ami-white); }
+  :root[data-skin='guru'] .chat { gap: var(--space-4); padding: var(--space-4) var(--space-5); }
+  :root[data-skin='guru'] .chat__dock { border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .msg__text { font-size: 22px; line-height: 1.15; }
+  :root[data-skin='guru'] .msg__text code { color: var(--ami-orange); font-family: var(--font-mono); }
+  :root[data-skin='guru'] .msg__head { font-size: 18px; font-weight: 400; }
+  :root[data-skin='guru'] .msg--assistant .msg__who { color: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .msg--assistant .msg__who::after { content: ':'; }
+  :root[data-skin='guru'] .msg__head .chip { padding: 0 6px; font-size: 17px; color: var(--ami-black); background: var(--ami-orange); border: 0; }
+  :root[data-skin='guru'] .msg--user { padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); color: var(--ami-black); background: var(--ami-white); border: 0; box-shadow: inset 6px 0 0 var(--ami-orange); }
+  :root[data-skin='guru'] .msg--user .msg__who { color: var(--ami-black); font-weight: 400; }
+  :root[data-skin='guru'] .msg--user .msg__head { color: var(--ami-black); }
+  :root[data-skin='guru'] .note { font-size: 18px; color: var(--ami-white); }
+  :root[data-skin='guru'] .note > span::before { content: '[ '; }
+  :root[data-skin='guru'] .note > span::after { content: ' ]'; }
+  :root[data-skin='guru'] .note::before, :root[data-skin='guru'] .note::after { background: var(--ami-white); }
+  :root[data-skin='guru'] .caret { width: 0.5em; margin-left: 3px; }
+  :root[data-skin='guru'] .work { font-size: 20px; }
+  :root[data-skin='guru'] .work__label { font-style: normal; color: var(--ami-white); }
+  :root[data-skin='guru'] .work[data-waiting='true'] .work__label { color: var(--ami-orange); }
+  :root[data-skin='guru'] .row__copy { color: var(--ami-white); background: var(--ami-black); border-color: var(--ami-white); }
+
+  /* Herramienta = una orden «Run» (el prefijo sale de voice.toolPrefix) sobre un cajón azul. */
+  :root[data-skin='guru'] .tool { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .tool[data-status='Running'] { border-color: var(--ami-white); }
+  :root[data-skin='guru'] .tool[data-status='Failed'] { border-color: var(--ami-orange); }
+  :root[data-skin='guru'] .tool__line { padding: 3px var(--space-3); font-size: 21px; }
+  :root[data-skin='guru'] .tool__kind { display: none; }
+  :root[data-skin='guru'] .tool__prefix { margin-right: 6px; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__name { font-weight: 400; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__label { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__time { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__sub { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__state { color: var(--ami-white); font-size: 19px; }
+  :root[data-skin='guru'] .tool__state svg { display: none; }
+  :root[data-skin='guru'] .tool__state-text::before { content: '['; }
+  :root[data-skin='guru'] .tool__state-text::after { content: ']'; }
+  :root[data-skin='guru'] .tool__state[data-status='Failed'] { color: var(--ami-black); background: var(--ami-orange); padding: 0 4px; }
+  :root[data-skin='guru'] .tool__spin { width: auto; height: auto; border: 0; border-radius: 0; background: none; font-size: 0; }
+  :root[data-skin='guru'] .tool__spin::before { content: 'Zz'; font-size: 19px; line-height: 1; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__live { padding: 0 var(--space-3) var(--space-2) var(--space-3); font-size: 18px; color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__more, :root[data-skin='guru'] .tool__full, :root[data-skin='guru'] .tool__detail, :root[data-skin='guru'] .tool__agent-name, :root[data-skin='guru'] .tool__agent-act { color: var(--ami-white); }
+  :root[data-skin='guru'] .tool__detail { background: var(--ami-black); }
+  :root[data-skin='guru'] .tool .btn { border-color: var(--ami-black); }
+  :root[data-skin='guru'] .tool__caret { color: var(--ami-white); }
+
+  /* Permiso = System Request: ventana blanca con barra de título negra. */
+  :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); border-radius: 0; outline: 2px solid var(--ami-white); outline-offset: 0; box-shadow: none; }
+  :root[data-skin='guru'] .card__head { margin: 0 calc(var(--space-3) * -1) var(--space-2); padding: 1px var(--space-3); color: var(--ami-orange); background: var(--ami-black); }
+  :root[data-skin='guru'] .card__title { font-size: 24px; font-weight: 400; color: var(--ami-orange); }
+  :root[data-skin='guru'] .card__tool { color: var(--ami-orange); }
+  :root[data-skin='guru'] .card__desc { color: var(--ami-black); }
+  :root[data-skin='guru'] .card__cmd { color: var(--ami-white); background: var(--ami-black); border: 0; font-size: 20px; }
+  :root[data-skin='guru'] .card__cmd code::before { color: var(--ami-orange); }
+  :root[data-skin='guru'] .card__more { color: var(--ami-black); }
+  :root[data-skin='guru'] .card__busy, :root[data-skin='guru'] .card__rules, :root[data-skin='guru'] .card__rules code { color: var(--ami-black); }
+  :root[data-skin='guru'] .card__actions { margin-top: var(--space-3); }
+  :root[data-skin='guru'] .card .btn { padding: 0 var(--space-5); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .card .btn--danger { color: var(--ami-red); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .card .chip { color: var(--ami-white); }
+  :root[data-skin='guru'] .card__diff { border: 0; }
+
+  /* Error = recuadro rojo del Guru Meditation: el mensaje real queda a la vista y el borde rojo parpadea despacio (ver movimiento). */
+  :root[data-skin='guru'] .err {
+    position: relative; flex-direction: column; align-items: center; gap: 4px; padding: var(--space-4) var(--space-5); color: var(--ami-white);
+    background: var(--ami-black); border: 5px solid var(--ami-black); border-radius: 0; text-align: center;
+  }
+  :root[data-skin='guru'] .err::after { content: ''; position: absolute; inset: -5px; pointer-events: none; border: 5px solid var(--ami-red); }
+  :root[data-skin='guru'] .err svg { color: var(--ami-red); }
+  :root[data-skin='guru'] .err > p { color: var(--ami-white); font-size: 21px; line-height: 1.15; }
+
+  :root[data-skin='guru'] .composer { border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .composer__box { padding: 2px var(--space-2); }
+  :root[data-skin='guru'] .composer__prompt { color: var(--ami-orange); font-size: 22px; }
+  :root[data-skin='guru'] .composer__input { font-size: 22px; }
+  :root[data-skin='guru'] .composer__hint, :root[data-skin='guru'] .composer__note { font-size: 18px; }
+  :root[data-skin='guru'] .suggest { border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .suggest__row[data-active='true'] { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .suggest__row[data-active='true'] .suggest__detail { color: var(--ami-black); opacity: 1; }
+
+  /* ---------- Enjambre vivo del chat: un cajón negro con los procesos ---------- */
+  :root[data-skin='guru'] .slive { background: var(--ami-black); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .slive__who { color: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .slive__toggle { color: var(--ami-white); }
+  :root[data-skin='guru'] .slive__toggle:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .slive__tool + .slive__tool::before { color: var(--ami-white); }
+  :root[data-skin='guru'] .slive__said { font-size: 20px; }
+
+  /* ---------- Panel lateral: cada caja es una barra de título con su cajón ---------- */
+  :root[data-skin='guru'] .side .box + .box { border-top: 0; margin-top: var(--space-3); }
+  :root[data-skin='guru'] .side .box__title { font-size: 24px; }
+  :root[data-skin='guru'] .side .box__toggle { min-height: 32px; padding: 0 var(--space-2); gap: var(--space-2); font: 24px/1 var(--font-ui); color: var(--ami-black); text-transform: none; }
+  :root[data-skin='guru'] .side .box__toggle:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .side .box__toggle:hover :is(span, svg) { color: var(--ami-white); }
+  :root[data-skin='guru'] .side .box__toggle:hover::before { border-color: var(--ami-white); }
+  :root[data-skin='guru'] .side .box__name, :root[data-skin='guru'] .side .box__meta { color: inherit; font: 22px/1 var(--font-ui); }
+  :root[data-skin='guru'] .side .box[data-tone] .box__toggle { color: var(--ami-black); }
+  :root[data-skin='guru'] .side .box__body { padding: var(--space-3) var(--space-3) var(--space-3); gap: var(--space-3); }
+  :root[data-skin='guru'] .box__empty { font-size: 20px; color: var(--ami-white); padding: var(--space-2); border: 2px dashed var(--ami-white); }
+  :root[data-skin='guru'] .head__mood { font-size: 20px; color: var(--ami-white); }
+  :root[data-skin='guru'] .head__cwd { font-size: 18px; color: var(--ami-white); }
+  :root[data-skin='guru'] .head__thought { color: var(--ami-white); font-style: normal; }
+  :root[data-skin='guru'] .head .chip { color: var(--ami-white); }
+  :root[data-skin='guru'] .active { gap: var(--space-2); }
+  :root[data-skin='guru'] .swarm__note { font-size: 19px; color: var(--ami-white); }
+
+  /* Agente = una ventanita blanca con su disco de mascota. */
+  :root[data-skin='guru'] .sa { padding: 4px var(--space-2); color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; font-size: 18px; }
+  :root[data-skin='guru'] .sa__head, :root[data-skin='guru'] .sa[data-live='false'] .sa__head { color: var(--ami-black); }
+  :root[data-skin='guru'] .sa__label { font-size: 20px; font-weight: 400; color: var(--ami-black); }
+  :root[data-skin='guru'] .sa__kind { font-weight: 400; }
+  :root[data-skin='guru'] .sa__act, :root[data-skin='guru'] .sa__tool { color: var(--ami-black); font-size: 16px; }
+  :root[data-skin='guru'] .sa .btn { color: var(--ami-white); background: var(--ami-black); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .sa .btn:hover { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .tool__live .sa { background: var(--ami-white); }
+
+  :root[data-skin='guru'] .gauge { font-size: 19px; }
+  :root[data-skin='guru'] .gauge__label, :root[data-skin='guru'] .gauge__num, :root[data-skin='guru'] .gauge__detail { color: var(--ami-white); font-size: 19px; font-weight: 400; }
+  :root[data-skin='guru'] .gauge__track { border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .gauge__bar { inset: 2px; border-radius: 0; background: var(--ami-black); }
+  :root[data-skin='guru'] .gauge__fill { border-radius: 0; }
+  :root[data-skin='guru'] .gauge__alert { padding: 0 4px; background: var(--ami-black); }
+
+  /* ---------- Barra de estado: barra de título de la pantalla ---------- */
+  :root[data-skin='guru'] .sbar { padding: 0 var(--space-3); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); font-size: 19px; }
+  :root[data-skin='guru'] .sbar__ticker { font-style: normal; }
+  :root[data-skin='guru'] .sbar__dot { width: 12px; height: 8px; border-radius: 0; background: var(--ami-black); }
+  :root[data-skin='guru'] .sbar__link[data-state] .sbar__dot { clip-path: none; background: var(--ami-black); }
+  :root[data-skin='guru'] .sbar__link[data-state='offline'] { color: var(--ami-black); font-weight: 400; }
+  :root[data-skin='guru'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--ami-red); box-shadow: 0 0 0 2px var(--ami-black); }
+  :root[data-skin='guru'] .sbar__cwd { font-size: 18px; }
+
+  /* ---------- Apariencia: la opción elegida se marca con marco naranja grueso (el relleno es negro) ---------- */
+  :root[data-skin='guru'] :is(.skin, .motion, .size, .figure):has(input:checked) { border: 3px solid var(--ami-orange); }
+  :root[data-skin='guru'] :is(.skin, .motion, .size, .figure) { border-width: 2px; }
+
+  /* ---------- Movimiento (solo transform y opacity). Sin él, los estilos de arriba son el fotograma legible. ---------- */
+  :root[data-skin='guru']:not(.reduced-motion):not([data-motion='none']) {
+    & .status[data-s='busy'] .status__mark { animation: gu-led calc(1s * var(--k)) steps(1, end) infinite; }
+    & .status[data-s='busy'] .status__dots i:first-child { animation: gu-led calc(1s * var(--k)) steps(1, end) infinite; }
+    & .tool__spin::before { animation: gu-led 1s steps(1, end) infinite; }
+    & .tab[data-active='true'] .status[data-s='busy'] .status__mark { animation-duration: calc(0.8s * var(--k)); }
+    & .err::after { animation: gu-guru 1.8s steps(1, end) infinite; }
+    & .err { animation: gu-appear 0.45s steps(3, end) 1; }
+    & .tab[data-active='true'] { animation: gu-appear 0.3s steps(3, end) 1 both; }
+  }
+
+  @keyframes gu-led { 50% { opacity: 0.12; } }
+  @keyframes gu-guru { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+  @keyframes gu-appear { from { opacity: 0; } }
+}

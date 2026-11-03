@@ -43,7 +43,7 @@
           onclick={() => { sessions.open(s.id); void navigate('chat'); }}
           ondblclick={() => dialogs.open('rename', { session: s.id })}
         >
-          <StatusMark status={sessionPhase(s.id, s.status)} compact />
+          <StatusMark status={sessionPhase(s.id, s.status)} agents={s.active_agents} compact />
           <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
           <span class="tab__label" title={s.label}>{s.label}</span>
           <PendingBadge count={pending} />

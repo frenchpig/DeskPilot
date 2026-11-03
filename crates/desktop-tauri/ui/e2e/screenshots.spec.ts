@@ -1,6 +1,10 @@
 /**
  * Capturas de la puerta de la Fase 0: 4 pieles x 3 movimientos x 2 resoluciones,
  * más extras (pregunta, paleta, uso, apariencia) a 1280x800 con movimiento completo.
+ *
+ * Solo recorre las pieles clásicas a propósito: 12 pieles alma x 3 movimientos x 2 resoluciones añadirían ~90
+ * capturas PNG (ignoradas por git, nada las compara) y las alma ya tienen captura, axe, ánimos y mascotas por piel
+ * en `themes.spec.ts`, más axe de todas las vistas en `a11y.spec.ts`.
  */
 import { expect, test } from '@playwright/test';
 import { MOTIONS, SKINS, VIEWPORTS, openApp } from './helpers.ts';

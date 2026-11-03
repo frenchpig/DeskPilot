@@ -10,6 +10,8 @@
   import X from 'phosphor-svelte/lib/X';
   import { sessions } from '../../lib/stores/index.ts';
   import type { ToolKind, ToolStatus } from '../../lib/types.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
+  import { toolPrefixOf } from '../../lib/theme/voice.ts';
   import { clock, feed } from '../panels/feed.svelte.ts';
   import { openAgentInspector, openSwarmHistory } from '../panels/api.ts';
   import SwarmAgent from '../panels/SwarmAgent.svelte';
@@ -25,6 +27,8 @@
   /** Lo que el usuario abrió; un fallo con detalle se muestra abierto porque ahí está el motivo. */
   let opened = $state<boolean | null>(null);
   const open = $derived(opened ?? (status === 'Failed' && detail !== ''));
+  /** Prefijo de la voz de la piel (vacío en pieles sin voz); decorativo: el `aria-label` del botón ya dice el estado. */
+  const prefix = $derived(toolPrefixOf(activeVoice(), status));
   const running = $derived(status === 'Running');
   const timing = $derived(id ? observeTool(id, running) : null);
   const duration = $derived(durationText(timing, clock.now));
@@ -42,6 +46,7 @@
 <div class="tool" data-status={status} data-open={open} data-kind={kind}>
   <button class="tool__line" type="button" aria-expanded={open} aria-label="{name}: {label}, {STATUS_LABEL[status]}{duration ? `, ${duration}` : ''}. {open ? 'Ocultar' : 'Ver'} detalle" onclick={() => (opened = !open)}>
     <span class="tool__kind"><Icon size={15} weight="regular" aria-hidden="true" /></span>
+    {#if prefix}<span class="tool__prefix" aria-hidden="true">{prefix}</span>{/if}
     <span class="tool__name">{name}</span>
     <span class="tool__label" title={label}>{label}</span>
     {#if spawnSummary}<span class="tool__sub num">{spawnSummary}</span>{/if}
@@ -89,6 +94,8 @@
     .tool__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; padding: 6px var(--space-3); text-align: left; border-radius: inherit; }
     .tool__kind { display: inline-flex; color: var(--fg-muted); }
     .tool__name { font-weight: 600; color: var(--fg); flex: none; }
+    .tool__prefix { flex: none; font-size: var(--fs-1); font-style: italic; color: var(--accent-text); white-space: nowrap; }
+    .tool[data-status='Failed'] .tool__prefix { color: var(--danger); }
     .tool__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-family: var(--font-mono); font-size: var(--fs-1); }
     .tool__sub, .tool__time { flex: none; font-size: var(--fs-1); color: var(--fg-muted); }
     .tool__state { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: var(--fs-1); color: var(--fg-muted); }

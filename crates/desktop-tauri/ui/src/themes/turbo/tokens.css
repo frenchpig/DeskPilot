@@ -1,0 +1,139 @@
+/*
+ * Turbo Azul: el IDE de DOS de Borland (Turbo Vision, Turbo Pascal 7, Norton Commander). Paleta VGA de 16 colores, ventanas de
+ * marco doble con sombra de un carácter, menú y teclas F grises, diálogos modales grises.
+ * Primitivos en OKLCH (`--tb-*`, el equivalente a la paleta VGA); los semánticos que `contrast.ts` lee llevan su equivalente
+ * sRGB en hexadecimal (ese lector no entiende `oklch()`). Contraste AA de texto comprobado con `contrast.test.ts`: el rojo claro
+ * se aclaró respecto al VGA (#FF5555 no llega a AA sobre el azul) y el rojo de las teclas rápidas se oscureció para el gris.
+ */
+@layer tokens {
+  :root[data-skin='turbo'] {
+    /* Primitivos: la paleta VGA. */
+    --tb-black: oklch(0 0 0);
+    --tb-navy: oklch(0.246 0.171 264.1);
+    --tb-blue: oklch(0.334 0.231 264.1);
+    --tb-azure: oklch(0.385 0.239 267.5);
+    --tb-gray: oklch(0.738 0 0);
+    --tb-cyan: oklch(0.668 0.114 194.8);
+    --tb-cyan-hi: oklch(0.915 0.136 195);
+    --tb-white: oklch(1 0 0);
+    --tb-yellow: oklch(0.971 0.183 109.4);
+    --tb-green: oklch(0.639 0.218 142.5);
+    --tb-green-hi: oklch(0.88 0.252 143.1);
+    --tb-red: oklch(0.463 0.19 29.2);
+    --tb-red-hi: oklch(0.77 0.136 20.7);
+    --tb-hot: oklch(0.377 0.155 29.2);
+    --tb-dots: oklch(0.58 0.09 264);
+
+    /* Semánticos. */
+    --bg: #0000aa; /* blue */
+    --page-bg: var(--tb-blue);
+    --surface-1: #0000aa; /* blue */
+    --surface-2: #000070; /* navy */
+    --surface-3: #1818c0; /* azure */
+    --line: #aaaaaa; /* gray */
+    --line-strong: #ffffff; /* white */
+    --fg: #ffffff; /* white */
+    --fg-muted: #c4c4ff;
+    --fg-subtle: #8cf0f0;
+    --accent: #55ffff; /* cyan-hi */
+    --accent-text: #55ffff;
+    --accent-fg: #000000; /* black */
+    --accent-soft: #1818c0; /* azure */
+    --ok: #55ff55; /* green-hi */
+    --warn: #ffff55; /* yellow */
+    --danger: #ff8f8f; /* red-hi */
+    --info: #55ffff;
+    --brand-fg: #000000;
+    --title-fg: #ffffff;
+
+    --font-ui: 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, 'DejaVu Sans Mono', monospace;
+    --font-mono: var(--font-ui);
+    --fs-1: 13px;
+    --fs-2: 14px;
+    --fs-3: 14px;
+    --fs-4: 15px;
+    --fs-5: 17px;
+    --lh-tight: 1.25;
+    --lh-body: 1.4;
+    --tabs-h: 34px;
+    --status-h: 26px;
+    --control-h: 26px;
+    --menu-h: 26px;
+
+    /* Cero esquinas, cero blandura: sombra dura de un carácter. */
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: 8px 8px 0 0 var(--tb-black);
+    --elev-3: 8px 8px 0 0 var(--tb-black);
+
+    --pane-bg: var(--tb-blue);
+    --pane-border: 3px double var(--tb-gray);
+    --pane-radius: 0;
+    --pane-shadow: 8px 8px 0 0 var(--tb-black);
+    --gap: 16px;
+    --shell-pad: 16px;
+    --collapse: 0px;
+    --label-transform: none;
+    --label-tracking: 0;
+    --title-border: 1px solid var(--tb-gray);
+
+    --btn-bg: var(--tb-green);
+    --btn-fg: var(--tb-black);
+    --btn-border: 0 none;
+    --btn-radius: 0;
+    --btn-shadow: 3px 3px 0 0 var(--tb-black);
+    --btn-primary-bg: var(--tb-green-hi);
+    --btn-primary-fg: var(--tb-black);
+    --btn-primary-border: 0 none;
+    --btn-primary-shadow: 3px 3px 0 0 var(--tb-black);
+    --chip-bg: var(--tb-gray);
+    --chip-border: 0 none;
+    --chip-radius: 0;
+    --field-bg: var(--tb-navy);
+    --field-border: 3px double var(--tb-cyan);
+    /* Sin overlays translúcidos: el hover y la pulsación invierten colores desde skin.css, como la barra de menú de Turbo Vision. */
+    --hover-overlay: transparent;
+    --press-overlay: transparent;
+    --sel-bg: #00aaaa; /* cyan */
+    --sel-fg: #000000;
+    --sel-row-bg: var(--tb-cyan);
+    --sel-row-fg: var(--tb-black);
+    --focus: var(--tb-yellow);
+    --scroll-thumb: var(--tb-gray);
+    --badge-bg: var(--tb-red);
+    --badge-fg: var(--tb-white);
+    --badge-border: 0 none;
+    --pending-bg: #aa0000; /* red */
+    --pending-fg: #ffffff;
+    --gauge-track: var(--tb-navy);
+    --gauge-bar-h: 16px;
+    --gauge-bar-radius: 0;
+    --status-radius: 0;
+
+    --caret-w: 1ch;
+    --caret-h: 1.15em;
+    --caret-color: var(--tb-yellow);
+    --caret-period: 1s;
+    --bubble-user-bg: transparent;
+    --bubble-user-border: 0 none;
+    --tool-bg: var(--tb-navy);
+    --code-bg: #000070; /* navy */
+    --popover-bg: var(--tb-navy);
+    --dlg-bg: var(--tb-navy);
+    --dlg-border: 3px double var(--tb-white);
+    --dlg-shadow: 8px 8px 0 0 var(--tb-black);
+
+    /* Movimiento a saltos: el DOS no interpola. */
+    --dur-fast-ms: 90;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 200;
+    --ease-out: steps(3, end);
+    --ease-enter: steps(3, end);
+    --ease-move: steps(2, end);
+    --anim-enter: enter-fade;
+  }
+}

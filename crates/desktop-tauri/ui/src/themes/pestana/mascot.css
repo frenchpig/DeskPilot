@@ -1,0 +1,162 @@
+/*
+ * Mascotas de Pestaña Amarilla (ventana, caja, pila). Todo se anima por `[data-state]` de la raíz de la figura y solo con
+ * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
+ * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
+ * Solo transform y opacity. El ritmo (`--pace`) lo fija `skin.css` según los subagentes activos.
+ */
+@layer skin {
+  .pem {
+    --m-face: var(--be-face, oklch(0.882 0 90));
+    --m-face-dim: oklch(0.8 0 90);
+    --m-hi: oklch(1 0 0);
+    --m-shade: oklch(0.6 0 90);
+    --m-ink: oklch(0.22 0 90);
+    --m-screen: oklch(0.985 0 90);
+    --m-bezel: oklch(0.45 0 90);
+    --m-letter: oklch(0.22 0 90);
+    --m-letter-ink: oklch(0.22 0 90);
+    --m-tab: var(--be-yellow, oklch(0.863 0.176 89.9));
+    --m-tab-lo: var(--be-yellow-lo, oklch(0.7 0.15 88));
+    --m-tab-idle: var(--be-tab-idle, oklch(0.9 0.05 95));
+    --m-tab-hi: oklch(0.97 0.08 95);
+    --m-tab-box: oklch(0.93 0.1 92);
+    --m-tab-line: oklch(0.58 0.1 88);
+    --m-led: var(--be-led-off, oklch(0.52 0 90));
+    --m-led-h: 0.3;
+    --m-red: var(--be-led-err, oklch(0.55 0.22 27));
+    --m-green: var(--be-led-on, oklch(0.5 0.17 145));
+    --m-mint: var(--be-mint, oklch(0.89 0.1 165));
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+  }
+  .pem [data-part] { transform-box: fill-box; transform-origin: center; }
+  .pem [data-part='figure'] { transform-origin: 50% 100%; }
+  .pem [data-part='tab'] { transform-origin: 0 100%; }
+  .pem [data-part='tab-body'] { fill: var(--m-tab); }
+  .pem [data-part='led'] { fill: var(--m-led); transform-origin: 50% 100%; transform: scaleY(var(--m-led-h)); }
+  .pem [data-part='screen'] { fill: var(--m-screen); }
+  .pem [data-part='letters'] { stroke: var(--m-letter); }
+  .pem :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='crosses'], [data-part='eyes-x'], [data-part='eyes-closed']) {
+    opacity: 0;
+    transition: opacity var(--dur-base, 0.2s);
+  }
+  .pem__tool circle { fill: var(--m-screen); stroke: var(--m-ink); stroke-width: 1.4; }
+  .pem__tool { color: var(--m-ink); }
+
+  /* Detalle que se pierde a 30 px. */
+  .pem[data-size='xs'] :is([data-part='shadow'], [data-part='bevel'], [data-part='tab-lines'], [data-part='tab-box'], [data-part='tab-shine'], [data-part='glint'], [data-part='slot'], [data-part='foot']) { display: none; }
+
+  /* Ánimos compartidos: color y altura de los LED, y la marca que cada uno enseña. */
+  .pem[data-state='running'] { --m-led: var(--m-green); --m-led-h: 0.75; }
+  .pem[data-state='waiting'] { --m-led: var(--be-led-warn, oklch(0.55 0.14 70)); --m-led-h: 0.55; }
+  .pem[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .pem[data-state='ok'] { --m-led: var(--m-green); --m-led-h: 1; }
+  .pem[data-state='ok'] [data-part='mark-ok'] { opacity: 1; }
+  .pem[data-state='ok'] [data-part='tab-body'] { fill: var(--m-mint); }
+  /* error: ventana del Debugger (pantalla oscura, letras claras, ojos en cruz) con la pestaña roja. */
+  .pem[data-state='error'] { --m-led: var(--m-red); --m-led-h: 1; --m-screen: oklch(0.22 0 90); --m-letter: oklch(0.95 0 90); --m-letter-ink: oklch(0.95 0 90); }
+  .pem[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+  .pem[data-state='error'] [data-part='tab-body'] { fill: var(--m-red); }
+  .pem[data-state='error'] [data-part='tab-box'] { fill: oklch(0.95 0 90); }
+  .pem[data-state='error'] :is([data-part='pupils'], [data-part='eyes']) { opacity: 0; }
+  .pem[data-state='error'] :is([data-part='crosses'], [data-part='eyes-x']) { opacity: 1; }
+  /* Apagado (detenida): sin movimiento, desteñida. */
+  .pem[data-state='killed'] { --m-led-h: 0.15; filter: grayscale(0.85) brightness(0.8); opacity: 0.75; }
+
+  /* =====================================================================
+     Ventana: la de Be con su pestaña; las letras son los ojos.
+     ===================================================================== */
+  .pem--ventana[data-state='running'] [data-part='led']:nth-child(2n) { --m-led-h: 0.45; }
+  .pem--ventana[data-state='running'] [data-part='led']:nth-child(3) { --m-led-h: 1; }
+  .pem--ventana[data-state='waiting'] [data-part='tab'] { transform: rotate(-4deg); }
+  .pem--ventana[data-state='waiting'] [data-part='pupils'] { transform: translate(1.4px, -1.2px); }
+  .pem--ventana[data-state='killed'] [data-part='pupils'] { opacity: 0; }
+
+  .pem--ventana[data-run='true'][data-state='idle'] [data-part='figure'] { animation: pem-breathe 3.8s ease-in-out infinite; }
+  .pem--ventana[data-run='true'][data-state='idle'] :is([data-part='letters'], [data-part='pupils']) { animation: pem-blink 5.5s ease-in-out infinite; }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='led'] { animation: pem-bar calc(var(--pace, 1.6s) * 0.7) ease-in-out infinite; }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='led']:nth-child(2) { animation-delay: -0.17s; animation-duration: calc(var(--pace, 1.6s) * 0.55); }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='led']:nth-child(3) { animation-delay: -0.31s; animation-duration: calc(var(--pace, 1.6s) * 0.8); }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='led']:nth-child(4) { animation-delay: -0.08s; animation-duration: calc(var(--pace, 1.6s) * 0.6); }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='led']:nth-child(5) { animation-delay: -0.44s; animation-duration: calc(var(--pace, 1.6s) * 0.9); }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='pupils'] { animation: pem-dart calc(var(--pace, 1.6s) * 1.4) steps(1, end) infinite; }
+  .pem--ventana[data-run='true'][data-state='running'] [data-part='tab'] { animation: pem-bob calc(var(--pace, 1.6s) * 0.7) ease-in-out infinite; }
+  .pem--ventana[data-run='true'][data-state='waiting'] [data-part='tab'] { animation: pem-tab-tremble 1.6s ease-in-out infinite; }
+
+  /* =====================================================================
+     Caja: el equipo ancho con dos columnas de LED y dos ojos redondos.
+     ===================================================================== */
+  .pem--caja [data-part='led'] { transform-origin: 0 50%; transform: scaleX(var(--m-led-h)); }
+  .pem--caja [data-part='lid'] { transform-origin: 50% 0; transform: scaleY(0.35); }
+  .pem--caja[data-state='running'] [data-part='lid'] { transform: scaleY(0); }
+  .pem--caja[data-state='running'] [data-part='led']:nth-child(3n) { --m-led-h: 1; }
+  .pem--caja[data-state='running'] [data-part='led']:nth-child(3n + 1) { --m-led-h: 0.5; }
+  .pem--caja[data-state='waiting'] [data-part='lid'] { transform: scaleY(0.5); }
+  .pem--caja[data-state='waiting'] [data-part='pupil'] { transform: translate(2px, -1.5px); }
+  .pem--caja[data-state='ok'] [data-part='lid'] { transform: scaleY(0.15); }
+  .pem--caja[data-state='killed'] [data-part='eyes'] { opacity: 0; }
+  .pem--caja[data-state='killed'] [data-part='eyes-closed'] { opacity: 1; }
+
+  .pem--caja[data-run='true'][data-state='idle'] [data-part='figure'] { animation: pem-breathe 3.8s ease-in-out infinite; }
+  .pem--caja[data-run='true'][data-state='idle'] [data-part='lid'] { animation: pem-droop 6.5s ease-in-out infinite; }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='led'] { animation: pem-meter calc(var(--pace, 1.6s) * 0.7) ease-in-out infinite; }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='led']:nth-child(2n) { animation-delay: -0.21s; animation-duration: calc(var(--pace, 1.6s) * 0.55); }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='led']:nth-child(3n) { animation-delay: -0.37s; animation-duration: calc(var(--pace, 1.6s) * 0.85); }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='led']:nth-child(5n) { animation-delay: -0.09s; }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='pupil'] { animation: pem-dart calc(var(--pace, 1.6s) * 1.4) steps(1, end) infinite; }
+  .pem--caja[data-run='true'][data-state='running'] [data-part='figure'] { animation: pem-hum calc(var(--pace, 1.6s) * 0.5) ease-in-out infinite; }
+  .pem--caja[data-run='true'][data-state='waiting'] [data-part='pupil'] { animation: pem-glance 2.4s ease-in-out infinite; }
+
+  /* =====================================================================
+     Pila: tres ventanas apiladas en escalera; la de delante lleva la cara.
+     ===================================================================== */
+  .pem--pila [data-part='eyes'] { transform-origin: 50% 50%; }
+  .pem--pila[data-state='running'] [data-part='card-2'] { transform: translateX(2px); }
+  .pem--pila[data-state='running'] [data-part='card-3'] { transform: translateX(-2px); }
+  .pem--pila[data-state='running'] [data-part='led']:nth-child(2n) { --m-led-h: 0.45; }
+  .pem--pila[data-state='running'] [data-part='led']:nth-child(3) { --m-led-h: 1; }
+  .pem--pila[data-state='waiting'] [data-part='card-3'] { transform: translate(1px, -3px) rotate(2deg); }
+  .pem--pila[data-state='waiting'] [data-part='eyes'] { transform: translate(1.4px, -1.2px); }
+  .pem--pila[data-state='ok'] [data-part='card-3'] { transform: translate(-1px, 0); }
+  .pem--pila[data-state='error'] [data-part='card-3'] { transform: translate(3px, -1px) rotate(9deg); }
+  .pem--pila[data-state='error'] [data-part='card-2'] { transform: translate(-3px, 2px) rotate(-6deg); }
+  .pem--pila[data-state='killed'] [data-part='eyes'] { opacity: 0; }
+  .pem--pila[data-state='killed'] [data-part='eyes-closed'] { opacity: 1; }
+
+  .pem--pila[data-run='true'][data-state='idle'] [data-part='figure'] { animation: pem-breathe 3.8s ease-in-out infinite; }
+  .pem--pila[data-run='true'][data-state='idle'] [data-part='eyes'] { animation: pem-blink 5.5s ease-in-out infinite; }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='card-2'] { animation: pem-shuffle calc(var(--pace, 1.6s) * 1.2) ease-in-out infinite; }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='card-3'] { animation: pem-shuffle calc(var(--pace, 1.6s) * 1.2) ease-in-out infinite reverse; }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='led'] { animation: pem-bar calc(var(--pace, 1.6s) * 0.7) ease-in-out infinite; }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='led']:nth-child(2) { animation-delay: -0.17s; animation-duration: calc(var(--pace, 1.6s) * 0.55); }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='led']:nth-child(3) { animation-delay: -0.31s; animation-duration: calc(var(--pace, 1.6s) * 0.8); }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='led']:nth-child(4) { animation-delay: -0.08s; animation-duration: calc(var(--pace, 1.6s) * 0.6); }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='led']:nth-child(5) { animation-delay: -0.44s; animation-duration: calc(var(--pace, 1.6s) * 0.9); }
+  .pem--pila[data-run='true'][data-state='running'] [data-part='tab'] { animation: pem-bob calc(var(--pace, 1.6s) * 0.7) ease-in-out infinite; }
+  .pem--pila[data-run='true'][data-state='waiting'] [data-part='card-3'] { animation: pem-peek 2.4s ease-in-out infinite; }
+
+  /* Marcas y gestos de cierre, comunes a las tres figuras. */
+  .pem[data-run='true'][data-state='waiting'] [data-part='dot-1'] { animation: pem-dots 1.4s steps(1, end) infinite; }
+  .pem[data-run='true'][data-state='waiting'] [data-part='dot-2'] { animation: pem-dots 1.4s steps(1, end) 0.25s infinite; }
+  .pem[data-run='true'][data-state='waiting'] [data-part='dot-3'] { animation: pem-dots 1.4s steps(1, end) 0.5s infinite; }
+  .pem[data-run='true'][data-state='ok'] [data-part='figure'] { animation: pem-hop 0.6s ease-out 1; }
+  .pem[data-run='true'][data-state='error'] [data-part='figure'] { animation: pem-shake 0.4s steps(4, end) 1; }
+
+  @keyframes pem-breathe { 50% { transform: scale(1.025, 0.972); } }
+  @keyframes pem-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.12); } }
+  @keyframes pem-droop { 0%, 88%, 100% { transform: scaleY(0.35); } 92% { transform: scaleY(1); } 96% { transform: scaleY(0.6); } }
+  @keyframes pem-bar { 0%, 100% { transform: scaleY(0.2); } 45% { transform: scaleY(1); } 70% { transform: scaleY(0.55); } }
+  @keyframes pem-meter { 0%, 100% { transform: scaleX(0.2); } 45% { transform: scaleX(1); } 70% { transform: scaleX(0.55); } }
+  @keyframes pem-dart { 0%, 100% { transform: translate(-1.6px, 0); } 25% { transform: translate(1.6px, -0.6px); } 50% { transform: translate(1.6px, 0.8px); } 75% { transform: translate(-1.6px, 0.6px); } }
+  @keyframes pem-glance { 0%, 100% { transform: translate(2px, -1.5px); } 50% { transform: translate(-1.5px, -1.5px); } }
+  @keyframes pem-bob { 50% { transform: translateY(-1.5px); } }
+  @keyframes pem-hum { 50% { transform: translateY(-0.8px); } }
+  @keyframes pem-shuffle { 0%, 100% { transform: translateX(-2.5px); } 50% { transform: translateX(3px); } }
+  @keyframes pem-peek { 0%, 100% { transform: translate(1px, -3px) rotate(2deg); } 50% { transform: translate(1px, -5px) rotate(4deg); } }
+  @keyframes pem-tab-tremble { 0%, 50%, 100% { transform: rotate(-4deg); } 56% { transform: rotate(-7deg) translateX(-1px); } 62% { transform: rotate(0deg) translateX(1px); } 68% { transform: rotate(-7deg) translateX(-1px); } 74% { transform: rotate(-1deg) translateX(1px); } 80% { transform: rotate(-4deg); } }
+  @keyframes pem-dots { 0% { opacity: 0.25; } 33% { opacity: 0.6; } 66% { opacity: 1; } }
+  @keyframes pem-hop { 40% { transform: translateY(-4px); } }
+  @keyframes pem-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+}

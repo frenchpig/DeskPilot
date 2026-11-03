@@ -1,7 +1,10 @@
 /** axe sin violaciones serias ni críticas (incluye contraste) en cada piel y vista. */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { SKINS, openApp } from './helpers.ts';
+import { SKINS, openApp, skinsOfFamily } from './helpers.ts';
+
+/** Clásicas + alma: axe es barato y estable, así que recorre todas las vistas en las 16 pieles. */
+const ALL_SKINS = [...SKINS, ...skinsOfFamily('alma')];
 
 const SCENES: [string, Record<string, string>][] = [
   ['chat con permiso', {}],
@@ -20,7 +23,7 @@ async function serious(page: Page) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-for (const skin of SKINS) {
+for (const skin of ALL_SKINS) {
   for (const [name, params] of SCENES) {
     test(`axe ${skin}: ${name}`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });

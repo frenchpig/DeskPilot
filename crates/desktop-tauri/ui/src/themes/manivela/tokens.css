@@ -1,0 +1,127 @@
+/*
+ * Piel «manivela»: 1-bit a lo Panic Playdate. Solo dos tintas (hueso y negro cálido); los grises salen de tramado
+ * Bayer (ver skin.css), nunca de un tercer color. Mismos nombres semánticos que themes/glass/tokens.css.
+ * Primitivos → semánticos. Los primitivos son hex porque `contrast.ts` no lee OKLCH; su origen en OKLCH:
+ * tinta oklch(0.19 0.012 95) = #15140e, papel oklch(0.915 0.075 98) = #f0e4ab. Contraste tinta/papel ≈ 14:1 (AAA);
+ * en `error` las dos tintas se intercambian (pantalla invertida) y el contraste es el mismo.
+ */
+@layer tokens {
+  :root[data-skin='manivela'] {
+    /* Primitivos: las únicas dos tintas. */
+    --ink-0: #15140e;
+    --paper-0: #f0e4ab;
+
+    /* Semánticos de tinta: cambian de sitio con la pantalla invertida. */
+    --ink: var(--ink-0);
+    --paper: var(--paper-0);
+
+    --bg: var(--paper);
+    --page-bg: var(--paper);
+    --surface-1: var(--paper);
+    --surface-2: var(--paper);
+    --surface-3: var(--paper);
+    --line: var(--ink);
+    --line-strong: var(--ink);
+    --fg: var(--ink);
+    --fg-muted: var(--ink);
+    --fg-subtle: var(--ink);
+    --accent: var(--ink);
+    --accent-text: var(--ink);
+    --accent-fg: var(--paper);
+    --accent-soft: var(--paper);
+    /* Estados sin color: se distinguen por forma, tramado e inversión (ver skin.css). */
+    --ok: var(--ink);
+    --warn: var(--ink);
+    --danger: var(--ink);
+    --info: var(--ink);
+
+    --font-ui: 'Pixelify Sans Variable', 'Silkscreen', ui-monospace, monospace;
+    --font-mono: 'VT323', ui-monospace, monospace;
+    --fs-1: 14px;
+    --fs-2: 15px;
+    --fs-3: 17px;
+    --fs-4: 20px;
+    --fs-5: 24px;
+    --lh-body: 1.4;
+
+    /* Esquinas cuadradas con chaflán de un píxel: el contorno es una «cruz» de sombras duras de 2 px. */
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --outline-2: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+    --hl: none;
+    --hl-strong: none;
+    --elev-1: none;
+    --elev-2: 4px 4px 0 0 var(--ink);
+    --elev-3: 6px 6px 0 0 var(--ink);
+
+    --pane-bg: var(--paper);
+    --pane-border: 0 none;
+    --pane-radius: 0;
+    --pane-shadow: var(--outline-2);
+    --gap: 14px;
+    --shell-pad: 14px;
+    --collapse: 0px;
+    --label-transform: uppercase;
+    --label-tracking: 0.06em;
+    --title-border: 2px solid var(--ink);
+
+    --btn-bg: var(--paper);
+    --btn-fg: var(--ink);
+    --btn-border: 0 none;
+    --btn-radius: 0;
+    --btn-shadow: var(--outline-2);
+    --btn-primary-bg: var(--ink);
+    --btn-primary-fg: var(--paper);
+    --btn-primary-border: 0 none;
+    --btn-primary-shadow: var(--outline-2);
+    --chip-bg: var(--paper);
+    --chip-border: 2px solid var(--ink);
+    --chip-radius: 0;
+    --field-bg: var(--paper);
+    --field-border: 0 none;
+    /* Nada de overlays translúcidos (crearían un tercer tono): hover y pulsación invierten en skin.css. */
+    --hover-overlay: transparent;
+    --press-overlay: transparent;
+    --sel-bg: var(--ink);
+    --sel-fg: var(--paper);
+    --sel-row-bg: var(--ink);
+    --sel-row-fg: var(--paper);
+    --focus: var(--ink);
+    --scroll-thumb: var(--ink);
+    --badge-bg: var(--paper);
+    --badge-fg: var(--ink);
+    --badge-border: 2px solid var(--ink);
+    --pending-bg: var(--ink);
+    --pending-fg: var(--paper);
+    --gauge-track: var(--paper);
+    --gauge-bar-h: 12px;
+    --scrim: transparent;
+    --dlg-border: 0 none;
+    --dlg-shadow: var(--outline-2), 6px 6px 0 0 var(--ink);
+    --status-radius: 0;
+
+    --caret-w: 0.6em;
+    --caret-h: 1em;
+    --caret-color: var(--ink);
+    --caret-period: 1s;
+    --bubble-user-bg: var(--paper);
+    --bubble-user-border: 2px solid var(--ink);
+    --tool-bg: var(--paper);
+    --code-bg: var(--paper);
+    --popover-bg: var(--paper);
+
+    /* Movimiento a saltos: nada de easing continuo. */
+    --dur-fast-ms: 0;
+    --dur-base-ms: 200;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 160;
+    --ease-out: steps(4, end);
+    --ease-enter: steps(4, end);
+    --ease-move: steps(2, end);
+    --anim-enter: enter-fade;
+    --anim-pop: enter-fade;
+    --view-in: vt-fade-in;
+    --view-out: vt-fade-out;
+  }
+}

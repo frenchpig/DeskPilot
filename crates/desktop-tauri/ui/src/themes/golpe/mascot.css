@@ -1,0 +1,165 @@
+/*
+ * Mascotas de «golpe» (máscara, tarjeta de aviso, cuervo). Todo se anima por `[data-state]` de la propia figura y solo con
+ * transform y opacity. Lo infinito corre únicamente con `data-run='true'` (movimiento completo, ventana activa, uso reciente);
+ * los estados se distinguen también sin movimiento (cartel, destello, esquirlas, X). Usa CSS nesting (Chromium/WebView2).
+ */
+@layer skin {
+  .gk {
+    --gk-red: var(--g-red, #dd0011);
+    --gk-red-deep: var(--g-red-deep, #a90000);
+    --gk-face: var(--g-paper, #f9f8f5);
+    --gk-ink: var(--g-ink-0, #090707);
+    --gk-ink-2: var(--g-ink-2, #231e1e);
+    --gk-ink-3: var(--g-ink-3, #352e2e);
+    --gk-dim: #b2b1ad;
+    --gk-sel: var(--g-yellow, #f9db38);
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+
+    .f-red { fill: var(--gk-red); }
+    .f-face { fill: var(--gk-face); }
+    .f-ink { fill: var(--gk-ink); }
+    .f-ink2 { fill: var(--gk-ink-2); }
+    .f-ink3 { fill: var(--gk-ink-3); }
+    .f-dim { fill: var(--gk-dim); }
+    .f-sel { fill: var(--gk-sel); }
+    .s-ink { stroke: var(--gk-ink); }
+    .s-face { stroke: var(--gk-face); }
+    .s-red { stroke: var(--gk-red); }
+    .f-ink-text { color: var(--gk-ink); }
+    [data-part='sign-text'] { font-family: var(--font-display, Impact, sans-serif); }
+    [data-part] { transform-box: fill-box; transform-origin: center; }
+
+    /* Capas de estado: ocultas salvo en su ánimo. */
+    [data-part='fx-run'], [data-part='fx-wait'], [data-part='fx-ok'], [data-part='fx-err'],
+    [data-part='eye-happy'], [data-part='eye-x'], [data-part='eye-closed'] { opacity: 0; }
+    [data-part='burst'], [data-part='burst-s'] { transform-origin: center; }
+
+    /* Mirada según la herramienta en curso (estática; el barrido de `search` se mueve solo con data-run). */
+    &[data-state='running'] {
+      [data-part='fx-run'] { opacity: 1; }
+      &[data-pose='search'] [data-part='eyes'] { transform: translateX(-3px); }
+      &[data-pose='edit'] [data-part='eyes'] { transform: translateY(3px); }
+      &[data-pose='shell'] [data-part='eyes'] { transform: translate(2px, 3px); }
+      &[data-pose='spawn'] [data-part='eyes'] { transform: translate(3px, -2px); }
+      &[data-pose='web'] [data-part='eyes'] { transform: translate(-3px, -2px); }
+      &[data-pose='think'] [data-part='eyes'] { transform: translate(2px, -3px); }
+    }
+    &[data-state='waiting'] [data-part='fx-wait'] { opacity: 1; }
+    &[data-state='ok'] {
+      [data-part='fx-ok'] { opacity: 1; }
+      [data-part='eye-happy'] { opacity: 1; }
+      [data-part='eye-r'], [data-part='glint-r'] { opacity: 0; }
+    }
+    &[data-state='error'] {
+      [data-part='fx-err'] { opacity: 1; }
+      [data-part='eyes'] { opacity: 0; }
+      [data-part='eye-x'] { opacity: 1; }
+      [data-part='cut'] { fill: var(--gk-red-deep); }
+    }
+    &[data-state='killed'] {
+      [data-part='eyes'] { opacity: 0; }
+      [data-part='eye-closed'] { opacity: 1; }
+      [data-part='cut'] { fill: var(--gk-ink-3); }
+      [data-part='figure'] { opacity: 0.62; }
+    }
+
+    /* Los gestos fijos de cada ánimo, visibles sin animación. */
+    &[data-state='waiting'] [data-part='figure'] { transform: rotate(-3deg); }
+    &[data-state='waiting'] [data-part='eyes'] { transform: translateX(4px); }
+    &[data-state='ok'] [data-part='figure'] { transform: rotate(-8deg) scale(1.05); animation: gk-pose 0.45s steps(3) 1; }
+    &[data-state='running'] [data-part='figure'] { transform: skewX(-8deg) translateX(3px); }
+    &[data-state='error'] [data-part='shard-a'] { transform: translate(5px, -4px) rotate(7deg); }
+    &[data-state='error'] [data-part='shard-b'] { transform: translate(-5px, 4px) rotate(-6deg); }
+    &[data-state='error'] [data-part='figure'] { animation: gk-shatter 0.5s steps(5) 1; }
+    &[data-state='killed'] [data-part='figure'] { transform: rotate(-6deg); }
+
+    /* Variante cuervo: gestos propios. */
+    &[data-kind='cuervo'] {
+      [data-part='figure'] { transform-origin: 50% 100%; }
+      &[data-state='running'] [data-part='figure'] { transform: translateY(-2px); }
+      &[data-state='waiting'] [data-part='head'] { transform: rotate(-14deg); transform-origin: 70% 90%; }
+      &[data-state='ok'] [data-part='lids'] { opacity: 0; }
+      &[data-state='ok'] [data-part='wing'] { transform: rotate(-38deg) translateY(-4px); transform-origin: 90% 90%; }
+      &[data-state='ok'] [data-part='figure'], &[data-state='error'] [data-part='figure'] { transform: none; }
+      &[data-state='error'] [data-part='wing'] { transform: rotate(18deg); }
+      &[data-state='error'] [data-part='feather-a'] { transform: translate(8px, -6px) rotate(25deg); }
+      &[data-state='error'] [data-part='feather-b'] { transform: translate(10px, 6px) rotate(-30deg); }
+      &[data-state='error'] [data-part='feather-c'] { transform: translate(-8px, 8px) rotate(40deg); }
+      &[data-state='killed'] [data-part='head'] { transform: rotate(-22deg) translateY(4px); }
+      &[data-state='killed'] [data-part='figure'] { transform: none; }
+    }
+    &[data-kind='tarjeta'] {
+      &[data-state='running'] [data-part='card'] { transform: rotate(4deg); }
+      &[data-state='ok'] [data-part='figure'] { transform: rotate(-4deg) scale(1.04); }
+      &[data-state='killed'] [data-part='card'] { opacity: 0.8; }
+    }
+
+    /* xs: solo la cara y el corte de color; sin cartel, reloj, velocidad, bigotes ni pegatina. */
+    &[data-size='xs'] {
+      [data-part='speed'], [data-part='whiskers'], [data-part='tool'], [data-part='sign-text'],
+      [data-part='clock'], [data-part='burst-s'], [data-part='fold'], [data-part='shadow'] { display: none; }
+    }
+    &[data-size='sm'] [data-part='sign-text'] { display: none; }
+
+    /* ---------- Movimiento (solo con data-run='true') ---------- */
+    &[data-run='true'] {
+      &[data-state='idle'] {
+        [data-part='figure'] { transform-origin: 50% 100%; animation: gk-sway calc(4.4s * var(--ms, 1) + 0.001s) ease-in-out infinite; }
+        [data-part='lids'] { animation: gk-blink calc(5.2s * var(--ms, 1) + 0.001s) linear infinite; }
+      }
+      &[data-state='running'] {
+        [data-part='figure'] { animation: gk-run calc(0.36s * var(--ms, 1) + 0.001s) steps(2) infinite; }
+        [data-part='stage'] { animation: gk-collage calc(0.72s * var(--ms, 1) + 0.001s) steps(1) infinite; }
+        [data-part='cut-b'] { animation: gk-slide calc(0.6s * var(--ms, 1) + 0.001s) steps(3) infinite; }
+        [data-part='speed'] { animation: gk-streak calc(0.3s * var(--ms, 1) + 0.001s) linear infinite; }
+        &[data-pose='search'] [data-part='eyes'] { animation: gk-scan calc(1.2s * var(--ms, 1) + 0.001s) steps(4) infinite alternate; }
+      }
+      &[data-state='waiting'] {
+        [data-part='sign'] { transform-origin: 50% 0; animation: gk-swing calc(2.6s * var(--ms, 1) + 0.001s) ease-in-out infinite; }
+        [data-part='hand'] { transform-origin: 80px 78px; transform-box: view-box; animation: gk-hand calc(6s * var(--ms, 1) + 0.001s) steps(12) infinite; }
+        [data-part='bubble'] { animation: gk-sway calc(2.8s * var(--ms, 1) + 0.001s) ease-in-out infinite; }
+        [data-part='dot'] { animation: gk-dot calc(1.5s * var(--ms, 1) + 0.001s) steps(1) infinite; }
+        [data-part='dot']:nth-of-type(2) { animation-delay: 0.5s; }
+        [data-part='dot']:nth-of-type(3) { animation-delay: 1s; }
+        [data-part='lids'] { animation: gk-blink calc(5.2s * var(--ms, 1) + 0.001s) linear infinite; }
+      }
+      &[data-state='ok'] {
+        [data-part='burst'] { animation: gk-twinkle calc(1s * var(--ms, 1) + 0.001s) steps(2) infinite; }
+        [data-part='stamp'] { animation: gk-stamp calc(0.45s * var(--ms, 1) + 0.001s) steps(3) 1 both; }
+      }
+      &[data-state='error'] [data-part='fx-err'] { animation: gk-fall calc(1.4s * var(--ms, 1) + 0.001s) steps(7) 1 both; }
+      &[data-kind='tarjeta'][data-state='running'] [data-part='card'] { animation: gk-fly calc(0.5s * var(--ms, 1) + 0.001s) steps(2) infinite; }
+      &[data-kind='cuervo'] {
+        &[data-state='idle'] [data-part='head'] { animation: gk-peck calc(3.2s * var(--ms, 1) + 0.001s) steps(2) infinite; }
+        &[data-state='running'] [data-part='wing'] { transform-origin: 90% 90%; animation: gk-flap calc(0.4s * var(--ms, 1) + 0.001s) steps(2) infinite alternate; }
+        &[data-state='running'] [data-part='tail'] { animation: gk-sway calc(0.8s * var(--ms, 1) + 0.001s) steps(2) infinite; }
+      }
+    }
+  }
+
+  @keyframes gk-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes gk-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.08); } }
+  @keyframes gk-run {
+    0% { transform: skewX(-8deg) translate(-3px, 0); }
+    50% { transform: skewX(-8deg) translate(4px, -4px); }
+    100% { transform: skewX(-8deg) translate(-3px, 0); }
+  }
+  @keyframes gk-collage { 0% { transform: translate(0, 0); } 33% { transform: translate(-5px, 3px); } 66% { transform: translate(4px, -3px); } }
+  @keyframes gk-slide { 0% { transform: translate(0, 0); } 33% { transform: translate(7px, 7px); } 66% { transform: translate(-6px, -5px); } }
+  @keyframes gk-streak { from { transform: translateX(-8px); } to { transform: translateX(10px); } }
+  @keyframes gk-scan { from { transform: translateX(-4px); } to { transform: translateX(4px); } }
+  @keyframes gk-swing { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes gk-hand { to { transform: rotate(360deg); } }
+  @keyframes gk-dot { 0% { opacity: 0.2; } 34% { opacity: 1; } }
+  @keyframes gk-pose { from { transform: rotate(-24deg) scale(0.7); } }
+  @keyframes gk-twinkle { 50% { transform: scale(1.2) rotate(8deg); } }
+  @keyframes gk-stamp { from { transform: scale(1.8); opacity: 0; } }
+  @keyframes gk-shatter { 0% { transform: translate(-5px, 3px) scale(1.12); } 40% { transform: translate(4px, -3px); } 70% { transform: translate(-2px, 1px); } }
+  @keyframes gk-fall { from { transform: translateY(-6px); opacity: 0; } 30% { opacity: 1; } }
+  @keyframes gk-fly { 0%, 100% { transform: rotate(4deg) translate(-2px, 1px); } 50% { transform: rotate(-3deg) translate(3px, -3px); } }
+  @keyframes gk-peck { 0%, 60%, 100% { transform: rotate(0deg); } 70%, 80% { transform: rotate(10deg) translateY(2px); } }
+  @keyframes gk-flap { from { transform: rotate(-30deg); } to { transform: rotate(14deg); } }
+}

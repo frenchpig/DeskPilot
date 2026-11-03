@@ -7,6 +7,8 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockIpc } from '../../lib/ipc/mock.ts';
 import { rt, sessions, settings, startRuntime } from '../../lib/stores/index.ts';
+import { loadDetail } from '../../lib/theme/detail.svelte.ts';
+import { DEFAULT_SKIN } from '../../lib/theme/registry.ts';
 import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, PANELS_V2, WORKTREES_TEXT } from './fixtures.ts';
 import { boxState, dialogs, disk, feed } from './feed.svelte.ts';
 import SidePanel from './SidePanel.svelte';
@@ -97,6 +99,7 @@ describe('identidad y actividad de subagentes', () => {
 
 beforeAll(async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+  await loadDetail(DEFAULT_SKIN, true);
   mock = new MockIpc({ stream: 'off', history: 5 });
   feedMock(mock, PANELS_FULL);
   await startRuntime(mock);

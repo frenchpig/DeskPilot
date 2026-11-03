@@ -1,0 +1,137 @@
+/*
+ * Mascotas de Gurú (Boing, Disquete, Puntero). Todo se anima por `[data-state]` de la raíz de la figura y solo con
+ * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
+ * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
+ * Solo transform y opacity. El borde rojo del Guru parpadea a 0,55 Hz (muy por debajo de los 3 Hz).
+ * `--k` (escala de ritmo según subagentes) lo define `skin.css`; sin él vale 1.
+ */
+@layer skin {
+  .gum {
+    --g-blue: oklch(0.458 0.153 255.4);
+    --g-white: oklch(1 0 0);
+    --g-black: oklch(0 0 0);
+    --g-orange: oklch(0.744 0.181 56.5);
+    --g-red: oklch(0.628 0.258 29.2);
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+  }
+  .gum [data-part] { transform-box: fill-box; transform-origin: center; }
+  .gum [data-part='shadow'] { opacity: 0.55; }
+  .gum__tool circle { fill: var(--g-white); stroke: var(--g-black); stroke-width: 1.6; }
+  .gum__tool { color: var(--g-black); }
+
+  /* Partes que solo existen en algún estado. */
+  .gum :is([data-part='glints'], [data-part='glow'], [data-part='mark-waiting'], [data-part='mark-error']) { opacity: 0; }
+
+  /* Detalle que se pierde a 30 px. */
+  .gum[data-size='xs'] :is([data-part='shadow'], [data-part='glints'], [data-part='glow'], [data-part='shine'], [data-part='led'], [data-part='notch'], [data-part='label-bar'], [data-part='glint-eye']) { display: none; }
+
+  /* Apagado (detenida): sin movimiento, desteñida. */
+  .gum[data-state='killed'] { filter: grayscale(0.85) brightness(0.8); opacity: 0.75; }
+
+  /* =====================================================================
+     Boing: la bola del Amiga.
+     ===================================================================== */
+  .gum--boing [data-part='ball'] { transform-origin: 50% 100%; }
+  .gum--boing [data-part='frame'] { opacity: 0; }
+  .gum--boing [data-part='frame']:first-child { opacity: 1; }
+
+  .gum--boing[data-state='waiting'] [data-part='ball'] { transform: translateY(-13px); }
+  .gum--boing[data-state='waiting'] [data-part='shadow'] { transform: scale(0.55, 0.7); opacity: 0.3; }
+  .gum--boing[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .gum--boing[data-state='ok'] [data-part='glints'] { opacity: 1; }
+  .gum--boing[data-state='ok'] [data-part='glow'] { opacity: 0.9; }
+  .gum--boing[data-state='ok'] [data-part='ball'] { transform: translateY(-4px); }
+  .gum--boing[data-state='error'] [data-part='ball'] { opacity: 0.4; }
+  .gum--boing[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+
+  /* =====================================================================
+     Disquete y Puntero: la cara cambia de gesto según el estado.
+     ===================================================================== */
+  .gum:is(.gum--disquete, .gum--puntero) :is([data-part='eyes-closed'], [data-part='eyes-x'], [data-part='mouth-smile'], [data-part='mouth-frown']) { opacity: 0; }
+  .gum:is(.gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes'] { opacity: 0; }
+  .gum:is(.gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes-closed'] { opacity: 1; }
+  .gum:is(.gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-flat'] { opacity: 0; }
+  .gum:is(.gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-smile'] { opacity: 1; }
+  .gum:is(.gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes'], [data-part='mouth-flat']) { opacity: 0; }
+  .gum:is(.gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes-x'], [data-part='mouth-frown']) { opacity: 1; }
+
+  .gum--disquete [data-part='disk'] { transform-origin: 50% 100%; }
+  .gum--disquete [data-part='led'] { opacity: 0.4; }
+  .gum--disquete[data-state='running'] [data-part='shutter-g'] { transform: translateX(-9px); }
+  .gum--disquete[data-state='running'] [data-part='led'] { opacity: 1; }
+  .gum--disquete[data-state='waiting'] [data-part='disk'] { transform: translateY(-7px); }
+  .gum--disquete[data-state='waiting'] [data-part='shadow'] { transform: scale(0.65, 0.8); opacity: 0.3; }
+  .gum--disquete[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .gum--disquete[data-state='ok'] [data-part='glints'] { opacity: 1; }
+  .gum--disquete[data-state='ok'] [data-part='glow'] { opacity: 0.9; }
+  .gum--disquete[data-state='ok'] [data-part='disk'] { transform: translateY(-3px); }
+  .gum--disquete[data-state='error'] [data-part='disk'] { opacity: 0.4; }
+  .gum--disquete[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+
+  .gum--puntero [data-part='pointer'] { transform-box: view-box; transform-origin: 22px 6px; }
+  .gum--puntero[data-state='idle'] [data-part='pointer'] { transform: rotate(-2deg); }
+  .gum--puntero[data-state='waiting'] [data-part='pointer'] { transform: rotate(7deg) translateY(3px); }
+  .gum--puntero[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .gum--puntero[data-state='ok'] [data-part='glints'] { opacity: 1; }
+  .gum--puntero[data-state='ok'] [data-part='glow'] { opacity: 0.9; }
+  .gum--puntero[data-state='error'] [data-part='pointer'] { opacity: 0.4; transform: rotate(14deg); }
+  .gum--puntero[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+
+  /* =====================================================================
+     Movimiento (solo transform y opacity, solo con data-run).
+     ===================================================================== */
+  .gum--boing[data-run='true'][data-state='idle'] [data-part='ball'] { animation: gum-bounce-slow 2.8s infinite; }
+  .gum--boing[data-run='true'][data-state='idle'] [data-part='shadow'] { animation: gum-shadow-slow 2.8s infinite; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='ball'] { animation: gum-bounce calc(0.66s * var(--k, 1)) infinite; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='shadow'] { animation: gum-shadow calc(0.66s * var(--k, 1)) infinite; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame'] { animation: gum-frame 0.9s steps(1, end) infinite; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame']:nth-child(2) { animation-delay: 0.15s; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame']:nth-child(3) { animation-delay: 0.3s; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame']:nth-child(4) { animation-delay: 0.45s; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame']:nth-child(5) { animation-delay: 0.6s; }
+  .gum--boing[data-run='true'][data-state='running'] [data-part='frame']:nth-child(6) { animation-delay: 0.75s; }
+  .gum--boing[data-run='true'][data-state='waiting'] [data-part='ball'] { animation: gum-float 2.4s ease-in-out infinite; }
+  .gum--boing[data-run='true'][data-state='ok'] [data-part='ball'] { animation: gum-hop 0.7s 1; }
+
+  .gum--disquete[data-run='true'][data-state='idle'] [data-part='disk'] { animation: gum-bob 3.2s steps(2, end) infinite; }
+  .gum--disquete[data-run='true'][data-state='running'] [data-part='shutter-g'] { animation: gum-shutter calc(1.2s * var(--k, 1)) steps(3, end) infinite; }
+  .gum--disquete[data-run='true'][data-state='running'] [data-part='led'] { animation: gum-led calc(0.9s * var(--k, 1)) steps(1, end) infinite; }
+  .gum--disquete[data-run='true'][data-state='running'] [data-part='disk'] { animation: gum-bob calc(0.8s * var(--k, 1)) steps(2, end) infinite; }
+  .gum--disquete[data-run='true'][data-state='waiting'] [data-part='disk'] { animation: gum-float 2.4s ease-in-out infinite; }
+  .gum--disquete[data-run='true'][data-state='waiting'] [data-part='q'] { animation: gum-led 1.6s steps(1, end) infinite; }
+  .gum--disquete[data-run='true'][data-state='ok'] [data-part='disk'] { animation: gum-hop 0.7s 1; }
+
+  .gum--puntero[data-run='true'][data-state='idle'] [data-part='pointer'] { animation: gum-sway 3.4s ease-in-out infinite alternate; }
+  .gum--puntero[data-run='true'][data-state='running'] [data-part='pointer'] { animation: gum-wiggle calc(0.7s * var(--k, 1)) steps(3, end) infinite; }
+  .gum--puntero[data-run='true'][data-state='waiting'] [data-part='pointer'] { animation: gum-sway 3s ease-in-out infinite alternate; }
+  .gum--puntero[data-run='true'][data-state='ok'] [data-part='pointer'] { animation: gum-hop 0.7s 1; }
+
+  .gum[data-run='true'][data-state='waiting'] [data-part='z'] { animation: gum-z 1.5s steps(1, end) infinite; }
+  .gum[data-run='true'][data-state='waiting'] [data-part='z']:nth-child(2) { animation-delay: 0.5s; }
+  .gum[data-run='true'][data-state='waiting'] [data-part='z']:nth-child(3) { animation-delay: 1s; }
+  .gum[data-run='true'][data-state='ok'] [data-part='glint'] { animation: gum-twinkle 1.2s steps(1, end) infinite; }
+  .gum[data-run='true'][data-state='ok'] [data-part='glint']:nth-child(2) { animation-delay: 0.4s; }
+  .gum[data-run='true'][data-state='ok'] [data-part='glint']:nth-child(3) { animation-delay: 0.8s; }
+  .gum[data-run='true'][data-state='ok'] [data-part='glow'] { animation: gum-glow 1.8s ease-in-out infinite; }
+  .gum[data-run='true'][data-state='error'] [data-part='guru-border'] { animation: gum-guru 1.8s steps(1, end) infinite; }
+
+  @keyframes gum-bounce-slow { 0%, 100% { transform: translateY(0) scale(1.05, 0.95); animation-timing-function: cubic-bezier(0.25, 0.8, 0.4, 1); } 50% { transform: translateY(-12px) scale(1, 1); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); } }
+  @keyframes gum-shadow-slow { 0%, 100% { transform: scale(1); opacity: 0.55; animation-timing-function: cubic-bezier(0.25, 0.8, 0.4, 1); } 50% { transform: scale(0.65, 0.8); opacity: 0.28; animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); } }
+  @keyframes gum-bounce { 0%, 100% { transform: translateY(0) scale(1.09, 0.9); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 50% { transform: translateY(-17px) scale(0.98, 1.03); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); } }
+  @keyframes gum-shadow { 0%, 100% { transform: scale(1.05); opacity: 0.6; animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); } 50% { transform: scale(0.55, 0.75); opacity: 0.25; animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); } }
+  @keyframes gum-frame { 0% { opacity: 1; } 16.667%, 100% { opacity: 0; } }
+  @keyframes gum-float { 50% { transform: translateY(-16px); } }
+  @keyframes gum-hop { 40% { transform: translateY(-14px); } }
+  @keyframes gum-bob { 50% { transform: translateY(-3px); } }
+  @keyframes gum-shutter { 50% { transform: translateX(-17px); } }
+  @keyframes gum-led { 50% { opacity: 0.12; } }
+  @keyframes gum-sway { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+  @keyframes gum-wiggle { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg) translateY(2px); } }
+  @keyframes gum-z { 0% { opacity: 0.2; } 34% { opacity: 1; } }
+  @keyframes gum-twinkle { 0% { transform: scale(0.4); } 50% { transform: scale(1.1); } 100% { transform: scale(0.7); } }
+  @keyframes gum-glow { 50% { opacity: 0.35; transform: scale(1.04); } }
+  @keyframes gum-guru { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+}

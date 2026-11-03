@@ -1,5 +1,4 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
-import './effects.css';
 
 /** Cuadros largos (> LONG_FRAME_MS) dentro de WINDOW_MS que activan la bandera low-gpu. */
 export const LONG_FRAME_MS = 50;

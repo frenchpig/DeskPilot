@@ -360,7 +360,7 @@ export class MockIpc implements IpcClient {
     const id = `s${this.sessions.length + 1}`;
     const summary: SessionSummary = {
       id, label: 'sesión nueva', project, cwd: data.cwd, agent: data.agent as SessionSummary['agent'], status: 'idle',
-      revision: 1, capabilities: (this.sessions[0] ?? PROJECTS[0].sessions[0]).capabilities,
+      active_agents: 0, revision: 1, capabilities: (this.sessions[0] ?? PROJECTS[0].sessions[0]).capabilities,
     };
     this.sessions = [...this.sessions, summary];
     this.data.set(id, { ...this.createData(summary), transcript: [], rev: 0 });

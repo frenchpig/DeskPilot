@@ -13,7 +13,7 @@
     <style>@layer reset, tokens, base, components, skin, effects;</style>
     <!--
       Anti-destello: aplica piel y movimiento guardados antes del primer pintado.
-      Espeja src/lib/theme/prefs.svelte.ts y src/lib/motion/engine.ts (lo vigila inline-script.test.ts).
+      Espeja src/lib/stores/prefs.svelte.ts y src/lib/motion/engine.ts (lo vigila inline-script.test.ts).
       Tauri añade el hash de este script a la CSP en producción.
     -->
     <script data-anti-flash>
@@ -22,16 +22,15 @@
         try {
           var stored = JSON.parse(localStorage.getItem('atc.prefs') || '{}');
           var query = new URLSearchParams(location.search);
-          var skins = ['crt', 'tui', 'glass', 'aero'];
           var levels = ['full', 'subtle', 'none'];
           var skin = query.get('skin') || stored.skin;
           var motion = query.get('motion') || stored.motion;
-          if (skins.indexOf(skin) < 0) skin = 'crt';
+          if (typeof skin !== 'string' || !/^[a-z0-9-]+$/.test(skin)) skin = 'crt';
           if (levels.indexOf(motion) < 0) motion = 'full';
           if (matchMedia('(prefers-reduced-motion: reduce)').matches) motion = 'none';
           root.dataset.skin = skin;
           root.dataset.motion = motion;
-          root.style.colorScheme = skin === 'aero' || skin === 'glass' ? 'light' : 'dark';
+          root.style.colorScheme = skin === stored.skin && stored.scheme === 'light' ? 'light' : 'dark';
         } catch (e) {
           root.dataset.skin = 'crt';
           root.dataset.motion = 'full';

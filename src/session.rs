@@ -1128,7 +1128,7 @@ impl Session {
     /// Indica si la sesión viva tiene trabajo principal o subagentes pendientes.
     /// El fin del turno principal no implica que sus tareas de fondo hayan terminado.
     pub fn is_busy(&self) -> bool {
-        !self.exited && (self.state.busy || self.state.working_agents() > 0)
+        !self.exited && self.state.is_working()
     }
 }
 
