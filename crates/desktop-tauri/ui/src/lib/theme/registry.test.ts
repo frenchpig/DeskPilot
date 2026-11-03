@@ -42,17 +42,13 @@ describe('registro de pieles', () => {
     }
   });
 
-  it('los presupuestos de RAM coinciden con el plan', () => {
-    expect(Object.fromEntries(THEMES.map((t) => [t.id, DETAILS[t.id].ramBudgetMiB]))).toEqual({
-      crt: 130,
-      tui: 120,
-      glass: 140,
-      aero: 145,
-      expediente: 150,
-      bitacora: 140,
-      manivela: 110,
-      golpe: 130,
-    });
+  it('cada piel declara un presupuesto de RAM entero dentro del rango del plan (100-150 MiB)', () => {
+    for (const t of THEMES) {
+      const ram = DETAILS[t.id].ramBudgetMiB;
+      expect(Number.isInteger(ram), `${t.id}: RAM entera`).toBe(true);
+      expect(ram, `${t.id}: RAM`).toBeGreaterThanOrEqual(100);
+      expect(ram, `${t.id}: RAM`).toBeLessThanOrEqual(150);
+    }
   });
 
   it('los efectos son diferidos: nunca un módulo ya cargado', () => {

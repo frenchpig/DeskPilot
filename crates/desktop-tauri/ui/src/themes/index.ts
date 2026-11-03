@@ -1,7 +1,8 @@
 /**
  * CSS de las pieles. Los `tokens.css` (variables, pequeños) se cargan todos de forma estática: así cambiar
  * de piel nunca deja variables sin definir. Todo lo demás de una piel vive en memoria SOLO mientras está activa:
- * `skin.css` (decoración, 20-40 KB), `effects.css`, las tipografías (`fonts.ts`, lista de CSS `?inline` con sus
+ * `skin.css` (decoración, 20-40 KB), `effects.css`, `mascot.css` (movimiento de las partes de sus mascotas; lo inyecta
+ * `loadSkin`, `Mascot.svelte` no debe importarlo), las tipografías (`fonts.ts`, lista de CSS `?inline` con sus
  * `@font-face`) y el detalle (`detail.ts`: voz, textos, fondos de contraste; ver `lib/theme/types.ts`).
  *
  * `loadSkin(id)` inyecta esos CSS como `<style data-skin-style="id">` y carga el detalle; `unloadSkin(id)` los quita
@@ -18,6 +19,7 @@ import.meta.glob('./*/tokens.css', { eager: true });
 
 const skinCss = import.meta.glob<string>('./*/skin.css', { query: '?inline', import: 'default' });
 const effectsCss = import.meta.glob<string>('./*/effects.css', { query: '?inline', import: 'default' });
+const mascotCss = import.meta.glob<string>('./*/mascot.css', { query: '?inline', import: 'default' });
 const fonts = import.meta.glob<string[]>('./*/fonts.ts', { import: 'default' });
 const pending = new Map<string, Promise<void>>();
 const STYLE_ATTR = 'data-skin-style';
@@ -25,15 +27,16 @@ const STYLE_ATTR = 'data-skin-style';
 /**
  * Importa el CSS (cadenas) que una piel declara.
  * @param id identificador de la piel (nombre de su carpeta).
- * @returns los textos CSS en orden de cascada: tipografías, `skin.css`, `effects.css`.
+ * @returns los textos CSS en orden de cascada: tipografías, `skin.css`, `effects.css`, `mascot.css`.
  */
 async function cssOf(id: string): Promise<string[]> {
-  const [faces, skin, effects] = await Promise.all([
+  const [faces, skin, effects, mascot] = await Promise.all([
     fonts[`./${id}/fonts.ts`]?.() ?? [],
     skinCss[`./${id}/skin.css`]?.(),
     effectsCss[`./${id}/effects.css`]?.(),
+    mascotCss[`./${id}/mascot.css`]?.(),
   ]);
-  return [...faces, skin, effects].filter((css): css is string => typeof css === 'string' && css !== '');
+  return [...faces, skin, effects, mascot].filter((css): css is string => typeof css === 'string' && css !== '');
 }
 
 /**

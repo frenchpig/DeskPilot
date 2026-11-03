@@ -24,7 +24,6 @@
   import PoseGlyph from '../../features/shell/PoseGlyph.svelte';
   import Corbata from './Corbata.svelte';
   import Dado from './Dado.svelte';
-  import './mascot.css';
   import Placa from './Placa.svelte';
 
   /**

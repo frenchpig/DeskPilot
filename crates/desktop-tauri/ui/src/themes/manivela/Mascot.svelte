@@ -1,5 +1,4 @@
 <script lang="ts">
-  import './mascot.css';
   import { mascotRun } from '../../features/shell/mascot-run.svelte.ts';
   import type { FigureProps, MascotSize } from '../../features/shell/mascot.ts';
   import { FRAME, OFF, SHELL_CURSOR, SPARKS, SPEED, THINK_DOTS, ZZZ, glyphPath, variantOf } from './sprites.ts';

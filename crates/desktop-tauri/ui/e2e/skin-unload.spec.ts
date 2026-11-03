@@ -3,6 +3,7 @@
  * efectos de la anterior (`unloadSkin` + `dispose`/limpieza de efectos), y volver a una piel descargada la restaura.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { skinsOfFamily } from './helpers.ts';
 
 /** Pieles que tienen sus estilos inyectados ahora (`<style data-skin-style="id">`). */
 const loadedSkins = (page: Page): Promise<string[]> =>
@@ -41,6 +42,30 @@ test.describe('descarga de la piel anterior', () => {
     await expect(page.locator('.fx-glass-noise')).toHaveCount(1);
     expect(await fontFamilies(page)).not.toContain('Anton');
     expect(await fontFamilies(page)).toContain('Plus Jakarta Sans Variable');
+  });
+
+  test('el CSS de las mascotas va con la piel: ninguna deja hojas sueltas que no se puedan quitar', async ({ page }) => {
+    /** Hojas que no son de ninguna piel (`<link>` o `<style>` sin `data-skin-style`): no desaparecen con `unloadSkin`. */
+    const looseSheets = (): Promise<string[]> =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('link[rel="stylesheet"], style:not([data-skin-style])')]
+          .map((n) => (n instanceof HTMLLinkElement ? (n.getAttribute('href') ?? '') : `style:${n.textContent?.length ?? 0}`))
+          .sort(),
+      );
+    const open = async (skin: string): Promise<void> => {
+      await page.goto(`/?${new URLSearchParams({ stream: 'off', motion: 'none', skin })}`);
+      await page.waitForSelector('html[data-ready="true"]');
+      await expect(page.locator(`style[data-skin-style="${skin}"]`).first()).toBeAttached();
+      await page.waitForTimeout(300);
+    };
+
+    for (const skin of skinsOfFamily('alma')) {
+      await open(skin);
+      // Vite nombra el CSS de un componente importado como el componente: `Mascot-<hash>.css` sería una hoja suelta.
+      const loose = (await looseSheets()).filter((href) => /mascot/i.test(href));
+      expect(loose, `${skin}: hojas de mascota sueltas (¿import './mascot.css'?)`).toEqual([]);
+      expect(await loadedSkins(page), skin).toEqual([skin]);
+    }
   });
 
   test('la galería no carga los estilos de las pieles que no están activas', async ({ page }) => {

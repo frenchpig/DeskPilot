@@ -3,7 +3,6 @@
   import PoseGlyph from '../../features/shell/PoseGlyph.svelte';
   import type { FigureProps } from '../../features/shell/mascot.ts';
   import { ANCHOR, GLYPH_AT, SIZE, SPARKS, dotAt, raysPath, sparkPath, variantOf } from './mascot-shapes.ts';
-  import './mascot.css';
 
   /**
    * Mascotas de la bitácora. `kind` elige entre tres figuras del campamento: «malvavisco» (el del palo, que se tuesta),

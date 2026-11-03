@@ -222,6 +222,15 @@ for (const theme of THEMES) {
       }
     });
 
+    describe('descarga de estilos', () => {
+      for (const f of sourceFiles) {
+        it(`${f.rel}: no importa CSS suelto (loadSkin inyecta y quita skin/effects/mascot.css)`, () => {
+          const src = readFileSync(f.path, 'utf8');
+          expect(src, 'un `import "x.css"` no se puede deshacer en unloadSkin').not.toMatch(/import\s+['"][^'"]+\.css['"]/);
+        });
+      }
+    });
+
     describe('animaciones', () => {
       const own = cssFiles.filter((f) => !f.rel.endsWith('/tokens.css'));
 

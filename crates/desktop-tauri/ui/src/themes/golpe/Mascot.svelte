@@ -2,7 +2,6 @@
   import { mascotRun } from '../../features/shell/mascot-run.svelte.ts';
   import type { FigureProps, MascotSize } from '../../features/shell/mascot.ts';
   import PoseGlyph from '../../features/shell/PoseGlyph.svelte';
-  import './mascot.css';
 
   /**
    * Mascotas de «golpe» (Golpe de Teatro). Un solo componente con tres figuras que `kind` elige:

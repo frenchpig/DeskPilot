@@ -1,13 +1,44 @@
 import type { Page } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-export const SKINS = ['crt', 'tui', 'glass', 'aero'] as const;
+const THEMES_DIR = resolve(import.meta.dirname, '../src/themes');
+
+/**
+ * Ids de las pieles de una familia, leídos de los manifiestos (Playwright no puede importar `import.meta.glob`).
+ *
+ * @param family familia del manifiesto (`clasica` | `alma`).
+ * @returns los ids en el orden del ciclo (`order` creciente).
+ * @throws Error si un manifiesto no declara `order`.
+ */
+export function skinsOfFamily(family: 'clasica' | 'alma'): string[] {
+  return readdirSync(THEMES_DIR, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .flatMap((e) => {
+      let src: string;
+      try {
+        src = readFileSync(join(THEMES_DIR, e.name, 'manifest.ts'), 'utf8');
+      } catch {
+        return [];
+      }
+      if (!new RegExp(`\\bfamily:\\s*['"]${family}['"]`).test(src)) return [];
+      const order = /\border:\s*(\d+)/.exec(src)?.[1];
+      if (order === undefined) throw new Error(`${e.name}/manifest.ts no declara order`);
+      return [{ id: e.name, order: Number(order) }];
+    })
+    .sort((a, b) => a.order - b.order)
+    .map((s) => s.id);
+}
+
+/** Las pieles clásicas (crt, tui, glass, aero): las pruebas transversales las recorren; `themes.spec.ts` cubre todas. */
+export const SKINS: readonly string[] = skinsOfFamily('clasica');
 export const MOTIONS = ['full', 'subtle', 'none'] as const;
 export const VIEWPORTS = [
   { width: 1280, height: 800 },
   { width: 1920, height: 1080 },
 ] as const;
 
-export type Skin = (typeof SKINS)[number];
+export type Skin = string;
 export type Motion = (typeof MOTIONS)[number];
 
 /**
