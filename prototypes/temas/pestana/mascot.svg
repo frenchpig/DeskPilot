@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <ellipse data-part="shadow" cx="52" cy="95.5" rx="38" ry="2.6" fill="currentColor" opacity="0.22"/>
+  <g data-part="figure">
+    <g data-part="window">
+      <rect data-part="frame" x="8.5" y="28.5" width="83" height="62" fill="#d8d8d8" stroke="#262626"/>
+      <path d="M10 89V30H90" stroke="#fff" stroke-width="1.2"/>
+      <path d="M10.5 89.5H90.5V30.5" stroke="#8c8c8c" stroke-width="1.2"/>
+      <rect data-part="screen" x="14.5" y="34.5" width="71" height="41" fill="#fafafa" stroke="#595959"/>
+      <g data-part="letters" stroke="#262626" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <path data-part="letter-b" d="M27 41V69M27 41H37C43 41 46 44 46 48.5C46 53 43 55.5 37 55.5H27M37 55.5C44 55.5 48 58 48 62.5C48 67 44 69 37 69H27"/>
+        <path data-part="letter-e" d="M54 56H78C78 47 73 41 66 41C59 41 54 47 54 56C54 64 59 70 66 70C71 70 75 67.5 77 63.5"/>
+      </g>
+      <g data-part="pupils" fill="#262626">
+        <circle data-part="pupil-l" cx="37" cy="48.2" r="2.7"/>
+        <circle data-part="pupil-r" cx="66" cy="48.6" r="2.7"/>
+      </g>
+      <g data-part="crosses" stroke="#ff5a4d" stroke-width="2.2" stroke-linecap="round" opacity="0">
+        <path d="M34.6 45.8L39.4 50.6M39.4 45.8L34.6 50.6"/>
+        <path d="M63.6 46.2L68.4 51M68.4 46.2L63.6 51"/>
+      </g>
+      <g data-part="leds">
+        <rect data-part="led" x="15" y="78" width="4" height="9" rx="0.6" fill="#2c8a45"/>
+        <rect data-part="led" x="21" y="78" width="4" height="9" rx="0.6" fill="#2c8a45"/>
+        <rect data-part="led" x="27" y="78" width="4" height="9" rx="0.6" fill="#2c8a45"/>
+        <rect data-part="led" x="33" y="78" width="4" height="9" rx="0.6" fill="#2c8a45"/>
+        <rect data-part="led" x="39" y="78" width="4" height="9" rx="0.6" fill="#2c8a45"/>
+      </g>
+    </g>
+    <g data-part="tab">
+      <path data-part="tab-body" d="M8.5 28.5V19.5Q8.5 13.5 14.5 13.5H47.5L57.5 28.5Z" fill="#ffcb00" stroke="#262626"/>
+      <path d="M10 28V19.5Q10 15 14.5 15H46" stroke="#fff6b8" stroke-width="1.2"/>
+      <rect data-part="tab-box" x="13.5" y="18.5" width="7" height="7" fill="#ffe680" stroke="#262626" stroke-width="0.9"/>
+      <path d="M25 19.5H42M25 22.5H42M25 25.5H42" stroke="#9a7a00" stroke-width="1"/>
+    </g>
+  </g>
+  <g data-part="mark-waiting" opacity="0">
+    <path d="M62 8H94V24H80L73 30V24H62Z" fill="#fafafa" stroke="#262626"/>
+    <g fill="#262626"><circle cx="69" cy="16" r="2"/><circle cx="78" cy="16" r="2"/><circle cx="87" cy="16" r="2"/></g>
+  </g>
+  <path data-part="mark-ok" d="M68 20L76 28L92 9" stroke="#1d7a3f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+  <g data-part="mark-error" opacity="0">
+    <path d="M72 3H86L95 12V24L86 33H72L63 24V12Z" fill="#c2261c" stroke="#262626" transform="translate(0 -2)"/>
+    <path d="M72 11L86 25M86 11L72 25" stroke="#fff" stroke-width="4.2" stroke-linecap="round" transform="translate(0 -3)"/>
+  </g>
+</svg>

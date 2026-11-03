@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organización · maqueta de la UI del chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="view-after">
+  <header class="proto" role="toolbar" aria-label="Controles de la maqueta">
+    <strong>Organización</strong>
+    <div class="seg" role="group" aria-label="Vista">
+      <button data-arg="after" aria-pressed="true">Después</button>
+      <button data-arg="before" aria-pressed="false">Antes</button>
+      <button data-arg="table" aria-pressed="false">Dónde quedó cada función</button>
+    </div>
+    <label><input type="checkbox" id="map"> Mapa</label>
+    <label>Subagentes <input type="range" id="n" min="0" max="30" value="9" aria-label="Número de subagentes"> <output id="nOut" for="n">9</output></label>
+    <label>Solicitud
+      <select id="pend" aria-label="Solicitud pendiente">
+        <option value="none">ninguna</option>
+        <option value="perm">permiso</option>
+        <option value="plan">aprobar plan</option>
+        <option value="ask">pregunta</option>
+      </select>
+    </label>
+    <span class="sp"></span>
+    <span class="hint">Ctrl K abre la paleta · pulsa una macro para ver su vista previa</span>
+  </header>
+  <div id="stage" style="display:contents"></div>
+  <dialog id="dlg" aria-label="Diálogo"></dialog>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

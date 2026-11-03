@@ -1,0 +1,19 @@
+/* Tokens de la piel «ejemplo»: solo variables, mismos nombres que themes/glass/tokens.css. Lo que no se redefine usa el default neutro de _base/shell.css. */
+@layer tokens {
+  :root[data-skin='ejemplo'] {
+    --bg: #eef0f3;
+    --surface-1: #ffffff;
+    --surface-2: #f6f7f9;
+    --surface-3: #e8ebef;
+    --fg: #1b1f27;
+    --fg-muted: #444b59;
+    --fg-subtle: #566070;
+    --accent: #0f766e;
+    --accent-text: #0b5d56;
+    --accent-fg: #ffffff;
+    --accent-soft: rgba(15, 118, 110, 0.12);
+    --r-2: 8px;
+    --r-3: 14px;
+    --mascot-md: 112px;
+  }
+}

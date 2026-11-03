@@ -1,0 +1,83 @@
+/*
+ * Tema «verbos»: aventura gráfica SCUMM (Maniac Mansion / Monkey Island). Negro de pantalla, línea de frase cian, verbos
+ * magenta, diálogos de personaje con su propio color. Primitivos OKLCH (L C H) → semánticos con los nombres de
+ * themes/glass/tokens.css. Contraste de texto sobre negro >= 7:1 en todas las tintas (verificado con script).
+ * Fuente (OFL, vía Google Fonts solo para el prototipo): Jersey 15 (pixel, tipo SCUMM), con Jersey 10 como respaldo.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Jersey+15&display=swap');
+
+@layer tokens {
+  :root[data-skin='verbos'] {
+    /* Primitivos: la paleta EGA de la época, un punto más viva. */
+    --v-black: oklch(0.1 0.012 285);
+    --v-night: oklch(0.19 0.06 280);
+    --v-ink: oklch(0.27 0.1 285);
+    --v-line: oklch(0.42 0.12 285);
+    --v-white: oklch(0.97 0.012 95);
+    --v-cyan: oklch(0.9 0.125 195);
+    --v-magenta: oklch(0.76 0.23 335);
+    --v-yellow: oklch(0.93 0.18 100);
+    --v-green: oklch(0.86 0.2 145);
+    --v-red: oklch(0.72 0.19 25);
+    --v-orange: oklch(0.8 0.15 65);
+    --v-blue: oklch(0.74 0.14 265);
+    --v-gray: oklch(0.8 0.03 270);
+    --v-dim: oklch(0.7 0.05 275);
+
+    --bg: var(--v-black);
+    --page-bg: var(--v-black);
+    --surface-1: var(--v-black);
+    --surface-2: var(--v-night);
+    --surface-3: var(--v-ink);
+    --line: var(--v-line);
+    --line-strong: oklch(0.55 0.15 290);
+    --fg: var(--v-white);
+    --fg-muted: var(--v-gray);
+    --fg-subtle: var(--v-dim);
+    --accent: var(--v-cyan);
+    --accent-text: var(--v-cyan);
+    --accent-fg: var(--v-black);
+    --accent-soft: oklch(0.3 0.07 195);
+    --ok: var(--v-green);
+    --warn: var(--v-yellow);
+    --danger: var(--v-red);
+    --info: var(--v-blue);
+
+    --font-ui: 'Jersey 15', 'Jersey 10', 'Pixelify Sans', ui-monospace, monospace;
+    --font-mono: 'Jersey 15', ui-monospace, monospace;
+    --fs-1: 16px; --fs-2: 19px; --fs-3: 22px; --fs-4: 25px; --fs-5: 30px;
+    --lh-tight: 1.05; --lh-body: 1.12;
+    --tabs-h: 46px; --status-h: 30px;
+
+    /* Cero esquinas redondas, cero sombras suaves: bloques de píxel y contornos duros de 2 px. */
+    --r-1: 0; --r-2: 0; --r-3: 0;
+    --hl: none;
+    --elev-1: none; --elev-2: 4px 4px 0 0 var(--v-black); --elev-3: 6px 6px 0 0 var(--v-black);
+
+    --pane-bg: var(--v-black); --pane-border: 2px solid var(--line); --pane-radius: 0; --pane-shadow: none;
+    --gap: 6px; --shell-pad: 6px;
+    --label-transform: none; --label-tracking: 0.02em; --title-border: 2px solid var(--line);
+
+    --btn-bg: var(--v-black); --btn-fg: var(--v-magenta); --btn-border: 2px solid var(--line-strong); --btn-radius: 0; --btn-shadow: none;
+    --btn-primary-bg: var(--v-cyan); --btn-primary-fg: var(--v-black); --btn-primary-border: 2px solid var(--v-cyan); --btn-primary-shadow: none;
+    --chip-bg: var(--v-black); --chip-border: 2px solid var(--line); --chip-radius: 0;
+    --field-bg: var(--v-black); --field-border: 2px solid var(--line-strong);
+    /* Sin velos translúcidos: el realce de un verbo es cambiar de color, como en el original (ver skin.css). */
+    --hover-overlay: transparent; --press-overlay: transparent;
+    --sel-bg: var(--v-ink); --sel-fg: var(--v-white); --sel-row-bg: var(--v-ink); --sel-row-fg: var(--v-white);
+    --focus: var(--v-yellow); --scroll-thumb: var(--line-strong);
+    --badge-bg: var(--v-black); --badge-fg: var(--v-white); --badge-border: 2px solid var(--line-strong);
+    --pending-bg: var(--v-magenta); --pending-fg: var(--v-black);
+    --gauge-track: var(--v-ink); --gauge-bar-h: 12px;
+
+    --caret-w: 0.55em; --caret-h: 0.9em; --caret-color: var(--v-cyan); --caret-period: 1s;
+    --bubble-user-bg: transparent; --bubble-user-border: 0 none;
+    --tool-bg: var(--v-black); --code-bg: var(--v-night); --popover-bg: var(--v-black);
+
+    /* Movimiento a saltos de píxel. */
+    --ease-out: steps(4, end); --ease-enter: steps(4, end); --ease-move: steps(2, end);
+    --anim-enter: enter-fade;
+
+    --mascot-md: 104px; --mascot-sm: 50px; --mascot-xs: 30px;
+  }
+}

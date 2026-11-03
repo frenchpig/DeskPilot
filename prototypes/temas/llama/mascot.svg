@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Barras de espectro: viven detrás de la llama y solo se encienden con `running` (congeladas y bajas en `waiting`). -->
+  <g data-part="spectrum" fill="var(--llama-bar, #4ade80)">
+    <rect data-part="bar" x="6" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="13" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="20" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="27" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="34" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="41" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="48" y="14" width="4" height="44" rx="0.6"/>
+    <rect data-part="bar" x="55" y="14" width="4" height="44" rx="0.6"/>
+  </g>
+  <ellipse data-part="shadow" cx="32" cy="61" rx="22" ry="2.4" fill="var(--llama-ink, #1b2a22)" opacity="0.28"/>
+  <g data-part="figure">
+    <g data-part="legs" fill="var(--llama-shade, #c9b78e)">
+      <rect x="20" y="49" width="4" height="11" rx="1.4"/><rect x="26" y="49" width="4" height="11" rx="1.4"/>
+      <rect x="39" y="49" width="4" height="11" rx="1.4"/><rect x="45" y="49" width="4" height="11" rx="1.4"/>
+      <g fill="var(--llama-ink, #1b2a22)"><rect x="20" y="58" width="4" height="2.4" rx="1"/><rect x="26" y="58" width="4" height="2.4" rx="1"/><rect x="39" y="58" width="4" height="2.4" rx="1"/><rect x="45" y="58" width="4" height="2.4" rx="1"/></g>
+    </g>
+    <g data-part="body" fill="var(--llama-wool, #f1e6c8)" transform="translate(5.5 8) scale(0.84)">
+      <ellipse cx="32" cy="44" rx="19" ry="10"/>
+      <circle cx="15" cy="43" r="5.5"/><circle cx="18" cy="36" r="6"/><circle cx="25" cy="32" r="7"/><circle cx="33" cy="30.5" r="7"/>
+      <circle cx="41" cy="33" r="6.5"/><circle cx="47" cy="39" r="6"/><circle cx="48" cy="46" r="5"/><circle cx="12" cy="49" r="4.5"/>
+      <ellipse data-part="belly" cx="32" cy="52" rx="15" ry="3" fill="var(--llama-shade, #c9b78e)" opacity="0.55"/>
+    </g>
+    <g data-part="neck" fill="var(--llama-wool, #f1e6c8)">
+      <path d="M40 44C40 33 42 26 44 21L52 21C52 27 50.5 35 47.5 44Z"/>
+      <circle cx="44" cy="29" r="4"/><circle cx="48" cy="25.5" r="4"/><circle cx="50" cy="33" r="4.5"/><circle cx="43.5" cy="36" r="4.5"/>
+    </g>
+    <g data-part="head">
+      <g data-part="ears" fill="var(--llama-face, #d9b98a)">
+        <path data-part="ear-l" d="M47.5 12C45.5 7 45.5 3.5 47.6 3.2C49.8 4 50.3 8 50.5 12Z"/>
+        <path data-part="ear-r" d="M52 12C51 7 52 3.6 54 3.4C55.8 5 55.4 8.5 54.8 12Z"/>
+      </g>
+      <ellipse cx="51" cy="16.5" rx="7" ry="5.6" fill="var(--llama-face, #d9b98a)"/>
+      <ellipse cx="57.2" cy="18" rx="4.6" ry="3.6" fill="var(--llama-snout, #efdcb8)"/>
+      <ellipse cx="60.8" cy="17.3" rx="1.2" ry="0.9" fill="var(--llama-ink, #1b2a22)"/>
+      <path data-part="mouth" d="M55 19.6Q58 21 61 19.4" stroke="var(--llama-ink, #1b2a22)" stroke-width="0.9" stroke-linecap="round"/>
+      <path data-part="jaw" d="M55.4 20Q58 22.4 60.6 20Q59.6 22.8 58 22.8Q56.4 22.8 55.4 20Z" fill="var(--llama-snout, #efdcb8)"/>
+      <g data-part="eyes" stroke="var(--llama-ink, #1b2a22)" stroke-width="0.9" stroke-linecap="round">
+        <g data-part="eye-open"><circle cx="53.6" cy="14.6" r="1.4" fill="var(--llama-ink, #1b2a22)" stroke="none"/><circle cx="54" cy="14.2" r="0.45" fill="var(--llama-wool, #f1e6c8)" stroke="none"/></g>
+        <path data-part="eye-closed" d="M52 14.8Q53.6 16.2 55.2 14.8"/>
+        <path data-part="eye-happy" d="M52 15.3Q53.6 13.2 55.2 15.3"/>
+        <path data-part="eye-x" d="M52.2 13.2L55 16M55 13.2L52.2 16"/>
+      </g>
+    </g>
+    <g data-part="spit" fill="var(--llama-spit, #e8f7d4)">
+      <circle data-part="spit-1" cx="63" cy="19.5" r="1.7"/><circle data-part="spit-2" cx="67" cy="17.5" r="1.3"/><circle data-part="spit-3" cx="70.5" cy="15.6" r="0.95"/>
+    </g>
+  </g>
+  <!-- Marcas en una ventana LCD, arriba a la izquierda -->
+  <g data-part="mark-waiting">
+    <rect width="34.5" height="13.5" rx="1.2" fill="var(--llama-lcd-bg, #0b1a12)"/>
+    <path fill="var(--llama-lcd-fg, #4ade80)" d="M3 3h1.5v1.5h-1.5zM4.5 3h1.5v1.5h-1.5zM6 3h1.5v1.5h-1.5zM3 4.5h1.5v1.5h-1.5zM6 4.5h1.5v1.5h-1.5zM3 6h1.5v1.5h-1.5zM4.5 6h1.5v1.5h-1.5zM6 6h1.5v1.5h-1.5zM3 7.5h1.5v1.5h-1.5zM3 9h1.5v1.5h-1.5zM9 3h1.5v1.5h-1.5zM10.5 3h1.5v1.5h-1.5zM12 3h1.5v1.5h-1.5zM9 4.5h1.5v1.5h-1.5zM12 4.5h1.5v1.5h-1.5zM9 6h1.5v1.5h-1.5zM10.5 6h1.5v1.5h-1.5zM12 6h1.5v1.5h-1.5zM9 7.5h1.5v1.5h-1.5zM12 7.5h1.5v1.5h-1.5zM9 9h1.5v1.5h-1.5zM12 9h1.5v1.5h-1.5zM15 3h1.5v1.5h-1.5zM18 3h1.5v1.5h-1.5zM15 4.5h1.5v1.5h-1.5zM18 4.5h1.5v1.5h-1.5zM15 6h1.5v1.5h-1.5zM18 6h1.5v1.5h-1.5zM15 7.5h1.5v1.5h-1.5zM18 7.5h1.5v1.5h-1.5zM15 9h1.5v1.5h-1.5zM16.5 9h1.5v1.5h-1.5zM18 9h1.5v1.5h-1.5zM21 3h1.5v1.5h-1.5zM22.5 3h1.5v1.5h-1.5zM24 3h1.5v1.5h-1.5zM21 4.5h1.5v1.5h-1.5zM21 6h1.5v1.5h-1.5zM22.5 6h1.5v1.5h-1.5zM24 6h1.5v1.5h-1.5zM24 7.5h1.5v1.5h-1.5zM21 9h1.5v1.5h-1.5zM22.5 9h1.5v1.5h-1.5zM24 9h1.5v1.5h-1.5zM27 3h1.5v1.5h-1.5zM28.5 3h1.5v1.5h-1.5zM30 3h1.5v1.5h-1.5zM27 4.5h1.5v1.5h-1.5zM27 6h1.5v1.5h-1.5zM28.5 6h1.5v1.5h-1.5zM30 6h1.5v1.5h-1.5zM27 7.5h1.5v1.5h-1.5zM27 9h1.5v1.5h-1.5zM28.5 9h1.5v1.5h-1.5zM30 9h1.5v1.5h-1.5z"/>
+  </g>
+  <g data-part="mark-ok">
+    <rect width="20" height="13.5" rx="1.2" fill="var(--llama-lcd-bg, #0b1a12)"/>
+    <path d="M4.5 7.2L8.4 10.6L15.6 3" stroke="var(--llama-lcd-fg, #4ade80)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g data-part="mark-error">
+    <rect width="20" height="13.5" rx="1.2" fill="var(--llama-lcd-bg, #0b1a12)"/>
+    <path d="M5.5 3.5L14.5 10M14.5 3.5L5.5 10" stroke="var(--llama-err, #ff7a59)" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+</svg>

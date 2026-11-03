@@ -1,0 +1,90 @@
+/*
+ * Tema «goo»: Taller Goo (Kai's Power Tools / Bryce). Sala de piedra pulida sobre carbón, luz fría de lente.
+ * Mismos nombres semánticos que themes/glass/tokens.css. Primitivos OKLCH (L C H) → semánticos.
+ * Fuentes (todas OFL, vía Google Fonts solo para el prototipo): Michroma (marca y etiquetas, ancha y técnica de los 90),
+ * Figtree (texto), JetBrains Mono (código). Contraste AA de texto verificado con scripts de captura (ver informe).
+ */
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&family=Michroma&display=swap');
+
+@layer tokens {
+  :root[data-skin='goo'] {
+    /* Primitivos: carbón, piedra pulida (tinte malva frío), metal, luz de lente. */
+    --goo-coal-1: oklch(0.135 0.008 285);
+    --goo-coal-2: oklch(0.175 0.01 285);
+    --goo-stone-1: oklch(0.225 0.012 285);
+    --goo-stone-2: oklch(0.262 0.013 285);
+    --goo-stone-3: oklch(0.315 0.014 285);
+    --goo-metal-1: oklch(0.945 0.008 270);
+    --goo-metal-2: oklch(0.83 0.013 275);
+    --goo-metal-3: oklch(0.75 0.016 278);
+    --goo-lens: oklch(0.83 0.115 205);
+    --goo-lens-ink: oklch(0.18 0.025 240);
+    --goo-green: oklch(0.8 0.155 155);
+    --goo-amber: oklch(0.83 0.14 78);
+    --goo-coral: oklch(0.75 0.15 28);
+    --goo-clay: oklch(0.52 0.075 52);
+
+    --bg: var(--goo-coal-1);
+    --page-bg: var(--goo-coal-1);
+    --surface-1: var(--goo-stone-1);
+    --surface-2: var(--goo-stone-2);
+    --surface-3: var(--goo-stone-3);
+    --line: oklch(0.95 0.01 270 / 0.1);
+    --line-strong: oklch(0.95 0.01 270 / 0.24);
+    --fg: var(--goo-metal-1);
+    --fg-muted: var(--goo-metal-2);
+    --fg-subtle: var(--goo-metal-3);
+    --accent: var(--goo-lens);
+    --accent-text: var(--goo-lens);
+    --accent-fg: var(--goo-lens-ink);
+    --accent-soft: oklch(0.83 0.115 205 / 0.14);
+    --ok: var(--goo-green);
+    --warn: var(--goo-amber);
+    --danger: var(--goo-coral);
+    --info: var(--goo-lens);
+
+    --font-display: 'Michroma', 'Eurostile', 'Segoe UI', sans-serif;
+    --font-ui: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', monospace;
+    --fs-1: 12px; --fs-2: 13.5px; --fs-3: 15px; --fs-4: 17px; --fs-5: 21px;
+
+    /* Piedra pulida: esquinas orgánicas, sombras suaves, bisel de luz arriba-izquierda. */
+    --r-1: 10px; --r-2: 16px; --r-3: 24px;
+    --hl: inset 1px 1px 0 oklch(1 0 0 / 0.1), inset -1px -1px 0 oklch(0 0 0 / 0.35);
+    --elev-1: 0 2px 6px oklch(0 0 0 / 0.35);
+    --elev-2: 0 6px 18px oklch(0 0 0 / 0.45), 0 1px 0 oklch(1 0 0 / 0.05);
+    --elev-3: 0 16px 40px oklch(0 0 0 / 0.55);
+
+    --pane-bg: var(--surface-1);
+    --pane-border: 1px solid oklch(1 0 0 / 0.07);
+    --pane-radius: 30px 20px 32px 18px / 20px 30px 18px 32px;
+    --pane-shadow: var(--elev-2), var(--hl);
+    --gap: 14px; --shell-pad: 14px;
+    --label-transform: uppercase; --label-tracking: 0.12em; --title-border: 1px solid var(--line);
+
+    --btn-bg: var(--surface-3); --btn-fg: var(--fg);
+    --btn-border: 1px solid oklch(1 0 0 / 0.1); --btn-radius: 999px;
+    --btn-shadow: var(--elev-1), var(--hl);
+    --btn-primary-bg: var(--accent); --btn-primary-fg: var(--accent-fg); --btn-primary-border: 1px solid oklch(1 0 0 / 0.35);
+    --btn-primary-shadow: 0 0 16px oklch(0.83 0.115 205 / 0.35), 0 3px 8px oklch(0 0 0 / 0.5), inset 0 1px 0 oklch(1 0 0 / 0.55);
+    --chip-bg: var(--surface-3); --chip-border: 1px solid var(--line); --chip-radius: 999px;
+    --field-bg: oklch(0.15 0.01 285); --field-border: 1px solid oklch(0 0 0 / 0.5);
+    --hover-overlay: oklch(1 0 0 / 0.07); --press-overlay: oklch(0 0 0 / 0.18);
+    --sel-bg: oklch(0.38 0.05 215); --sel-fg: var(--fg);
+    --sel-row-bg: oklch(0.34 0.045 215); --sel-row-fg: var(--fg);
+    --focus: var(--goo-lens); --scroll-thumb: oklch(0.6 0.02 280 / 0.5);
+    --badge-bg: var(--surface-3); --badge-fg: var(--fg); --badge-border: 1px solid var(--line-strong);
+    --pending-bg: var(--goo-amber); --pending-fg: oklch(0.2 0.04 70);
+    --gauge-track: oklch(0.14 0.01 285); --gauge-bar-h: 8px;
+
+    --caret-w: 3px; --caret-h: 1.1em; --caret-color: var(--goo-lens); --caret-period: 1.1s;
+    --bubble-user-bg: var(--surface-3); --bubble-user-border: 1px solid oklch(1 0 0 / 0.08);
+    --tool-bg: oklch(0.2 0.011 285); --code-bg: oklch(0.15 0.01 285); --popover-bg: var(--surface-2);
+
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-enter: cubic-bezier(0.34, 1.4, 0.5, 1); --ease-move: cubic-bezier(0.34, 1.4, 0.5, 1);
+    --anim-enter: enter-rise;
+
+    --mascot-md: 124px; --mascot-sm: 56px; --mascot-xs: 28px;
+  }
+}
