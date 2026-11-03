@@ -10,12 +10,15 @@ const SIZES = [
   { width: 900, height: 620 },
   { width: 1280, height: 800 },
 ] as const;
+/** Alto máximo de la barra del agente: una sola fila (guru, con su tipografía grande, mide 52 px). */
+const MAX_ABAR = 56;
+/** Fracción mínima del alto de `.chat` que debe conservar la conversación. */
+const MIN_CONVERSATION = 0.27;
 /**
- * Fracción mínima del alto de `.chat` que debe conservar la conversación. En guru a 620 px de alto el `gap` y el
- * `padding` de `.chat` (themes/guru) más la barra del agente (100 px) consumen el espacio: allí solo se exige que
- * el compositor y los botones del permiso queden a la vista.
+ * Mínimos propios de guru: el `gap` y el `padding` de `.chat` (themes/guru) consumen ~96 px y ahí la conversación
+ * queda muy reducida; se endurecerán cuando la piel los ajuste.
  */
-const MIN_CONVERSATION = 0.12;
+const MIN_CONVERSATION_GURU: Record<number, number> = { 620: 0.02, 800: 0.2 };
 
 async function keepOnlyPermission(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -55,7 +58,10 @@ for (const skin of SKINS) {
       const chat = await page.locator('.chat').boundingBox();
       const list = await page.locator('.chat .vwrap').boundingBox();
       if (!chat || !list) throw new Error('chat sin caja');
-      expect(list.height / chat.height).toBeGreaterThanOrEqual(skin === 'guru' && size.height < 700 ? 0 : MIN_CONVERSATION);
+      const abar = await page.locator('.abar').boundingBox();
+      expect(abar?.height ?? Infinity).toBeLessThanOrEqual(MAX_ABAR);
+      const min = skin === 'guru' ? MIN_CONVERSATION_GURU[size.height] : MIN_CONVERSATION;
+      expect(list.height / chat.height).toBeGreaterThanOrEqual(min);
       await page.screenshot({ path: `test-results/chat-layout-${skin}-${size.width}x${size.height}.png` });
     });
   }

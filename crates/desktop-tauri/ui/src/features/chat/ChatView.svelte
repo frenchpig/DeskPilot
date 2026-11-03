@@ -215,7 +215,7 @@
 
 <style>
   @layer components {
-    .chat { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .chat { container: chat / inline-size; position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat__loading { flex: 1; padding: var(--space-5); }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
