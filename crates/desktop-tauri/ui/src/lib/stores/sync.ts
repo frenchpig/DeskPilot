@@ -9,7 +9,7 @@ import type { SessionsStore } from './sessions.svelte.ts';
 /** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
 export const RESET_BACKOFF_MS = 1_000;
 export const RESET_BACKOFF_MAX_MS = 30_000;
-/** Si el núcleo no empuja la rebanada visible en este plazo, la UI deja el skeleton (sesión vacía o fallo). */
+/** Si el núcleo no empuja la rebanada visible en este plazo, la UI avisa de que tarda más de lo normal. */
 export const SHOW_WAIT_MS = 5_000;
 
 export interface SyncStores {
@@ -74,7 +74,11 @@ export class SyncController {
       case 'status': connection.set(msg.data); break;
       case 'sessions': {
         const ids = new Set(msg.data.map((s) => s.id));
-        for (const old of sessions.list) if (!ids.has(old.id)) chat.drop(old.id);
+        for (const old of sessions.list) {
+          if (ids.has(old.id)) continue;
+          chat.drop(old.id);
+          chat.endRefresh(old.id);
+        }
         sessions.set(msg.data);
         break;
       }
@@ -95,10 +99,14 @@ export class SyncController {
    */
   async show(session: string | null): Promise<void> {
     const gen = ++this.showGen;
+    this.s.chat.endRefresh(this.visible);
     this.visible = session;
     this.resetting.clear();
     this.armWait(session, gen);
-    if (session) this.s.chat.touch(session);
+    if (session) {
+      this.s.chat.beginRefresh(session);
+      this.s.chat.touch(session);
+    }
     const run = async (): Promise<void> => {
       if (gen !== this.showGen) return;
       try {
@@ -136,7 +144,8 @@ export class SyncController {
   }
 
   /**
-   * Si en `SHOW_WAIT_MS` no hay rebanada, aplica un completo vacío para salir del skeleton.
+   * Si en `SHOW_WAIT_MS` el núcleo no respondió, marca la sesión como lenta: el chat sigue mostrando la carga
+   * («Tardando más de lo normal…») y no «Aún no hay mensajes», que solo corresponde a un historial vacío recibido.
    *
    * @param session sesión que se acaba de mostrar, o `null`.
    * @param gen generación de ese `show`.
@@ -146,21 +155,9 @@ export class SyncController {
     if (!session) return;
     this.waitTimer = setTimeout(() => {
       this.waitTimer = null;
-      if (gen !== this.showGen || this.visible !== session || this.s.chat.has(session)) return;
-      this.settleEmpty(session);
+      if (gen !== this.showGen || this.visible !== session) return;
+      this.s.chat.markSlow(session);
     }, SHOW_WAIT_MS);
-  }
-
-  /** Completo vacío: el chat muestra «Aún no hay mensajes» y el panel deja el skeleton. */
-  private settleEmpty(session: string): void {
-    const summary = this.s.sessions.list.find((s) => s.id === session);
-    if (!summary) return;
-    this.applySnapshot(session, {
-      delta: false, history_rev: 0, history_epoch: 0, history_instance: '', summary,
-      history: { entries: [], next_before: null }, interactions: [], model: '',
-      permission_mode: 'default', collaboration_mode: 'default', streaming: '', thinking: '',
-      panels_rev: '', panels: {},
-    });
   }
 
   /**

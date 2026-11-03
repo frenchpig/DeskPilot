@@ -211,7 +211,7 @@ export class MockIpc implements IpcClient {
 
   private dispatch(cmd: CallableName, args: Record<string, unknown>): unknown {
     switch (cmd) {
-      case 'set_visible_session': return this.setVisible(args.session as string | null);
+      case 'set_visible_session': return this.setVisible(args.session as string | null, args as unknown as Partial<SnapshotRequest>);
       case 'sync_reset_follow': return this.setVisible(this.visible);
       case 'sessions_list': return this.sessions;
       case 'sessions_snapshot': return this.snapshot(args as unknown as SnapshotRequest);
@@ -263,9 +263,15 @@ export class MockIpc implements IpcClient {
     return data;
   }
 
-  private setVisible(session: string | null): null {
+  /**
+   * Cambia la sesión que sigue el servidor y empuja su estado: incremental si el cliente manda una copia
+   * reconocible (`after_rev` + `history_instance`), completo si no.
+   */
+  private setVisible(session: string | null, resume: Partial<SnapshotRequest> = {}): null {
     this.visible = session;
-    if (session) this.pushFull(session);
+    if (!session) return null;
+    const { after_rev, history_instance, panels_rev } = resume;
+    this.emit({ type: 'delta', data: { session, snapshot: this.snapshot({ session, after_rev, history_instance, panels_rev }) } });
     return null;
   }
 
