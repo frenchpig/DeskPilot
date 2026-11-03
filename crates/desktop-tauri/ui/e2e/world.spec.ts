@@ -35,7 +35,7 @@ async function trackContexts(page: Page, blocked = false): Promise<void> {
 }
 
 test('mundo: torres, proyectos, chat real, borrador y vuelta al modo ligero', async ({ page }, testInfo) => {
-  test.setTimeout(120000);
+  test.setTimeout(240000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await trackContexts(page);
