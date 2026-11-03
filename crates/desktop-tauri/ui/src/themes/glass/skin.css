@@ -90,7 +90,7 @@
   :root[data-skin='glass'][data-low-gpu='true'] :is(.palette, .dlg, .menu__list, .suggest) {
     backdrop-filter: none; box-shadow: var(--hl-strong), 0 12px 28px -12px rgba(41, 41, 41, 0.28);
   }
-  :root[data-skin='glass'][data-low-gpu='true'] :is(.palette, .menu__list, .suggest) { background: rgba(255, 255, 252, 0.97); }
+  :root[data-skin='glass'][data-low-gpu='true'] :is(.palette, .menu__list, .suggest) { background: #fffffc; }
   :root[data-skin='glass'][data-low-gpu='true'] .dlg { background: #fffffc; }
   :root[data-skin='glass'][data-low-gpu='true'] :is(.palette, .dlg, .menu__list, .suggest).pop { --anim-pop: enter-fade; }
   :root[data-skin='glass'][data-low-gpu='true'] .pane { box-shadow: var(--hl); }

@@ -84,7 +84,7 @@
     --bubble-user-border: 1px solid var(--line-strong);
     --tool-bg: rgba(255, 255, 255, 0.5);
     --code-bg: #f3faff;
-    --popover-bg: rgba(255, 255, 255, 0.9);
+    --popover-bg: #f6fbfe;
 
     --dur-fast-ms: 140;
     --dur-base-ms: 260;

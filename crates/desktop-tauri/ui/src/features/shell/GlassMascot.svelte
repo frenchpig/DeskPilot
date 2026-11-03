@@ -9,7 +9,8 @@
    * Las tres entradas del catálogo son el mismo orbe a distinta presencia.
    */
   let { kind = 'orb', mood, pose = null, size = 'md' }: FigureProps = $props();
-  const run = $derived(mascotRun.running);
+  /** Solo el orbe de una operación en curso se anima: el histórico y el reposo quedan estáticos. */
+  const run = $derived(mascotRun.running && mood === 'running');
   const thinking = $derived(thinkingState(mood, pose));
   const figure = $derived(kind === 'prism' || kind === 'lens' ? kind : 'orb');
   const ancho = $derived(ANCHO[figure][size]);
