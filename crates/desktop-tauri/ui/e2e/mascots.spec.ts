@@ -4,7 +4,7 @@
  * la del panel trabajan con la pose de la herramienta. Capturas de las 4 pieles en `e2e/__screenshots__/mascotas/`.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { SKINS, openApp, type Skin } from './helpers.ts';
+import { SKINS, openApp, openClosedSession, type Skin } from './helpers.ts';
 
 const DIR = 'e2e/__screenshots__/mascotas';
 const VIEWPORT = { width: 1280, height: 800 };
@@ -96,7 +96,7 @@ test('sin movimiento no se superponen fotogramas de la mascota ASCII y no corre 
 
 test('TUI: el robot sigue ROBOT.status (terminada = Completed, interrumpida = Killed)', async ({ page }) => {
   await openApp(page, { skin: 'tui', stream: 'off', motion: 'none' });
-  await page.locator('.sess', { hasText: 'migración de medios' }).click();
+  await openClosedSession(page);
   await expect(page.locator('.tree__foot .mascot')).toContainText('[^_^]');
   await expect(page.locator('.tree__foot .mascot')).toContainText('✓');
   await page.locator('.sess', { hasText: 'formulario de contacto' }).click();

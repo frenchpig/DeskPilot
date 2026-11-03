@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { SKINS, openApp } from './helpers.ts';
+import { SKINS, openApp, openClosedSession } from './helpers.ts';
 
 async function serious(page: Page, include?: string): Promise<string[]> {
   const builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice']);
@@ -59,7 +59,7 @@ test.describe('actividad en vivo', () => {
   });
 
   test('las sesiones con algo pendiente se ven en pestañas, árbol y título de la ventana', async ({ page }) => {
-    await expect(page).toHaveTitle(/^\(\d+\) esperando · Agent Team$/);
+    await expect(page).toHaveTitle(/^\(\d+\) esperando · \d+ trabajando · Agent Team$/);
     const waitingTab = page.locator('.tab', { hasText: 'puente stdio' });
     await expect(waitingTab.locator('.badge')).toHaveText('1');
     const treeRow = page.locator('.sess', { hasText: 'puente stdio' });
@@ -244,7 +244,7 @@ test.describe('mascota de la piel Aero', () => {
     await expect(drop).toHaveAttribute('data-state', 'waiting');
     await expect(drop).toHaveAttribute('data-run', 'true');
     await expect(drop.locator('.am__q')).toBeVisible();
-    await page.locator('.sess', { hasText: 'migración de medios' }).click();
+    await openClosedSession(page);
     await expect(drop).toHaveAttribute('data-state', 'ok');
     await page.locator('.sess', { hasText: 'formulario de contacto' }).click();
     await expect(drop).toHaveAttribute('data-state', 'killed');

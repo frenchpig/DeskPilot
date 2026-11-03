@@ -54,3 +54,14 @@ export async function openApp(page: Page, params: Record<string, string> = {}): 
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(450);
 }
+
+/**
+ * Abre la sesión cerrada «migración de medios». Las sesiones terminadas ya no cuelgan del árbol (se retiran al
+ * cerrarlas): la única puerta a ellas es la vista Conversaciones.
+ *
+ * @param page página con la maqueta lista.
+ */
+export async function openClosedSession(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Conversaciones', exact: true }).click();
+  await page.getByRole('button', { name: /migración de medios.*Cerrada/ }).click();
+}
