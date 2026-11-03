@@ -8,6 +8,7 @@
   import X from 'phosphor-svelte/lib/X';
   import { chat, connection, interactions, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
   import { themeById } from '../../lib/theme/registry.ts';
+  import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
   import { liveActivity } from '../chat/live-activity.ts';
@@ -60,7 +61,7 @@
 
 <nav class="tree pane" aria-label="Proyectos y sesiones">
   <div class="tree__brand">
-    <span class="tree__brand-name">{voice.brand}</span>
+    <span class="tree__brand-name"><ThemedTitle text={voice.brand} /></span>
   </div>
 
   <ul class="tree__nav" aria-label="Vistas">

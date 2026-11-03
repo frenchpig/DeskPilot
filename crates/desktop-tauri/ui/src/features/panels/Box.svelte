@@ -1,6 +1,7 @@
 <script lang="ts">
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import type { Snippet } from 'svelte';
+  import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import { boxState } from './feed.svelte.ts';
 
   interface Props {
@@ -14,13 +15,15 @@
     children: Snippet;
   }
   let { id, title, meta, tone = 'plain', children }: Props = $props();
+  /** Cajas cuyo título puede renombrar la piel (`voice.titles`). */
+  const TITLE_KEYS: Record<string, 'agents' | 'swarm'> = { header: 'agents', swarm: 'swarm' };
   const open = $derived(boxState.isOpen(id));
 </script>
 
 <section class="box" data-box={id} data-open={open} data-tone={tone} aria-labelledby="box-{id}-title">
   <h3 class="box__title" id="box-{id}-title">
     <button class="box__toggle hv" type="button" aria-expanded={open} aria-controls="box-{id}" onclick={() => boxState.toggle(id)}>
-      <span class="box__name pane__label">{title}</span>
+      <span class="box__name pane__label"><ThemedTitle text={title} titleKey={TITLE_KEYS[id]} /></span>
       {#if meta}<span class="box__meta num">{meta}</span>{/if}
       <CaretDown size={12} weight="bold" aria-hidden="true" class="box__caret" />
     </button>

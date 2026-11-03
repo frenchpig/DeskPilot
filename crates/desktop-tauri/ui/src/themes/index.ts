@@ -6,24 +6,28 @@
  *
  * El módulo se auto-gestiona: espera (top-level await) a la piel del anti-destello (`data-skin`, escrita antes
  * del primer pintado) y observa el atributo para cargar la siguiente cuando `prefs` la cambie.
- * Los efectos (`effects.ts`/`effects.css`) los carga el manifiesto de cada piel, no este módulo.
+ * Las tipografías (`fonts.ts`) y los efectos (`effects.ts`, que importa su `effects.css`) de cada piel se cargan
+ * junto a su `skin.css` en `loadSkin`, también bajo demanda; el montaje de los efectos sigue siendo del manifiesto.
  */
 import.meta.glob('./*/tokens.css', { eager: true });
 
 const skins = import.meta.glob<unknown>('./*/skin.css');
+const fonts = import.meta.glob<unknown>('./*/fonts.ts');
+const effects = import.meta.glob<unknown>('./*/effects.ts');
 const pending = new Map<string, Promise<void>>();
 
 /**
- * Carga (una sola vez) el `skin.css` de una piel. Una piel sin `skin.css` resuelve sin hacer nada.
+ * Carga (una sola vez) lo que una piel necesita para pintarse: `skin.css`, `fonts.ts` y `effects.ts` (los que existan).
+ * Una piel sin ninguno resuelve sin hacer nada.
  * @param id identificador de la piel (nombre de su carpeta).
- * @returns promesa que se cumple cuando la hoja está aplicada; si la carga falla se rechaza y se permite reintentar.
+ * @returns promesa que se cumple cuando todo está aplicado; si alguna carga falla se rechaza y se permite reintentar.
  */
 export function loadSkin(id: string): Promise<void> {
-  const load = skins[`./${id}/skin.css`];
-  if (!load) return Promise.resolve();
+  const loaders = [skins[`./${id}/skin.css`], fonts[`./${id}/fonts.ts`], effects[`./${id}/effects.ts`]].filter((l) => l !== undefined);
+  if (loaders.length === 0) return Promise.resolve();
   let promise = pending.get(id);
   if (!promise) {
-    promise = load().then(
+    promise = Promise.all(loaders.map((load) => load())).then(
       () => undefined,
       (error: unknown) => {
         pending.delete(id);

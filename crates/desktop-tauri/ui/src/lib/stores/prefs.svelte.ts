@@ -38,6 +38,9 @@ class Prefs {
   private disposeEffect: (() => void) | null = null;
   private generation = 0;
   private persist = true;
+  /** Piel cuyos recursos ya están cargados y que `data-skin` muestra; va por detrás de `skin` durante la carga. */
+  private shown: SkinId = DEFAULT_SKIN;
+  private skinGeneration = 0;
   private windowCall: WindowEffectCall | null = null;
   private windowGeneration = 0;
 
@@ -53,6 +56,7 @@ class Prefs {
     const params = new URLSearchParams(search);
     this.persist = !params.has('skin') && !params.has('motion');
     this.skin = parseSkin(params.get('skin'), stored.skin);
+    this.shown = this.skin;
     this.motion = parseMotion(params.get('motion'), stored.motion);
     // Prefs antiguas sin `scheme`: lo añade para que el anti-destello acierte desde el siguiente arranque.
     if (stored.scheme !== themeById(this.skin).scheme) this.save();
@@ -76,9 +80,29 @@ class Prefs {
     };
   }
 
+  /**
+   * Elige la piel: la preferencia cambia y se guarda al instante, pero `data-skin` (y los efectos y la ventana nativa)
+   * esperan a que se carguen los recursos de la piel, para no pintar un fotograma sin estilos.
+   *
+   * @param skin piel elegida.
+   */
   setSkin(skin: SkinId): void {
     this.skin = skin;
     this.save();
+    void this.activateSkin(skin);
+  }
+
+  /** Carga la piel y, si sigue siendo la elegida, la muestra. Un fallo de carga se informa y la piel se muestra igualmente. */
+  private async activateSkin(skin: SkinId): Promise<void> {
+    const gen = ++this.skinGeneration;
+    try {
+      const { loadSkin } = await import('../../themes/index.ts');
+      await loadSkin(skin);
+    } catch (error) {
+      console.error(`No se pudo cargar la piel «${skin}»`, error);
+    }
+    if (gen !== this.skinGeneration) return;
+    this.shown = skin;
     this.sync();
     void this.mountEffect();
     void this.syncWindow();
@@ -102,7 +126,7 @@ class Prefs {
     const gen = ++this.windowGeneration;
     const root = document.documentElement;
     delete root.dataset.windowFx;
-    const native = await applyWindowFx(call, themeById(this.skin).window);
+    const native = await applyWindowFx(call, themeById(this.shown).window);
     if (gen !== this.windowGeneration) return;
     if (native) root.dataset.windowFx = NATIVE_FX;
     else delete root.dataset.windowFx;
@@ -136,8 +160,8 @@ class Prefs {
   /** Aplica los atributos al `<html>` y avisa a los efectos montados. */
   sync(): void {
     const root = document.documentElement;
-    const theme = themeById(this.skin);
-    root.dataset.skin = this.skin;
+    const theme = themeById(this.shown);
+    root.dataset.skin = this.shown;
     root.dataset.motion = this.effective;
     root.dataset.focus = String(this.active);
     root.style.colorScheme = theme.scheme;
@@ -147,7 +171,7 @@ class Prefs {
   private async mountEffect(): Promise<void> {
     const gen = ++this.generation;
     this.unmountEffect();
-    const loader = themeById(this.skin).effects;
+    const loader = themeById(this.shown).effects;
     if (!loader) return;
     const mod = await loader();
     if (gen !== this.generation) return;
