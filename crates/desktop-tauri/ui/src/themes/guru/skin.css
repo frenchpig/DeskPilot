@@ -173,7 +173,7 @@
   :root[data-skin='guru'] .abar__sep { background: var(--ami-white); }
   /* `.chat` es el contenedor de toda la vista (cabecera, lista, dock y composer): el relleno va solo en la lista. */
   :root[data-skin='guru'] .chat .vwrap { padding: var(--space-3) var(--space-5) 0; }
-  :root[data-skin='guru'] .chat__dock { border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .chat__dock { --chat-dock-min: 120px; border-top: 2px solid var(--ami-white); }
   :root[data-skin='guru'] .msg__text { font-size: 22px; line-height: 1.15; }
   :root[data-skin='guru'] .msg__text code { color: var(--ami-orange); font-family: var(--font-mono); }
   :root[data-skin='guru'] .msg__head { font-size: 18px; font-weight: 400; }

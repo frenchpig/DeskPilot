@@ -209,8 +209,8 @@
     /* ---------- Chat: editor con margen de número de línea ---------- */
     /* `.center` es `overflow: visible` (los parches del marco sobresalen): el chat se recorta a sí mismo y la tarjeta pendiente cede alto
        (con su propio scroll) en ventanas bajas, para que el contenido no rebase el marco y tape la barra de teclas. */
-    .chat { gap: 6px; min-height: 0; overflow: hidden; }
-    .chat__dock { flex: 0 1 auto; min-height: 96px; border-top: 1px solid var(--tb-gray); }
+    .chat { gap: 2px; min-height: 0; overflow: hidden; }
+    .chat__dock { --chat-dock-min: 96px; border-top: 1px solid var(--tb-gray); }
     .row { padding-left: calc(3ch + 8px); }
     .row[data-seq]::before {
       content: attr(data-seq) / ''; position: absolute; left: 6px; top: 8px; width: 3ch; color: var(--fg-subtle);
@@ -296,7 +296,7 @@
     .err svg { color: var(--tb-white); }
 
     /* ---------- Composer ---------- */
-    .composer { padding: 18px 14px 14px; }
+    .composer { padding: 12px 14px 14px; }
     .composer__box { position: relative; align-items: center; padding: 6px 1.5ch; gap: 1ch; }
     .composer__box::before {
       content: ' Mensaje ' / ''; position: absolute; top: -12px; left: 14px; height: 20px; background: var(--tb-blue); color: var(--tb-cyan-hi);
