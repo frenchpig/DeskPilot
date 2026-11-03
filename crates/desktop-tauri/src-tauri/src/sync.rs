@@ -85,9 +85,20 @@ struct Ctx {
     summaries: Summaries,
     /// Generación del seguimiento: cada cambio de sesión visible o reinicio pedido la incrementa y fuerza un `Follow` nuevo.
     follow_gen: Arc<AtomicU64>,
+    /// Copia local que la UI declaró al cambiar de sesión; el siguiente `Follow` de esa sesión la consume.
+    resume: PendingResume,
 }
 
+/// Sesión y punto de reanudación pendientes de consumir.
+type PendingResume = Arc<Mutex<Option<(String, Resume)>>>;
+
 impl Ctx {
+    /// Toma el punto de reanudación pendiente si es de `session`; en otro caso lo descarta.
+    fn take_resume(&self, session: &str) -> Option<Resume> {
+        let (owner, resume) = self.resume.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        (owner == session).then_some(resume)
+    }
+
     fn emit(&self, msg: SyncMsg) {
         if !matches!(msg, SyncMsg::Status(_)) {
             self.perf.add(if matches!(msg, SyncMsg::Delta(_)) { "sync_deltas" } else { "sync_msgs" }, 1);
@@ -309,6 +320,17 @@ impl Meta {
     }
 }
 
+/// Punto de la copia local de la UI desde el que se retoma el seguimiento de una sesión que ya tenía en caché.
+///
+/// Con él el primer `sessions_snapshot` pide solo lo nuevo en vez del historial y los paneles completos. Si el
+/// servicio no reconoce la instancia o la revisión, responde el historial completo y la UI reemplaza su copia.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Resume {
+    pub after_rev: Option<u64>,
+    pub history_instance: Option<String>,
+    pub panels_rev: Option<String>,
+}
+
 /// Estado del seguimiento de la sesión visible.
 struct Follow {
     session: String,
@@ -325,6 +347,17 @@ struct Follow {
 impl Follow {
     fn new(session: String, tuning: &Tuning) -> Self {
         Self { session, rev: None, instance: None, panels_rev: None, meta: None, last_history: None, legacy_rev: 0, interval: tuning.delta_min }
+    }
+
+    /// Precarga la revisión conocida por la UI. `after_rev` solo vale junto con su `history_instance`
+    /// (sin instancia el servicio no podría detectar un reinicio): si falta alguno se pide el historial completo.
+    fn resuming(mut self, resume: Resume) -> Self {
+        if let (Some(rev), Some(instance)) = (resume.after_rev, resume.history_instance.filter(|i| !i.is_empty())) {
+            self.rev = Some(rev);
+            self.instance = Some(instance);
+        }
+        self.panels_rev = resume.panels_rev;
+        self
     }
 
     fn params(&self, caps: Caps) -> Value {
@@ -411,6 +444,7 @@ async fn delta_loop(ctx: Arc<Ctx>) {
     let mut follow: Option<Follow> = None;
     let mut follow_gen = 0;
     let mut last_poll: Option<Instant> = None;
+    let mut fresh = false;
     while ctx.alive() {
         let selected = visible.borrow_and_update().clone();
         let Some(session) = selected else {
@@ -434,15 +468,42 @@ async fn delta_loop(ctx: Arc<Ctx>) {
         let generation = ctx.follow_gen.load(Ordering::Acquire);
         if follow.as_ref().is_none_or(|f| f.session != session) || generation != follow_gen {
             follow_gen = generation;
-            follow = Some(Follow::new(session.clone(), &ctx.tuning));
+            let mut created = Follow::new(session.clone(), &ctx.tuning);
+            if let Some(resume) = ctx.take_resume(&session) {
+                created = created.resuming(resume);
+            }
+            follow = Some(created);
+            fresh = true;
         }
         let state = follow.as_mut().expect("seguimiento creado");
-        if let Some(rest) = last_poll.and_then(|at| ctx.tuning.delta_min.checked_sub(at.elapsed())) {
-            tokio::time::sleep(rest).await;
+        // Cambiar de sesión es una acción de la persona: el primer sondeo no espera el intervalo mínimo.
+        let rest = last_poll.and_then(|at| ctx.tuning.delta_min.checked_sub(at.elapsed())).filter(|_| !fresh);
+        fresh = false;
+        if let Some(rest) = rest {
+            tokio::select! {
+                () = tokio::time::sleep(rest) => {}
+                changed = visible.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            }
         }
         last_poll = Some(Instant::now());
         let params = state.params(caps);
-        let result = ctx.call_session("sessions_snapshot", params, crate::transport::CALL_TIMEOUT).await.and_then(|value| state.apply(value, caps));
+        // Si la persona cambia de sesión con un sondeo en vuelo (hasta 20 s en un servicio lento), se descarta:
+        // su respuesta ya no importa y la sesión nueva no debe esperarla.
+        let reply = tokio::select! {
+            reply = ctx.call_session("sessions_snapshot", params, crate::transport::CALL_TIMEOUT) => reply,
+            changed = visible.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                continue;
+            }
+        };
+        let result = reply.and_then(|value| state.apply(value, caps));
         let wait = match result {
             Ok(messages) => {
                 let changed = !messages.is_empty();
@@ -539,6 +600,7 @@ pub struct SyncHub {
     wake: Arc<Notify>,
     summaries: Summaries,
     follow_gen: Arc<AtomicU64>,
+    resume: PendingResume,
 }
 
 impl Default for SyncHub {
@@ -551,6 +613,7 @@ impl Default for SyncHub {
             wake: Arc::new(Notify::new()),
             summaries: Summaries::default(),
             follow_gen: Arc::new(AtomicU64::new(0)),
+            resume: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -571,6 +634,7 @@ impl SyncHub {
             wake: self.wake.clone(),
             summaries: self.summaries.clone(),
             follow_gen: self.follow_gen.clone(),
+            resume: self.resume.clone(),
         });
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         running.push(runtime.spawn(status_loop(ctx.clone())));
@@ -589,12 +653,20 @@ impl SyncHub {
     /// Sesión cuyo contenido se sincroniza (`None` = ninguna). Cada cambio reinicia el seguimiento, incluso
     /// si varios cambios seguidos terminan en la misma sesión (A→B→A).
     pub fn select_session(&self, session: Option<String>) {
+        self.select_session_resuming(session, None);
+    }
+
+    /// Como `select_session`, pero la UI declara la copia que ya tiene de la sesión: el primer sondeo
+    /// pide solo lo posterior. Si la sesión no cambia (ya era la visible) se ignora `resume`.
+    pub fn select_session_resuming(&self, session: Option<String>, resume: Option<Resume>) {
         self.visible.send_if_modified(|current| {
             let changed = *current != session;
-            *current = session;
             if changed {
+                let pending = session.clone().zip(resume).filter(|(_, r)| *r != Resume::default());
+                *self.resume.lock().unwrap_or_else(|e| e.into_inner()) = pending;
                 self.follow_gen.fetch_add(1, Ordering::AcqRel);
             }
+            *current = session;
             changed
         });
     }
@@ -602,6 +674,7 @@ impl SyncHub {
     /// Descarta el seguimiento de la sesión visible: el siguiente sondeo entrega la última página
     /// completa (sin `after_rev`). La UI lo pide cuando soltó su copia local.
     pub fn reset_follow(&self) {
+        *self.resume.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.follow_gen.fetch_add(1, Ordering::AcqRel);
         self.wake.notify_one();
     }

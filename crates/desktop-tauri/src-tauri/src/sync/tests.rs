@@ -67,6 +67,8 @@ struct Fake {
     model: Mutex<Model>,
     changed: Notify,
     calls: Mutex<Vec<(String, Value, Instant)>>,
+    /// Espera antes de responder `sessions_snapshot` (servicio lento).
+    snapshot_delay: Mutex<Option<Duration>>,
     features: Vec<String>,
 }
 
@@ -92,6 +94,7 @@ impl Fake {
             }),
             changed: Notify::new(),
             calls: Mutex::new(Vec::new()),
+            snapshot_delay: Mutex::new(None),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
         })
     }
@@ -161,7 +164,13 @@ impl Fake {
         match method {
             "status" => Ok(json!({"instance": "x", "features": self.features})),
             "sessions_watch" => self.watch(params).await,
-            "sessions_snapshot" => Ok(json!({"ok": self.snapshot(&params)})),
+            "sessions_snapshot" => {
+                let delay = *self.snapshot_delay.lock().unwrap();
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                }
+                Ok(json!({"ok": self.snapshot(&params)}))
+            }
             "mission_board" => self.board(params).await,
             other => Err(CallError::Remote { message: format!("método desconocido: {other}") }),
         }
@@ -573,6 +582,96 @@ async fn reset_follow_vuelve_a_enviar_la_ultima_pagina_completa() {
     assert!(!first.snapshot.delta && first.snapshot.panels.is_some());
     assert_eq!(sequences(&msgs), vec![1]);
     assert!(!msgs.iter().any(|m| matches!(m, SyncMsg::Resync(_))), "no es un resync: la UI conserva sus páginas antiguas");
+}
+
+/// Servicio con tres entradas, la instancia `i1` y los paneles vigentes; devuelve la huella de los paneles.
+fn service_with_three_entries(fake: &Fake) -> String {
+    for text in ["uno", "dos", "tres"] {
+        fake.chat(text);
+    }
+    fake.model.lock().unwrap().panels_rev()
+}
+
+#[tokio::test(start_paused = true)]
+async fn cambiar_a_una_sesion_con_cache_valida_pide_solo_lo_nuevo() {
+    let mut h = harness(&all_features());
+    let panels_rev = service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: Some("i1".into()), panels_rev: Some(panels_rev.clone()) };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, 0);
+    assert_eq!(params[0]["after_rev"], 2, "{}", params[0]);
+    assert_eq!(params[0]["history_instance"], "i1");
+    assert_eq!(params[0]["panels_rev"], panels_rev.as_str());
+    let first = deltas(&msgs).into_iter().next().expect("empuja lo nuevo");
+    assert!(first.snapshot.delta && first.snapshot.panels.is_none(), "delta sin paneles repetidos");
+    assert_eq!(sequences(&msgs), vec![3]);
+    assert!(!msgs.iter().any(|m| matches!(m, SyncMsg::Resync(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn una_instancia_distinta_cae_a_snapshot_completo_que_reemplaza_la_copia() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: Some("anterior".into()), panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let first = deltas(&msgs).into_iter().next().expect("empuja la copia nueva");
+    assert!(!first.snapshot.delta, "el servicio responde completo");
+    assert_eq!(first.snapshot.history_instance, "i1", "otra instancia: la UI reemplaza, no mezcla");
+    assert_eq!(sequences(&msgs), vec![1, 2, 3]);
+    assert!(first.snapshot.panels.is_some(), "sin huella conocida llegan los paneles");
+    h.fake.chat("cuatro");
+    let later = h.run(Duration::from_millis(200)).await;
+    assert_eq!(sequences(&later), vec![4], "después sigue incremental con la instancia nueva");
+}
+
+#[tokio::test(start_paused = true)]
+async fn una_revision_sin_instancia_se_ignora_y_pide_el_historial_completo() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: None, panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, 0);
+    assert!(params[0].get("after_rev").is_none(), "{}", params[0]);
+    assert_eq!(sequences(&msgs), vec![1, 2, 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reset_follow_despues_de_reanudar_vuelve_a_pedir_la_pagina_completa() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(3), history_instance: Some("i1".into()), panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    h.run(Duration::from_millis(200)).await;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    h.hub.reset_follow();
+    h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, before);
+    assert!(params[0].get("after_rev").is_none(), "el reinicio pide la página completa: {}", params[0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cambiar_de_sesion_cancela_el_sondeo_en_vuelo_de_la_anterior() {
+    let mut h = harness(&all_features());
+    h.hub.select_session(Some(SESSION.into()));
+    h.run(Duration::from_millis(300)).await;
+    *h.fake.snapshot_delay.lock().unwrap() = Some(Duration::from_secs(15));
+    h.hub.kick();
+    h.run(Duration::from_millis(100)).await;
+    *h.fake.snapshot_delay.lock().unwrap() = None;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    let switched = Instant::now();
+    h.hub.select_session(Some("otra".into()));
+    let msgs = h.run(Duration::from_millis(100)).await;
+    let calls = h.fake.calls_of("sessions_snapshot");
+    assert!(calls.len() > before, "la sesión nueva se pide sin esperar el sondeo lento");
+    let (params, at) = &calls[before];
+    assert_eq!(params["session"], "otra");
+    assert!(at.duration_since(switched) < Duration::from_millis(10), "sin espera: {:?}", at.duration_since(switched));
+    let sessions: Vec<_> = deltas(&msgs).iter().map(|d| d.session.as_str()).collect();
+    assert!(!sessions.is_empty() && sessions.iter().all(|s| *s == "otra"), "nada de la sesión anterior: {sessions:?}");
 }
 
 #[tokio::test(start_paused = true)]

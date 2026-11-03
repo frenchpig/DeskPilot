@@ -214,6 +214,56 @@ describe('SyncController con el servidor simulado', () => {
     expect(last?.args).toEqual({ session: 's1' });
   });
 
+  describe('retomar una sesión en caché', () => {
+    const lastVisibleArgs = () => ipc.calls.filter((c) => c.cmd === 'set_visible_session').at(-1)?.args;
+
+    it('la primera vez no declara copia; al volver manda revisión, instancia y huella de paneles', async () => {
+      await sync.show('s1');
+      await flush();
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+      const { after_rev, history_instance } = stores.chat.syncParams('s1');
+      const panelsRev = stores.panels.rev('s1');
+      expect(history_instance).toBeTruthy();
+      expect(panelsRev).toBeTruthy();
+      await sync.show('s2');
+      await flush();
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1', after_rev, history_instance, panels_rev: panelsRev });
+    });
+
+    it('sin paneles guardados solo declara el historial', async () => {
+      await sync.show('s1');
+      await flush();
+      stores.panels.drop('s1');
+      await sync.show('s2');
+      await sync.show('s1');
+      const args = lastVisibleArgs() as Record<string, unknown>;
+      expect(args.after_rev).toBeTypeOf('number');
+      expect(args).not.toHaveProperty('panels_rev');
+    });
+
+    it('una copia sin instancia o de un servicio sin delta se pide completa', async () => {
+      await sync.show('s2');
+      await flush();
+      stores.chat.drop('s1');
+      sync.handle(push(stores, 's1', 'legacy', 3, false, [note(1)]));
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+      stores.chat.drop('s1');
+      sync.handle(push(stores, 's1', '', 0, false, []));
+      await sync.show('s2');
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+    });
+
+    it('show(null) no manda copia', async () => {
+      await sync.show('s1');
+      await flush();
+      await sync.show(null);
+      expect(lastVisibleArgs()).toEqual({ session: null });
+    });
+  });
+
   it('una sesión sin mensajes deja rebanada vacía, no skeleton', async () => {
     await sync.show('s1');
     await flush();

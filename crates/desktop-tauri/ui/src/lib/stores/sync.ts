@@ -1,7 +1,7 @@
 import type { IpcClient } from '../ipc/client.ts';
 import type { SnapshotDelta, SyncMsg } from '../ipc/types.ts';
 import { toPanels } from '../ipc/panels.ts';
-import type { ChatStore } from './chat.svelte.ts';
+import { LEGACY_INSTANCE, type ChatStore } from './chat.svelte.ts';
 import type { ConnectionStore } from './connection.svelte.ts';
 import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import type { SessionsStore } from './sessions.svelte.ts';
@@ -102,7 +102,7 @@ export class SyncController {
     const run = async (): Promise<void> => {
       if (gen !== this.showGen) return;
       try {
-        await this.ipc.call('set_visible_session', { session: this.visible });
+        await this.ipc.call('set_visible_session', { session: this.visible, ...this.resumeParams(this.visible) });
       } catch (e) {
         this.onError(e as Error);
       }
@@ -110,6 +110,23 @@ export class SyncController {
     const next = this.showChain.then(run, run);
     this.showChain = next;
     await next;
+  }
+
+  /**
+   * Copia que la UI ya tiene de la sesión, para que el núcleo pida solo lo nuevo al cambiar de chat.
+   * Sin copia (o con una vacía o de un servicio sin delta) no manda nada y llega el historial completo; si el
+   * servicio no reconoce la instancia o la revisión, responde completo y `ChatStore.apply` reemplaza la copia.
+   *
+   * @param session sesión que pasa a ser visible, o `null`.
+   * @returns `after_rev`, `history_instance` y `panels_rev` disponibles, o `{}`.
+   */
+  private resumeParams(session: string | null): { after_rev?: number; history_instance?: string; panels_rev?: string } {
+    const { chat, panels } = this.s;
+    if (!session || !chat.has(session)) return {};
+    const { after_rev, history_instance } = chat.syncParams(session);
+    if (!history_instance || history_instance === LEGACY_INSTANCE) return {};
+    const panelsRev = panels.rev(session);
+    return { after_rev, history_instance, ...(panelsRev ? { panels_rev: panelsRev } : {}) };
   }
 
   private clearWait(): void {

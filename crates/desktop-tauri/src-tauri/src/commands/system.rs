@@ -5,8 +5,11 @@ use serde_json::json;
 use super::{CmdResult, CoreState, require, typed};
 use crate::error::CallError;
 use crate::perf::PerfDump;
-use crate::sync::{ConnectionStatus, Sink, Tuning};
+use crate::sync::{ConnectionStatus, Resume, Sink, Tuning};
 use agent_team_protocol::bridge::METHOD_WSLPATH;
+
+/// Longitud máxima (bytes) de `history_instance` y `panels_rev` en `set_visible_session`.
+const MAX_RESUME_FIELD: usize = 256;
 
 /// Estado actual del enlace (los cambios llegan además como `SyncMsg::Status`).
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
@@ -46,12 +49,28 @@ pub struct WslPathResult {
 }
 
 /// Sesión cuyo contenido se sincroniza ahora (`None` = ninguna).
+///
+/// `after_rev`, `history_instance` y `panels_rev` describen la copia que la UI ya tiene de esa sesión: con ellos
+/// el primer sondeo pide solo lo nuevo. Sin ellos (o si el servicio no los reconoce) llega el historial completo.
+///
+/// @throws `InvalidRequest` si `session`, `history_instance` o `panels_rev` superan su longitud máxima.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
-pub async fn set_visible_session(core: CoreState<'_>, session: Option<String>) -> CmdResult<()> {
+pub async fn set_visible_session(
+    core: CoreState<'_>,
+    session: Option<String>,
+    after_rev: Option<u64>,
+    history_instance: Option<String>,
+    panels_rev: Option<String>,
+) -> CmdResult<()> {
     if let Some(session) = session.as_deref() {
         require(session, "session", 512)?;
     }
-    core.sync.select_session(session);
+    for (value, name) in [(&history_instance, "history_instance"), (&panels_rev, "panels_rev")] {
+        if let Some(value) = value.as_deref() {
+            require(value, name, MAX_RESUME_FIELD)?;
+        }
+    }
+    core.sync.select_session_resuming(session, Some(Resume { after_rev, history_instance, panels_rev }));
     Ok(())
 }
 
