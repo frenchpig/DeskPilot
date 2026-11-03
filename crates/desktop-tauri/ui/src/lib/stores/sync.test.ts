@@ -315,6 +315,56 @@ describe('SyncController con el servidor simulado', () => {
     expect(last?.args).toEqual({ session: 's1' });
   });
 
+  describe('retomar una sesión en caché', () => {
+    const lastVisibleArgs = () => ipc.calls.filter((c) => c.cmd === 'set_visible_session').at(-1)?.args;
+
+    it('la primera vez no declara copia; al volver manda revisión, instancia y huella de paneles', async () => {
+      await sync.show('s1');
+      await flush();
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+      const { after_rev, history_instance } = stores.chat.syncParams('s1');
+      const panelsRev = stores.panels.rev('s1');
+      expect(history_instance).toBeTruthy();
+      expect(panelsRev).toBeTruthy();
+      await sync.show('s2');
+      await flush();
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1', after_rev, history_instance, panels_rev: panelsRev });
+    });
+
+    it('sin paneles guardados solo declara el historial', async () => {
+      await sync.show('s1');
+      await flush();
+      stores.panels.drop('s1');
+      await sync.show('s2');
+      await sync.show('s1');
+      const args = lastVisibleArgs() as Record<string, unknown>;
+      expect(args.after_rev).toBeTypeOf('number');
+      expect(args).not.toHaveProperty('panels_rev');
+    });
+
+    it('una copia sin instancia o de un servicio sin delta se pide completa', async () => {
+      await sync.show('s2');
+      await flush();
+      stores.chat.drop('s1');
+      sync.handle(push(stores, 's1', 'legacy', 3, false, [note(1)]));
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+      stores.chat.drop('s1');
+      sync.handle(push(stores, 's1', '', 0, false, []));
+      await sync.show('s2');
+      await sync.show('s1');
+      expect(lastVisibleArgs()).toEqual({ session: 's1' });
+    });
+
+    it('show(null) no manda copia', async () => {
+      await sync.show('s1');
+      await flush();
+      await sync.show(null);
+      expect(lastVisibleArgs()).toEqual({ session: null });
+    });
+  });
+
   it('una sesión sin mensajes deja rebanada vacía, no skeleton', async () => {
     await sync.show('s1');
     await flush();
@@ -327,6 +377,176 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.chat.slice('s1').entries).toHaveLength(0);
   });
 
+  /** El servicio no responde a `set_visible_session`: no empuja nada. */
+  function silenceService(): void {
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'set_visible_session' || cmd === 'sync_reset_follow') return null;
+      return original(cmd, ...args);
+    }) as never);
+  }
+
+  it('si no llega slice, a los N s queda «lento», no un historial vacío inventado', async () => {
+    silenceService();
+    await sync.show('s1');
+    expect(stores.chat.isAwaiting('s1')).toBe(true);
+    expect(stores.chat.isSlow('s1')).toBe(false);
+    await flush(SHOW_WAIT_MS - 1);
+    expect(stores.chat.isSlow('s1')).toBe(false);
+    await flush(1);
+    expect(stores.chat.isSlow('s1')).toBe(true);
+    expect(stores.chat.isAwaiting('s1')).toBe(true);
+    expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('una respuesta vacía tardía limpia el estado lento y entonces sí es historial vacío', async () => {
+    silenceService();
+    await sync.show('s1');
+    await flush(SHOW_WAIT_MS);
+    expect(stores.chat.isSlow('s1')).toBe(true);
+    sync.handle(push(stores, 's1', 'empty', 0, false, []));
+    expect(stores.chat.isAwaiting('s1')).toBe(false);
+    expect(stores.chat.isSlow('s1')).toBe(false);
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.slice('s1').entries).toHaveLength(0);
+  });
+
+  describe('error persistente de la sesión visible', () => {
+    const failing = (session: string, message: string | null): SyncMsg => ({ type: 'session_error', data: { session, message } });
+
+    it('el error termina la espera: ni cargando ni lento, y la UI cuenta como lista', async () => {
+      silenceService();
+      await sync.show('s1');
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+      sync.handle(failing('s1', 'sesión desconocida'));
+      expect(stores.chat.errorOf('s1')).toBe('sesión desconocida');
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      await flush(SHOW_WAIT_MS * 2);
+      expect(stores.chat.isSlow('s1')).toBe(false);
+      expect(stores.chat.has('s1')).toBe(false);
+    });
+
+    it('sin aviso del núcleo (fallos transitorios) no hay error y la espera sigue su curso', async () => {
+      silenceService();
+      await sync.show('s1');
+      await flush(SHOW_WAIT_MS);
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.isSlow('s1')).toBe(true);
+    });
+
+    it('la recuperación limpia el error, también cuando llega el primer delta', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      sync.handle(failing('s1', null));
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      sync.handle(failing('s1', 'otra vez'));
+      sync.handle(push(stores, 's1', 'i1', 1, false, [note(1)]));
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.has('s1')).toBe(true);
+    });
+
+    it('cambiar de sesión descarta el error vigente', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      await sync.show('s2');
+      expect(stores.chat.errorOf('s1')).toBeNull();
+    });
+
+    it('reintentar limpia el error, vuelve a esperar y pide al núcleo un seguimiento nuevo', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      const before = vi.mocked(ipc.call).mock.calls.filter(([cmd]) => cmd === 'sync_reset_follow').length;
+      await sync.retry('s1');
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+      expect(vi.mocked(ipc.call).mock.calls.filter(([cmd]) => cmd === 'sync_reset_follow')).toHaveLength(before + 1);
+      await flush(SHOW_WAIT_MS);
+      expect(stores.chat.isSlow('s1')).toBe(true);
+    });
+
+    it('reintentar una sesión que ya no es la visible no hace nada', async () => {
+      await sync.show('s1');
+      await sync.show('s2');
+      const before = ipc.calls.length;
+      await sync.retry('s1');
+      expect(ipc.calls).toHaveLength(before);
+    });
+  });
+
+  describe('refreshing al cambiar de chat', () => {
+    it('show lo activa con copia y el primer delta lo limpia conservándola', async () => {
+      await sync.show('s1');
+      await flush();
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      const copy = stores.chat.slice('s1').entries.length;
+      await sync.show('s2');
+      await flush();
+      silenceService();
+      await sync.show('s1');
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+      expect(stores.chat.slice('s1').entries).toHaveLength(copy);
+      const { history_instance, after_rev } = stores.chat.syncParams('s1');
+      sync.handle(push(stores, 's1', history_instance as string, after_rev, true, []));
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      expect(stores.chat.slice('s1').entries).toHaveLength(copy);
+    });
+
+    it('cambiar de sesión suelta la espera de la anterior; el plazo vencido solo afecta a la visible', async () => {
+      silenceService();
+      await sync.show('s1');
+      await sync.show('s2');
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      expect(stores.chat.isAwaiting('s2')).toBe(true);
+      await flush(SHOW_WAIT_MS);
+      expect(stores.chat.isSlow('s2')).toBe(true);
+      expect(stores.chat.isSlow('s1')).toBe(false);
+    });
+
+    it('un delta rechazado como obsoleto no limpia la espera', async () => {
+      await sync.show('s1');
+      await flush();
+      await sync.show('s2');
+      await flush();
+      silenceService();
+      await sync.show('s1');
+      const { history_instance, after_rev } = stores.chat.syncParams('s1');
+      sync.handle(push(stores, 's1', history_instance as string, after_rev - 1, true, []));
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+    });
+
+    it('con el servidor simulado, volver a un chat recibe solo lo nuevo y limpia la espera', async () => {
+      await sync.show('s1');
+      await flush();
+      const copy = stores.chat.slice('s1').entries.length;
+      await sync.show('s2');
+      await flush();
+      await sync.show('s1');
+      await flush();
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      expect(stores.chat.slice('s1').entries).toHaveLength(copy);
+    });
+  });
+
+  it('caso borde: tras reanudar, un completo con revisión menor reemplaza la copia en vez de quedar obsoleto', async () => {
+    sync.handle(push(stores, 's1', 'run-1', 9, false, [note(1), note(2), note(3)]));
+    silenceService();
+    await sync.show('s1');
+    expect(stores.chat.isAwaiting('s1')).toBe(true);
+    sync.handle(push(stores, 's1', 'run-1', 4, false, [note(1), note(2)]));
+    expect(stores.chat.slice('s1').historyRev).toBe(4);
+    expect(stores.chat.slice('s1').entries.map((e) => e.sequence)).toEqual([1, 2]);
+    expect(stores.chat.isAwaiting('s1')).toBe(false);
+  });
+
+  it('un completo desordenado con revisión menor fuera de una reanudación sigue siendo obsoleto', async () => {
+    sync.handle(push(stores, 's1', 'run-1', 9, false, [note(1), note(2), note(3)]));
+    sync.handle(push(stores, 's1', 'run-1', 4, false, [note(1)]));
+    expect(stores.chat.slice('s1').historyRev).toBe(9);
+    expect(stores.chat.slice('s1').entries).toHaveLength(3);
+  });
   it('resync de una sesión solo la olvida y no pide nada: la copia completa llega por el canal', async () => {
     await sync.show('s1');
     await sync.show('s2');

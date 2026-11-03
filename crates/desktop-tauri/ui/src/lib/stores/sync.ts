@@ -1,7 +1,7 @@
 import type { IpcClient } from '../ipc/client.ts';
 import type { SnapshotDelta, SyncMsg } from '../ipc/types.ts';
 import { toPanels } from '../ipc/panels.ts';
-import type { ChatStore } from './chat.svelte.ts';
+import { LEGACY_INSTANCE, type ChatStore } from './chat.svelte.ts';
 import type { ConnectionStore } from './connection.svelte.ts';
 import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import type { SessionsStore } from './sessions.svelte.ts';
@@ -59,11 +59,11 @@ export class SyncController {
 
   dispose(): void {
     this.showGen += 1;
+    this.s.chat.endRefresh(this.visible);
     this.visible = null;
     this.clearWait();
     this.stop?.();
     this.stop = null;
-    this.clearWait();
   }
 
   /**
@@ -77,7 +77,11 @@ export class SyncController {
       case 'status': connection.set(msg.data); break;
       case 'sessions': {
         const ids = new Set(msg.data.map((s) => s.id));
-        for (const old of sessions.list) if (!ids.has(old.id)) chat.drop(old.id);
+        for (const old of sessions.list) {
+          if (ids.has(old.id)) continue;
+          chat.drop(old.id);
+          chat.endRefresh(old.id);
+        }
         sessions.set(msg.data);
         break;
       }
@@ -93,11 +97,35 @@ export class SyncController {
         const session = msg.data.session;
         if (session !== null) {
           chat.drop(session);
-          if (session === this.visible) this.armWait(session, this.showGen);
+          if (session === this.visible) {
+            chat.beginRefresh(session);
+            this.armWait(session, this.showGen);
+          }
         }
         break;
       }
+      // El núcleo reintenta con retroceso; mientras dura el error la carga no puede quedar «tardando» para siempre.
+      case 'session_error':
+        chat.setError(msg.data.session, msg.data.message);
+        if (msg.data.message !== null && msg.data.session === this.visible) this.clearWait();
+        break;
     }
+  }
+
+  /**
+   * Reintenta cargar la sesión visible tras un error persistente: limpia el error, vuelve al indicador de carga
+   * y pide al núcleo un seguimiento nuevo (re-ejecutar solo `set_visible_session` no cambia nada si la sesión ya es la visible).
+   *
+   * @param session sesión con error; se ignora si ya no es la visible.
+   */
+  async retry(session: string): Promise<void> {
+    if (session !== this.visible) return;
+    const { chat } = this.s;
+    chat.setError(session, null);
+    chat.setSyncError(session, null);
+    chat.beginRefresh(session);
+    this.armWait(session, this.showGen);
+    await this.resetFollow(session);
   }
 
   /**
@@ -109,10 +137,13 @@ export class SyncController {
    */
   async show(session: string | null): Promise<void> {
     const generation = ++this.showGen;
+    this.s.chat.endRefresh(this.visible);
+    this.s.chat.clearErrors();
     this.visible = session;
     this.resetting.clear();
     this.clearWait();
     if (session) {
+      this.s.chat.beginRefresh(session);
       this.s.chat.touch(session);
       this.s.chat.setSyncError(session, null);
       this.armWait(session, generation);
@@ -120,7 +151,7 @@ export class SyncController {
     const select = async (): Promise<void> => {
       if (generation !== this.showGen) return;
       try {
-        await this.ipc.call('set_visible_session', { session });
+        await this.ipc.call('set_visible_session', { session, ...this.resumeParams(session) });
         this.selected = session;
       } catch (e) {
         this.selected = undefined;
@@ -132,12 +163,31 @@ export class SyncController {
   }
 
   /**
+   * Copia que la UI ya tiene de la sesión, para que el núcleo pida solo lo nuevo al cambiar de chat.
+   * Sin copia (o con una vacía o de un servicio sin delta) no manda nada y llega el historial completo; si el
+   * servicio no reconoce la instancia o la revisión, responde completo y `ChatStore.apply` reemplaza la copia.
+   *
+   * @param session sesión que pasa a ser visible, o `null`.
+   * @returns `after_rev`, `history_instance` y `panels_rev` disponibles, o `{}`.
+   */
+  private resumeParams(session: string | null): { after_rev?: number; history_instance?: string; panels_rev?: string } {
+    const { chat, panels } = this.s;
+    if (!session || !chat.has(session)) return {};
+    const { after_rev, history_instance } = chat.syncParams(session);
+    if (!history_instance || history_instance === LEGACY_INSTANCE) return {};
+    const panelsRev = panels.rev(session);
+    return { after_rev, history_instance, ...(panelsRev ? { panels_rev: panelsRev } : {}) };
+  }
+
+  /**
    * Pide al núcleo que reenvíe la sesión indicada si es la visible (p. ej. tras una orden rechazada).
    * La respuesta llega por el canal; la UI no consulta al servicio.
    */
   async fetch(session: string): Promise<void> {
     if (session !== this.visible) return;
     this.s.chat.setSyncError(session, null);
+    this.s.chat.setError(session, null);
+    this.s.chat.beginRefresh(session);
     this.armWait(session, this.showGen);
     await this.resetFollow(session);
   }
@@ -150,7 +200,7 @@ export class SyncController {
 
   /** Solo confirma una carga cuando llegaron tanto el historial como los paneles. */
   private finishLoad(session: string): boolean {
-    if (!this.s.chat.has(session) || this.s.panels.raw(session) === null) return false;
+    if (!this.s.chat.has(session) || this.s.panels.raw(session) === null || this.s.chat.isAwaiting(session)) return false;
     this.s.chat.setSyncError(session, null);
     if (session === this.visible) this.clearWait();
     return true;
@@ -167,8 +217,10 @@ export class SyncController {
     this.waitTimer = setTimeout(() => {
       this.waitTimer = null;
       if (generation !== this.showGen || session !== this.visible || this.finishLoad(session)) return;
+      this.s.chat.markSlow(session);
       if (retried) {
         this.s.chat.setSyncError(session, 'No se pudo cargar la sesión completa. Reintenta para recuperar los datos.');
+        this.s.chat.endRefresh(session);
         return;
       }
       this.armWait(session, generation, true);

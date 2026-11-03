@@ -14,6 +14,7 @@
   import { jumpToSequence } from './jump.ts';
   import { liveActivity } from './live-activity.ts';
   import OrchestratorDock from './OrchestratorDock.svelte';
+  import { turnAssistant } from './orchestrator.ts';
   import SwarmLive from './SwarmLive.svelte';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
@@ -41,6 +42,11 @@
   const slice = $derived(chat.slice(session));
   const loaded = $derived(session !== null && chat.has(session));
   const syncError = $derived(chat.syncError(session));
+  /** Esperando la respuesta del núcleo tras abrir el chat: con copia en caché se pinta y se avisa; sin ella, skeleton. */
+  const refreshing = $derived(chat.isAwaiting(session));
+  const slow = $derived(chat.isSlow(session));
+  /** El servicio rechaza la sesión de forma persistente: se muestra el motivo y un botón para reintentar. */
+  const loadError = $derived(chat.errorOf(session));
   const hasStream = $derived(slice.streaming.length > 0);
   const hasThink = $derived(slice.thinking.length > 0 && !hasStream);
   const busy = $derived(hasStream || summary?.status === 'busy');
@@ -50,6 +56,7 @@
   const older = $derived(session !== null && chat.loadingOlder.has(session));
   /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
   const activity = $derived(liveActivity(session));
+  const orchText = $derived(turnAssistant(slice.entries, slice.streaming));
   const swarmWorking = $derived(feed.entry(session)?.data.agents.filter((a) => a.done === null) ?? []);
   /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
   const working = $derived(activity !== null && !hasStream && !hasThink);
@@ -153,6 +160,12 @@
   {/if}
   {#if session === null}
     <FirstRun />
+  {:else if !loaded && loadError !== null}
+    <div class="chat__loading chat__error" role="alert">
+      <p class="chat__error-title">No se pudo cargar este chat</p>
+      <p class="chat__error-detail">{loadError}</p>
+      <button class="btn" type="button" onclick={() => void rt().sync.retry(session)}>Reintentar</button>
+    </div>
   {:else if !loaded}
     {#if syncError}
       <div class="chat__loading chat__failure" role="alert">
@@ -160,32 +173,46 @@
         <button class="btn" type="button" onclick={() => void rt().sync.fetch(session)}>Reintentar</button>
       </div>
     {:else}
-      <div class="chat__loading"><Skeleton lines={6} label="Cargando la conversación" /></div>
+      <div class="chat__loading">
+        <Skeleton lines={6} label={slow ? 'Tardando más de lo normal en cargar la conversación' : 'Cargando la conversación'} />
+        {#if slow}<p class="chat__slow">Tardando más de lo normal…</p>{/if}
+      </div>
     {/if}
   {:else}
-    {#if count === 0}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
+    {#if loadError !== null}
+      <p class="chat__sync chat__sync--error" role="alert">
+        No se pudo actualizar este chat: {loadError}
+        <button class="btn" type="button" onclick={() => void rt().sync.retry(session)}>Reintentar</button>
+      </p>
+    {/if}
+    {#if refreshing}
+      <p class="chat__sync" role="status"><span class="chat__sync-bar" aria-hidden="true"></span>{slow ? 'Tardando más de lo normal…' : 'Actualizando…'}</p>
+    {/if}
+    {#if count === 0 && !refreshing}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
     {#if older}<p class="chat__older" role="status">Cargando historia anterior…</p>{/if}
-    <VirtualList {count} {keyOf} label="Conversación" estimate={110} {tailLabel} onreachtop={() => session && void rt().sync.loadOlder(session)}>
-      {#snippet row(i)}
-        {#if i < entryCount}
-          {@const entry = slice.entries[i]}
-          <ChatRow
-            item={entry.item}
-            sequence={entry.sequence}
-            matched={search.open && search.current === entry.sequence}
-            selecting={chatView.selecting}
-            selected={chatView.selected.has(entry.sequence)}
-            ontoggle={(seq) => chatView.toggleSelected(seq)}
-          />
-        {:else if hasThink}
-          <ThinkingRow text={slice.thinking} />
-        {:else if hasStream}
-          <ChatRow streaming={slice.streaming} />
-        {:else if activity}
-          <WorkingRow {activity} />
-        {/if}
-      {/snippet}
-    </VirtualList>
+    {#key session}
+      <VirtualList {count} {keyOf} label="Conversación" estimate={110} {tailLabel} onreachtop={() => session && void rt().sync.loadOlder(session)}>
+        {#snippet row(i)}
+          {#if i < entryCount}
+            {@const entry = slice.entries[i]}
+            <ChatRow
+              item={entry.item}
+              sequence={entry.sequence}
+              matched={search.open && search.current === entry.sequence}
+              selecting={chatView.selecting}
+              selected={chatView.selected.has(entry.sequence)}
+              ontoggle={(seq) => chatView.toggleSelected(seq)}
+            />
+          {:else if hasThink}
+            <ThinkingRow text={slice.thinking} />
+          {:else if hasStream}
+            <ChatRow streaming={slice.streaming} />
+          {:else if activity}
+            <WorkingRow {activity} />
+          {/if}
+        {/snippet}
+      </VirtualList>
+    {/key}
   {/if}
   {#if head && session !== null && summary}
     <div class="chat__dock" data-card-scope bind:this={dock} tabindex="-1" role="group" aria-label="Acción pendiente del agente">
@@ -226,6 +253,17 @@
     .chat__failure { display: grid; align-content: start; justify-items: start; gap: var(--space-3); color: var(--fg-muted); }
     .chat__failure p { margin: 0; }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
+    .chat__error { display: grid; gap: var(--space-3); align-content: start; justify-items: start; }
+    .chat__error-title { margin: 0; font-size: var(--fs-2); color: var(--fg); }
+    .chat__error-detail { margin: 0; font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; }
+    .chat__sync--error { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; overflow: visible; }
+    .chat__slow { margin: var(--space-3) 0 0; font-size: var(--fs-1); color: var(--fg-muted); }
+    .chat__sync { position: relative; flex: none; margin: 0; padding: var(--space-1) var(--space-5); overflow: hidden; font-size: var(--fs-1); color: var(--fg-muted); }
+    .chat__sync-bar { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: var(--accent); opacity: 0.6; transform: translateX(-100%); animation: chat-sync-sweep 1.4s ease-in-out infinite; }
+    @keyframes chat-sync-sweep { to { transform: translateX(100%); } }
+    @media (prefers-reduced-motion: reduce) {
+      .chat__sync-bar { animation: none; transform: none; }
+    }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
     /* El dock es la única región con scroll de la tarjeta pendiente: nunca se encoge (la conversación cede antes) y, si la tarjeta lo supera, hace scroll interno con las acciones fijas. */
     .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 160px), 33%); max-height: 30%; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }

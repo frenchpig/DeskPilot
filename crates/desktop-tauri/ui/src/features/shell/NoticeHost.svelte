@@ -1,5 +1,4 @@
 <script lang="ts">
-  import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
   import X from 'phosphor-svelte/lib/X';
   import { palette } from '../../lib/stores/index.ts';
 
@@ -28,7 +27,11 @@
 <div class="notice-host" popover="manual" bind:this={host} aria-live={toast?.tone === 'danger' ? 'assertive' : 'polite'}>
   {#if toast}
     <div class="notice pop" data-tone={toast.tone} role={toast.tone === 'danger' ? 'alert' : 'status'}>
-      {#if toast.tone === 'danger'}<WarningCircle size={16} weight="fill" aria-hidden="true" />{/if}
+      {#if toast.tone === 'danger'}
+        {#await import('phosphor-svelte/lib/WarningCircle') then icon}
+          <icon.default size={16} weight="fill" aria-hidden="true" />
+        {:catch}{/await}
+      {/if}
       <span class="notice__text">{toast.text}</span>
       {#if toast.action}<button class="btn" type="button" onclick={act}>{toast.action.label}</button>{/if}
       <button class="btn btn--icon notice__close" type="button" aria-label="Descartar el aviso" onclick={() => palette.dismiss()}><X size={14} weight="bold" aria-hidden="true" /></button>

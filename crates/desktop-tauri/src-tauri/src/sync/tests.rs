@@ -67,6 +67,10 @@ struct Fake {
     model: Mutex<Model>,
     changed: Notify,
     calls: Mutex<Vec<(String, Value, Instant)>>,
+    /// Espera antes de responder `sessions_snapshot` (servicio lento).
+    snapshot_delay: Mutex<Option<Duration>>,
+    /// Mientras sea `Some`, `sessions_snapshot` responde este rechazo en vez de la sesión.
+    snapshot_error: Mutex<Option<String>>,
     features: Vec<String>,
     snapshot_gate: Mutex<Option<Arc<SnapshotGate>>>,
 }
@@ -98,6 +102,8 @@ impl Fake {
             }),
             changed: Notify::new(),
             calls: Mutex::new(Vec::new()),
+            snapshot_delay: Mutex::new(None),
+            snapshot_error: Mutex::new(None),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
             snapshot_gate: Mutex::new(None),
         })
@@ -174,7 +180,18 @@ impl Fake {
                     gate.started.notify_one();
                     gate.release.acquire().await.unwrap().forget();
                 }
-                Ok(json!({"ok": self.snapshot(&params)}))
+                let delay = *self.snapshot_delay.lock().unwrap();
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                }
+                if let Some(message) = self.snapshot_error.lock().unwrap().clone() {
+                    return Ok(json!({"error": {"code": "not_found", "message": message}}));
+                }
+                let mut snapshot = self.snapshot(&params);
+                if let Some(session) = params.get("session") {
+                    snapshot["summary"]["id"] = session.clone();
+                }
+                Ok(json!({"ok": snapshot}))
             }
             "mission_board" => self.board(params).await,
             other => Err(CallError::Remote { message: format!("método desconocido: {other}") }),
@@ -647,6 +664,96 @@ async fn reset_follow_vuelve_a_enviar_la_ultima_pagina_completa() {
     assert!(!msgs.iter().any(|m| matches!(m, SyncMsg::Resync(_))), "no es un resync: la UI conserva sus páginas antiguas");
 }
 
+/// Servicio con tres entradas, la instancia `i1` y los paneles vigentes; devuelve la huella de los paneles.
+fn service_with_three_entries(fake: &Fake) -> String {
+    for text in ["uno", "dos", "tres"] {
+        fake.chat(text);
+    }
+    fake.model.lock().unwrap().panels_rev()
+}
+
+#[tokio::test(start_paused = true)]
+async fn cambiar_a_una_sesion_con_cache_valida_pide_solo_lo_nuevo() {
+    let mut h = harness(&all_features());
+    let panels_rev = service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: Some("i1".into()), panels_rev: Some(panels_rev.clone()) };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, 0);
+    assert_eq!(params[0]["after_rev"], 2, "{}", params[0]);
+    assert_eq!(params[0]["history_instance"], "i1");
+    assert_eq!(params[0]["panels_rev"], panels_rev.as_str());
+    let first = deltas(&msgs).into_iter().next().expect("empuja lo nuevo");
+    assert!(first.snapshot.delta && first.snapshot.panels.is_none(), "delta sin paneles repetidos");
+    assert_eq!(sequences(&msgs), vec![3]);
+    assert!(!msgs.iter().any(|m| matches!(m, SyncMsg::Resync(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn una_instancia_distinta_cae_a_snapshot_completo_que_reemplaza_la_copia() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: Some("anterior".into()), panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let first = deltas(&msgs).into_iter().next().expect("empuja la copia nueva");
+    assert!(!first.snapshot.delta, "el servicio responde completo");
+    assert_eq!(first.snapshot.history_instance, "i1", "otra instancia: la UI reemplaza, no mezcla");
+    assert_eq!(sequences(&msgs), vec![1, 2, 3]);
+    assert!(first.snapshot.panels.is_some(), "sin huella conocida llegan los paneles");
+    h.fake.chat("cuatro");
+    let later = h.run(Duration::from_millis(200)).await;
+    assert_eq!(sequences(&later), vec![4], "después sigue incremental con la instancia nueva");
+}
+
+#[tokio::test(start_paused = true)]
+async fn una_revision_sin_instancia_se_ignora_y_pide_el_historial_completo() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(2), history_instance: None, panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    let msgs = h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, 0);
+    assert!(params[0].get("after_rev").is_none(), "{}", params[0]);
+    assert_eq!(sequences(&msgs), vec![1, 2, 3]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reset_follow_despues_de_reanudar_vuelve_a_pedir_la_pagina_completa() {
+    let mut h = harness(&all_features());
+    service_with_three_entries(&h.fake);
+    let resume = Resume { after_rev: Some(3), history_instance: Some("i1".into()), panels_rev: None };
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(resume));
+    h.run(Duration::from_millis(200)).await;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    h.hub.reset_follow();
+    h.run(Duration::from_millis(200)).await;
+    let params = snapshot_params_after(&h.fake, before);
+    assert!(params[0].get("after_rev").is_none(), "el reinicio pide la página completa: {}", params[0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cambiar_de_sesion_cancela_el_sondeo_en_vuelo_de_la_anterior() {
+    let mut h = harness(&all_features());
+    h.hub.select_session(Some(SESSION.into()));
+    h.run(Duration::from_millis(300)).await;
+    *h.fake.snapshot_delay.lock().unwrap() = Some(Duration::from_secs(15));
+    h.hub.kick();
+    h.run(Duration::from_millis(100)).await;
+    *h.fake.snapshot_delay.lock().unwrap() = None;
+    let before = h.fake.calls_of("sessions_snapshot").len();
+    let switched = Instant::now();
+    h.hub.select_session(Some("otra".into()));
+    let msgs = h.run(Duration::from_millis(100)).await;
+    let calls = h.fake.calls_of("sessions_snapshot");
+    assert!(calls.len() > before, "la sesión nueva se pide sin esperar el sondeo lento");
+    let (params, at) = &calls[before];
+    assert_eq!(params["session"], "otra");
+    assert!(at.duration_since(switched) < Duration::from_millis(10), "sin espera: {:?}", at.duration_since(switched));
+    let sessions: Vec<_> = deltas(&msgs).iter().map(|d| d.session.as_str()).collect();
+    assert!(!sessions.is_empty() && sessions.iter().all(|s| *s == "otra"), "nada de la sesión anterior: {sessions:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn si_nadie_escucha_la_sincronizacion_se_detiene() {
     let h = harness(&all_features());
@@ -692,4 +799,94 @@ async fn recargar_la_interfaz_sustituye_el_canal_sin_duplicar_suscripciones() {
     assert!(matches!(&lists(&after)[..], [list] if list[0].status == SessionStatus::Busy), "{after:?}");
     let watchers_now = h.fake.calls_of("sessions_watch").len();
     assert!(watchers_now <= watchers + 3, "una sola suscripción activa: {watchers} -> {watchers_now}");
+}
+
+fn session_errors(msgs: &[SyncMsg]) -> Vec<&SessionErrorMsg> {
+    msgs.iter().filter_map(|m| if let SyncMsg::SessionError(e) = m { Some(e) } else { None }).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn uno_o_dos_rechazos_seguidos_no_se_muestran() {
+    let mut h = harness(&all_features());
+    *h.fake.snapshot_error.lock().unwrap() = Some("sesión desconocida".into());
+    h.hub.select_session(Some(SESSION.into()));
+    let msgs = h.run(Duration::from_millis(700)).await;
+    assert!(h.fake.calls_of("sessions_snapshot").len() >= 2, "ya falló al menos dos veces");
+    assert!(session_errors(&msgs).is_empty(), "los fallos transitorios no se muestran: {msgs:?}");
+    *h.fake.snapshot_error.lock().unwrap() = None;
+    let later = h.run(Duration::from_secs(3)).await;
+    assert!(session_errors(&later).is_empty(), "al recuperarse sin haber avisado no hay nada que limpiar: {later:?}");
+    assert!(!deltas(&later).is_empty(), "la sesión se carga con normalidad");
+}
+
+#[tokio::test(start_paused = true)]
+async fn un_rechazo_persistente_se_avisa_una_vez_con_reintentos_crecientes_y_se_limpia_al_recuperarse() {
+    let mut h = harness(&all_features());
+    *h.fake.snapshot_error.lock().unwrap() = Some("sesión desconocida".into());
+    h.hub.select_session(Some(SESSION.into()));
+    let msgs = h.run(Duration::from_secs(20)).await;
+    let errors = session_errors(&msgs);
+    assert_eq!(errors.len(), 1, "un solo aviso aunque siga fallando: {msgs:?}");
+    assert_eq!((errors[0].session.as_str(), errors[0].message.as_deref()), (SESSION, Some("sesión desconocida")));
+    let calls = h.fake.calls_of("sessions_snapshot");
+    assert!(calls.len() > SESSION_ERROR_AFTER as usize, "sigue reintentando");
+    assert!(calls.len() < 20, "con retroceso, no cada 500 ms: {} llamadas en 20 s", calls.len());
+    assert!(deltas(&msgs).is_empty());
+
+    *h.fake.snapshot_error.lock().unwrap() = None;
+    let later = h.run(Duration::from_secs(10)).await;
+    let cleared = session_errors(&later);
+    assert!(matches!(&cleared[..], [e] if e.message.is_none() && e.session == SESSION), "se limpia al recuperarse: {later:?}");
+    assert!(!deltas(&later).is_empty());
+}
+
+#[test]
+fn el_rechazo_con_el_enlace_caido_no_cuenta_como_error_de_sesion() {
+    let mut follow = Follow::new(SESSION.into(), &Tuning::default());
+    let error = CallError::unavailable("enlace caído");
+    for _ in 0..10 {
+        assert!(follow.record_failure(&error, false, &Tuning::default()).is_none());
+    }
+    let busy = CallError::Protocol { code: agent_team_protocol::ErrorCode::Unavailable, message: "ocupado".into(), retry_after_ms: Some(100) };
+    for _ in 0..10 {
+        assert!(follow.record_failure(&busy, true, &Tuning::default()).is_none(), "ocupado con espera sugerida es transitorio");
+    }
+}
+
+#[test]
+fn la_reanudacion_de_otra_sesion_no_se_descarta() {
+    let slot: PendingResume = Arc::new(Mutex::new(Some(("nueva".into(), Resume { after_rev: Some(5), ..Resume::default() }))));
+    assert_eq!(take_pending(&slot, "vieja"), None, "el bucle aún sigue a la sesión anterior");
+    assert!(slot.lock().unwrap().is_some(), "la reanudación de la nueva sigue pendiente");
+    assert_eq!(take_pending(&slot, "nueva").and_then(|r| r.after_rev), Some(5));
+    assert!(slot.lock().unwrap().is_none(), "se consume una sola vez");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reiniciar_la_sincronizacion_descarta_la_reanudacion_pendiente() {
+    let mut h = harness(&all_features());
+    h.run(Duration::from_millis(100)).await;
+    h.hub.stop();
+    h.hub.select_session_resuming(Some(SESSION.into()), Some(Resume { after_rev: Some(2), history_instance: Some("i1".into()), panels_rev: None }));
+    assert!(h.hub.resume.lock().unwrap().is_some());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let sink: Sink = Arc::new(move |msg| tx.send(msg).is_ok());
+    h.hub.start(h.link.clone(), Arc::new(Perf::default()), sink, Tuning::default(), &tokio::runtime::Handle::current());
+    assert!(h.hub.resume.lock().unwrap().is_none(), "la reanudación de la ejecución anterior no sobrevive al reinicio");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reintentar_corta_la_espera_y_avisa_de_nuevo_si_sigue_fallando() {
+    let mut h = harness(&all_features());
+    *h.fake.snapshot_error.lock().unwrap() = Some("sesión desconocida".into());
+    h.hub.select_session(Some(SESSION.into()));
+    h.run(Duration::from_secs(20)).await;
+    h.hub.reset_follow();
+    let again = h.run(Duration::from_secs(4)).await;
+    assert_eq!(session_errors(&again).len(), 1, "si sigue fallando, el reintento vuelve a avisar: {again:?}");
+    *h.fake.snapshot_error.lock().unwrap() = None;
+    h.run(Duration::from_millis(10)).await;
+    h.hub.reset_follow();
+    let ok = h.run(Duration::from_millis(100)).await;
+    assert!(!deltas(&ok).is_empty(), "reintentar no espera al retroceso: {ok:?}");
 }

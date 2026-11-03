@@ -13,7 +13,7 @@ export const APP_TITLE = 'DeskPilot';
  * @param waiting sesiones que esperan a la persona.
  * @param unseen sesiones terminadas aún no vistas.
  * @param working sesiones trabajando (turno principal o subagentes); las que esperan no cuentan.
- * @returns «DeskPilot», «(N) esperando · Agent Team», «M trabajando · Agent Team» o «(N) esperando · M trabajando · Agent Team».
+ * @returns nombre de la app precedido por las esperas o respuestas nuevas y las sesiones trabajando.
  */
 export function titleFor(waiting: number, unseen = 0, working = 0): string {
   const parts = [waiting > 0 ? `(${waiting}) esperando` : unseen > 0 ? `(${unseen}) listo` : '', working > 0 ? `${working} trabajando` : '', APP_TITLE];

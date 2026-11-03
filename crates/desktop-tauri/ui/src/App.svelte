@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import CommandPalette from './features/palette/CommandPalette.svelte';
   import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
   import DialogHost from './features/shell/DialogHost.svelte';
   import { guardKeyboard } from './features/shell/keyboard-guard.ts';
@@ -22,7 +21,7 @@
   const views = allViews();
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
-  const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
+  const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId) || chat.errorOf(sessions.activeId) !== null || chat.syncError(sessions.activeId) !== null));
   const world = $derived(prefs.interfaceMode === 'world');
   const showSide = $derived((world ? prefs.worldPanelOpen : settings.sideShown) && (current.side !== undefined || current.sideLoad !== undefined));
   const worldChatHidden = $derived(world && !prefs.worldChatOpen && current.id === 'chat');
@@ -123,7 +122,13 @@
   {#if world && showSide}<button class="btn world-panel-close" type="button" onclick={() => prefs.worldPanelOpen = false}>Cerrar panel</button>{/if}
   <StatusBar />
 </div>
-<CommandPalette />
+{#if palette.open}
+  {#await import('./features/palette/CommandPalette.svelte') then module}
+    <module.default />
+  {:catch}
+    <div role="alert">No se pudo abrir la paleta. <button class="btn" type="button" onclick={() => (palette.open = false)}>Cerrar</button></div>
+  {/await}
+{/if}
 <DialogHost />
 <NoticeHost />
 

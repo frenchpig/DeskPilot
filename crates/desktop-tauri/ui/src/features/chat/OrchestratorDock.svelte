@@ -9,7 +9,6 @@
     text: string;
     /** El turno sigue abierto. */
     busy: boolean;
-    working?: number;
     pose: MascotPose | null;
     /** Hay una acción pendiente: el bloque se reduce a una vista previa de una línea para dejar sitio a la tarjeta. */
     compact?: boolean;
