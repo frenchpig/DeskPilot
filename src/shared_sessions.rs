@@ -208,6 +208,8 @@ pub struct Sessions {
     usage_dirty: bool,
     /// Hay cambios en memoria que `sessions.json` aún no refleja (escritura diferida del bucle de eventos).
     persist_pending: bool,
+    /// Un cambio que no admite pérdida (thread de reanudación) exige escribir `sessions.json` en el siguiente `tick`.
+    persist_now: bool,
     /// Instante de la última escritura de `sessions.json`.
     last_persist: std::time::Instant,
     /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
@@ -307,6 +309,7 @@ impl Sessions {
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
             usage_dirty: false,
             persist_pending: false,
+            persist_now: false,
             last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
         };
@@ -543,7 +546,13 @@ impl Sessions {
         outcome
     }
 
-    /// Procesa un lote acotado por agente y guarda cambios antes de exponerlos a clientes.
+    /// Procesa un lote acotado por agente y actualiza el estado que verán los clientes.
+    ///
+    /// Las conversaciones nuevas se añaden de inmediato a su archivo (es un append barato) y un
+    /// cambio de `resume` fuerza la escritura de `sessions.json`; el resto (streaming, actividad,
+    /// paneles) se agrupa y se escribe cada `PERSIST_INTERVAL` o al cerrar (`flush`).
+    ///
+    /// @throws si falla el guardado del consumo, de una conversación o del archivo de sesiones.
     pub fn tick(&mut self) -> Result<()> {
         const ATTACHMENT_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
         self.upload_activity.retain(|_, at| at.elapsed() < ATTACHMENT_IDLE_TTL);
@@ -599,6 +608,7 @@ impl Sessions {
                                 saved.visible_after = live.history_base as usize;
                                 saved.resume = None;
                                 saved.revs.reset();
+                                self.persist_now = true;
                             }
                             let task_parent = match &event {
                                 crate::event::Event::TaskDone { task_id, .. } => live.state.agents.iter().rev().find(|a| &a.task_id == task_id && a.done.is_none()).map(|a| a.tool_use_id.as_str()).filter(|id| !id.is_empty()),
@@ -661,7 +671,8 @@ impl Sessions {
         }
         self.persist_pending |= dirty;
         self.save_usage()?;
-        if self.persist_pending && (closed || self.last_persist.elapsed() >= PERSIST_INTERVAL) {
+        self.append_history()?;
+        if self.persist_pending && (self.persist_now || closed || self.last_persist.elapsed() >= PERSIST_INTERVAL) {
             self.persist()?;
         }
         Ok(())
@@ -1125,7 +1136,10 @@ impl Sessions {
         fresh["agent_activity_seq"] = snapshot.panels.get_mut("agent_activity_seq").map_or_else(|| json!(0), Value::take);
         if let Some(total) = snapshot.panels.get_mut("agent_activity_total") { fresh["agent_activity_total"] = total.take(); }
         snapshot.panels = fresh;
-        if !live.state.session_id.is_empty() { saved.resume = Some(live.state.session_id.clone()); }
+        if !live.state.session_id.is_empty() && saved.resume.as_deref() != Some(live.state.session_id.as_str()) {
+            saved.resume = Some(live.state.session_id.clone());
+            self.persist_now = true;
+        }
         self.journal.push(SessionEvent::Upsert(snapshot.summary.clone()));
         Ok(())
     }
@@ -1181,6 +1195,19 @@ impl Sessions {
     /// @throws si falla el guardado del consumo, de una conversación o del archivo de sesiones.
     fn persist(&mut self) -> Result<()> {
         self.save_usage()?;
+        self.append_history()?;
+        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
+        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)?;
+        self.persist_pending = false;
+        self.persist_now = false;
+        self.last_persist = std::time::Instant::now();
+        Ok(())
+    }
+
+    /// Añade a los archivos de conversación las entradas nuevas o modificadas; no toca `sessions.json`.
+    ///
+    /// @throws si falla la escritura de una conversación.
+    fn append_history(&mut self) -> Result<()> {
         for (id, saved) in &mut self.saved {
             if !saved.dirty_history.is_empty() || !saved.archive_ready {
                 crate::session_archive::append(&self.directory, id, saved.dirty_history.iter().map(|index| &saved.transcript[*index])).map_err(unavailable)?;
@@ -1188,18 +1215,17 @@ impl Sessions {
                 saved.archive_ready = true;
             }
         }
-        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
-        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)?;
-        self.persist_pending = false;
-        self.last_persist = std::time::Instant::now();
         Ok(())
     }
 }
 
 impl Drop for Sessions {
-    /// Al detener el servicio, escribe lo que el bucle de eventos había diferido.
+    /// Red de seguridad: escribe lo diferido si nadie llamó `flush` antes; el cierre ordenado debe
+    /// llamarlo explícitamente porque aquí el error solo puede registrarse.
     fn drop(&mut self) {
-        let _ = self.flush();
+        if let Err(error) = self.flush() {
+            eprintln!("no se pudo guardar las sesiones al cerrar: {error:?}");
+        }
     }
 }
 
@@ -1300,6 +1326,7 @@ const ACTIVITY_PANELS: [&str; 3] = ["agent_activity", "agent_activity_seq", "age
 /// @param fresh paneles nuevos.
 fn same_panels(old: &Value, fresh: &Value) -> bool {
     let (Some(old), Some(fresh)) = (old.as_object(), fresh.as_object()) else { return false };
+    if !old.contains_key("agent_activity") || !old.contains_key("agent_activity_seq") { return false; }
     let kept = old.keys().filter(|key| !ACTIVITY_PANELS.contains(&key.as_str())).count();
     kept == fresh.len() && fresh.iter().all(|(key, value)| old.get(key) == Some(value))
 }
@@ -2328,6 +2355,78 @@ mod tests {
         sessions.persist_pending = true;
         drop(sessions);
         assert!(String::from_utf8_lossy(&disk(&fixture)).contains("modelo-final"), "al cerrar se escribe lo pendiente");
+    }
+
+    #[test]
+    fn resume_change_is_written_without_waiting_for_the_interval() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.persist().unwrap();
+        let written = disk(&fixture);
+        sessions.live.get_mut(&id).unwrap().state.session_id = "hilo-nuevo".into();
+        sessions.refresh(&id).unwrap();
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        let after = disk(&fixture);
+        assert_ne!(after, written, "un resume nuevo no espera al intervalo");
+        assert!(String::from_utf8_lossy(&after).contains("hilo-nuevo"));
+        assert!(!sessions.persist_pending && !sessions.persist_now);
+    }
+
+    #[test]
+    fn unchanged_resume_keeps_the_write_deferred() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.session_id = "hilo".into();
+        sessions.refresh(&id).unwrap();
+        sessions.persist().unwrap();
+        let written = disk(&fixture);
+        sessions.refresh(&id).unwrap();
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        assert_eq!(disk(&fixture), written);
+        assert!(sessions.persist_pending);
+    }
+
+    #[test]
+    fn new_chat_entries_reach_the_archive_on_every_tick() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.persist().unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        let position = saved.transcript.len();
+        saved.transcript.push(ChatEntry { sequence: position as u64 + 1, item: crate::model::ChatItem::Note("recién llegado".into()) });
+        saved.dirty_history.insert(position);
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        let archived = crate::session_archive::load(&fixture.dir, &id).unwrap();
+        assert!(archived.iter().any(|entry| matches!(&entry.item, crate::model::ChatItem::Note(text) if text == "recién llegado")));
+        assert!(sessions.saved[&id].dirty_history.is_empty());
+    }
+
+    #[test]
+    fn delivered_queue_is_on_disk_before_the_tick_returns() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        until(&mut sessions, |s| !s.live[&id].state.busy);
+        sessions.saved.get_mut(&id).unwrap().queue.items.push_back(crate::session_queue::Item {
+            id: "pendiente".into(), text: "enviar una vez".into(), files: vec![], uncertain: false,
+        });
+        assert!(sessions.deliver_queued(&id).unwrap());
+        let on_disk: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        assert!(on_disk["sessions"][&id.0]["queue"]["items"].as_array().is_none_or(Vec::is_empty), "lo entregado no queda en la cola persistida");
+    }
+
+    #[test]
+    fn panels_without_activity_keys_are_never_considered_equal() {
+        let fresh = json!({"queue": []});
+        assert!(same_panels(&json!({"queue": [], "agent_activity": {}, "agent_activity_seq": 0}), &fresh));
+        assert!(!same_panels(&json!({"queue": []}), &fresh));
+        assert!(!same_panels(&json!({"queue": [], "agent_activity": {}}), &fresh));
     }
 
     #[test]

@@ -350,7 +350,29 @@ fn decode_request(line: &str) -> Result<(String, Value)> {
     Ok((method, value["params"].clone()))
 }
 
+/// Se activa al recibir SIGTERM o SIGHUP; el bucle principal lo trata como un `stop` ordenado.
+static STOP_SIGNALED: AtomicBool = AtomicBool::new(false);
+
+/// Manejador de señales: solo marca la bandera (async-signal-safe).
+extern "C" fn on_stop_signal(_signal: libc::c_int) {
+    STOP_SIGNALED.store(true, Ordering::SeqCst);
+}
+
+/// Instala el cierre ordenado ante SIGTERM y SIGHUP para que se guarde lo diferido de `Sessions`.
+fn install_stop_handlers() {
+    let handler = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    for signal in [libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: el manejador solo escribe un `AtomicBool`, operación permitida en señales.
+        unsafe { libc::signal(signal, handler) };
+    }
+}
+
 /// Bucle del único propietario de procesos y estado. El lock vive hasta después de cerrar procesos.
+///
+/// Al terminar el bucle guarda lo diferido de las sesiones antes de soltar el lock, para que un
+/// servicio nuevo lea `sessions.json` completo.
+///
+/// @throws si falla el arranque, un tick, el guardado final o el cierre del socket.
 fn serve() -> Result<()> {
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -384,6 +406,7 @@ fn serve() -> Result<()> {
         let (tx, closing) = (tx.clone(), Arc::clone(&closing));
         std::thread::spawn(move || accept_loop(listener, tx, closing))
     };
+    install_stop_handlers();
     let mut stop = false;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
@@ -393,6 +416,7 @@ fn serve() -> Result<()> {
         if acceptor.is_finished() {
             return Err("el aceptador de conexiones terminó".into());
         }
+        stop |= STOP_SIGNALED.load(Ordering::SeqCst);
         for req in woken.take().into_iter().chain(rx.try_iter().take(64)) {
             if parkable(&req, &store, &runtime, &sessions) {
                 let is_session = req.method == "sessions_watch";
@@ -465,6 +489,7 @@ fn serve() -> Result<()> {
             woken = rx.recv_timeout(TICK).ok();
         }
     }
+    sessions.flush().map_err(|e| e.to_string())?;
     store.recover()?;
     drop(runtime);
     closing.store(true, Ordering::SeqCst);
