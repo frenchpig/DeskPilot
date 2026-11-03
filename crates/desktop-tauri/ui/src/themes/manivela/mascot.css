@@ -1,0 +1,95 @@
+/*
+ * Animación de los juguetes de «manivela». Todo va a saltos (`steps`) y solo con transform y opacity. Cada estado
+ * enciende sus piezas por `[data-state]` de la propia figura; en reposo (movimiento apagado, sin foco o sin uso) cada
+ * estado queda legible en su fotograma estático. Las unidades `px` de transform y origen son las de la rejilla de 32.
+ */
+@layer skin {
+  .mn { display: block; flex: none; overflow: visible; image-rendering: pixelated; shape-rendering: crispEdges; }
+  .mn-i { fill: var(--ink); }
+  .mn-p { fill: var(--paper); }
+
+  /* Todo lo que depende de un estado empieza apagado. */
+  .mn :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='mark-run'], [data-part='mark-off'], [data-part^='eye-']) { opacity: 0; }
+  .mn [data-part='eye-open'] { opacity: 1; }
+
+  /* Llave giratoria: los giros de 90 grados caen sobre la rejilla (pivote en un nodo del pato, en el centro del píxel de las otras). */
+  .mn [data-part='key'] { transform-origin: 14px 23px; }
+  .mn:is([data-kind='manivela-gato'], [data-kind='manivela-robot']) [data-part='key'] { transform-origin: 16.5px 22.5px; }
+  .mn[data-kind='manivela-robot'] [data-part='key'] { transform-origin: 16.5px 21.5px; }
+
+  /* En el tamaño chico solo caben los trazos gruesos. */
+  .mn[data-size='xs'] :is([data-part='detail'], [data-part='glyph'], [data-part='mark-run']) { display: none; }
+
+  /* idle: respira a saltos de un píxel y pestañea de vez en cuando */
+  .mn[data-state='idle'] [data-part='figure'] { animation: mv-bob 1.8s steps(1) infinite; }
+  .mn[data-state='idle'] [data-part='eye-open'] { animation: mv-blink-open 4s steps(1) infinite; }
+  .mn[data-state='idle'] [data-part='eye-closed'] { animation: mv-blink-closed 4s steps(1) infinite; }
+  .mn[data-state='idle'][data-kind='manivela-gato'] [data-part='tail'] { animation: mv-sway 2.4s steps(1) infinite; }
+  .mn[data-state='idle'][data-kind='manivela-robot'] [data-part='antenna'] { animation: mv-blink 2s steps(1) infinite; }
+
+  /* running: gira la llave (más rápido con subagentes), la figura trepida y asoman las rayas de velocidad */
+  .mn[data-state='running'] [data-part='key'] { transform: rotate(90deg); animation: mv-turn 0.8s steps(4) infinite; }
+  :root:not([data-subagents='0']) .mn[data-state='running'] [data-part='key'] { animation-duration: 0.5s; }
+  :root:is([data-subagents='5'], [data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .mn[data-state='running'] [data-part='key'] { animation-duration: 0.3s; }
+  .mn[data-state='running'] [data-part='figure'] { animation: mv-jitter 0.4s steps(1) infinite; }
+  .mn[data-state='running'] [data-part='mark-run'] { opacity: 1; animation: mv-blink 0.4s steps(1) infinite; }
+  .mn[data-state='running'][data-kind='manivela-gato'] [data-part='tail'] { animation: mv-sway 0.6s steps(1) infinite; }
+  .mn[data-state='running'][data-kind='manivela-robot'] [data-part='leg-l'] { animation: mv-step 0.6s steps(1) infinite; }
+  .mn[data-state='running'][data-kind='manivela-robot'] [data-part='leg-r'] { animation: mv-step 0.6s steps(1) 0.3s infinite; }
+  .mn[data-state='running'][data-kind='manivela-robot'] [data-part='antenna'] { animation: mv-jitter 0.4s steps(1) infinite; }
+
+  /* waiting: duerme con los ojos cerrados y Zzz encima, que aparecen de a una */
+  .mn[data-state='waiting'] [data-part='eye-open'] { opacity: 0; }
+  .mn[data-state='waiting'] [data-part='eye-closed'] { opacity: 1; }
+  .mn[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .mn[data-state='waiting'] [data-part='figure'] { transform: translateY(1px); animation: mv-sleep 2.4s steps(1) infinite; }
+  .mn[data-state='waiting'] [data-part='z1'] { animation: mv-zz 2.4s steps(1) infinite; }
+  .mn[data-state='waiting'] [data-part='z2'] { animation: mv-zz 2.4s steps(1) 0.6s infinite backwards; }
+  .mn[data-state='waiting'] [data-part='z3'] { animation: mv-zz 2.4s steps(1) 1.2s infinite backwards; }
+
+  /* ok: salta con ojos felices y chispas */
+  .mn[data-state='ok'] [data-part='eye-open'] { opacity: 0; }
+  .mn[data-state='ok'] [data-part='eye-happy'] { opacity: 1; }
+  .mn[data-state='ok'] [data-part='mark-ok'] { opacity: 1; animation: mv-blink 0.6s steps(1) infinite; }
+  .mn[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); animation: mv-hop 1s steps(1) infinite; }
+
+  /* error: ojos en X, llave colgando, marco de ajedrez y un temblor corto (la pantalla se invierte en tokens.css) */
+  .mn[data-state='error'] [data-part='eye-open'] { opacity: 0; }
+  .mn[data-state='error'] :is([data-part='eye-x'], [data-part='mark-error']) { opacity: 1; }
+  .mn[data-state='error'] [data-part='key'] { transform: rotate(180deg); }
+  .mn[data-state='error'] [data-part='figure'] { animation: mv-jitter 0.4s steps(1) 4; }
+
+  /* killed: apagado y quieto, con el símbolo de encendido */
+  .mn[data-state='killed'] [data-part='eye-open'] { opacity: 0; }
+  .mn[data-state='killed'] [data-part='eye-closed'] { opacity: 1; }
+  .mn[data-state='killed'] [data-part='mark-off'] { opacity: 1; }
+  .mn[data-state='killed'] [data-part='key'] { transform: rotate(180deg); }
+
+  /* Utensilio de la pose: sostenido mientras trabaja */
+  .mn[data-state='running'] [data-glyph='search'] { animation: mv-sweep 1.2s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='edit'] { animation: mv-write 0.8s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='spawn'] { animation: mv-hop 1.2s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='web'] { animation: mv-bob 1.2s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='shell'] [data-part='cursor'] { animation: mv-blink 1s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='think'] [data-part='dot'] { animation: mv-dot 1.2s steps(1) infinite; }
+  .mn[data-state='running'] [data-glyph='think'] [data-i='1'] { animation-delay: 0.4s; }
+  .mn[data-state='running'] [data-glyph='think'] [data-i='2'] { animation-delay: 0.8s; }
+
+  /* Sin foco o sin uso reciente la figura se queda en su fotograma (las animaciones se pausan, no se quitan). */
+  .mn[data-run='false'] * { animation-play-state: paused; }
+
+  @keyframes mv-blink { 50% { opacity: 0; } }
+  @keyframes mv-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes mv-bob { 50% { transform: translateY(-1px); } }
+  @keyframes mv-jitter { 50% { transform: translateX(1px); } }
+  @keyframes mv-sleep { 50% { transform: translateY(2px); } }
+  @keyframes mv-sway { 50% { transform: translateX(1px); } }
+  @keyframes mv-step { 50% { transform: translateY(-1px); } }
+  @keyframes mv-hop { 0%, 100% { transform: translateY(0); } 20%, 60% { transform: translateY(-4px); } 40% { transform: translateY(-6px); } }
+  @keyframes mv-zz { 0%, 100% { opacity: 0; } 25%, 90% { opacity: 1; } }
+  @keyframes mv-blink-open { 90% { opacity: 0; } 96% { opacity: 1; } }
+  @keyframes mv-blink-closed { 0% { opacity: 0; } 90% { opacity: 1; } 96% { opacity: 0; } }
+  @keyframes mv-sweep { 50% { transform: translateX(1px); } }
+  @keyframes mv-write { 50% { transform: translate(-1px, 1px); } }
+  @keyframes mv-dot { 0% { opacity: 0; } 33%, 100% { opacity: 1; } }
+}

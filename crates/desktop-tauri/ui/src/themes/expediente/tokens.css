@@ -1,0 +1,140 @@
+/*
+ * Expediente: la noche de Martinaise, papel viejo, ocre y vino (un detective cansado, óleo y acuarela pastosa).
+ * Primitivos en OKLCH (`--ex-*`, `--voz-*`): son la fuente de la decoración y de la mascota. Los semánticos que
+ * `contrast.ts` lee (superficies, texto, acento, bordes) llevan su equivalente sRGB en hexadecimal, porque ese
+ * lector no entiende `oklch()`; el original va en el comentario de cada línea.
+ */
+@layer tokens {
+  :root[data-skin='expediente'] {
+    /* Primitivos: noche, papel, tinta, ocre, vino. */
+    --ex-night-1: oklch(0.18 0.025 248);
+    --ex-night-2: oklch(0.225 0.03 244);
+    --ex-night-3: oklch(0.27 0.032 240);
+    --ex-night-4: oklch(0.325 0.034 238);
+    --ex-paper: oklch(0.9 0.045 88);
+    --ex-paper-shade: oklch(0.8 0.06 80);
+    --ex-ink: oklch(0.24 0.03 55);
+    --ex-ink-soft: oklch(0.38 0.035 55);
+    --ex-parch: oklch(0.93 0.028 88);
+    --ex-ochre: oklch(0.79 0.135 80);
+    --ex-ochre-deep: oklch(0.42 0.085 70);
+    --ex-wine: oklch(0.58 0.16 27);
+    --ex-red: oklch(0.72 0.17 27);
+    --ex-green: oklch(0.78 0.12 150);
+    --ex-amber: oklch(0.82 0.14 68);
+    --ex-tie: oklch(0.46 0.14 28);
+    --ex-teal: oklch(0.7 0.09 200);
+
+    /* Las ocho voces interiores (subagentes): una tinta por voz. */
+    --voz-1: oklch(0.78 0.1 230);
+    --voz-2: oklch(0.76 0.16 340);
+    --voz-3: oklch(0.83 0.12 88);
+    --voz-4: oklch(0.8 0.1 195);
+    --voz-5: oklch(0.8 0.12 150);
+    --voz-6: oklch(0.79 0.12 52);
+    --voz-7: oklch(0.76 0.14 300);
+    --voz-8: oklch(0.76 0.15 25);
+
+    /* Semánticos. */
+    --bg: #08131c; /* night-1 */
+    --page-bg:
+      radial-gradient(90% 60% at 8% -6%, oklch(0.4 0.08 70 / 0.34), transparent 62%),
+      radial-gradient(70% 55% at 100% 105%, oklch(0.36 0.07 205 / 0.36), transparent 66%),
+      var(--ex-night-1);
+    --surface-1: #0f1d29; /* night-2 */
+    --surface-2: #172935; /* night-3 */
+    --surface-3: #233744; /* night-4 */
+    --line: rgba(220, 193, 136, 0.2); /* oklch(0.82 0.06 85 / 0.2) */
+    --line-strong: rgba(220, 193, 136, 0.5); /* oklch(0.82 0.08 85 / 0.5) */
+    --fg: #f0e7d3; /* parch */
+    --fg-muted: #cdc3af; /* oklch(0.82 0.03 86) */
+    --fg-subtle: #b2a78f; /* oklch(0.73 0.035 86) */
+    --accent: #e8b048; /* ochre */
+    --accent-text: #f4c767; /* oklch(0.85 0.125 84) */
+    --accent-fg: #201308; /* oklch(0.2 0.03 60) */
+    --accent-soft: rgba(232, 176, 72, 0.16);
+    --ok: #7ccd8e; /* green */
+    --warn: #ffb256; /* amber */
+    --danger: #fd7468; /* red */
+    --info: #6ec3eb; /* voz-1 */
+
+    --font-ui: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+    --font-display: 'Playfair Display Variable', 'Bodoni 72', Georgia, serif;
+    --font-mono: 'Courier Prime', 'Courier New', ui-monospace, monospace;
+    --fs-1: 12.5px;
+    --fs-2: 14px;
+    --fs-3: 15.5px;
+    --fs-4: 17px;
+    --fs-5: 22px;
+    --lh-body: 1.55;
+    --r-1: 2px;
+    --r-2: 3px;
+    --r-3: 5px;
+    --hl: inset 0 1px 0 oklch(0.95 0.04 88 / 0.18);
+    --elev-1: 0 1px 0 oklch(0.1 0.02 250 / 0.6);
+    --elev-2: 0 3px 10px oklch(0.08 0.02 250 / 0.5);
+    --elev-3: 0 14px 34px oklch(0.06 0.02 250 / 0.6);
+
+    --pane-bg: var(--surface-1);
+    --pane-border: 1px solid var(--line);
+    --pane-radius: 4px;
+    --pane-shadow: 0 10px 28px oklch(0.06 0.02 250 / 0.55), inset 0 0 0 1px oklch(0.9 0.05 88 / 0.05);
+    --gap: 10px;
+    --shell-pad: 10px;
+    --collapse: 0px;
+    --label-transform: uppercase;
+    --label-tracking: 0.1em;
+    --title-border: 3px double oklch(0.82 0.08 85 / 0.3);
+    --title-fg: var(--fg-muted);
+    --brand-fg: var(--ex-ochre);
+
+    --btn-bg: var(--surface-2);
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid var(--line-strong);
+    --btn-radius: 2px;
+    --btn-shadow: 1px 1px 0 oklch(0.1 0.02 250 / 0.7);
+    --btn-primary-bg: var(--ex-ochre);
+    --btn-primary-fg: var(--accent-fg);
+    --btn-primary-border: 1px solid oklch(0.9 0.1 85);
+    --btn-primary-shadow: 2px 2px 0 oklch(0.1 0.02 250 / 0.7);
+    --chip-bg: transparent;
+    --chip-border: 1px dashed oklch(0.82 0.08 85 / 0.45);
+    --chip-radius: 2px;
+    --field-bg: oklch(0.2 0.03 245 / 0.8);
+    --field-border: 1px solid var(--line-strong);
+    --hover-overlay: oklch(0.93 0.05 88 / 0.07);
+    --press-overlay: oklch(0.93 0.05 88 / 0.14);
+    --sel-bg: rgba(232, 176, 72, 0.28);
+    --sel-fg: #f0e7d3;
+    --sel-row-bg: oklch(0.42 0.085 70 / 0.7);
+    --sel-row-fg: var(--fg);
+    --focus: #f9d46b; /* oklch(0.88 0.13 90) */
+    --scroll-thumb: rgba(220, 193, 136, 0.35);
+    --badge-bg: var(--surface-3);
+    --badge-fg: var(--fg);
+    --badge-border: 1px solid var(--line-strong);
+    --pending-bg: #b6322d; /* oklch(0.52 0.17 27) */
+    --pending-fg: #f7f2e3;
+    --gauge-track: oklch(0.14 0.02 250 / 0.7);
+    --gauge-bar-h: 8px;
+
+    --caret-w: 2px;
+    --caret-h: 1.1em;
+    --caret-color: var(--ex-ochre);
+    --caret-period: 0.9s;
+    --bubble-user-bg: var(--ex-paper);
+    --bubble-user-border: 1px solid var(--ex-paper-shade);
+    --tool-bg: #12212d; /* oklch(0.25 0.03 240), casi opaco */
+    --code-bg: #07101a; /* oklch(0.17 0.025 248) */
+    --popover-bg: var(--surface-2);
+    --dlg-border: 1px solid var(--line-strong);
+    --dlg-shadow: var(--elev-3);
+
+    --dur-fast-ms: 140;
+    --dur-base-ms: 240;
+    --dur-slow-ms: 380;
+    --dur-view-ms: 300;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --anim-enter: enter-fade;
+  }
+}

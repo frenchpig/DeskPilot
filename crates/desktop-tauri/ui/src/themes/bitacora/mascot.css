@@ -1,0 +1,216 @@
+/*
+ * Mascotas de la bitácora (Mascot.svelte): malvavisco, sonda y fogata. Todo cuelga de `.bm[data-state]`; el movimiento
+ * solo anima transform y opacity y espera a `data-run='true'` (ventana activa, uso reciente, movimiento completo).
+ * Sin movimiento cada estado se distingue por forma y color: anillo del bucle, ojos, boca, halo, supernova y apagado.
+ * En `xs` se ocultan los elementos marcados con `data-detail`.
+ */
+@layer skin {
+  .bm {
+    display: block; flex: none; overflow: visible; user-select: none; color: var(--accent-text);
+    --m-toast: #f2c14e; --m-ring: #f2c14e; --m-char: #2a1a12; --m-spark: #ffd35a; --m-nova: #ff7a3d;
+    --m-eye: #4a2a10; --m-mouth: #4a2a10; --m-cheek: #e8806a;
+    --m-iris: #65d2d2; --m-bulb: #ff9d36; --m-hull: #d9cdb0; --m-hull-edge: #5e3b1a; --m-fin: #b9a98a;
+    --m-fire-1: #ff7a2e; --m-fire-2: #ffb52e; --m-fire-3: #ffe9a3; --m-log: #8a5a2b; --m-stone: #9a9486;
+    --fire-s: 1;
+  }
+  /* Sobre el papel claro del chat, los dorados se oscurecen para seguir viéndose. */
+  .center .bm { --m-ring: #b4570a; --m-spark: #c9690c; }
+  .bm * { transform-box: fill-box; transform-origin: center; }
+
+  /* ---------- Partes compartidas ---------- */
+  .bm :is(.bm__loop, .bm__nova, .bm__halo, .bm__mark-ok, .bm__spark, .bm__eyes-x, .bm__char, .bm__crack, .bm__beam, .bm__flame-jet, .bm__smoke, .bm__coal, .bm__body--toast, .bm__mouth) { opacity: 0; }
+  .bm[data-size='xs'] [data-detail] { display: none; }
+
+  .bm__loop-arc { fill: none; stroke: var(--m-ring); }
+  .bm__loop-dot { fill: var(--m-ring); }
+  .bm__nova { stroke: var(--m-nova); }
+  .bm__halo { fill: #ffe08a; }
+  .bm__spark { fill: var(--m-spark); }
+  .bm__mark-ok { fill: #fff3b8; stroke: #c9690c; }
+  .bm__eyes { fill: var(--m-eye); }
+  .bm__eyes-x { fill: none; stroke: #f2dcc0; }
+  .bm__cheeks { fill: var(--m-cheek); opacity: 0.55; }
+  .bm__mouth { stroke: var(--m-mouth); }
+
+  .bm[data-state='idle'] .bm__mouth--smile,
+  .bm[data-state='running'] .bm__mouth--smile,
+  .bm[data-state='waiting'] .bm__mouth--flat,
+  .bm[data-state='killed'] .bm__mouth--flat,
+  .bm[data-state='ok'] .bm__mouth--grin,
+  .bm[data-state='error'] .bm__mouth--wobble { opacity: 1; }
+
+  /* running: chispas */
+  .bm[data-state='running'] .bm__spark { opacity: 0.9; }
+  .bm[data-state='running'][data-run='true'] .bm__spark { animation: bm-spark 1.5s ease-out infinite; }
+  :root[data-subagents]:not([data-subagents='0']) .bm[data-state='running'][data-run='true'] .bm__spark { animation-duration: 0.95s; }
+
+  /* waiting: anillo del bucle (22 min) como progreso */
+  .bm[data-state='waiting'] .bm__loop { opacity: 1; }
+  .bm[data-state='waiting'][data-run='true'] .bm__loop { animation: bm-orbit 22s linear infinite; }
+  .bm[data-state='waiting'][data-run='true'] .bm__loop-dot { animation: bm-dot 1.4s ease-in-out infinite; }
+  .bm[data-state='waiting'] .bm__eyes { transform: translate(2px, -1.5px); }
+
+  /* ok: halo y destello */
+  .bm[data-state='ok'] .bm__halo { opacity: 0.38; }
+  .bm[data-state='ok'] .bm__mark-ok { opacity: 1; }
+  .bm[data-state='ok'] .bm__cheeks { opacity: 0.85; }
+  .bm[data-state='ok'][data-run='true'] .bm__halo { animation: bm-halo 3s ease-in-out infinite; }
+  .bm[data-state='ok'][data-run='true'] .bm__mark-ok { animation: bm-star 1.8s ease-in-out infinite; }
+  .bm[data-state='ok'][data-run='true'] .bm__figure { animation: bm-pop 0.7s var(--ease-out) 1; }
+
+  /* error: supernova */
+  .bm[data-state='error'] .bm__nova { opacity: 0.9; }
+  .bm[data-state='error'] .bm__eyes { opacity: 0; }
+  .bm[data-state='error'] .bm__eyes-x { opacity: 1; }
+  .bm[data-state='error'] .bm__cheeks { opacity: 0; }
+  .bm[data-state='error'] { --m-mouth: #f2dcc0; }
+  .bm[data-state='error'][data-run='true'] .bm__nova { animation: bm-nova 1.3s var(--ease-out) 1 both; }
+  .bm[data-state='error'][data-run='true'] .bm__figure { animation: bm-shake 0.5s ease-in-out 1; }
+
+  /* killed: quieta y apagada */
+  .bm[data-state='killed'] .bm__figure { opacity: 0.6; filter: grayscale(0.9); }
+  .bm[data-state='killed'] .bm__eyes { opacity: 0.55; }
+  .bm[data-state='killed'] .bm__cheeks { opacity: 0; }
+
+  /* ---------- Malvavisco: se tuesta en su palo ---------- */
+  .bm[data-kind='malvavisco'] .bm__figure { transform-box: view-box; transform-origin: 22px 96px; }
+  .bm[data-kind='malvavisco'] .bm__mallow { transform-origin: 50% 100%; }
+  .bm__stick { fill: none; stroke: #8a5a2b; }
+  .bm__stick-grain { fill: none; stroke: #5e3b1a; }
+  .bm[data-kind='malvavisco'] .bm__body { fill: var(--m-toast); stroke: #a9701f; }
+  .bm[data-kind='malvavisco'] .bm__body--toast { fill: #96501c; }
+  .bm__shine { fill: #fff; opacity: 0.38; }
+  .bm__char { fill: var(--m-char); }
+
+  .bm[data-kind='malvavisco'][data-state='idle'][data-run='true'] .bm__figure { animation: bm-sway 5.5s ease-in-out infinite; }
+  .bm[data-kind='malvavisco'][data-state='idle'][data-run='true'] .bm__mallow { animation: bm-breathe 4.2s ease-in-out infinite; }
+
+  .bm[data-kind='malvavisco'][data-state='running'] .bm__body--toast { opacity: 0.6; }
+  .bm[data-kind='malvavisco'][data-state='running'] .bm__char { opacity: 0.3; }
+  .bm[data-kind='malvavisco'][data-state='running'][data-run='true'] .bm__body--toast { animation: bm-fade-in 6s ease-in-out infinite alternate; }
+  .bm[data-kind='malvavisco'][data-state='running'][data-run='true'] .bm__char { animation: bm-char 6s ease-in-out infinite alternate; }
+  .bm[data-kind='malvavisco'][data-state='running'][data-run='true'] .bm__figure { animation: bm-sway-fast 1.6s ease-in-out infinite; }
+  :root[data-subagents]:not([data-subagents='0']) .bm[data-kind='malvavisco'][data-state='running'] .bm__mallow { filter: drop-shadow(0 0 3px rgba(255, 157, 54, 0.8)); }
+
+  .bm[data-kind='malvavisco'][data-state='waiting'] { --m-toast: #e9b948; }
+  .bm[data-kind='malvavisco'][data-state='waiting'][data-run='true'] .bm__figure { animation: bm-sway 7s ease-in-out infinite; }
+
+  .bm[data-kind='malvavisco'][data-state='ok'] { --m-toast: #ffd45e; }
+  .bm[data-kind='malvavisco'][data-state='ok'] .bm__mallow { filter: drop-shadow(0 0 4px #ffd45e); }
+
+  .bm[data-kind='malvavisco'][data-state='error'] { --m-toast: #241711; --m-char: #0f0906; }
+  .bm[data-kind='malvavisco'][data-state='error'] .bm__body { stroke: #6b3515; }
+  .bm[data-kind='malvavisco'][data-state='error'] .bm__char { opacity: 0.9; }
+  .bm[data-kind='malvavisco'][data-state='error'] .bm__shine { opacity: 0.1; }
+
+  .bm[data-kind='malvavisco'][data-state='killed'] .bm__figure { transform: rotate(-5deg); }
+
+  /* ---------- Sonda: exploradora con lente ---------- */
+  .bm[data-kind='sonda'] { --m-eye: #0b1020; }
+  .bm__antenna { fill: none; stroke: var(--m-hull-edge); }
+  .bm__bulb { fill: var(--m-bulb); stroke: var(--m-hull-edge); }
+  .bm__fin { fill: var(--m-fin); stroke: var(--m-hull-edge); }
+  .bm__nozzle { fill: #8c7a5a; stroke: var(--m-hull-edge); }
+  .bm__flame-jet { fill: #ff9d36; }
+  .bm[data-kind='sonda'] .bm__body { fill: var(--m-hull); stroke: var(--m-hull-edge); }
+  .bm__band { stroke: #c9690c; }
+  .bm__lens-ring { fill: #2a2438; stroke: var(--m-hull-edge); }
+  .bm__iris { fill: var(--m-iris); }
+  .bm__glint { fill: #fff; opacity: 0.8; }
+  .bm__beam { fill: var(--m-iris); }
+  .bm__crack { stroke: #2a1a12; }
+  .bm[data-kind='sonda'] .bm__thruster { transform-origin: 50% 0; }
+
+  .bm[data-kind='sonda'][data-state='idle'][data-run='true'] .bm__float { animation: bm-bob 4.5s ease-in-out infinite; }
+  .bm[data-kind='sonda'][data-state='idle'][data-run='true'] .bm__bulb { animation: bm-blink 3s ease-in-out infinite; }
+
+  .bm[data-kind='sonda'][data-state='running'] .bm__beam { opacity: 0.28; }
+  .bm[data-kind='sonda'][data-state='running'] .bm__flame-jet { opacity: 1; }
+  .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__float { animation: bm-hover 1.8s ease-in-out infinite; }
+  .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__pupil { animation: bm-sweep 1.6s ease-in-out infinite; }
+  .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__beam { animation: bm-beam 1.4s ease-in-out infinite; }
+  .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__flame-jet { animation: bm-jet 0.5s ease-in-out infinite; }
+  :root[data-subagents]:not([data-subagents='0']) .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__beam { animation-duration: 0.9s; }
+  :root[data-subagents]:not([data-subagents='0']) .bm[data-kind='sonda'][data-state='running'][data-run='true'] .bm__bulb { animation: bm-blink 0.7s ease-in-out infinite; }
+
+  .bm[data-kind='sonda'][data-state='waiting'] { --m-iris: #ffcc66; }
+  .bm[data-kind='sonda'][data-state='waiting'] .bm__pupil { transform: translate(3px, -3px); }
+  .bm[data-kind='sonda'][data-state='waiting'][data-run='true'] .bm__float { animation: bm-bob 7s ease-in-out infinite; }
+  .bm[data-kind='sonda'][data-state='waiting'][data-run='true'] .bm__bulb { animation: bm-blink 2.4s ease-in-out infinite; }
+
+  .bm[data-kind='sonda'][data-state='ok'] { --m-iris: #6ad895; --m-bulb: #6ad895; }
+
+  .bm[data-kind='sonda'][data-state='error'] { --m-hull: #4a3a32; --m-iris: #1a1420; --m-bulb: #3a2a22; --m-fin: #3a2e28; }
+  .bm[data-kind='sonda'][data-state='error'] .bm__pupil { opacity: 0; }
+  .bm[data-kind='sonda'][data-state='error'] .bm__crack { opacity: 1; stroke: #f2dcc0; }
+
+  .bm[data-kind='sonda'][data-state='killed'] { --m-iris: #2b2a36; --m-bulb: #3a3a44; }
+  .bm[data-kind='sonda'][data-state='killed'] .bm__pupil { opacity: 0; }
+  .bm[data-kind='sonda'][data-state='killed'] .bm__float { transform: rotate(-6deg); }
+
+  /* ---------- Fogata: arde con el trabajo ---------- */
+  .bm__fire--outer { fill: var(--m-fire-1); }
+  .bm__fire--mid { fill: var(--m-fire-2); }
+  .bm__fire--heart { fill: var(--m-fire-3); }
+  .bm__log { fill: none; stroke: var(--m-log); }
+  .bm__stone { fill: var(--m-stone); }
+  .bm__coal { fill: #ff5a1f; }
+  .bm__wisp { stroke: #bdb6a8; }
+  .bm[data-kind='fogata'] .bm__flame { transform-box: view-box; transform-origin: 50px 82px; transform: scale(var(--fire-s)); }
+
+  .bm[data-kind='fogata'][data-state='idle'] { --fire-s: 0.62; }
+  .bm[data-kind='fogata'][data-state='idle'] .bm__coal { opacity: 0.7; }
+  .bm[data-kind='fogata'][data-state='idle'][data-run='true'] .bm__flame { animation: bm-flame-calm 3s ease-in-out infinite; }
+
+  .bm[data-kind='fogata'][data-state='running'] .bm__coal { opacity: 0.9; }
+  .bm[data-kind='fogata'][data-state='running'][data-run='true'] .bm__flame { animation: bm-flame 0.9s ease-in-out infinite; }
+  :root[data-subagents]:not([data-subagents='0']) .bm[data-kind='fogata'][data-state='running'] { --fire-s: 1.1; }
+
+  .bm[data-kind='fogata'][data-state='waiting'] { --fire-s: 0.7; --m-fire-1: #3aa6b0; --m-fire-2: #65d2d2; --m-fire-3: #d6fbfb; }
+  .bm[data-kind='fogata'][data-state='waiting'] .bm__coal { opacity: 0.6; }
+  .bm[data-kind='fogata'][data-state='waiting'][data-run='true'] .bm__flame { animation: bm-flame-calm 7s ease-in-out infinite; }
+
+  .bm[data-kind='fogata'][data-state='ok'] { --fire-s: 0.9; --m-fire-1: #ffb52e; --m-fire-2: #ffd45e; --m-fire-3: #fff3b8; }
+  .bm[data-kind='fogata'][data-state='ok'] .bm__coal { opacity: 0.8; }
+  .bm[data-kind='fogata'][data-state='ok'][data-run='true'] .bm__flame { animation: bm-flame-calm 3.4s ease-in-out infinite; }
+
+  .bm[data-kind='fogata'][data-state='error'] { --fire-s: 0.42; --m-fire-1: #3a1a12; --m-fire-2: #5a2a1c; --m-fire-3: #7a3a24; --m-log: #2a1a12; }
+  .bm[data-kind='fogata'][data-state='error'] .bm__smoke { opacity: 0.85; }
+  .bm[data-kind='fogata'][data-state='error'][data-run='true'] .bm__wisp { animation: bm-wisp 2.4s ease-out infinite; }
+  .bm[data-kind='fogata'][data-state='error'][data-run='true'] .bm__wisp--b { animation-delay: -1.2s; }
+
+  .bm[data-kind='fogata'][data-state='killed'] { --m-log: #4a4540; }
+  .bm[data-kind='fogata'][data-state='killed'] .bm__flame { opacity: 0; }
+  .bm[data-kind='fogata'][data-state='killed'] .bm__coal { opacity: 0.55; }
+
+  /* ---------- Fotogramas (solo transform y opacity) ---------- */
+  @keyframes bm-sway { 50% { transform: rotate(2.2deg); } }
+  @keyframes bm-sway-fast { 25% { transform: rotate(-2.5deg); } 75% { transform: rotate(3deg); } }
+  @keyframes bm-breathe { 50% { transform: scale(1.04, 0.97); } }
+  @keyframes bm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes bm-char { from { opacity: 0; } to { opacity: 0.55; } }
+  @keyframes bm-spark { 0% { opacity: 0; transform: translateY(4px) scale(0.5); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px) scale(1.1) rotate(40deg); } }
+  @keyframes bm-orbit { to { transform: rotate(360deg); } }
+  @keyframes bm-dot { 50% { transform: scale(1.5); } }
+  @keyframes bm-halo { 50% { opacity: 0.2; transform: scale(1.12); } }
+  @keyframes bm-star { 50% { transform: scale(0.7) rotate(45deg); opacity: 0.6; } }
+  @keyframes bm-pop { 40% { transform: translateY(-5px) scale(1.06); } }
+  @keyframes bm-nova { from { transform: scale(0.25); opacity: 1; } to { transform: scale(1); opacity: 0.9; } }
+  @keyframes bm-shake { 20% { transform: translateX(-3px) rotate(-2deg); } 60% { transform: translateX(3px) rotate(2deg); } }
+  @keyframes bm-bob { 50% { transform: translateY(-2.5px); } }
+  @keyframes bm-hover { 25% { transform: translateY(-3px) rotate(-1.5deg); } 75% { transform: translateY(1.5px) rotate(1.5deg); } }
+  @keyframes bm-blink { 50% { opacity: 0.3; } }
+  @keyframes bm-sweep { 0%, 100% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+  @keyframes bm-beam { 0%, 100% { opacity: 0.12; } 50% { opacity: 0.38; } }
+  @keyframes bm-jet { 0%, 100% { transform: scaleY(0.8); } 50% { transform: scaleY(1.15); } }
+  @keyframes bm-flame {
+    0%, 100% { transform: scale(var(--fire-s)); }
+    30% { transform: scale(calc(var(--fire-s) * 0.95), calc(var(--fire-s) * 1.06)) rotate(-1.5deg); }
+    60% { transform: scale(calc(var(--fire-s) * 1.03), calc(var(--fire-s) * 0.97)) rotate(1.5deg); }
+  }
+  @keyframes bm-flame-calm {
+    0%, 100% { transform: scale(var(--fire-s)); }
+    50% { transform: scale(calc(var(--fire-s) * 1.05), calc(var(--fire-s) * 1.08)); }
+  }
+  @keyframes bm-wisp { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: 0.7; } 100% { opacity: 0; transform: translateY(-12px); } }
+}

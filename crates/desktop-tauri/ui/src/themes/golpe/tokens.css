@@ -1,0 +1,124 @@
+/*
+ * Tokens de «golpe» (Golpe de Teatro, a lo Persona 5): rojo, negro y blanco, más un único acento de selección (amarillo).
+ * Los primitivos (--g-*) salen de OKLCH (el original va en el comentario) y se guardan en hex: `contrast.ts` solo entiende
+ * hex y rgb(), y los semánticos que prueba el contraste tienen que resolver a uno de ellos.
+ * Contraste (WCAG): fg/surface-1 17.7, fg/surface-3 12.5, fg-subtle/surface-3 5.8, accent-text/surface-3 4.7, papel/--accent 4.84,
+ * ink/--sel-bg 14.6, ink/papel 18.9, red-deep/papel 7.4. Todos >= 4.5:1.
+ */
+@layer tokens {
+  :root[data-skin='golpe'] {
+    /* Primitivos */
+    --g-ink-0: #090707; /* oklch(0.13 0.004 20) */
+    --g-ink-1: #141110; /* oklch(0.18 0.006 20) */
+    --g-ink-2: #231e1e; /* oklch(0.24 0.008 20) */
+    --g-ink-3: #352e2e; /* oklch(0.31 0.01 20) */
+    --g-ink-red: #22110f; /* oklch(0.2 0.03 27) */
+    --g-paper: #f9f8f5; /* oklch(0.98 0.004 90) */
+    --g-paper-2: #dfdeda; /* oklch(0.9 0.006 90) */
+    --g-red: #dd0011; /* oklch(0.56 0.235 27) */
+    --g-red-hot: #ff6a65; /* oklch(0.72 0.19 25) */
+    --g-red-deep: #a90000; /* oklch(0.45 0.2 27) */
+    --g-yellow: #f9db38; /* oklch(0.89 0.17 98) */
+
+    /* Semánticos */
+    --bg: var(--g-ink-0);
+    --page-bg:
+      radial-gradient(circle at 1px 1px, oklch(0.56 0.235 27 / 0.28) 1px, transparent 1.6px) 0 0 / 7px 7px,
+      linear-gradient(115deg, var(--g-ink-0) 0 46%, var(--g-red-deep) 46% 47.5%, var(--g-ink-0) 47.5% 78%, var(--g-ink-red) 78% 100%);
+    --surface-1: var(--g-ink-1);
+    --surface-2: var(--g-ink-2);
+    --surface-3: var(--g-ink-3);
+    --line: rgba(255, 255, 255, 0.24);
+    --line-strong: rgba(255, 255, 255, 0.62);
+    --fg: var(--g-paper);
+    --fg-muted: #cccac7; /* oklch(0.84 0.005 90) */
+    --fg-subtle: #acaba7; /* oklch(0.74 0.005 90) */
+    --accent: var(--g-red);
+    --accent-text: var(--g-red-hot);
+    --accent-fg: var(--g-paper);
+    --accent-soft: oklch(0.56 0.235 27 / 0.22);
+    --ok: #eeebe4; /* oklch(0.94 0.01 90) */
+    --warn: var(--g-yellow);
+    --danger: var(--g-red-hot);
+    --info: var(--g-paper);
+
+    --font-ui: 'Archivo Variable', 'Archivo', system-ui, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Mono', monospace;
+    --font-display: 'Anton', Impact, 'Arial Narrow Bold', sans-serif;
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: none;
+    --elev-3: none;
+
+    --pane-bg: transparent;
+    --pane-border: 0;
+    --pane-radius: 0;
+    --pane-shadow: none;
+    --gap: 16px;
+    --shell-pad: 14px;
+    --label-transform: uppercase;
+    --label-tracking: 0.08em;
+    --title-fg: var(--g-paper);
+    --title-border: 0;
+
+    --btn-bg: var(--g-paper);
+    --btn-fg: var(--g-ink-0);
+    --btn-border: 0;
+    --btn-radius: 0;
+    --btn-shadow: none;
+    --btn-primary-bg: var(--g-red);
+    --btn-primary-fg: var(--g-paper);
+    --btn-primary-border: 0;
+    --btn-primary-shadow: none;
+    --chip-bg: var(--g-ink-3);
+    --chip-border: 0;
+    --chip-radius: 0;
+    --field-bg: var(--g-paper);
+    --field-border: 0;
+    --hover-overlay: rgba(255, 255, 255, 0.1);
+    --press-overlay: rgba(255, 255, 255, 0.2);
+    --sel-bg: var(--g-yellow);
+    --sel-fg: var(--g-ink-0);
+    --sel-row-bg: var(--g-yellow);
+    --sel-row-fg: var(--g-ink-0);
+    --focus: var(--g-yellow);
+    --scroll-thumb: rgba(221, 0, 17, 0.7);
+    --badge-bg: var(--g-paper);
+    --badge-fg: var(--g-ink-0);
+    --badge-border: 0;
+    --pending-bg: var(--g-red);
+    --pending-fg: var(--g-paper);
+    --gauge-track: rgba(255, 255, 255, 0.14);
+    --gauge-bar-h: 10px;
+    --gauge-bar-radius: 0;
+    --scrim: rgba(9, 7, 7, 0.78);
+    --dlg-bg: var(--g-ink-1);
+    --dlg-border: 3px solid var(--g-paper);
+    --dlg-shadow: 8px 8px 0 var(--g-red);
+
+    --caret-w: 0.55em;
+    --caret-h: 1.05em;
+    --caret-color: var(--g-red);
+    --caret-ease: steps(1);
+    --caret-period: 0.9s;
+    --bubble-user-bg: var(--g-paper);
+    --bubble-user-border: 0;
+    --tool-bg: var(--g-ink-2);
+    --code-bg: var(--g-ink-3);
+    --code-fg: var(--g-yellow);
+    --popover-bg: var(--g-ink-1);
+
+    --status-bg: var(--g-ink-0);
+    --status-radius: 0;
+
+    --dur-fast-ms: 90;
+    --dur-base-ms: 220;
+    --dur-slow-ms: 320;
+    --ease-out: cubic-bezier(0.7, 0, 0.2, 1);
+    --anim-enter: gp-cut;
+    --anim-pop: gp-cut;
+  }
+}
