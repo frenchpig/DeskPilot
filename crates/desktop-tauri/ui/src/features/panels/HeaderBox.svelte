@@ -67,7 +67,7 @@
 <Box id="header" title="Agente" meta={model} tone={live ? 'live' : 'plain'}>
   <div class="head">
     <div class="head__fig"><Mascot {mood} {pose} size="sm" /></div>
-    <StatusMark status={phase} agents={session?.active_agents ?? 0} />
+    <StatusMark status={phase} agents={session?.active_agents ?? 0} {mood} />
     {#if session}<span class="head__mode chip" data-tone={mode === 'plan' ? 'info' : mode === 'force' ? 'danger' : 'accent'} title="Modo de permisos">{mode}</span>{/if}
   </div>
   {#if session}

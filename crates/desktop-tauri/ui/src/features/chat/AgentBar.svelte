@@ -11,6 +11,7 @@
   import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { untrack } from 'svelte';
   import { rt, settings } from '../../lib/stores/index.ts';
+  import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { phaseOf, sessionPending } from '../shell/phase.ts';
@@ -61,7 +62,7 @@
 <header class="abar">
   <div class="abar__id">
     <div class="abar__line">
-      <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}>{summary.label}</button></h2>
+      <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
       <StatusMark status={phase} agents={summary.active_agents} />
     </div>
     <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
