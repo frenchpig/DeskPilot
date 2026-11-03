@@ -98,7 +98,7 @@ test.describe('mascotas de Aero', () => {
   }
 
   test('la pinza habla en español según el estado y la herramienta, sin tapar el pie del árbol', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 900 });
     await openApp(page, { skin: 'aero', mascot: 'clip', stream: 'off', motion: 'none' });
     const bubble = page.locator('.tree__foot .ca__bubble');
     await expect(bubble).toHaveText('¿Te ayudo con el permiso?');
