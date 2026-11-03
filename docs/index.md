@@ -15,6 +15,7 @@ Front-end en Rust para Claude Code, Codex y Cursor Agent: varias sesiones y proy
 - [Arquitectura](arquitectura.md) — módulos y flujo de datos
 - [Desarrollo](desarrollo.md) — build, pruebas y vista previa
 - [Escritorio (Tauri)](desktop.md) — decisiones, presupuesto y matriz de paridad
+- [Plan completo del escritorio Rust](desktop-implementation-plan.md) — paridad visual y funcional, fases pendientes, pruebas y entrega
 - [Backends alternativos](backends.md) — Codex y Cursor Agent como agente principal
 - [Servidor MCP](mcp.md) — `agent-team`: consultar a los otros agentes
 - [Misiones multi-proyecto](misiones.md) — equipos, coordinador, aprobación y servicio persistente
