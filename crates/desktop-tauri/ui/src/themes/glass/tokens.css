@@ -110,7 +110,7 @@
     --bubble-user-border: 1px solid var(--line);
     --tool-bg: rgba(248, 250, 215, 0.45);
     --code-bg: #f4f3dd;
-    --popover-bg: rgba(255, 255, 252, 0.76);
+    --popover-bg: #fffffc;
 
     --dur-fast-ms: 160;
     --dur-base-ms: 280;

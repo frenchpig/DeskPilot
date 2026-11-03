@@ -2384,3 +2384,46 @@
     animation: none !important;
   }
 }
+
+/* -----------------------------------------------------------------------------
+   Orbe quieto: solo el cuerpo
+   -----------------------------------------------------------------------------
+   Las capas de estado (anillos, columna de escucha, estelas, destello de exito, muesca de reintento),
+   las particulas y los destellos solo tienen sentido en movimiento: su estilo base es el fotograma 0
+   de una animacion y, con `animation: none`, quedan clavados donde no deben (la columna de escucha
+   asoma por encima del orbe y se pega a lo que tenga arriba). En reposo solo se dibuja el cuerpo.
+   ----------------------------------------------------------------------------- */
+.orbe-quieto .orb-state-field,
+.orbe-quieto .orb-particle,
+.orbe-quieto .orb-spark {
+  display: none;
+}
+
+/* La columna de escucha de neo cuelga de `top: 12%` y se corre medio alto hacia arriba (`translateY(-50%)`):
+   en un escenario grande no se nota, en un orbe de 28 a 64px sobresale. Centrada, cabe en la caja. */
+.orbe-wiwo[data-thinking-state="listening"] .orb-scan-line {
+  left: 50%;
+  top: 50%;
+  bottom: auto;
+}
+
+/* Con el orbe vivo solo se animan `transform` y `opacity`: la respiracion de neo tambien animaba
+   `border-radius` y `box-shadow` (hasta 230px de halo), que obligan a repintar cada fotograma. */
+@keyframes orbe-respiracion {
+  0%, 100% {
+    transform: translate3d(var(--orb-x), var(--orb-y), 0) scale(var(--orb-scale-a)) rotate(-2deg);
+  }
+
+  45% {
+    transform: translate3d(calc(var(--orb-x) + calc(8 * var(--orbe-u))), calc(var(--orb-y) - calc(4 * var(--orbe-u))), 0) scale(var(--orb-scale-b)) rotate(4deg);
+  }
+
+  72% {
+    transform: translate3d(calc(var(--orb-x) - calc(6 * var(--orbe-u))), calc(var(--orb-y) + calc(5 * var(--orbe-u))), 0) scale(var(--orb-scale-c)) rotate(-5deg);
+  }
+}
+
+.orbe-wiwo .wiwo-thinking-orb {
+  will-change: transform;
+  animation: orbe-respiracion var(--orb-speed) var(--ease-expressive) infinite;
+}
