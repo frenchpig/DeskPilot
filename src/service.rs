@@ -13,7 +13,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const PROTOCOL: u64 = 1;
@@ -252,6 +254,54 @@ struct Request {
     reply: Sender<Value>,
 }
 
+/// Conexiones simultáneas que atiende el aceptador antes de dejar las demás en la cola del socket.
+const MAX_CONNECTIONS: usize = 64;
+
+/// Libera su plaza en el contador de conexiones vivas al terminar el hilo, incluso con pánico.
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Acepta conexiones bloqueando en `accept` y lanza un hilo `receive` por cada una; así una
+/// petición nueva llega al bucle principal sin esperar al siguiente tick.
+///
+/// Termina cuando `closing` está activo (el servicio abre una conexión para despertarlo) o si
+/// `accept` falla de forma irrecuperable; el bucle principal detecta el segundo caso.
+fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicBool>) {
+    let live = Arc::new(AtomicUsize::new(0));
+    loop {
+        if live.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+            std::thread::sleep(TICK);
+            if closing.load(Ordering::SeqCst) {
+                return;
+            }
+            continue;
+        }
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                eprintln!("accept falló: {e}");
+                return;
+            }
+        };
+        if closing.load(Ordering::SeqCst) {
+            return;
+        }
+        live.fetch_add(1, Ordering::SeqCst);
+        let slot = ConnectionSlot(Arc::clone(&live));
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _slot = slot;
+            receive(stream, tx);
+        });
+    }
+}
+
 /// Sirve una petición por conexión, con límites de tamaño y tiempo.
 fn receive(mut stream: UnixStream, tx: Sender<Request>) {
     let result = (|| -> Result<Value> {
@@ -300,7 +350,29 @@ fn decode_request(line: &str) -> Result<(String, Value)> {
     Ok((method, value["params"].clone()))
 }
 
+/// Se activa al recibir SIGTERM o SIGHUP; el bucle principal lo trata como un `stop` ordenado.
+static STOP_SIGNALED: AtomicBool = AtomicBool::new(false);
+
+/// Manejador de señales: solo marca la bandera (async-signal-safe).
+extern "C" fn on_stop_signal(_signal: libc::c_int) {
+    STOP_SIGNALED.store(true, Ordering::SeqCst);
+}
+
+/// Instala el cierre ordenado ante SIGTERM y SIGHUP para que se guarde lo diferido de `Sessions`.
+fn install_stop_handlers() {
+    let handler = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    for signal in [libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: el manejador solo escribe un `AtomicBool`, operación permitida en señales.
+        unsafe { libc::signal(signal, handler) };
+    }
+}
+
 /// Bucle del único propietario de procesos y estado. El lock vive hasta después de cerrar procesos.
+///
+/// Al terminar el bucle guarda lo diferido de las sesiones antes de soltar el lock, para que un
+/// servicio nuevo lea `sessions.json` completo.
+///
+/// @throws si falla el arranque, un tick, el guardado final o el cierre del socket.
 fn serve() -> Result<()> {
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -321,7 +393,6 @@ fn serve() -> Result<()> {
     }
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
     store.recover()?;
@@ -330,24 +401,23 @@ fn serve() -> Result<()> {
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
-    let mut workers = Vec::new();
+    let closing = Arc::new(AtomicBool::new(false));
+    let acceptor = {
+        let (tx, closing) = (tx.clone(), Arc::clone(&closing));
+        std::thread::spawn(move || accept_loop(listener, tx, closing))
+    };
+    install_stop_handlers();
     let mut stop = false;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
+    let mut woken: Option<Request> = None;
     while !stop {
-        workers.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
-        for _ in workers.len()..64 {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    let tx = tx.clone();
-                    workers.push(std::thread::spawn(move || receive(stream, tx)));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e.to_string()),
-            }
+        if acceptor.is_finished() {
+            return Err("el aceptador de conexiones terminó".into());
         }
-        for req in rx.try_iter().take(64) {
+        stop |= STOP_SIGNALED.load(Ordering::SeqCst);
+        for req in woken.take().into_iter().chain(rx.try_iter().take(64)) {
             if parkable(&req, &store, &runtime, &sessions) {
                 let is_session = req.method == "sessions_watch";
                 let (parked, cap) = if is_session {
@@ -415,11 +485,16 @@ fn serve() -> Result<()> {
             }
         }
         watchers = remaining;
-        std::thread::sleep(TICK);
+        if !stop {
+            woken = rx.recv_timeout(TICK).ok();
+        }
     }
+    sessions.flush().map_err(|e| e.to_string())?;
     store.recover()?;
     drop(runtime);
-    drop(listener);
+    closing.store(true, Ordering::SeqCst);
+    let _ = UnixStream::connect(&socket);
+    let _ = acceptor.join();
     fs::remove_file(socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())

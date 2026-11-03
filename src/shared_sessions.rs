@@ -23,8 +23,19 @@ type Result<T> = std::result::Result<T, ProtocolError>;
 /// Interacción de un CreatePlan sin `ExitPlanMode`.
 const PLAN_REVIEW_ID: &str = "plan-review";
 
+/// Intervalo mínimo entre escrituras de `sessions.json` disparadas por el bucle de eventos.
+const PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Claves de `panels` que no se guardan: el proveedor las vuelve a enviar al recuperar la sesión.
+const EPHEMERAL_PANELS: &[&str] = &["slash_commands"];
+
+/// Claves de `view` que no se guardan: el chat se reconstruye del archivo de conversación en `open`
+/// y `past_rounds` de `panels.past_rounds` (`view_past_rounds`), que ya lo guarda.
+const EPHEMERAL_VIEW: &[&str] = &["chat", "slash_commands", "past_rounds"];
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
+    #[serde(serialize_with = "serialize_snapshot")]
     snapshot: SessionSnapshot,
     config: Option<String>,
     resume: Option<String>,
@@ -40,10 +51,28 @@ struct Saved {
     dirty_history: std::collections::BTreeSet<usize>,
     #[serde(skip)]
     archive_ready: bool,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_view")]
     view: Option<Value>,
     #[serde(skip)]
     revs: HistoryRevs,
+    /// Huella cacheada de `snapshot.panels`; `None` si hay que recalcularla (ver `invalidate_panels_rev`).
+    #[serde(skip)]
+    panels_rev: std::sync::Mutex<Option<String>>,
+}
+
+impl Saved {
+    /// Huella de `snapshot.panels`, calculada una vez y reutilizada hasta que los paneles cambien.
+    ///
+    /// @returns la huella de `panels_revision`.
+    fn panels_revision(&self) -> String {
+        let mut cached = self.panels_rev.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cached.get_or_insert_with(|| panels_revision(&self.snapshot.panels)).clone()
+    }
+
+    /// Descarta la huella cacheada. Llamar tras cualquier escritura en `snapshot.panels`.
+    fn invalidate_panels_rev(&mut self) {
+        *self.panels_rev.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// Revisión monótona por entrada del historial, para que los snapshots incrementales incluyan también
@@ -88,6 +117,63 @@ impl HistoryRevs {
         self.touched.get(&index).copied().unwrap_or(self.base)
     }
 }
+/// Mapa JSON que se serializa sin las claves indicadas, sin clonar el valor.
+struct WithoutKeys<'a> {
+    value: &'a Value,
+    skipped: &'static [&'static str],
+}
+
+impl Serialize for WithoutKeys<'_> {
+    /// Serializa un objeto omitiendo `skipped`; cualquier otro valor se escribe tal cual.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let Value::Object(map) = self.value else { return self.value.serialize(serializer) };
+        let mut out = serializer.serialize_map(None)?;
+        for (key, value) in map.iter().filter(|(key, _)| !self.skipped.contains(&key.as_str())) {
+            out.serialize_entry(key, value)?;
+        }
+        out.end()
+    }
+}
+
+/// Forma en disco de `SessionSnapshot`: sin `history` (se reconstruye de la conversación en `open`)
+/// y con los paneles efímeros omitidos. Sigue siendo legible como `SessionSnapshot`.
+#[derive(Serialize)]
+struct SnapshotOnDisk<'a> {
+    summary: &'a SessionSummary,
+    history: HistoryPage,
+    interactions: &'a [Interaction],
+    model: &'a str,
+    permission_mode: &'a str,
+    collaboration_mode: &'a str,
+    streaming: &'a str,
+    thinking: &'a str,
+    panels: WithoutKeys<'a>,
+}
+
+/// `serialize_with` de `Saved::snapshot`.
+fn serialize_snapshot<S: serde::Serializer>(snapshot: &SessionSnapshot, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    SnapshotOnDisk {
+        summary: &snapshot.summary,
+        history: HistoryPage { entries: Vec::new(), next_before: None },
+        interactions: &snapshot.interactions,
+        model: &snapshot.model,
+        permission_mode: &snapshot.permission_mode,
+        collaboration_mode: &snapshot.collaboration_mode,
+        streaming: &snapshot.streaming,
+        thinking: &snapshot.thinking,
+        panels: WithoutKeys { value: &snapshot.panels, skipped: EPHEMERAL_PANELS },
+    }.serialize(serializer)
+}
+
+/// `serialize_with` de `Saved::view`: omite el chat y lo efímero.
+fn serialize_view<S: serde::Serializer>(view: &Option<Value>, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    match view {
+        Some(value) => serializer.serialize_some(&WithoutKeys { value, skipped: EPHEMERAL_VIEW }),
+        None => serializer.serialize_none(),
+    }
+}
+
 #[derive(Serialize)]
 struct SessionsOnDisk<'a> {
     schema_version: u32,
@@ -121,6 +207,12 @@ pub struct Sessions {
     usage: crate::usage::AccountUsage,
     usage_refresh: crate::usage::ClaudeUsageRefresh,
     usage_dirty: bool,
+    /// Hay cambios en memoria que `sessions.json` aún no refleja (escritura diferida del bucle de eventos).
+    persist_pending: bool,
+    /// Un cambio que no admite pérdida (thread de reanudación) exige escribir `sessions.json` en el siguiente `tick`.
+    persist_now: bool,
+    /// Instante de la última escritura de `sessions.json`.
+    last_persist: std::time::Instant,
     /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
     team_views: Vec<TeamView>,
 }
@@ -190,7 +282,14 @@ impl Sessions {
             }
             record.snapshot.interactions.clear();
             interrupt_saved_agents(record);
+            let rounds = record.snapshot.panels.get("past_rounds").filter(|rounds| rounds.is_array()).map(view_past_rounds);
             if let Some(view) = record.view.as_mut() {
+                match rounds {
+                    Some(rounds) => view["past_rounds"] = rounds,
+                    None if view.get("past_rounds").is_none() => view["past_rounds"] = json!([]),
+                    None => {}
+                }
+                if view.get("slash_commands").is_none() { view["slash_commands"] = json!([]); }
                 let start = record.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(record.visible_after);
                 view["chat"] = json!(record.transcript[start..].iter().map(|entry| &entry.item).collect::<Vec<_>>());
                 view["busy"] = json!(false);
@@ -211,6 +310,9 @@ impl Sessions {
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
             usage_refresh: crate::usage::ClaudeUsageRefresh::default(),
             usage_dirty: false,
+            persist_pending: false,
+            persist_now: false,
+            last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
         };
         sessions.persist()?;
@@ -446,7 +548,13 @@ impl Sessions {
         outcome
     }
 
-    /// Procesa un lote acotado por agente y guarda cambios antes de exponerlos a clientes.
+    /// Procesa un lote acotado por agente y actualiza el estado que verán los clientes.
+    ///
+    /// Las conversaciones nuevas se añaden de inmediato a su archivo (es un append barato) y un
+    /// cambio de `resume` fuerza la escritura de `sessions.json`; el resto (streaming, actividad,
+    /// paneles) se agrupa y se escribe cada `PERSIST_INTERVAL` o al cerrar (`flush`).
+    ///
+    /// @throws si falla el guardado del consumo, de una conversación o del archivo de sesiones.
     pub fn tick(&mut self) -> Result<()> {
         const ATTACHMENT_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
         self.upload_activity.retain(|_, at| at.elapsed() < ATTACHMENT_IDLE_TTL);
@@ -461,6 +569,7 @@ impl Sessions {
         }
         let ids: Vec<_> = self.live.keys().cloned().collect();
         let mut dirty = false;
+        let mut closed = false;
         for id in ids {
             let live = self.live.get_mut(&id).expect("sesión existente");
             let mut changed = false;
@@ -501,12 +610,16 @@ impl Sessions {
                                 saved.visible_after = live.history_base as usize;
                                 saved.resume = None;
                                 saved.revs.reset();
+                                self.persist_now = true;
                             }
                             let task_parent = match &event {
                                 crate::event::Event::TaskDone { task_id, .. } => live.state.agents.iter().rev().find(|a| &a.task_id == task_id && a.done.is_none()).map(|a| a.tool_use_id.as_str()).filter(|id| !id.is_empty()),
                                 _ => None,
                             };
-                            record_agent_activity(&mut self.saved.get_mut(&id).expect("sesión guardada").snapshot.panels, &event, task_parent);
+                            let saved = self.saved.get_mut(&id).expect("sesión guardada");
+                            if record_agent_activity(&mut saved.snapshot.panels, &event, task_parent) {
+                                saved.invalidate_panels_rev();
+                            }
                             let pause_cursor_ask = matches!(&event, crate::event::Event::Ask { .. })
                                 && self.saved[&id].snapshot.summary.agent == BackendKind::Cursor;
                             live.state.apply(event);
@@ -548,6 +661,7 @@ impl Sessions {
                 dirty = true;
             }
             if exited {
+                closed = true;
                 self.live.remove(&id);
                 let saved = self.saved.get_mut(&id).expect("sesión guardada");
                 saved.snapshot.summary.status = SessionStatus::Interrupted;
@@ -572,8 +686,21 @@ impl Sessions {
             }
             dirty = true;
         }
-        if dirty { self.persist()?; }
+        self.persist_pending |= dirty;
+        self.save_usage()?;
+        self.append_history()?;
+        if self.persist_pending && (self.persist_now || closed || self.last_persist.elapsed() >= PERSIST_INTERVAL) {
+            self.persist()?;
+        }
         Ok(())
+    }
+
+    /// Escribe de inmediato lo diferido por el bucle de eventos; no hace nada si no hay cambios pendientes.
+    ///
+    /// @throws si no se pudo guardar el archivo de sesiones.
+    pub fn flush(&mut self) -> Result<()> {
+        if self.persist_pending { self.persist()?; }
+        self.save_usage()
     }
 
     fn execute(&mut self, command: Command) -> Result<Value> {
@@ -638,6 +765,7 @@ impl Sessions {
         else {
             let saved = self.saved.get_mut(&id).expect("sesión");
             saved.snapshot.panels["queue"] = saved.queue.view();
+            saved.invalidate_panels_rev();
             saved.snapshot.summary.revision += 1;
             self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
         }
@@ -699,7 +827,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(),
+            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -1015,17 +1143,21 @@ impl Sessions {
         };
         snapshot.streaming.clone_from(&live.state.streaming);
         snapshot.thinking.clone_from(&live.state.thinking);
-        let activity = snapshot.panels.get("agent_activity").cloned().unwrap_or(json!({}));
-        let activity_seq = snapshot.panels.get("agent_activity_seq").cloned().unwrap_or(json!(0));
-        snapshot.panels = panel_data(&live.state);
-        snapshot.panels["agent_activity"] = activity;
-        snapshot.panels["agent_activity_seq"] = activity_seq;
-        snapshot.panels["history_epoch"] = json!(saved.visible_after);
-        snapshot.panels["queue"] = saved.queue.view();
-        snapshot.panels["rate_limit"] = json!(self.usage.of(snapshot.summary.agent));
-        snapshot.panels["permission_modes"] = json!(live.permission_modes);
-        if let Some(team) = team { snapshot.panels["team"] = team; }
-        if !live.state.session_id.is_empty() { saved.resume = Some(live.state.session_id.clone()); }
+        let mut fresh = panel_data(&live.state);
+        fresh["history_epoch"] = json!(saved.visible_after);
+        fresh["queue"] = saved.queue.view();
+        fresh["rate_limit"] = json!(self.usage.of(snapshot.summary.agent));
+        fresh["permission_modes"] = json!(live.permission_modes);
+        if let Some(team) = team { fresh["team"] = team; }
+        if !same_panels(&snapshot.panels, &fresh) { *saved.panels_rev.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None; }
+        fresh["agent_activity"] = snapshot.panels.get_mut("agent_activity").map_or_else(|| json!({}), Value::take);
+        fresh["agent_activity_seq"] = snapshot.panels.get_mut("agent_activity_seq").map_or_else(|| json!(0), Value::take);
+        if let Some(total) = snapshot.panels.get_mut("agent_activity_total") { fresh["agent_activity_total"] = total.take(); }
+        snapshot.panels = fresh;
+        if !live.state.session_id.is_empty() && saved.resume.as_deref() != Some(live.state.session_id.as_str()) {
+            saved.resume = Some(live.state.session_id.clone());
+            self.persist_now = true;
+        }
         self.journal.push(SessionEvent::Upsert(snapshot.summary.clone()));
         Ok(())
     }
@@ -1064,11 +1196,36 @@ impl Sessions {
         Ok(true)
     }
 
-    fn persist(&mut self) -> Result<()> {
+    /// Guarda el consumo de cuenta si cambió; es un archivo pequeño y no se difiere.
+    fn save_usage(&mut self) -> Result<()> {
         if self.usage_dirty {
             self.usage.save(&self.directory).map_err(unavailable)?;
             self.usage_dirty = false;
         }
+        Ok(())
+    }
+
+    /// Escribe `sessions.json` y los archivos de conversación pendientes.
+    ///
+    /// Los comandos y las reservas durables la llaman directo; el bucle de eventos agrupa sus
+    /// cambios y solo escribe cada `PERSIST_INTERVAL`.
+    ///
+    /// @throws si falla el guardado del consumo, de una conversación o del archivo de sesiones.
+    fn persist(&mut self) -> Result<()> {
+        self.save_usage()?;
+        self.append_history()?;
+        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
+        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)?;
+        self.persist_pending = false;
+        self.persist_now = false;
+        self.last_persist = std::time::Instant::now();
+        Ok(())
+    }
+
+    /// Añade a los archivos de conversación las entradas nuevas o modificadas; no toca `sessions.json`.
+    ///
+    /// @throws si falla la escritura de una conversación.
+    fn append_history(&mut self) -> Result<()> {
         for (id, saved) in &mut self.saved {
             if !saved.dirty_history.is_empty() || !saved.archive_ready {
                 crate::session_archive::append(&self.directory, id, saved.dirty_history.iter().map(|index| &saved.transcript[*index])).map_err(unavailable)?;
@@ -1076,8 +1233,17 @@ impl Sessions {
                 saved.archive_ready = true;
             }
         }
-        let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
-        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)
+        Ok(())
+    }
+}
+
+impl Drop for Sessions {
+    /// Red de seguridad: escribe lo diferido si nadie llamó `flush` antes; el cierre ordenado debe
+    /// llamarlo explícitamente porque aquí el error solo puede registrarse.
+    fn drop(&mut self) {
+        if let Err(error) = self.flush() {
+            eprintln!("no se pudo guardar las sesiones al cerrar: {error:?}");
+        }
     }
 }
 
@@ -1130,21 +1296,20 @@ fn service_host_config(agent: BackendKind, cwd: &str, resume: Option<String>, se
 }
 
 /// Conserva IDs estables aunque la ventana del modelo descarte mensajes antiguos.
+///
+/// Compara por referencia y solo clona las entradas nuevas o modificadas.
 fn capture_history(saved: &mut Saved, live: &Live) {
     for (index, item) in live.state.chat.iter().enumerate() {
         let position = live.history_base as usize + live.state.trimmed + index;
-        let entry = ChatEntry { sequence: position as u64 + 1, item: item.clone() };
+        let sequence = position as u64 + 1;
         if let Some(previous) = saved.transcript.get_mut(position) {
-            if *previous != entry {
-                *previous = entry;
-                saved.dirty_history.insert(position);
-                saved.revs.touch(position);
-            }
+            if previous.sequence == sequence && previous.item == *item { continue; }
+            *previous = ChatEntry { sequence, item: item.clone() };
         } else {
-            saved.transcript.push(entry);
-            saved.dirty_history.insert(position);
-            saved.revs.touch(position);
+            saved.transcript.push(ChatEntry { sequence, item: item.clone() });
         }
+        saved.dirty_history.insert(position);
+        saved.revs.touch(position);
     }
 }
 
@@ -1167,6 +1332,21 @@ fn panels_revision(panels: &Value) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(serde_json::to_vec(panels).unwrap_or_default());
     digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Claves de `panels` que mantiene `record_agent_activity` y `refresh` conserva tal cual.
+const ACTIVITY_PANELS: [&str; 3] = ["agent_activity", "agent_activity_seq", "agent_activity_total"];
+
+/// Indica si `fresh` (paneles recién construidos, sin las claves de actividad) iguala a `old` salvo
+/// por las claves de `ACTIVITY_PANELS`; así `refresh` conserva la huella cacheada cuando nada cambió.
+///
+/// @param old paneles guardados.
+/// @param fresh paneles nuevos.
+fn same_panels(old: &Value, fresh: &Value) -> bool {
+    let (Some(old), Some(fresh)) = (old.as_object(), fresh.as_object()) else { return false };
+    if !old.contains_key("agent_activity") || !old.contains_key("agent_activity_seq") { return false; }
+    let kept = old.keys().filter(|key| !ACTIVITY_PANELS.contains(&key.as_str())).count();
+    kept == fresh.len() && fresh.iter().all(|(key, value)| old.get(key) == Some(value))
 }
 
 /// Entradas visibles nuevas o modificadas desde la revisión `after_rev`; `None` si el cliente debe
@@ -1224,7 +1404,7 @@ fn snapshot_delta(saved: &Saved, params: &Value) -> Result<Value> {
         Some(entries) => HistoryPage { entries, next_before: None },
         None => snapshot.history.clone(),
     };
-    let revision = panels_revision(&snapshot.panels);
+    let revision = saved.panels_revision();
     let mut out = json!({
         "delta": delta, "history_rev": saved.revs.current, "history_epoch": saved.visible_after,
         "history_instance": saved.revs.instance,
@@ -1292,6 +1472,7 @@ fn panel_data(state: &State) -> Value {
 /// Marca como interrumpido el seguimiento de hijos al cerrar o recuperar una sesión sin proceso vivo.
 /// Actualiza tanto el panel persistido como la vista restaurable, sin afirmar un resultado del proveedor.
 fn interrupt_saved_agents(saved: &mut Saved) {
+    saved.invalidate_panels_rev();
     let sources = std::iter::once(&mut saved.snapshot.panels).chain(saved.view.iter_mut());
     for agent in sources.filter_map(|source| source["agents"].as_array_mut()).flatten() {
         if agent["done"].is_null() {
@@ -1301,9 +1482,23 @@ fn interrupt_saved_agents(saved: &mut Saved) {
     }
 }
 
+/// Eventos de actividad de subagentes que conserva `record_agent_activity` en total.
+const MAX_ACTIVITY_EVENTS: usize = 512;
+
+/// Eventos guardados en un mapa de actividad por hijo.
+fn activity_len(activity: &serde_json::Map<String, Value>) -> usize {
+    activity.values().filter_map(Value::as_array).map(Vec::len).sum()
+}
+
 /// Conserva hasta 200 eventos por hijo y 128 hijos; limita cada texto para acotar disco y snapshots.
-/// Recibe los paneles persistidos y un evento del proveedor; ignora eventos sin identidad del hijo.
-fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_parent: Option<&str>) {
+/// El total vive en `panels.agent_activity_total` para no recontar los eventos en cada llamada
+/// (si falta, p. ej. en archivos antiguos, se cuenta una vez).
+///
+/// @param panels paneles persistidos.
+/// @param event evento del proveedor; los que no identifican a un hijo se ignoran.
+/// @param task_parent id de la herramienta que lanzó la tarea terminada, si se conoce.
+/// @returns `true` si se registró algo (los paneles cambiaron).
+fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_parent: Option<&str>) -> bool {
     use crate::event::Event;
     let (parent, kind, text): (&str, &str, String) = match event {
         Event::AssistantText { parent: Some(parent), text } => (parent, "message", text.clone()),
@@ -1312,19 +1507,27 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
         Event::ToolUse { parent: None, tool } if matches!(tool.name.as_str(), "Agent" | "Task" | "spawn_agent") => (&tool.id, "assignment", tool.input.to_string()),
         Event::TaskStarted { task_id, tool_use_id, description, .. } => (if tool_use_id.is_empty() { task_id.as_str() } else { tool_use_id.as_str() }, "started", description.clone()),
         Event::TaskDone { task_id, status, summary } => (task_parent.unwrap_or(task_id), "finished", format!("{status}\n{summary}")),
-        _ => return,
+        _ => return false,
     };
     if !panels["agent_activity"].is_object() { panels["agent_activity"] = json!({}); }
     let sequence = panels["agent_activity_seq"].as_u64().unwrap_or(0).saturating_add(1);
     panels["agent_activity_seq"] = json!(sequence);
+    let known_total = panels["agent_activity_total"].as_u64().map(|total| total as usize);
     let activity = panels["agent_activity"].as_object_mut().unwrap();
+    let mut total = known_total.unwrap_or_else(|| activity_len(activity));
     if activity.len() >= 128 && !activity.contains_key(parent) {
         let oldest = activity.iter().min_by_key(|(_, events)| events.as_array().and_then(|events| events.last()).and_then(|event| event["at"].as_u64()).unwrap_or(0)).map(|(id, _)| id.clone());
-        if let Some(id) = oldest { activity.remove(&id); }
+        if let Some(removed) = oldest.and_then(|id| activity.remove(&id)) {
+            total = total.saturating_sub(removed.as_array().map_or(0, Vec::len));
+        }
     }
     let events = activity.entry(parent.to_string()).or_insert_with(|| json!([]));
-    let Some(events) = events.as_array_mut() else { return; };
-    if events.len() >= 200 { events.remove(0); }
+    if !events.is_array() { *events = json!([]); }
+    let events = events.as_array_mut().unwrap();
+    if events.len() >= 200 {
+        events.remove(0);
+        total = total.saturating_sub(1);
+    }
     let (tool_id, tool_name, file) = match event {
         Event::ToolUse { tool, .. } => (tool.id.as_str(), tool.name.as_str(), tool.input.get("file_path").or_else(|| tool.input.get("path")).and_then(Value::as_str).unwrap_or("")),
         Event::ToolResult { id, .. } => (id.as_str(), "", ""),
@@ -1334,13 +1537,21 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
     events.push(json!({"id":sequence.to_string(),"kind":kind,"text":text.chars().take(4000).collect::<String>(),"at":crate::store::now_secs(),
         "tool_id":tool_id.chars().take(256).collect::<String>(),"tool_name":tool_name.chars().take(128).collect::<String>(),
         "file":file.chars().take(1024).collect::<String>(),"agent_id":agent_id,"truncated":text.chars().count() > 4000}));
+    total += 1;
     // El límite global evita que un swarm grande haga crecer cada snapshot sin control.
-    while activity.values().filter_map(Value::as_array).map(Vec::len).sum::<usize>() > 512 {
+    while total > MAX_ACTIVITY_EVENTS {
         let oldest = activity.iter().filter_map(|(id, entries)| {
             entries.as_array()?.first().map(|entry| (id.clone(), entry["at"].as_u64().unwrap_or(0)))
         }).min_by_key(|(_, at)| *at).map(|(id, _)| id);
-        if let Some(id) = oldest { activity.get_mut(&id).unwrap().as_array_mut().unwrap().remove(0); } else { break; }
+        let Some(id) = oldest else {
+            total = activity_len(activity);
+            break;
+        };
+        activity.get_mut(&id).unwrap().as_array_mut().unwrap().remove(0);
+        total -= 1;
     }
+    panels["agent_activity_total"] = json!(total);
+    true
 }
 
 fn agent_json(a: &crate::model::Agent) -> Value {
@@ -1360,6 +1571,29 @@ fn past_rounds_json(rounds: &[Vec<crate::model::Agent>]) -> Vec<Value> {
         panel_items::absolute_times(&mut value, Some(agent.started), agent.ended);
         value
     }).collect()).map(Value::Array).collect()
+}
+
+/// Reconstruye `view.past_rounds` (edades `started`/`ended`, como serializa el modelo) desde
+/// `panels.past_rounds` (marcas absolutas), para no guardar las rondas dos veces en disco.
+///
+/// @param rounds `panels.past_rounds`: lista de rondas, cada una con agentes en forma de `past_rounds_json`.
+/// @returns la misma estructura con `started_at_ms`/`ended_at_ms` convertidos en edades respecto a ahora.
+fn view_past_rounds(rounds: &Value) -> Value {
+    let now = panel_items::instant_ms(std::time::Instant::now());
+    let age = |value: Option<&Value>| value.and_then(Value::as_u64).map(|at| json!(now.saturating_sub(at)));
+    let convert = |agent: &Value| {
+        let mut agent = agent.clone();
+        if let Some(object) = agent.as_object_mut() {
+            let started = age(object.remove("started_at_ms").as_ref()).unwrap_or(json!(0));
+            let ended = age(object.remove("ended_at_ms").as_ref()).unwrap_or(Value::Null);
+            object.insert("started".into(), started);
+            object.insert("ended".into(), ended);
+        }
+        agent
+    };
+    Value::Array(rounds.as_array().into_iter().flatten().map(|round| {
+        Value::Array(round.as_array().into_iter().flatten().map(convert).collect())
+    }).collect())
 }
 
 /// Fases del plan; cada una cambia `started`/`ended` (edades) por marcas absolutas.
@@ -1873,7 +2107,9 @@ mod tests {
         let revision = delta["panels_rev"].clone();
         let same = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
         assert!(same["history"]["entries"].as_array().unwrap().is_empty() && same.get("panels").is_none());
-        sessions.saved.get_mut(&id).unwrap().snapshot.panels["queue"] = json!({"items":[1]});
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.snapshot.panels["queue"] = json!({"items":[1]});
+        saved.invalidate_panels_rev();
         let changed = snapshot(&mut sessions, json!({"after_sequence":10,"panels_rev":revision}));
         assert!(changed["panels"].is_object() && changed["panels_rev"] != revision);
         sessions.saved.get_mut(&id).unwrap().visible_after = 9;
@@ -2153,5 +2389,260 @@ mod tests {
         answers.clear();
         answers.insert("x".into(), json!("única"));
         assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("única"));
+    }
+
+    fn disk(fixture: &Fixture) -> Vec<u8> {
+        std::fs::read(fixture.dir.join("sessions.json")).unwrap()
+    }
+
+    #[test]
+    fn event_loop_writes_are_debounced_and_flushed_on_close() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "finish", Command::Finish { session: id.clone() }).unwrap();
+        let written = disk(&fixture);
+        for round in 0..5 {
+            sessions.saved.get_mut(&id).unwrap().snapshot.model = format!("modelo-{round}");
+            sessions.persist_pending = true;
+            sessions.tick().unwrap();
+        }
+        assert_eq!(disk(&fixture), written, "varios ticks dentro del intervalo no escriben");
+        assert!(sessions.persist_pending);
+        sessions.last_persist -= PERSIST_INTERVAL;
+        sessions.tick().unwrap();
+        let grouped = disk(&fixture);
+        assert_ne!(grouped, written, "vencido el intervalo se escribe una vez con el último estado");
+        assert!(String::from_utf8_lossy(&grouped).contains("modelo-4"));
+        assert!(!sessions.persist_pending);
+
+        sessions.saved.get_mut(&id).unwrap().snapshot.model = "modelo-final".into();
+        sessions.persist_pending = true;
+        drop(sessions);
+        assert!(String::from_utf8_lossy(&disk(&fixture)).contains("modelo-final"), "al cerrar se escribe lo pendiente");
+    }
+
+    #[test]
+    fn resume_change_is_written_without_waiting_for_the_interval() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.persist().unwrap();
+        let written = disk(&fixture);
+        sessions.live.get_mut(&id).unwrap().state.session_id = "hilo-nuevo".into();
+        sessions.refresh(&id).unwrap();
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        let after = disk(&fixture);
+        assert_ne!(after, written, "un resume nuevo no espera al intervalo");
+        assert!(String::from_utf8_lossy(&after).contains("hilo-nuevo"));
+        assert!(!sessions.persist_pending && !sessions.persist_now);
+    }
+
+    #[test]
+    fn unchanged_resume_keeps_the_write_deferred() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.session_id = "hilo".into();
+        sessions.refresh(&id).unwrap();
+        sessions.persist().unwrap();
+        let written = disk(&fixture);
+        sessions.refresh(&id).unwrap();
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        assert_eq!(disk(&fixture), written);
+        assert!(sessions.persist_pending);
+    }
+
+    #[test]
+    fn new_chat_entries_reach_the_archive_on_every_tick() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.persist().unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        let position = saved.transcript.len();
+        saved.transcript.push(ChatEntry { sequence: position as u64 + 1, item: crate::model::ChatItem::Note("recién llegado".into()) });
+        saved.dirty_history.insert(position);
+        sessions.persist_pending = true;
+        sessions.tick().unwrap();
+        let archived = crate::session_archive::load(&fixture.dir, &id).unwrap();
+        assert!(archived.iter().any(|entry| matches!(&entry.item, crate::model::ChatItem::Note(text) if text == "recién llegado")));
+        assert!(sessions.saved[&id].dirty_history.is_empty());
+    }
+
+    #[test]
+    fn delivered_queue_is_on_disk_before_the_tick_returns() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        until(&mut sessions, |s| !s.live[&id].state.busy);
+        sessions.saved.get_mut(&id).unwrap().queue.items.push_back(crate::session_queue::Item {
+            id: "pendiente".into(), text: "enviar una vez".into(), files: vec![], uncertain: false,
+        });
+        assert!(sessions.deliver_queued(&id).unwrap());
+        let on_disk: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        assert!(on_disk["sessions"][&id.0]["queue"]["items"].as_array().is_none_or(Vec::is_empty), "lo entregado no queda en la cola persistida");
+    }
+
+    #[test]
+    fn panels_without_activity_keys_are_never_considered_equal() {
+        let fresh = json!({"queue": []});
+        assert!(same_panels(&json!({"queue": [], "agent_activity": {}, "agent_activity_seq": 0}), &fresh));
+        assert!(!same_panels(&json!({"queue": []}), &fresh));
+        assert!(!same_panels(&json!({"queue": [], "agent_activity": {}}), &fresh));
+    }
+
+    #[test]
+    fn disk_form_omits_rebuildable_data_and_old_files_still_load() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "finish", Command::Finish { session: id.clone() }).unwrap();
+        let note = ChatEntry { sequence: 1, item: crate::model::ChatItem::Note("hola".into()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript.push(note.clone());
+        saved.dirty_history.insert(0);
+        saved.snapshot.history = HistoryPage { entries: vec![note.clone()], next_before: None };
+        saved.snapshot.panels["slash_commands"] = json!([{"name":"compact"}]);
+        saved.snapshot.panels["agent_activity"] = json!({"hijo":[{"id":"1"}]});
+        saved.view = Some(json!({"chat":[{"Note":"hola"}],"slash_commands":[{"name":"compact"}],"busy":false}));
+        sessions.persist().unwrap();
+
+        let on_disk: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        let record = &on_disk["sessions"][&id.0];
+        assert!(record["snapshot"]["history"]["entries"].as_array().unwrap().is_empty());
+        assert!(record["snapshot"]["panels"].get("slash_commands").is_none());
+        assert_eq!(record["snapshot"]["panels"]["agent_activity"]["hijo"][0]["id"], "1");
+        assert!(record["view"].get("chat").is_none() && record["view"].get("slash_commands").is_none());
+        assert_eq!(record["view"]["busy"], false);
+        let reopened = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(reopened.saved[&id].snapshot.history.entries, vec![note]);
+        assert_eq!(reopened.saved[&id].view.as_ref().unwrap()["chat"].as_array().unwrap().len(), 1);
+        drop(reopened);
+
+        let mut old = on_disk;
+        old["sessions"][&id.0]["snapshot"]["history"]["entries"] = json!([{"sequence":1,"item":{"Note":"hola"}}]);
+        old["sessions"][&id.0]["snapshot"]["panels"]["slash_commands"] = json!([{"name":"compact"}]);
+        old["sessions"][&id.0]["view"]["chat"] = json!([{"Note":"viejo"}]);
+        std::fs::write(fixture.dir.join("sessions.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        let legacy = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(legacy.saved[&id].snapshot.history.entries.len(), 1);
+        assert_eq!(legacy.saved[&id].view.as_ref().unwrap()["chat"], json!([{"Note":"hola"}]), "el chat se reconstruye del archivo de conversación");
+    }
+
+    #[test]
+    fn panels_revision_is_cached_until_panels_change() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let cached = |sessions: &Sessions| sessions.saved[&id].panels_rev.lock().unwrap().clone();
+        let first = sessions.saved[&id].panels_revision();
+        assert_eq!(cached(&sessions), Some(first.clone()), "la primera consulta guarda la huella");
+        sessions.refresh(&id).unwrap();
+        assert_eq!(cached(&sessions), Some(first.clone()), "un refresh sin novedades conserva la huella");
+        sessions.live.get_mut(&id).unwrap().state.turns += 1;
+        sessions.refresh(&id).unwrap();
+        assert_eq!(cached(&sessions), None, "un panel distinto la invalida");
+        let second = sessions.saved[&id].panels_revision();
+        assert_ne!(first, second);
+        assert_eq!(second, panels_revision(&sessions.saved[&id].snapshot.panels), "coincide con el cálculo directo");
+        let event = crate::event::Event::AssistantText { parent: Some("hijo".into()), text: "avance".into() };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        assert!(record_agent_activity(&mut saved.snapshot.panels, &event, None));
+        saved.invalidate_panels_rev();
+        assert_ne!(saved.panels_revision(), second, "la actividad de subagentes cambia la huella");
+        sessions.refresh(&id).unwrap();
+        assert_eq!(sessions.saved[&id].snapshot.panels["agent_activity"]["hijo"].as_array().unwrap().len(), 1, "refresh conserva la actividad");
+        assert_eq!(sessions.saved[&id].snapshot.panels["agent_activity_total"], 1);
+    }
+
+    #[test]
+    fn agent_activity_total_tracks_evictions_and_old_files() {
+        let mut panels = json!({"agent_activity":{"viejo":[{"at":1},{"at":2}]}});
+        let event = |child: usize| crate::event::Event::AssistantText { parent: Some(format!("c{child}")), text: "x".into() };
+        assert!(record_agent_activity(&mut panels, &event(0), None));
+        assert_eq!(panels["agent_activity_total"], 3, "sin contador previo se cuenta una vez");
+        assert!(!record_agent_activity(&mut panels, &crate::event::Event::Reset, None), "un evento ignorado no cambia nada");
+        for round in 0..300 { record_agent_activity(&mut panels, &event(round % 4), None); }
+        let activity = panels["agent_activity"].as_object().unwrap();
+        assert_eq!(panels["agent_activity_total"].as_u64().unwrap() as usize, activity_len(activity));
+        assert!(activity_len(activity) <= MAX_ACTIVITY_EVENTS);
+        for child in 0..200 { record_agent_activity(&mut panels, &event(child), None); }
+        let activity = panels["agent_activity"].as_object().unwrap();
+        assert!(activity.len() <= 128);
+        assert!(activity_len(activity) <= MAX_ACTIVITY_EVENTS);
+        assert_eq!(panels["agent_activity_total"].as_u64().unwrap() as usize, activity_len(activity), "el contador sigue al recuento real");
+    }
+
+    #[test]
+    fn past_rounds_are_stored_once_and_rebuilt_on_open() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "finish", Command::Finish { session: id.clone() }).unwrap();
+        let started = Instant::now() - Duration::from_secs(10);
+        let agent = |task: &str, ended: Option<Instant>| crate::model::Agent {
+            task_id: task.into(), tool_use_id: format!("u-{task}"), label: "L".into(), kind: "k".into(), done: ended.map(|_| "completed".into()),
+            tools: 2, tokens: 5, last_tool: "Read".into(), last_kind: None, summary: "s".into(),
+            trace: Default::default(), streaming: String::new(), started, ended,
+        };
+        let mut state = State::new("/tmp");
+        state.past_rounds = vec![vec![agent("a", Some(started + Duration::from_secs(4))), agent("b", None)]];
+        let view = serde_json::to_value(&state).unwrap();
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.snapshot.panels["past_rounds"] = panel_data(&state)["past_rounds"].clone();
+        saved.view = Some(view.clone());
+        sessions.persist().unwrap();
+
+        let on_disk: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        let record = &on_disk["sessions"][&id.0];
+        assert!(record["view"].get("past_rounds").is_none(), "las rondas se guardan solo en panels");
+        assert_eq!(record["snapshot"]["panels"]["past_rounds"].as_array().unwrap().len(), 1);
+        drop(sessions);
+
+        let rebuilt = |path: &Value| {
+            std::fs::write(fixture.dir.join("sessions.json"), serde_json::to_vec(path).unwrap()).unwrap();
+            let reopened = Sessions::open(&fixture.dir).unwrap();
+            reopened.saved[&id].view.as_ref().unwrap()["past_rounds"].clone()
+        };
+        let restored = rebuilt(&on_disk);
+        let (round, original) = (&restored[0], &view["past_rounds"][0]);
+        for (new, old) in round.as_array().unwrap().iter().zip(original.as_array().unwrap()) {
+            let (mut new, mut old) = (new.clone(), old.clone());
+            let ages = |value: &mut Value| (value["started"].take().as_u64().unwrap(), value["ended"].take().as_u64());
+            let ((new_start, new_end), (old_start, old_end)) = (ages(&mut new), ages(&mut old));
+            assert_eq!(new, old, "el resto de campos es idéntico");
+            assert!(new_start.abs_diff(old_start) < 2_000);
+            assert_eq!(new_end.is_some(), old_end.is_some());
+            if let (Some(new_end), Some(old_end)) = (new_end, old_end) { assert!(new_end.abs_diff(old_end) < 2_000); }
+        }
+        let mut old_format = on_disk;
+        old_format["sessions"][&id.0]["view"]["past_rounds"] = json!([[{"task_id":"viejo"}]]);
+        assert_eq!(rebuilt(&old_format)[0][0]["task_id"], "a", "un archivo antiguo con ambas copias se unifica desde panels");
+        let restored: State = serde_json::from_value({
+            let reopened = Sessions::open(&fixture.dir).unwrap();
+            reopened.saved[&id].view.clone().unwrap()
+        }).unwrap();
+        assert_eq!(restored.past_rounds[0].len(), 2, "la vista reconstruida deserializa como State");
+    }
+
+    #[test]
+    fn capture_history_marks_only_changed_entries() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let live = sessions.live.get_mut(&id).unwrap();
+        live.state.chat = vec![crate::model::ChatItem::Note("a".into()), crate::model::ChatItem::Note("b".into())];
+        capture_history(sessions.saved.get_mut(&id).unwrap(), &sessions.live[&id]);
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        assert_eq!(saved.dirty_history.len(), 2);
+        saved.dirty_history.clear();
+        capture_history(saved, &sessions.live[&id]);
+        assert!(sessions.saved[&id].dirty_history.is_empty(), "sin cambios no se marca nada");
+        sessions.live.get_mut(&id).unwrap().state.chat[1] = crate::model::ChatItem::Note("c".into());
+        capture_history(sessions.saved.get_mut(&id).unwrap(), &sessions.live[&id]);
+        assert_eq!(sessions.saved[&id].dirty_history.iter().copied().collect::<Vec<_>>(), [1]);
     }
 }
