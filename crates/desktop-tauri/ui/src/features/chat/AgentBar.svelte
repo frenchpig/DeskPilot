@@ -90,7 +90,7 @@
   @layer components {
     .abar__stop { flex: none; }
     .abar { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); min-height: 48px; }
-    .abar__id { min-width: 0; flex: 1 1 200px; display: grid; }
+    .abar__id { min-width: 0; flex: 1 1 140px; display: grid; }
     .abar__title { font-size: var(--fs-4); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .abar__rename { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
     .abar__cwd { font-size: var(--fs-1); color: var(--fg-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -98,5 +98,12 @@
     .abar :global(.menu__btn) { max-width: 160px; }
     .abar__sep { width: 1px; height: 20px; background: var(--line); }
     .abar__line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en la barra de estado y en el título) se oculta y el estado recorta su texto. */
+    @container chat (max-width: 760px) {
+      .abar { padding-block: var(--space-1); min-height: 0; }
+      .abar__tools :global(.menu__current), .abar__cwd { display: none; }
+      .abar__line :global(.status) { min-width: 0; }
+      .abar__line :global(.status__text) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
   }
 </style>
