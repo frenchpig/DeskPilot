@@ -14,7 +14,7 @@
   import { dialogs } from './dialogs.svelte.ts';
   import { filterBy } from './fuzzy.ts';
   import { mergeModels, models as catalog } from './models.svelte.ts';
-  import { createSession } from './session-actions.ts';
+  import { createSession, type CreateError } from './session-actions.ts';
 
   let { project }: { project: { path: string; name: string } } = $props();
 
@@ -23,6 +23,7 @@
   let previous = $state<PreviousSession[] | null>(null);
   let loadError = $state<string | null>(null);
   let busy = $state(false);
+  let createError = $state<CreateError | null>(null);
   let opts = $state({ model: '', permission_mode: '', sandbox: '', collaboration_mode: '', reasoning_effort: '', plan_prompt: false });
 
   /** Los modelos salen del catálogo del servicio (`models_list`); sin `models_v1` valen las sugerencias fijas. */
@@ -64,8 +65,12 @@
   async function launch(resume?: PreviousSession): Promise<void> {
     if (busy) return;
     busy = true;
+    createError = null;
     const kind: AgentKind = resume ? agentFromProvider(resume.provider) : agent;
-    const id = await createSession(kind, project.path, resume ? { resume: resume.id } : { options: picked() });
+    const onError = (error: CreateError): void => {
+      createError = error;
+    };
+    const id = await createSession(kind, project.path, resume ? { resume: resume.id, onError } : { options: picked(), onError });
     busy = false;
     if (id) dialogs.close();
   }
@@ -73,6 +78,12 @@
 
 <Dialog title="Nueva sesión" subtitle={project.path} onclose={() => dialogs.close()} width={620} focus="input[name='agent']:checked">
   <form onsubmit={(e) => { e.preventDefault(); void launch(); }} class="sl">
+    {#if createError}
+      <div class="sl__fail" role="alert">
+        <p class="sl__fail-text">{createError.text}</p>
+        {#if createError.detail}<p class="sl__fail-detail">{createError.detail}</p>{/if}
+      </div>
+    {/if}
     <fieldset class="sl__agents">
       <legend class="sl__label">Agente</legend>
       {#each AGENTS as a (a.id)}
@@ -175,5 +186,8 @@
     .sl__prev-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sl__empty { font-size: var(--fs-2); color: var(--fg-muted); }
     .sl__error { font-size: var(--fs-2); color: var(--danger); }
+    .sl__fail { display: grid; gap: 2px; padding: var(--space-2) var(--space-3); border: 1px solid var(--danger); border-radius: var(--btn-radius); }
+    .sl__fail-text { font-size: var(--fs-2); color: var(--danger); }
+    .sl__fail-detail { font-size: var(--fs-1); color: var(--fg-muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
   }
 </style>

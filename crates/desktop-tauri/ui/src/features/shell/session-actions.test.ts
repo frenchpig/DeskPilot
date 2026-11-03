@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockIpc } from '../../lib/ipc/mock.ts';
 import { palette, rt, sessions, startRuntime } from '../../lib/stores/index.ts';
 import { composeIpc } from './boot.ts';
-import { createSession, finishSession, launchOptions, quitApp, renameSession } from './session-actions.ts';
+import { createSession, describeCreateError, finishSession, launchOptions, quitApp, renameSession } from './session-actions.ts';
 
 let ipc: MockIpc;
 
@@ -52,6 +52,19 @@ describe('ciclo de vida de las sesiones', () => {
     vi.spyOn(rt().ipc, 'call').mockRejectedValueOnce(new Error('sin cupo'));
     expect(await createSession('claude', '/x')).toBeNull();
     expect(palette.notice).toMatch(/sin cupo/);
+  });
+
+  it('un ejecutable ausente se traduce y conserva el detalle técnico', async () => {
+    expect(describeCreateError('codex', 'No such file or directory (os error 2)')).toEqual({
+      text: 'No se encontró el ejecutable de codex; revisa la instalación o la ruta configurada.',
+      detail: 'No such file or directory (os error 2)',
+    });
+    expect(describeCreateError('claude', 'sin cupo')).toEqual({ text: 'sin cupo', detail: null });
+    expect(describeCreateError('claude', '  ')).toEqual({ text: 'No se pudo crear la sesión.', detail: null });
+    vi.spyOn(rt().ipc, 'call').mockRejectedValueOnce(new Error('No such file or directory (os error 2)'));
+    const onError = vi.fn();
+    expect(await createSession('cursor', '/x', { onError })).toBeNull();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('cursor') }));
   });
 
   it('renombrar valida el texto y finalizar cierra la pestaña', async () => {
