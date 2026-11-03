@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ago, attentionMark, attentionOf, blockedBy, blockedTasks, clip, describeBlocker, countsOf, dependenciesOf, dependentsOf, describeBlock, feedOf, lanesOf, laneName, longElapsed, progress,
+  ago, attentionMark, attentionOf, bandOffersResume, blockedBy, blockedTasks, clip, describeBlocker, countsOf, dependenciesOf, dependentsOf, describeBlock, feedOf, lanesOf, laneName, longElapsed, progress,
   planMarkdown, segment, since, stuckTasks, summaryOrder, taskCause, taskGlyph, taskHint, taskLabel, taskStateLabel, urgent, waitingOn, windowOf,
 } from './derive.ts';
 import type { Mission, Row, Task } from './model.ts';
@@ -166,5 +166,37 @@ describe('registro de eventos', () => {
     expect(feedOf(m, true, live, 'api')).toHaveLength(3);
     expect(feedOf(m, true, live, 'otra')).toHaveLength(0);
     expect(laneName(m, 'api')).toBe('api');
+  });
+
+  it('cada línea tiene una clave estable: un evento nuevo no cambia la de los anteriores', () => {
+    const m = mission([task('api', 'a')]);
+    m.events = [
+      { seq: 0, at: 10, task_id: 'api', kind: 'task_state', state: 'working' },
+      { seq: 1, at: 10, task_id: 'api', kind: 'task_state', state: 'working' },
+    ];
+    const live = { api: [{ at: 13, label: 'ls' }, { at: 13, label: 'ls' }] };
+    const before = feedOf(m, true, live);
+    const keys = before.map((i) => i.key);
+    expect(new Set(keys).size, 'incluso con eventos y herramientas idénticos').toBe(keys.length);
+    m.events = [...m.events, { seq: 2, at: 20, task_id: null, kind: 'stage', stage: 'approval' }];
+    const after = feedOf(m, true, live);
+    expect(after.slice(1).map((i) => i.key)).toEqual(keys);
+    expect(after[0].key).toBe('e2');
+  });
+
+  it('el registro se corta en las líneas más recientes', () => {
+    const m = mission([task('api', 'a')]);
+    m.events = Array.from({ length: 10 }, (_, seq) => ({ seq, at: seq, task_id: 'api', kind: 'task_state' as const, state: 'working' as const }));
+    expect(feedOf(m, false, {}, null, 3).map((i) => i.at)).toEqual([9, 8, 7]);
+    expect(feedOf(m, false, {})).toHaveLength(10);
+  });
+});
+
+describe('franja de estado', () => {
+  it('ofrece «Reanudar» solo en una misión pausada que sigue viva', () => {
+    expect(bandOffersResume(mission([], { paused: true }))).toBe(true);
+    expect(bandOffersResume(mission([], { paused: false }))).toBe(false);
+    expect(bandOffersResume(mission([], { paused: true, canceled: true }))).toBe(false);
+    expect(bandOffersResume(mission([], { paused: true, stage: 'done' }))).toBe(false);
   });
 });

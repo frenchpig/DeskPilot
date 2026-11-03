@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionEffect, actionLabel, missionAction, TASK_ACTIONS, taskAction } from './actions.ts';
+import { actionEffect, actionLabel, blockedNotes, missionAction, TASK_ACTIONS, taskAction } from './actions.ts';
 import type { Mission, Task } from './model.ts';
 
 function task(partial: Partial<Task> = {}): Task {
@@ -82,5 +82,12 @@ describe('acciones de tarea', () => {
       expect(actionLabel(a).length).toBeGreaterThan(2);
       expect(actionEffect(a).length).toBeGreaterThan(5);
     }
+  });
+
+  it('los motivos visibles omiten lo permitido y agrupan los botones con el mismo motivo', () => {
+    const no = { allowed: false, why: 'la misión ya terminó' };
+    const ok = { allowed: true, why: '' };
+    expect(blockedNotes([['Pausar', no], ['Cancelar', no], ['Reanudar', ok], ['Aprobar', { allowed: false, why: '' }]])).toEqual(['Pausar y Cancelar: la misión ya terminó']);
+    expect(blockedNotes([['Reanudar', ok]])).toEqual([]);
   });
 });

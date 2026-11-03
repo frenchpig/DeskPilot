@@ -63,6 +63,20 @@ describe('MissionsController', () => {
     expect(calls.at(-1)).toMatchObject({ cmd: 'sync_select_mission', args: { mission: null } });
   });
 
+  it('un tablero idéntico no sustituye los datos ya guardados (no avisa a la vista)', async () => {
+    await ctl.open(firstId());
+    const kept = { rows: ctl.rows, detail: ctl.detail, pending: ctl.pending, active: ctl.active, live: ctl.live };
+    ctl.absorb(sim.board(firstId()));
+    expect(ctl.rows).toBe(kept.rows);
+    expect(ctl.detail).toBe(kept.detail);
+    expect(ctl.pending).toBe(kept.pending);
+    expect(ctl.active).toBe(kept.active);
+    expect(ctl.live).toBe(kept.live);
+    await ctl.pause();
+    expect(ctl.detail?.paused).toBe(true);
+    expect(ctl.detail, 'un cambio real sí actualiza').not.toBe(kept.detail);
+  });
+
   it('un tablero sin cambios en la misión conserva la que ya tenía', async () => {
     await ctl.open(firstId());
     const board = sim.board(firstId());

@@ -42,6 +42,17 @@ const OUTCOME_UNKNOWN = 'No se sabe si el servicio recibió la orden: revisa el 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /**
+ * Conserva el valor anterior si el nuevo es idéntico (datos JSON), para que `$state.raw` no avise a quien
+ * lo lee cuando el tablero llega sin cambios.
+ *
+ * @param current valor ya guardado.
+ * @param next valor recién interpretado.
+ */
+export function keepIfSame<T>(current: T, next: T): T {
+  return JSON.stringify(current) === JSON.stringify(next) ? current : next;
+}
+
+/**
  * Mensaje legible de un fallo de IPC.
  *
  * @param e valor lanzado.
@@ -104,20 +115,20 @@ export class MissionsController {
    * @param board tablero recibido.
    */
   absorb(board: MissionBoard): void {
-    this.rows = parseRows(board.overview);
+    this.rows = keepIfSame(this.rows, parseRows(board.overview));
     this.loaded = true;
     const id = this.openId;
     if (!id) return;
     const mission = parseMission(board.mission);
     if (mission && mission.id === id) {
-      this.detail = mission;
+      this.detail = keepIfSame(this.detail, mission);
     } else if (!board.mission_unchanged && !this.detail) {
       return;
     }
     if (this.detail && this.detail.id === id) {
-      this.pending = parsePending(board.pending);
-      this.active = parseActive(board.active);
-      this.live = parseLive(board.live);
+      this.pending = keepIfSame(this.pending, parsePending(board.pending));
+      this.active = keepIfSame(this.active, parseActive(board.active));
+      this.live = keepIfSame(this.live, parseLive(board.live));
       if (this.card >= this.pending.length) this.card = 0;
       if (this.taskId && !this.detail.tasks.some((t) => t.id === this.taskId)) this.taskId = null;
     }

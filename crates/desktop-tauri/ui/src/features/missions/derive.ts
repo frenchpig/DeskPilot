@@ -412,8 +412,13 @@ export function segment(t: Task, [start, end]: [number, number], now: number): {
   return { left, width: Math.max(1.5, right - left) };
 }
 
+/** Máximo de líneas que muestra el registro de eventos (las más recientes). */
+export const FEED_LIMIT = 200;
+
 /** Una línea del registro de eventos. */
 export interface FeedItem {
+  /** Identidad estable de la línea entre actualizaciones (evento por `seq`, herramienta viva por contenido). */
+  key: string;
   at: number;
   /** Quién: carril de la tarea o vacío si es de la misión. */
   who: string;
@@ -454,20 +459,43 @@ function describeEvent(m: Mission, e: MissionEvent): { glyph: string; text: stri
  * @param tools incluir cada herramienta usada (si no, solo hitos).
  * @param live herramientas en memoria de las tareas en marcha (solo con `tools`).
  * @param onlyTask limitar a una tarea.
+ * @param limit tope de líneas devueltas (las más recientes).
  */
-export function feedOf(m: Mission, tools: boolean, live: Record<string, LiveTool[]>, onlyTask: string | null = null): FeedItem[] {
+export function feedOf(
+  m: Mission,
+  tools: boolean,
+  live: Record<string, LiveTool[]>,
+  onlyTask: string | null = null,
+  limit: number = FEED_LIMIT,
+): FeedItem[] {
   const wanted = (id: string | null | undefined): boolean => onlyTask === null || id === onlyTask;
   const items: FeedItem[] = m.events
     .filter((e) => (tools || e.kind !== 'tool') && wanted(e.task_id))
-    .map((e) => ({ at: e.at, who: laneName(m, e.task_id), ...describeEvent(m, e) }));
+    .map((e) => ({ key: `e${e.seq}`, at: e.at, who: laneName(m, e.task_id), ...describeEvent(m, e) }));
   if (tools) {
+    const seen = new Map<string, number>();
     for (const [id, list] of Object.entries(live)) {
       if (!wanted(id)) continue;
       const who = laneName(m, id);
-      items.push(...list.map((l): FeedItem => ({ at: l.at, who, glyph: '·', text: l.label, tone: 'muted' })));
+      for (const l of list) {
+        const base = `l${id}|${l.at}|${l.label}`;
+        const n = seen.get(base) ?? 0;
+        seen.set(base, n + 1);
+        items.push({ key: `${base}#${n}`, at: l.at, who, glyph: '·', text: l.label, tone: 'muted' });
+      }
     }
   }
-  return items.sort((a, b) => b.at - a.at);
+  return items.sort((a, b) => b.at - a.at).slice(0, Math.max(0, limit));
+}
+
+/**
+ * Si la franja de estado ofrece «Reanudar» (misión pausada, no cancelada ni terminada),
+ * para no repetir el botón en la cabecera.
+ *
+ * @param m misión.
+ */
+export function bandOffersResume(m: Mission): boolean {
+  return m.paused && !m.canceled && m.stage !== 'done';
 }
 
 /**
