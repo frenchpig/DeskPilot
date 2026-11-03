@@ -196,7 +196,7 @@
   {/if}
   {#if session !== null && summary}
     {#if swarmWorking.length > 0}
-      <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} />
+      <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
     {:else if busy}
       <OrchestratorDock text={orchText} {busy} pose={activity?.pose ?? 'think'} />
     {/if}
@@ -222,8 +222,8 @@
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */
     .chat :global(.vwrap) { min-height: 140px; }
     .chat:has(.chat__dock) :global(.vwrap) { min-height: 48px; }
-    /* Con una acción pendiente, el resumen del enjambre y la píldora de actividad (redundante: la tarjeta ya pide la acción) se pliegan para dejar sitio al comando. */
-    .chat:has(.chat__dock) :global(:is(.slive, .act)) { display: none; }
+    /* Con una acción pendiente, la píldora de actividad (redundante: la tarjeta ya pide la acción) se oculta para dejar sitio al comando; el swarm sigue a la vista, forzado a plegado por SwarmLive. */
+    .chat:has(.chat__dock) :global(.act) { display: none; }
     .chat__select { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--fs-2); }
     .chat__drop { position: absolute; inset: var(--space-2); z-index: var(--z-popover); display: grid; place-items: center; background: color-mix(in srgb, var(--bg), transparent 15%); border: 2px dashed var(--accent); border-radius: var(--pane-radius); color: var(--accent-text); font-size: var(--fs-4); pointer-events: none; }
     .chat[data-layout='zen'] :global(.abar__cwd) { display: none; }

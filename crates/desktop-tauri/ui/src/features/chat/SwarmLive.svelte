@@ -21,27 +21,31 @@
     /** El turno sigue abierto. */
     busy: boolean;
     pose: MascotPose | null;
+    /** Hay una acción pendiente (dock): el bloque se muestra plegado y sin poder desplegarse; el estado guardado no se toca. */
+    locked?: boolean;
   }
-  let { agents, text, busy, pose }: Props = $props();
+  let { agents, text, busy, pose, locked = false }: Props = $props();
 
   /**
    * Una sola tarjeta para el orquestador y su swarm: plegada es una línea (quién, cuántos y las últimas herramientas);
    * desplegada añade lo que dijo el orquestador y la lista de subagentes, con altura acotada. El estado se recuerda.
    */
-  let open = $state(loadSwarmOpen());
+  let stored = $state(loadSwarmOpen());
+  const open = $derived(stored && !locked);
   const voice = $derived(activeVoice());
   const recent = $derived(recentTools(agents));
   const preview = $derived(foldLines(text, 3, 72).visible.join('\n'));
 
   function toggle(): void {
-    open = !open;
-    saveSwarmOpen(open);
+    if (locked) return;
+    stored = !stored;
+    saveSwarmOpen(stored);
   }
 </script>
 
 <section class="slive" data-open={open} style:--slive-rows={SWARM_VISIBLE_ROWS} aria-label="Subagentes trabajando">
   <div class="slive__bar">
-    <button class="slive__toggle hv" type="button" aria-expanded={open} aria-controls="slive-body" title={open ? 'Plegar el swarm' : 'Desplegar el swarm'} onclick={toggle}>
+    <button class="slive__toggle hv" type="button" aria-expanded={open} aria-controls="slive-body" disabled={locked} title={locked ? 'Hay una acción pendiente' : open ? 'Plegar el swarm' : 'Desplegar el swarm'} onclick={toggle}>
       {#if open}<CaretDown size={12} weight="bold" aria-hidden="true" />{:else}<CaretRight size={12} weight="bold" aria-hidden="true" />{/if}
       <span class="slive__fig" aria-hidden="true"><Mascot mood={busy ? 'running' : 'ok'} {pose} size="xs" /></span>
       <span class="slive__who">{voice.assistant}</span>
