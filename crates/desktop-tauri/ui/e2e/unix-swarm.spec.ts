@@ -98,6 +98,7 @@ test.describe('piel unix: subagentes en el paisaje', () => {
     await withoutPending(page);
     await open(page, 12, 'full');
     test.skip((await page.locator('.fsn').getAttribute('data-view')) !== '3d', 'sin WebGL el visor es el plano');
+    await page.locator('.fsn').scrollIntoViewIfNeeded();
     const tag = page.locator('.fsn__tag--agent');
     await expect(tag).toBeVisible();
     await expect(tag).toContainText('Plan · medir latencia 12');

@@ -6,9 +6,17 @@ import { applyWindowFx, NATIVE_FX, type WindowEffectCall } from '../theme/window
 /** Clave de `localStorage`; el script anti-destello de `index.html` lee la misma. */
 export const PREFS_KEY = 'atc.prefs';
 
+export type InterfaceMode = 'classic' | 'world';
+
+/** Valida una preferencia persistida o recibida por URL; un valor desconocido conserva el modo ligero. */
+function parseInterfaceMode(value: unknown): InterfaceMode {
+  return value === 'world' ? 'world' : 'classic';
+}
+
 interface StoredPrefs {
   skin: SkinId;
   motion: MotionLevel;
+  interfaceMode?: InterfaceMode;
   /** `scheme` tal como estaba guardado (`undefined` en prefs antiguas), para migrarlo. */
   scheme?: string;
 }
@@ -16,7 +24,7 @@ interface StoredPrefs {
 function readStored(): StoredPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<StoredPrefs>;
-    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), scheme: raw.scheme };
+    return { skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), scheme: raw.scheme, interfaceMode: parseInterfaceMode(raw.interfaceMode) };
   } catch {
     return { skin: DEFAULT_SKIN, motion: 'full' };
   }
@@ -29,6 +37,10 @@ function readStored(): StoredPrefs {
 class Prefs {
   skin = $state<SkinId>(DEFAULT_SKIN);
   motion = $state<MotionLevel>('full');
+  interfaceMode = $state<InterfaceMode>('classic');
+  /** Ventanas del mundo; no alteran las preferencias de paneles del modo clásico. */
+  worldChatOpen = $state(true);
+  worldPanelOpen = $state(false);
   reducedMotion = $state(false);
   /** Ventana con foco y visible. */
   active = $state(true);
@@ -56,10 +68,11 @@ class Prefs {
   init(search: string): () => void {
     const stored = readStored();
     const params = new URLSearchParams(search);
-    this.persist = !params.has('skin') && !params.has('motion');
+    this.persist = !params.has('skin') && !params.has('motion') && !params.has('interface');
     this.skin = parseSkin(params.get('skin'), stored.skin);
     this.shown = this.skin;
     this.motion = parseMotion(params.get('motion'), stored.motion);
+    this.interfaceMode = parseInterfaceMode(params.get('interface') ?? stored.interfaceMode);
     // Prefs antiguas sin `scheme`: lo añade para que el anti-destello acierte desde el siguiente arranque.
     if (stored.scheme !== themeById(this.skin).scheme) this.save();
 
@@ -159,6 +172,21 @@ class Prefs {
   }
 
   /**
+   * Cambia la navegación sin cambiar la sesión ni reconstruir el chat.
+   * @param mode interfaz clásica o mundo opcional.
+   * @returns nada; persiste la elección y transfiere la propiedad del renderer. No lanza excepciones propias.
+   */
+  setInterfaceMode(mode: InterfaceMode): void {
+    if (this.interfaceMode === mode) return;
+    this.interfaceMode = mode;
+    this.worldChatOpen = true;
+    this.worldPanelOpen = false;
+    this.save();
+    this.sync();
+    void this.mountEffect();
+  }
+
+  /**
    * Cambia de vista con View Transition según el movimiento efectivo.
    *
    * @param update función que cambia el estado de la vista.
@@ -171,7 +199,7 @@ class Prefs {
     if (!this.persist) return;
     try {
       const scheme = themeById(this.skin).scheme;
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion, scheme }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: this.skin, motion: this.motion, scheme, interfaceMode: this.interfaceMode }));
     } catch {
       // Sin almacenamiento (modo privado): las preferencias duran solo la sesión.
     }
@@ -184,6 +212,7 @@ class Prefs {
     root.dataset.skin = this.shown;
     root.dataset.motion = this.effective;
     root.dataset.focus = String(this.active);
+    root.dataset.interfaceMode = this.interfaceMode;
     root.style.colorScheme = theme.scheme;
     this.listeners.forEach((cb) => cb());
   }
@@ -191,6 +220,7 @@ class Prefs {
   private async mountEffect(): Promise<void> {
     const gen = ++this.generation;
     this.unmountEffect();
+    if (this.interfaceMode === 'world') return;
     const skin = this.shown;
     const loader = themeById(skin).effects;
     if (!loader) return;

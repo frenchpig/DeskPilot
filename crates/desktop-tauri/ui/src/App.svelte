@@ -22,7 +22,9 @@
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
   const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
-  const showSide = $derived(settings.sideShown && (current.side !== undefined || current.sideLoad !== undefined));
+  const world = $derived(prefs.interfaceMode === 'world');
+  const showSide = $derived((world ? prefs.worldPanelOpen : settings.sideShown) && (current.side !== undefined || current.sideLoad !== undefined));
+  const worldChatHidden = $derived(world && !prefs.worldChatOpen && current.id === 'chat');
   /** Sesiones que esperan a la persona: título de la ventana, aviso del sistema y destello de la barra de tareas. */
   const waiting = $derived(waitingSessions(sessions.list));
   /** Sesiones trabajando (también solo con subagentes): se suman al título, sin aviso ni destello. */
@@ -80,14 +82,24 @@
 <svelte:window {onkeydown} />
 
 <h1 class="sr-only">Agent Team</h1>
-<div class="shell" data-side={showSide} data-tree={settings.treeOpen}>
-  {#if settings.treeOpen}<Tree />{/if}
-  <main class="center pane" data-view={current.id}>
+{#if world}
+  {#await import('./features/world/World.svelte')}
+    <div class="world-loading" role="status">Abriendo el mundo… <button class="btn" type="button" onclick={() => prefs.setInterfaceMode('classic')}>Modo ligero</button></div>
+  {:then module}
+    <module.default />
+  {:catch}
+    <div class="world-loading" role="alert">No se pudo abrir el mundo. <button class="btn" type="button" onclick={() => prefs.setInterfaceMode('classic')}>Volver al modo ligero</button></div>
+  {/await}
+{/if}
+<div class="shell" data-side={showSide} data-tree={!world && settings.treeOpen} data-world={world} data-chat-hidden={worldChatHidden}>
+  {#if !world && settings.treeOpen}<Tree />{/if}
+  <main class="center pane" data-view={current.id} inert={worldChatHidden}>
     <Tabs />
     <ConnectionBanner />
     {#key current.id}<ViewHost component={current.component} load={current.load} title={current.title} />{/key}
   </main>
   {#if showSide}{#key current.id}<ViewHost component={current.side} load={current.sideLoad} title="el panel lateral" side />{/key}{/if}
+  {#if world && showSide}<button class="btn world-panel-close" type="button" onclick={() => prefs.worldPanelOpen = false}>Cerrar panel</button>{/if}
   <StatusBar />
 </div>
 <CommandPalette />
@@ -96,6 +108,7 @@
 
 <style>
   @layer components {
+    :global(:root) { --world-chat-width: clamp(380px, 42vw, 680px); }
     .shell {
       display: grid; height: 100dvh; padding: var(--shell-pad, 0); gap: var(--gap);
       grid-template-columns: var(--tree-w) minmax(0, 1fr);
@@ -113,5 +126,26 @@
     }
     .center { grid-area: center; margin-left: var(--collapse); overflow: hidden; }
     .shell :global(.side) { margin-left: var(--collapse); }
+    .world-loading { position: fixed; inset: 0; z-index: 1; padding: 24px; background: #060b1c; color: #e8f0ff; }
+    .shell[data-world='true'] { display: block; position: relative; z-index: 2; padding: 0; pointer-events: none; }
+    .shell[data-world='true'] .center {
+      position: absolute; inset: 110px 24px calc(var(--status-h) + 78px) auto; width: var(--world-chat-width); margin: 0;
+      border: 1px solid var(--line-strong, var(--line)); border-radius: 6px; background: var(--surface-1);
+      box-shadow: 0 12px 32px #0006; pointer-events: auto;
+    }
+    .shell[data-world='true'][data-chat-hidden='true'] .center { visibility: hidden; pointer-events: none; }
+    .shell[data-world='true'] :global(.sbar) { position: absolute; inset: auto 0 0; pointer-events: auto; background: var(--surface-1); }
+    .shell[data-world='true'] :global(.side) {
+      position: absolute; inset: 110px 24px calc(var(--status-h) + 78px) auto; width: min(360px, 32vw); margin: 0;
+      background: var(--surface-1); box-shadow: 0 12px 32px #0006; pointer-events: auto;
+    }
+    .shell[data-world='true'][data-side='true'] .center { right: calc(min(360px, 32vw) + 36px); width: min(var(--world-chat-width), calc(68vw - 60px)); }
+    .world-panel-close { position: absolute; top: 114px; right: 30px; z-index: 4; pointer-events: auto; }
+    @media (max-width: 899px) {
+      .shell[data-world='true'] .center { inset: 45dvh 12px calc(var(--status-h) + 66px); width: auto; }
+      .shell[data-world='true'][data-side='true'] .center { right: 12px; width: auto; }
+      .shell[data-world='true'] :global(.side) { inset: 45dvh 12px calc(var(--status-h) + 66px); width: auto; z-index: 3; }
+      .world-panel-close { top: calc(45dvh + 4px); right: 18px; }
+    }
   }
 </style>

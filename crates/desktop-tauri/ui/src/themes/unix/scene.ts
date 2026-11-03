@@ -1,11 +1,11 @@
 /**
  * Paisaje FSN en WebGL: suelo cuadriculado oscuro, proyectos como losas, sesiones como torres azules unidas por cables
- * y subagentes como bloques sobre una plaza delante de la torre activa: suben al nacer, brillan y envían paquetes por su
- * cable mientras trabajan, se hunden al terminar y parpadean en ámbar (esperan) o rojo (error). Las etiquetas y marcas
+ * y subagentes como pequeñas personas low-poly trabajando en terminales sobre una plaza: suben al nacer, teclean y envían
+ * paquetes por su cable mientras trabajan, gesticulan al esperar y cambian de postura al terminar o fallar. Las etiquetas y marcas
  * son DOM sobre el canvas.
  *
- * Los bloques comparten una geometría y se dibujan con tres `InstancedMesh` (cuerpos, tapas y paquetes): el coste no
- * crece con su número. Sin sombras y con tope de `devicePixelRatio`.
+ * Las personas comparten una geometría en tres `InstancedMesh` (piezas, pantallas y paquetes): tres draw calls fijos para
+ * hasta 24 subagentes y el agregado «+N». Sin sombras y con tope de `devicePixelRatio`.
  *
  * Este módulo NO importa three: recibe el módulo ya cargado (`effects.ts` lo trae con `import('three')`), así three
  * solo existe en memoria mientras la piel está activa y el módulo se puede analizar sin él.
@@ -31,15 +31,37 @@ const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', e
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
 
-/** Bloques de subagentes: base de la plaza, tamaño, altura por estado y colores (cuerpo y tapa) por estado. */
+/** Personas y estaciones: todas las piezas son cajas de una sola geometría compartida. */
 const PLAZA_Y = 0.06;
-const AGENT_SIZE = 0.44;
 const MORE_SIZE = 0.7;
-const AGENT_H: Readonly<Record<AgentState, number>> = { working: 0.85, waiting: 0.85, failed: 0.85, done: 0.1, stopped: 0.1 };
+const WORKER_H = 0.85;
 const AGENT_BODY: Readonly<Record<AgentState, number>> = { working: 0x2a86c4, waiting: 0x9a6a14, failed: 0xa02a3c, done: 0x1a3868, stopped: 0x1c2a4a };
 const AGENT_CAP: Readonly<Record<AgentState, number>> = { working: 0x45d0ff, waiting: 0xffb020, failed: 0xff4d62, done: 0x55e08f, stopped: 0x7f95d0 };
 const MORE_BODY = 0x4a5fa8;
 const MORE_CAP = 0xe8f0ff;
+const SKIN = [0xf0b994, 0xc98962, 0x9b6549, 0xe0a77f] as const;
+const HAIR = [0x182c50, 0x38252d, 0x76533e, 0x1f2637] as const;
+/** Índices de piezas: torso, cabeza, pelo, brazos, manos, piernas y muebles del puesto. */
+const PART = { torso: 0, head: 1, hair: 2, leftArm: 3, rightArm: 4, leftHand: 5, rightHand: 6, leftLeg: 7, rightLeg: 8, desk: 9, deskLeft: 10, deskRight: 11, keyboard: 12, monitor: 13, chair: 14 } as const;
+/** [x, y, z, ancho, alto, fondo, tipo de color]. Coordenadas relativas al centro de una casilla. */
+const WORKER_PARTS: readonly (readonly [number, number, number, number, number, number, number])[] = [
+  [0, 0.58, 0.16, 0.23, 0.30, 0.15, 0],
+  [0, 0.82, 0.15, 0.19, 0.19, 0.18, 1],
+  [0, 0.93, 0.15, 0.205, 0.055, 0.19, 2],
+  [-0.16, 0.53, 0.09, 0.072, 0.22, 0.075, 0],
+  [0.16, 0.53, 0.09, 0.072, 0.22, 0.075, 0],
+  [-0.16, 0.40, -0.03, 0.065, 0.065, 0.075, 1],
+  [0.16, 0.40, -0.03, 0.065, 0.065, 0.075, 1],
+  [-0.07, 0.25, 0.17, 0.09, 0.28, 0.11, 3],
+  [0.07, 0.25, 0.17, 0.09, 0.28, 0.11, 3],
+  [0, 0.42, -0.19, 0.44, 0.04, 0.28, 4],
+  [-0.19, 0.23, -0.28, 0.035, 0.35, 0.035, 4],
+  [0.19, 0.23, -0.28, 0.035, 0.35, 0.035, 4],
+  [0, 0.45, -0.095, 0.26, 0.018, 0.075, 5],
+  [0, 0.69, -0.29, 0.30, 0.21, 0.045, 6],
+  [0, 0.29, 0.24, 0.30, 0.045, 0.24, 4],
+];
+const PART_COUNT = WORKER_PARTS.length;
 /** Tiempo (s) que dura el destello al nacer un bloque. */
 const SPAWN_FLASH = 0.8;
 /** Distancia en píxeles a la que un puntero «toca» un bloque para mostrar su etiqueta. */
@@ -47,7 +69,7 @@ const HOVER_PX = 22;
 /** Cuánto se acerca la cámara al subagente más reciente (0 = torre, 1 = subagente). */
 const FOCUS_BLEND = 0.3;
 /** Factor de acercamiento de la cámara cuando hay plaza de subagentes. */
-const SWARM_CLOSE = 0.7;
+const SWARM_CLOSE = 0.52;
 
 /** Controlador del paisaje que usa `effects.ts`. */
 export interface Scene {
@@ -68,10 +90,15 @@ export interface Scene {
 export interface SceneHooks {
   /** El navegador perdió el contexto WebGL (no por `dispose`). */
   onLost(): void;
+  /** Vista compacta existente o mundo completo navegable. */
+  mode?: 'panel' | 'world';
+  /** Abre la sesión elegida en una torre o en la plaza de sus subagentes. */
+  onSelectSession?(id: string): void;
 }
 
 interface TowerView {
   t: Tower;
+  slab: ThreeNs.Mesh;
   group: ThreeNs.Group;
   segs: ThreeNs.Mesh[];
   cap: ThreeNs.Mesh;
@@ -84,19 +111,19 @@ interface TowerView {
 }
 
 interface Label {
-  el: HTMLSpanElement;
+  el: HTMLElement;
   anchor: ThreeNs.Vector3;
 }
 
-/** Un bloque de subagente (o el agregado «+N» en `MORE_SLOT`). */
+/** Una persona y su terminal (o el agregado «+N» en `MORE_SLOT`). */
 interface AgentView {
-  /** `true` mientras la casilla tiene dueño; si no, el bloque se hunde y desaparece. */
+  /** `true` mientras la casilla tiene dueño; si no, la figura se hunde y desaparece. */
   present: boolean;
   key: string;
   state: AgentState;
   kind: string;
   label: string;
-  /** Altura actual (animada hacia la del estado). */
+  /** Altura actual de entrada o salida. */
   h: number;
   /** Reloj en que nació, para el destello. */
   born: number;
@@ -106,7 +133,7 @@ interface AgentView {
   sx: number;
   sy: number;
   onScreen: boolean;
-  /** Parte alta del bloque en el mundo (ancla de su etiqueta). */
+  /** Parte alta de la figura en el mundo (ancla de su etiqueta). */
   wx: number;
   wy: number;
   wz: number;
@@ -124,8 +151,10 @@ const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
  * @throws Error si no se puede crear el contexto WebGL.
  */
 export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks): Scene {
+  const worldMode = hooks.mode === 'world';
+  if (worldMode) host.dataset.world = 'true';
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+  renderer.setPixelRatio(worldMode ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
   renderer.setClearColor(CLEAR, 1);
   const canvas = renderer.domElement;
   canvas.className = 'fsn__canvas';
@@ -194,19 +223,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let activePath: [number, number][] = [];
   let activeLine: ThreeNs.Line | null = null;
   const white = new THREE.Color(0xffffff);
-  /** Cuerpos y tapas de los subagentes: una malla instanciada por capa, con el color de cada casilla. */
-  const instanced = <M extends ThreeNs.Material>(geo: ThreeNs.BufferGeometry, mat: M): ThreeNs.InstancedMesh<ThreeNs.BufferGeometry, M> => {
-    const mesh = new THREE.InstancedMesh(geo, mat, SLOT_COUNT);
-    for (let i = 0; i < SLOT_COUNT; i += 1) mesh.setColorAt(i, white);
+  /** Una malla instanciada por capa; se prepara una vez y nunca cambia de capacidad. */
+  const instanced = <M extends ThreeNs.Material>(geo: ThreeNs.BufferGeometry, mat: M, count: number): ThreeNs.InstancedMesh<ThreeNs.BufferGeometry, M> => {
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    for (let i = 0; i < count; i += 1) mesh.setColorAt(i, white);
     mesh.frustumCulled = false;
     mesh.visible = false;
     dynamic.add(mesh);
     own(mesh);
     return mesh;
   };
-  const agentBodies = instanced(boxGeo, own(new THREE.MeshLambertMaterial({ color: 0xffffff })));
-  const agentCaps = instanced(boxGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })));
-  const agentPackets = instanced(packetGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })));
+  const agentBodies = instanced(boxGeo, own(new THREE.MeshLambertMaterial({ color: 0xffffff })), SLOT_COUNT * PART_COUNT);
+  const agentCaps = instanced(boxGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })), SLOT_COUNT);
+  const agentPackets = instanced(packetGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })), SLOT_COUNT);
   const plaza = new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color: 0x10224f })));
   const plazaEdge = new THREE.LineSegments(edgeGeo, edgeMatSoft);
   const linkGeo = own(new THREE.BufferGeometry());
@@ -225,12 +254,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }));
   const m4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
+  const sideQuat = new THREE.Quaternion();
+  const axisX = v3(1, 0, 0);
+  const axisZ = v3(0, 0, 1);
   const pos = v3(0, 0, 0);
   const scl = v3(1, 1, 1);
   const tint = new THREE.Color();
   let swarm: Assignment = EMPTY_ASSIGNMENT;
   let swarmRows = 0;
   let swarmLive = false;
+  const worldBounds = { extent: 2.5, back: -4.6, front: 4.4 };
   let clock = 0;
   const pointer = { x: 0, y: 0, inside: false };
   const agentTag = (() => {
@@ -281,17 +314,22 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     activeLine = null;
   }
 
-  function addLabel(text: string, anchor: ThreeNs.Vector3, cls: string): Label {
-    const el = document.createElement('span');
+  function addLabel(text: string, anchor: ThreeNs.Vector3, cls: string, sessionId?: string): Label {
+    const el = worldMode && sessionId ? document.createElement('button') : document.createElement('span');
     el.className = `fsn__tag ${cls}`;
     el.textContent = text;
+    if (el instanceof HTMLButtonElement && sessionId) {
+      el.type = 'button';
+      el.dataset.sessionId = sessionId;
+      el.style.pointerEvents = 'auto';
+    }
     labelLayer.appendChild(el);
     const rec = { el, anchor };
     labels.push(rec);
     return rec;
   }
 
-  function slab(w: number, h: number, d: number, x: number, z: number, color: number): void {
+  function slab(w: number, h: number, d: number, x: number, z: number, color: number): ThreeNs.Mesh {
     const group = new THREE.Group();
     const m = new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color }), tree));
     m.scale.set(w, h, d);
@@ -302,10 +340,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     group.add(m, e);
     group.position.set(x, 0, z);
     treeGroup.add(group);
+    return m;
   }
 
   function buildTower(t: Tower): TowerView {
-    slab(1.5, 0.1, 1.5, t.x, t.z, 0x14295e);
+    const base = slab(1.5, 0.1, 1.5, t.x, t.z, 0x14295e);
     const bodyMat = own(new THREE.MeshLambertMaterial({ color: BODY }), tree);
     const capMat = own(new THREE.MeshBasicMaterial({ color: CAP.idle }), tree);
     const group = new THREE.Group();
@@ -320,8 +359,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
     group.add(cap, outline);
     treeGroup.add(group);
-    const tag = addLabel('', v3(t.x, 0, t.z + 0.95), 'fsn__tag--tower');
-    return { t, group, segs, cap, capMat, bodyMat, outline, tag, h: 0.1, seg: ERROR_OFFSETS.map(() => [0, 0, 0, 0]) };
+    const tag = addLabel('', v3(t.x, 0, t.z + 0.95), 'fsn__tag--tower', t.id);
+    return { t, slab: base, group, segs, cap, capMat, bodyMat, outline, tag, h: 0.1, seg: ERROR_OFFSETS.map(() => [0, 0, 0, 0]) };
   }
 
   /** Construye pedestales, torres, cables y etiquetas a partir del trazado. */
@@ -376,6 +415,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       tw.tag.el.textContent = shorten(s.label, s.active ? 22 : 12);
       tw.tag.el.dataset.active = String(s.active);
       tw.tag.el.dataset.status = s.status;
+      if (worldMode) {
+        tw.tag.el.setAttribute('aria-pressed', String(s.active));
+        tw.tag.el.setAttribute('aria-label', `Abrir chat ${s.label}`);
+      }
     });
     activeTower = towers.find((tw) => tw.t.active) ?? towers[0] ?? null;
     activePath = activeTower ? activeTower.t.path : [];
@@ -402,6 +445,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const prev = activeTower;
     syncTowers(sessions);
     if (activeTower !== prev || !activeLine) rebuildActiveLine();
+    if (worldMode) updateWorldBounds();
+  }
+
+  /** Recalcula los límites del mundo al cambiar sesiones o casillas, nunca durante el dibujo. */
+  function updateWorldBounds(): void {
+    worldBounds.extent = Math.max(2.5, layout?.extent ?? 0);
+    worldBounds.back = (layout?.root.z ?? -3.8) - 0.8;
+    let front = 4.4;
+    for (const tower of towers) front = Math.max(front, tower.t.z + 0.8);
+    if (activeTower && swarmRows > 0) {
+      front = Math.max(front, activeTower.t.z + AGENT_Z0 + swarmRows * AGENT_PITCH.z + 0.5);
+    }
+    worldBounds.front = front;
   }
 
   /** Reparte los subagentes en bloques: los nuevos nacen desde el suelo, los que se van se hunden. */
@@ -421,6 +477,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     more.label = `+${next.overflow}`;
     canvas.dataset.agents = String(shownCount(next));
     canvas.dataset.agentsMore = String(next.overflow);
+    if (worldMode) updateWorldBounds();
   }
 
   function setMood(mood: string): void {
@@ -448,6 +505,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   /** Coloca (con suavizado exponencial) la cámara orbitando ligeramente alrededor de la torre activa. */
   function moveCamera(dt: number, t: number): void {
+    if (worldMode) {
+      moveWorldCamera(dt);
+      return;
+    }
     const target = activeTower ? v3(activeTower.t.x + 1, 0.6, activeTower.t.z - 0.6) : v3(0, 0.5, 1);
     if (activeTower && swarmRows > 0) {
       const { x, z } = activeTower.t;
@@ -471,6 +532,26 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       camera.position.y += Math.sin(t * 47 + 1) * 0.06 * state.shake;
       state.shake *= Math.exp(-dt * 3.2);
     }
+    camera.lookAt(cam.look);
+    camera.updateMatrixWorld();
+  }
+
+  /** Encuadra todas las torres visibles y la plaza activa según el aspecto actual del host. */
+  function moveWorldCamera(dt: number): void {
+    const { extent, back, front } = worldBounds;
+    const targetZ = (back + front) / 2;
+    const halfDepth = (front - back) / 2;
+    const tanV = Math.tan((camera.fov * Math.PI) / 360);
+    const horizontal = (extent + 1.5) / Math.max(0.1, tanV * camera.aspect);
+    const vertical = (halfDepth * 0.72 + 2.2) / tanV;
+    const distance = Math.max(10, horizontal, vertical) + halfDepth * 0.72;
+    const target = v3(0, 0.7, targetZ);
+    const want = v3(0, target.y + distance * 0.72, targetZ + distance * 0.7);
+    const follow = 1 - Math.exp(-dt * (cam.ready ? 2.2 : 1.4));
+    cam.pos.lerp(want, follow);
+    cam.look.lerp(target, 1 - Math.exp(-dt * 3));
+    if (!cam.ready && cam.pos.distanceTo(want) < 0.4) cam.ready = true;
+    camera.position.copy(cam.pos);
     camera.lookAt(cam.look);
     camera.updateMatrixWorld();
   }
@@ -514,10 +595,105 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     }
   }
 
+  /**
+   * Escribe una pieza en el lote compartido usando vectores y matrices reutilizados.
+   * @param slot casilla del agente.
+   * @param part índice de la pieza en el rig.
+   * @param x posición horizontal en el mundo.
+   * @param y altura en el mundo.
+   * @param z profundidad en el mundo.
+   * @param w ancho de la pieza.
+   * @param h alto de la pieza.
+   * @param d fondo de la pieza.
+   * @param color color compartido, copiado al buffer.
+   * @param pitch inclinación sobre X en radianes.
+   * @param roll inclinación sobre Z en radianes.
+   * @returns nada; actualiza los buffers de la instancia. No lanza excepciones propias.
+   */
+  function putPart(slot: number, part: number, x: number, y: number, z: number, w: number, h: number, d: number, color: ThreeNs.Color, pitch = 0, roll = 0): void {
+    pos.set(x, y, z);
+    scl.set(w, h, d);
+    quat.setFromAxisAngle(axisX, pitch);
+    if (roll) quat.multiply(sideQuat.setFromAxisAngle(axisZ, roll));
+    agentBodies.setMatrixAt(slot * PART_COUNT + part, m4.compose(pos, quat, scl));
+    agentBodies.setColorAt(slot * PART_COUNT + part, color);
+  }
+
+  /**
+   * Dibuja persona y estación; la postura expresa el estado real del subagente.
+   * @param slot casilla estable que determina aspecto y fase de animación.
+   * @param v estado y colores interpolados del agente.
+   * @param x centro horizontal de la casilla.
+   * @param z profundidad de la casilla.
+   * @param t reloj de animación en segundos.
+   * @returns nada; actualiza las piezas del lote. No lanza excepciones propias.
+   */
+  function drawWorker(slot: number, v: AgentView, x: number, z: number, t: number): void {
+    const growth = Math.min(1, v.h / WORKER_H);
+    const typing = v.present && v.state === 'working';
+    const waiting = v.present && v.state === 'waiting';
+    const failed = v.state === 'failed';
+    const resting = v.state === 'done' || v.state === 'stopped';
+    const phase = t * 10 + slot * 1.7;
+    const pulse = typing ? Math.sin(phase) : 0;
+    const breathe = typing ? 0.012 * Math.sin(t * 3.2 + slot * 1.3) : 0;
+    const skin = SKIN[slot % SKIN.length];
+    const hair = HAIR[slot % HAIR.length];
+    for (let part = 0; part < PART_COUNT; part += 1) {
+      const [px, py, pz, width, height, depth, role] = WORKER_PARTS[part];
+      let dx = 0;
+      let dy = 0;
+      let dz = 0;
+      let pitch = 0;
+      let roll = 0;
+      if (part <= PART.hair) {
+        dy += breathe;
+        if (failed) {
+          dy -= part === PART.torso ? 0.07 : 0.13;
+          dz -= part === PART.torso ? 0.035 : 0.12;
+          pitch = part === PART.torso ? -0.65 : -0.3;
+        }
+      } else if (part === PART.leftArm || part === PART.rightArm) {
+        if (typing) {
+          dz -= 0.035;
+          dy += 0.018 * (part === PART.leftArm ? pulse : -pulse);
+          pitch = 0.45 + 0.15 * (part === PART.leftArm ? pulse : -pulse);
+        } else if (waiting && part === PART.rightArm) {
+          dy += 0.22;
+          dz += 0.05;
+          roll = 2.65 + 0.25 * Math.sin(t * 3 + slot);
+        } else if (failed) {
+          dy -= 0.09;
+          dz -= 0.07;
+          pitch = -0.35;
+        } else if (resting) {
+          dy -= 0.07;
+          dz += 0.07;
+        }
+      } else if (part === PART.leftHand || part === PART.rightHand) {
+        if (typing) {
+          dy += 0.018 * (part === PART.leftHand ? pulse : -pulse);
+          dx += 0.016 * (part === PART.leftHand ? pulse : -pulse);
+        } else if (waiting && part === PART.rightHand) {
+          dy += 0.50 + 0.02 * Math.sin(t * 3 + slot);
+          dz += 0.13;
+        } else if (failed) {
+          dy -= 0.11;
+          dz -= 0.06;
+        } else if (resting) {
+          dy -= 0.08;
+          dz += 0.16;
+        }
+      }
+      const color = role === 0 ? v.body : tint.setHex(role === 1 ? skin : role === 2 ? hair : role === 3 ? 0x17264a : role === 4 ? 0x263961 : role === 5 ? 0x364b72 : 0x142441);
+      putPart(slot, part, x + px + dx, PLAZA_Y + (py + dy) * growth, z + pz + dz, width, height * growth, depth, color, pitch, roll);
+    }
+  }
+
   /** Oculta una casilla (escala cero) en las tres mallas instanciadas y en su cable. */
   function hideSlot(i: number): void {
     m4.makeScale(0, 0, 0);
-    agentBodies.setMatrixAt(i, m4);
+    for (let part = 0; part < PART_COUNT; part += 1) agentBodies.setMatrixAt(i * PART_COUNT + part, m4);
     agentCaps.setMatrixAt(i, m4);
     agentPackets.setMatrixAt(i, m4);
     linkPos.array.fill(0, i * 6, i * 6 + 6);
@@ -525,8 +701,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   /**
-   * Coloca y colorea cada bloque de subagente, sus cables y paquetes, y la plaza. Los activos suben y brillan; los
-   * terminados se hunden y se apagan; los que esperan o fallan parpadean; los paquetes viajan solo por los que trabajan.
+   * Coloca personas y terminales, cables, paquetes y plaza. Los agentes terminados descansan en su puesto; todos se
+   * hunden al salir. Los paquetes viajan solo por los cables de quienes trabajan.
    */
   function updateSwarm(dt: number, t: number): void {
     const tw = activeTower;
@@ -547,7 +723,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const lc = linkCol.array as Float32Array;
     views.forEach((v, i) => {
       const more = i === MORE_SLOT;
-      const goal = v.present ? (more ? 0.45 : AGENT_H[v.state]) : 0;
+      const goal = v.present ? (more ? 0.45 : WORKER_H) : 0;
       v.h = lerp(v.h, goal, goal > v.h ? rise : sink);
       if (!v.present && v.h < 0.012) {
         v.h = 0;
@@ -557,19 +733,21 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       const off = slotOffset(i);
       const x = tw.t.x + off.dx;
       const z = tw.t.z + off.dz;
-      const side = more ? MORE_SIZE : AGENT_SIZE;
-      const bob = !more && v.present && v.state === 'working' ? 0.04 * Math.sin(t * 3.2 + i * 1.3) : 0;
-      const h = Math.max(0.02, v.h + bob);
+      const h = Math.max(0.02, v.h);
       v.body.lerp(tint.setHex(more ? MORE_BODY : AGENT_BODY[v.state]), dye);
       const fade = v.present ? 1 : Math.min(1, v.h / 0.3);
       tint.setHex(more ? MORE_CAP : AGENT_CAP[v.state]).multiplyScalar(capLevel(v, i, t) * fade);
       v.cap.copy(tint).lerp(white, Math.max(0, 1 - (t - v.born) / SPAWN_FLASH) * 0.8);
-      pos.set(x, PLAZA_Y + h / 2, z);
-      scl.set(side, h, side);
-      agentBodies.setMatrixAt(i, m4.compose(pos, quat, scl));
-      agentBodies.setColorAt(i, v.body);
-      pos.y = PLAZA_Y + h + 0.03;
-      scl.set(side * 0.98, 0.06, side * 0.98);
+      if (more) {
+        m4.makeScale(0, 0, 0);
+        for (let part = 1; part < PART_COUNT; part += 1) agentBodies.setMatrixAt(i * PART_COUNT + part, m4);
+        putPart(i, 0, x, PLAZA_Y + h / 2, z, MORE_SIZE, h, MORE_SIZE, v.body);
+      } else {
+        drawWorker(i, v, x, z, t);
+      }
+      pos.set(x, more ? PLAZA_Y + h + 0.03 : PLAZA_Y + 0.69 * Math.min(1, v.h / WORKER_H), more ? z : z - 0.263);
+      scl.set(more ? MORE_SIZE * 0.98 : 0.24, more ? 0.06 : 0.145 * Math.min(1, v.h / WORKER_H), more ? MORE_SIZE * 0.98 : 0.012);
+      quat.identity();
       agentCaps.setMatrixAt(i, m4.compose(pos, quat, scl));
       agentCaps.setColorAt(i, v.cap);
       const flowing = v.present && !more && v.state === 'working';
@@ -589,7 +767,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       lc[o + 1] = lc[o + 4] = v.cap.g * glow;
       lc[o + 2] = lc[o + 5] = v.cap.b * glow;
       v.wx = x;
-      v.wy = PLAZA_Y + h;
+      v.wy = PLAZA_Y + (more ? h : 0.96 * Math.min(1, v.h / WORKER_H));
       v.wz = z;
       tmp.set(x, v.wy + 0.2, z).project(camera);
       v.onScreen = tmp.z < 1;
@@ -649,7 +827,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function anchorLabel(l: Label): void {
     tmp.copy(l.anchor).project(camera);
-    l.el.style.visibility = tmp.z < 1 ? '' : 'hidden';
+    l.el.style.visibility = tmp.z < 1 ? (worldMode ? 'visible' : '') : 'hidden';
     l.el.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * size.w).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * size.h).toFixed(1)}px) translate(-50%, -50%)`;
   }
 
@@ -722,6 +900,32 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     pointer.inside = false;
   };
 
+  /** El botón nativo entrega la misma selección con puntero, Enter o Espacio. */
+  const onLabelClick = (e: MouseEvent): void => {
+    if (!(e.target instanceof Element)) return;
+    const button = e.target.closest<HTMLButtonElement>('button[data-session-id]');
+    const id = button?.dataset.sessionId;
+    if (button && id && labelLayer.contains(button)) hooks.onSelectSession?.(id);
+  };
+
+  /** Consulta las mallas solo al pulsar el lienzo; las instancias de agentes pertenecen a la torre activa. */
+  const onCanvasClick = (e: MouseEvent): void => {
+    if (!worldMode || !hooks.onSelectSession) return;
+    const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const point = new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(point, camera);
+    scene.updateMatrixWorld(true);
+    const targets: ThreeNs.Object3D[] = towers.flatMap((tw) => [tw.slab, ...tw.segs, tw.cap]);
+    if (activeTower && plaza.visible) targets.push(plaza, agentBodies, agentCaps);
+    const hit = raycaster.intersectObjects(targets, false)[0];
+    if (!hit) return;
+    const owner = towers.find((tw) => tw.slab === hit.object || tw.group === hit.object.parent);
+    const session = owner ?? (hit.object === plaza || hit.object === agentBodies || hit.object === agentCaps ? activeTower : null);
+    if (session) hooks.onSelectSession(session.t.id);
+  };
+
   const onLost = (e: Event): void => {
     e.preventDefault();
     if (!disposed) hooks.onLost();
@@ -731,6 +935,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onLost);
+    canvas.removeEventListener('click', onCanvasClick);
+    labelLayer.removeEventListener('click', onLabelClick);
     host.removeEventListener('pointermove', onPointerMove);
     host.removeEventListener('pointerleave', onPointerLeave);
     clearTree();
@@ -741,9 +947,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     renderer.forceContextLoss();
     canvas.remove();
     labelLayer.replaceChildren();
+    if (worldMode) delete host.dataset.world;
   }
 
   canvas.addEventListener('webglcontextlost', onLost);
+  if (worldMode) {
+    canvas.addEventListener('click', onCanvasClick);
+    labelLayer.addEventListener('click', onLabelClick);
+  }
   host.addEventListener('pointermove', onPointerMove);
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);

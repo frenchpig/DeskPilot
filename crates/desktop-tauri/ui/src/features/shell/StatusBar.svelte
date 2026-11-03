@@ -32,6 +32,9 @@
     {#if ctxPct !== null}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
   </span>
   {#if ticker}<span class="sbar__item sbar__ticker" aria-hidden="true">{ticker}</span>{/if}
+  {#if prefs.interfaceMode === 'classic'}
+    <button class="btn sbar__world" type="button" onclick={() => prefs.setInterfaceMode('world')}>Modo Mundo</button>
+  {/if}
   <span class="sbar__item">{theme.name}</span>
   <span class="sbar__item">{MOTION_LABEL[prefs.effective]}</span>
 </footer>
@@ -40,6 +43,7 @@
   @layer components {
     .sbar { grid-area: status; display: flex; align-items: center; gap: var(--space-4); min-height: var(--status-h); padding: 0 var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); background: var(--status-bg, transparent); border: var(--status-border, 0); border-radius: var(--status-radius-box, 0); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .sbar__item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sbar__world { flex: none; padding: 2px 8px; font-size: inherit; }
     .sbar__cwd { flex: 0 1 28ch; }
     .sbar__grow { flex: 1; display: flex; gap: var(--space-4); }
     .sbar__ticker { flex: 0 1 44ch; min-width: 0; font-style: italic; text-transform: none; letter-spacing: normal; }

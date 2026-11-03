@@ -1,0 +1,288 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Terminal from 'phosphor-svelte/lib/Terminal';
+  import X from 'phosphor-svelte/lib/X';
+  import { entriesOf } from '../../lib/theme/swarm-state.svelte.ts';
+  import { panels, palette, prefs, rt, sessions, settings } from '../../lib/stores/index.ts';
+  import { feed } from '../panels/feed.svelte.ts';
+  import { agentKey } from '../panels/model.ts';
+  import { dialogs } from '../shell/dialogs.svelte.ts';
+  import { sessionPhase, sessionPending } from '../shell/phase.ts';
+  import { allViews, navigate } from '../shell/registry.ts';
+  import { projects } from '../shell/projects.svelte.ts';
+  import type { FsnSession } from '../../themes/unix/layout.ts';
+  import type { Scene } from '../../themes/unix/scene.ts';
+  import { assignSlots, dotsOf, EMPTY_ASSIGNMENT, type Assignment } from '../../themes/unix/swarm.ts';
+  import './world.css';
+
+  const FRAME_MS = 1000 / 30;
+  const MAX_DT = 0.1;
+  const views = allViews().filter((view) => view.nav !== false);
+  const PHASE_NAMES: Readonly<Record<string, string>> = {
+    starting: 'Iniciando', busy: 'Trabajando', waiting: 'Esperando respuesta',
+    idle: 'En pausa', ended: 'Terminada', interrupted: 'Interrumpida',
+  };
+
+  let host: HTMLDivElement;
+  let scene = $state.raw<Scene | null>(null);
+  let failed = $state(false);
+  let loading = $state(false);
+  let selectedPath = $state('');
+  let visible = $state(true);
+  let mounted = $state(false);
+  let resizeObserver: ResizeObserver | null = null;
+  let raf = 0;
+  let previous = 0;
+  let elapsed = 0;
+  let generation = 0;
+  let assignment: Assignment = EMPTY_ASSIGNMENT;
+  let assignmentSession: string | null = null;
+
+  const projectItems = $derived.by(() => {
+    const byPath = new Map<string, { path: string; name: string }>();
+    for (const project of projects.sorted) byPath.set(project.path, { path: project.path, name: project.name });
+    for (const project of sessions.projects) if (!byPath.has(project.path)) byPath.set(project.path, { path: project.path, name: project.name });
+    return [...byPath.values()];
+  });
+  const projectPath = $derived(selectedPath || sessions.active?.cwd || projectItems[0]?.path || '');
+  const project = $derived(projectItems.find((item) => item.path === projectPath));
+  const ownSessions = $derived(sessions.list.filter((session) => session.cwd === projectPath && session.status !== 'ended'));
+  const active = $derived(ownSessions.find((session) => session.id === sessions.activeId) ?? null);
+  const phase = $derived(active ? sessionPhase(active.id, active.status) : 'idle');
+  const mood = $derived(phase === 'busy' || phase === 'starting' ? 'running' : phase === 'waiting' ? 'waiting' : phase === 'interrupted' ? 'error' : phase === 'ended' ? 'ok' : 'idle');
+  const agents = $derived(feed.entry(active?.id ?? null)?.data.agents ?? []);
+  const model = $derived<FsnSession[]>(ownSessions.map((session) => ({
+    id: session.id, project: session.project, label: session.label,
+    status: sessionPhase(session.id, session.status), active: session.id === sessions.activeId,
+    subs: session.active_agents,
+  })));
+  const chatVisible = $derived(prefs.worldChatOpen || settings.view !== 'chat');
+  const sceneView = $derived(loading && !scene ? 'loading' : scene ? '3d' : 'flat');
+
+  /** Abre una sesión real y muestra su conversación existente. */
+  function selectSession(id: string): void {
+    if (!sessions.list.some((session) => session.id === id)) return;
+    sessions.open(id);
+    prefs.worldChatOpen = true;
+    void navigate('chat');
+  }
+
+  /** Cambia al proyecto elegido; si tiene sesiones, abre la primera. */
+  function selectProject(path: string): void {
+    selectedPath = path;
+    const first = sessions.list.find((session) => session.cwd === path && session.status !== 'ended');
+    if (first) selectSession(first.id);
+    else if (settings.view === 'chat') prefs.worldChatOpen = false;
+  }
+
+  /** Abre el lanzador con el proyecto visible; sin proyecto abre el catálogo. */
+  function newSession(): void {
+    if (project) dialogs.open('launcher', { project: { path: project.path, name: project.name } });
+    else dialogs.open('projects');
+  }
+
+  /** Cancela el fotograma pendiente y reinicia el reloj para la siguiente activación. */
+  function stopFrames(): void {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    previous = 0;
+  }
+
+  /** Dibuja con un solo bucle limitado a 30 FPS; las pausas largas no hacen saltar la simulación. */
+  function frame(now: number): void {
+    raf = 0;
+    if (!scene || document.hidden || !prefs.active || prefs.effective === 'none') return;
+    if (!previous || now - previous >= FRAME_MS) {
+      const dt = previous ? Math.min((now - previous) / 1000, MAX_DT) : 0;
+      previous = now;
+      elapsed += dt;
+      scene.frame(dt, elapsed);
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  /** Activa o pausa el único bucle según visibilidad, foco y preferencia de movimiento. */
+  function syncFrames(): void {
+    if (scene && !document.hidden && prefs.active && prefs.effective !== 'none') {
+      if (!raf) raf = requestAnimationFrame(frame);
+    } else stopFrames();
+  }
+
+  /** Libera WebGL y evita que una importación atrasada remonte la escena. */
+  function disposeScene(): void {
+    generation += 1;
+    stopFrames();
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    scene?.dispose();
+    scene = null;
+    loading = false;
+  }
+
+  /** Carga Three y la escena solo mientras el modo Mundo tiene movimiento. */
+  async function loadScene(): Promise<void> {
+    if (!mounted || !host || scene || loading || failed) return;
+    loading = true;
+    const ticket = ++generation;
+    try {
+      const [THREE, module] = await Promise.all([import('three'), import('../../themes/unix/scene.ts')]);
+      if (!mounted || ticket !== generation || prefs.effective === 'none' || prefs.reducedMotion) return;
+      const created = module.createScene(THREE, host, {
+        mode: 'world',
+        onSelectSession: selectSession,
+        onLost: () => { failed = true; disposeScene(); },
+      });
+      scene = created;
+      resizeObserver = new ResizeObserver(() => created.resize());
+      resizeObserver.observe(host);
+      created.resize();
+      created.frame(0, elapsed);
+      syncFrames();
+    } catch {
+      failed = true;
+      disposeScene();
+    } finally {
+      if (ticket === generation) loading = false;
+    }
+  }
+
+  $effect(() => {
+    const path = sessions.active?.cwd;
+    if (path) selectedPath = path;
+  });
+
+  /** Los subagentes salen del snapshot de paneles aunque no se monte el panel lateral. */
+  $effect(() => {
+    const id = sessions.activeId;
+    const raw = panels.raw(id);
+    if (id && raw) untrack(() => feed.set(id, raw));
+  });
+
+  $effect(() => {
+    const enabled = mounted && prefs.effective !== 'none' && !prefs.reducedMotion;
+    if (enabled) void loadScene();
+    else if (scene || loading) disposeScene();
+  });
+
+  $effect(() => {
+    const current = scene;
+    const sessionsModel = model;
+    const currentMood = mood;
+    const currentAgents = entriesOf(agents);
+    const id = active?.id ?? null;
+    if (!current) return;
+    if (assignmentSession !== id) { assignment = EMPTY_ASSIGNMENT; assignmentSession = id; }
+    assignment = assignSlots(assignment.map, dotsOf(currentAgents, currentMood, active?.active_agents ?? 0));
+    current.setModel(sessionsModel);
+    current.setMood(currentMood);
+    current.setSwarm(assignment);
+    current.frame(0, elapsed);
+  });
+
+  $effect(() => {
+    const isActive = prefs.active;
+    const motion = prefs.effective;
+    const current = scene;
+    if (current && isActive && motion !== 'none' && visible) untrack(syncFrames);
+    else untrack(stopFrames);
+  });
+
+  onMount(() => {
+    mounted = true;
+    if (!projects.loaded) void projects.load(rt().ipc);
+    const onVisibility = (): void => { visible = !document.hidden; syncFrames(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      mounted = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      disposeScene();
+    };
+  });
+</script>
+
+<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood}>
+  <header class="world__header">
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>AGENT TEAM</span><strong>MUNDO</strong></div>
+    <nav class="world__nav" aria-label="Vistas">
+      {#each views as view (view.id)}
+        <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>
+      {/each}
+    </nav>
+    <div class="world__header-actions">
+      <button type="button" onclick={() => palette.toggle()} aria-label="Abrir comandos">Comandos</button>
+      <button type="button" onclick={() => prefs.setInterfaceMode('classic')}>Modo ligero</button>
+    </div>
+  </header>
+
+  <div class="world__project-bar">
+    <label for="world-project">PROYECTO</label>
+    <select id="world-project" aria-label="Proyecto del mundo" value={projectPath} onchange={(event) => selectProject(event.currentTarget.value)}>
+      {#if projectItems.length === 0}<option value="">Sin proyectos</option>{/if}
+      {#each projectItems as item (item.path)}<option value={item.path}>{item.name}</option>{/each}
+    </select>
+    <span class="world__project-path" title={project?.path ?? ''}>{project?.path ?? 'Elige un proyecto para comenzar'}</span>
+    <button type="button" aria-label="Proyectos" onclick={() => dialogs.open('projects')}>Gestionar proyectos</button>
+    <button class="world__primary" type="button" aria-label="Nueva sesión" onclick={newSession}>+ Nueva sesión</button>
+  </div>
+
+  <div class="world__stage" data-chat={chatVisible}>
+    <div class="world__scene" bind:this={host} data-world="true" aria-label="Mundo de sesiones de {project?.name ?? 'proyectos'}">
+      <div class="fsn__labels"></div>
+      {#if sceneView !== '3d'}
+        <div class="world__flat" aria-live="polite">
+          {#if sceneView === 'loading'}<p>Cargando el mundo…</p>
+          {:else if ownSessions.length > 0}
+            <p class="world__flat-title">{failed ? 'Vista sin 3D' : 'Vista estática'} · {project?.name}</p>
+            <div class="world__flat-grid">
+              {#each ownSessions as session (session.id)}
+                <button type="button" class:active={session.id === sessions.activeId} onclick={() => selectSession(session.id)} aria-label="Abrir chat {session.label}">
+                  <span class="world__flat-tower" data-status={sessionPhase(session.id, session.status)} aria-hidden="true"></span>
+                  <span>{session.label}</span>
+                  <small>{PHASE_NAMES[sessionPhase(session.id, session.status)] ?? session.status}</small>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <p class="world__flat-title">{project ? 'Este proyecto aún no tiene conversaciones activas' : 'Elige un proyecto para comenzar'}</p>
+            <button class="world__primary" type="button" onclick={newSession}>Crear conversación</button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    <div class="world__mission" aria-live="polite">
+      <span class="world__session-caption">Sesión actual</span>
+      <strong>{active?.label ?? (project ? 'Sin sesión' : 'Sin proyecto')}</strong>
+      <span class="world__phase" data-phase={phase}>{active ? (PHASE_NAMES[phase] ?? phase) : 'Elige o crea una conversación'}</span>
+      {#if active && sessionPending(active.id, active.status) > 0}<span class="world__pending">Requiere tu atención</span>{/if}
+      {#if agents.length > 0}
+        <div class="world__workers" aria-label="Subagentes de la sesión">
+          {#each agents.slice(0, 4) as agent (agentKey(agent))}
+            <span title={agent.lastTool || agent.summary || agent.label} data-done={agent.done !== null}>{agent.label}</span>
+          {/each}
+          {#if agents.length > 4}<span>+{agents.length - 4}</span>{/if}
+        </div>
+      {/if}
+    </div>
+    <button class="world__chat-toggle" type="button" aria-expanded={chatVisible} onclick={() => { void navigate('chat'); prefs.worldChatOpen = !chatVisible; }}>
+      {chatVisible ? 'Ver mundo' : 'Abrir conversación'}
+    </button>
+  </div>
+
+  <footer class="world__dock">
+    <div class="world__dock-heading"><span>CONVERSACIONES</span><strong>{ownSessions.length}</strong></div>
+    <div class="world__sessions" aria-label="Todos los chats del proyecto">
+      {#each ownSessions as session (session.id)}
+        <div class="world__session" data-active={session.id === sessions.activeId} data-phase={sessionPhase(session.id, session.status)}>
+          <button class="world__session-open" type="button" aria-label="Abrir chat {session.label}" aria-current={session.id === sessions.activeId && settings.view === 'chat' ? 'true' : undefined} onclick={() => selectSession(session.id)}>
+            <span class="world__session-led" aria-hidden="true"></span><span class="world__session-label">{session.label}</span>
+            {#if sessionPending(session.id, session.status) > 0}<span class="world__session-pending" aria-label="requiere atención">!</span>{/if}
+          </button>
+          <button class="world__session-action" type="button" aria-label="Renombrar sesión {session.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: session.id })}><PencilSimple size={14} aria-hidden="true" /></button>
+          <button class="world__session-action" type="button" aria-label="Cerrar sesión {session.label}" title="Cerrar" onclick={() => dialogs.open('close', { session: session.id })}><X size={14} aria-hidden="true" /></button>
+        </div>
+      {/each}
+      {#if ownSessions.length === 0}<span class="world__dock-empty">Sin chats en este proyecto</span>{/if}
+    </div>
+  </footer>
+</div>
