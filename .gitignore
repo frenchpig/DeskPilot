@@ -1,3 +1,6 @@
 /target
 __pycache__/
 graphify-out/
+crates/desktop-tauri/ui/.vitest/
+/team-missions.bundle
+/team-missions.patch
