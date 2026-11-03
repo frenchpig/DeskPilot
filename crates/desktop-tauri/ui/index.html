@@ -6,11 +6,10 @@
     <title>Agent Team</title>
     <meta name="color-scheme" content="dark light" />
     <!--
-      Orden de capas CSS fijado antes de cualquier hoja: las vistas cargadas bajo demanda traen su propio CSS
-      (capa `components`) y, si llegara antes que main.css, quedaría por debajo de `reset` (p. ej. `margin: 0`).
-      Debe coincidir con la declaración de src/styles/main.css.
+      Sin etiquetas de estilo en línea: Tauri inyectaría un nonce en style-src y con nonce se ignora 'unsafe-inline',
+      lo que bloquea los estilos que crea themes/index.ts. El orden de capas CSS se declara al principio de
+      src/styles/main.css y el build lo antepone a cada hoja (vite.config.ts); lo vigila e2e/csp-nonce.spec.ts.
     -->
-    <style>@layer reset, tokens, base, components, skin, effects;</style>
     <!--
       Anti-destello: aplica piel y movimiento guardados antes del primer pintado.
       Espeja src/lib/stores/prefs.svelte.ts y src/lib/motion/engine.ts (lo vigila inline-script.test.ts).

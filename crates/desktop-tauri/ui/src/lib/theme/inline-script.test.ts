@@ -28,6 +28,10 @@ describe('script anti-destello', () => {
     expect(html.indexOf('data-anti-flash')).toBeLessThan(html.indexOf('type="module"'));
   });
 
+  it('index.html no lleva <style> en línea (Tauri le inyectaría un nonce y anularía unsafe-inline)', () => {
+    expect(html).not.toMatch(/<style/i);
+  });
+
   it('el hash CSP documentado en el README coincide con el script', () => {
     const hash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
     const readme = readFileSync(resolve(import.meta.dirname, '../../../README.md'), 'utf8');

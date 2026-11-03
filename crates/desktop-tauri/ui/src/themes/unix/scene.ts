@@ -83,6 +83,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const canvas = renderer.domElement;
   canvas.className = 'fsn__canvas';
   canvas.setAttribute('aria-hidden', 'true');
+  // Estilo propio del nodo (CSSOM): sin effects.css el canvas, en flujo, agrandaría al visor en cada setSize.
+  for (const [name, value] of Object.entries({ position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' })) canvas.style.setProperty(name, value);
   host.prepend(canvas);
   const labelLayer = host.querySelector<HTMLElement>('.fsn__labels') ?? host;
 
@@ -165,6 +167,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const state = { mood: 'idle', subs: 0, shake: 0, okFor: 99 };
   const cam = { pos: v3(0, CAM.intro.height, CAM.intro.dist), look: v3(0, 0, 0), ready: false };
   let size = { w: 320, h: 250 };
+  /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
+  let applied = { w: 0, h: 0 };
   let disposed = false;
   const tmp = v3(0, 0, 0);
 
@@ -322,8 +326,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function resize(): void {
     if (disposed) return;
-    const w = Math.max(80, host.clientWidth);
-    const h = Math.max(80, host.clientHeight);
+    const w = Math.max(80, Math.round(host.clientWidth));
+    const h = Math.max(80, Math.round(host.clientHeight));
+    if (w === applied.w && h === applied.h) return;
+    applied = { w, h };
     size = { w, h };
     renderer.setSize(w, h, false);
     camera.aspect = w / h;

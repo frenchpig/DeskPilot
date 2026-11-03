@@ -27,6 +27,14 @@ const POLL_MS = 2000;
 const HOST_SELECTOR = 'aside.side';
 const OBSERVED_ATTRS = ['data-s', 'aria-current', 'data-active', 'data-dim'];
 
+/**
+ * Caja del visor fijada con CSSOM (no la bloquea la CSP, a diferencia de un `<style>`): si effects.css no llega a
+ * aplicarse, el visor conserva alto acotado y el canvas no empuja al contenedor (bucle ResizeObserver → setSize → alto).
+ */
+const VIEW_BOX: Record<string, string> = { position: 'relative', height: 'clamp(200px, 30vh, 300px)', overflow: 'hidden', contain: 'size layout paint' };
+/** Capas que cubren el visor (SVG plano y etiquetas); el canvas las recibe en scene.ts. */
+const LAYER_BOX: Record<string, string> = { position: 'absolute', inset: '0', width: '100%', height: '100%' };
+
 type ViewKind = '3d' | 'flat';
 
 /** Panel FSN ya montado en el DOM. */
@@ -74,6 +82,16 @@ export function effectiveView(reduced: boolean, webglBroken: boolean, userFlat: 
 }
 
 /**
+ * Aplica propiedades de caja con CSSOM sobre un nodo.
+ *
+ * @param node elemento HTML o SVG.
+ * @param props propiedad CSS → valor.
+ */
+function boxStyle(node: HTMLElement | SVGElement, props: Record<string, string>): void {
+  for (const [name, value] of Object.entries(props)) node.style.setProperty(name, value);
+}
+
+/**
  * Crea el visor FSN (sin insertarlo en el documento).
  *
  * @returns las piezas del panel que el efecto actualiza.
@@ -93,10 +111,15 @@ function createPanel(): Panel {
     <p class="fsn__info"><span class="fsn__sel"></span><span class="fsn__meta num"></span></p>
     <p class="fsn__tagline"></p>`;
   const q = <T extends Element>(s: string): T => el.querySelector(s) as T;
+  const view = q<HTMLElement>('.fsn__view');
+  const flat = q<SVGSVGElement>('.fsn__flat');
+  boxStyle(view, VIEW_BOX);
+  boxStyle(flat, LAYER_BOX);
+  boxStyle(q<HTMLElement>('.fsn__labels'), LAYER_BOX);
   return {
     el,
-    view: q('.fsn__view'),
-    flat: q('.fsn__flat'),
+    view,
+    flat,
     sel: q('.fsn__sel'),
     meta: q('.fsn__meta'),
     tagline: q('.fsn__tagline'),
@@ -258,6 +281,7 @@ function createInstance(ctx: EffectContext): Instance {
       panel = createPanel();
       bindPanel(panel);
     }
+    for (const stale of document.querySelectorAll('.fsn[data-fsn]')) if (stale !== panel.el) stale.remove();
     if (panel.el.parentElement !== host) {
       host.prepend(panel.el);
       watchTree();

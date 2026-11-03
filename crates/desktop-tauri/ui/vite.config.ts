@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { springsCss } from './src/lib/motion/springs.ts';
@@ -15,8 +17,36 @@ function springsPlugin(): Plugin {
   };
 }
 
+/**
+ * Antepone la declaración del orden de capas (la de `src/styles/main.css`) a cada CSS emitido.
+ *
+ * Sin `<style>` en línea en index.html (Tauri le inyectaría un nonce que anula `'unsafe-inline'`), el orden de capas
+ * lo fija la primera hoja que el webview aplica; Vite enlaza antes las hojas de los chunks precargados que la del
+ * punto de entrada, y el minificador reduce la declaración a las capas sin bloque. Repetirla es inocuo y evita que
+ * una hoja con `@layer tokens {…}` llegue primero y deje `reset` por encima de `components`.
+ *
+ * @returns plugin de Vite (solo `build`).
+ * @throws Error si main.css no empieza por una declaración `@layer a, b, …;`.
+ */
+function layerOrderPlugin(): Plugin {
+  return {
+    name: 'at-layer-order',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const main = readFileSync(resolve(import.meta.dirname, 'src/styles/main.css'), 'utf8');
+      const order = /^@layer [a-z-]+(?:\s*,\s*[a-z-]+)+\s*;/m.exec(main)?.[0];
+      if (!order) throw new Error('src/styles/main.css debe declarar el orden de capas (@layer a, b, …;)');
+      const compact = order.replace(/\s+/g, ' ').replace(/ ?, ?/g, ',').replace(' ;', ';');
+      for (const [name, asset] of Object.entries(bundle)) {
+        if (asset.type === 'asset' && name.endsWith('.css') && typeof asset.source === 'string') asset.source = compact + asset.source;
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [springsPlugin(), svelte()],
+  plugins: [springsPlugin(), svelte(), layerOrderPlugin()],
   // `cssTarget` por debajo de Chrome 120 / Safari 17.2 hace que lightningcss aplane el CSS nesting de las pieles
   // (las pieles se escriben con `&` anidado; así el build no depende del soporte nativo del webview).
   build: { target: 'es2022', cssTarget: ['chrome110', 'safari16'], sourcemap: false },

@@ -3,6 +3,8 @@
  * Sin GPU (CI) el panel cae a la vista plana SVG, que también debe verse y retirarse.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 interface TrackedContext {
   canvas: HTMLCanvasElement;
@@ -105,3 +107,45 @@ test.describe('piel unix: descarga del navegador FSN', () => {
     expect(await liveContexts(page)).toBe(0);
   });
 });
+
+const SETTLE_MS = 5000;
+const tauriCsp = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../src-tauri/tauri.conf.json'), 'utf8')) as {
+  app: { security: { csp: string } };
+}).app.security.csp;
+
+/**
+ * Sirve la app con la CSP de producción, o con un `style-src` que bloquea todo `<style>` (el efecto de un nonce que anula
+ * `'unsafe-inline'`), para comprobar que el visor no depende de que su CSS cargue.
+ *
+ * @param page página de Playwright, antes de navegar.
+ * @param blockStyles si es `true`, `style-src` queda en `'self' 'nonce-4242'`.
+ */
+async function serveWithCsp(page: Page, blockStyles: boolean): Promise<void> {
+  const csp = blockStyles ? tauriCsp.replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'nonce-4242'") : tauriCsp;
+  await page.route(/\/(index\.html)?(\?.*)?$/, async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
+  });
+}
+
+for (const blockStyles of [false, true]) {
+  test.describe(`piel unix: el panel lateral no crece (${blockStyles ? 'hojas de estilo bloqueadas' : 'CSS normal'})`, () => {
+    test('scrollHeight de aside.side estable 5 s y un solo visor y canvas', async ({ page }) => {
+      await serveWithCsp(page, blockStyles);
+      await trackWebgl(page, false);
+      await openUnix(page);
+      const side = page.locator('aside.side');
+      const measure = (): Promise<{ scroll: number; client: number }> => side.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+      const first = await measure();
+      await page.waitForTimeout(SETTLE_MS);
+      const last = await measure();
+      expect(last.scroll, 'el scroll del panel creció').toBeLessThanOrEqual(first.scroll + 2);
+      expect(last.scroll).toBeLessThan(4000);
+      await expect(page.locator('.fsn')).toHaveCount(1);
+      expect(await page.locator('.fsn canvas').count()).toBeLessThanOrEqual(1);
+      const view = await page.locator('.fsn__view').evaluate((el) => el.getBoundingClientRect().height);
+      expect(view).toBeLessThanOrEqual(310);
+    });
+  });
+}
