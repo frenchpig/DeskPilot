@@ -40,7 +40,8 @@
 <style>
   @layer components {
     .sa { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-2); row-gap: 1px; align-items: center; font-size: var(--fs-1); }
-    .sa[data-compact='true'] { grid-template-columns: auto auto 1fr; }
+    /* La etiqueta cede (elipsis) antes de pisar la herramienta, aunque la fuente sea grande. */
+    .sa[data-compact='true'] { grid-template-columns: auto minmax(0, 1fr) auto; }
     .sa__fig { grid-row: 1 / span 2; align-self: start; }
     .sa[data-compact='true'] .sa__fig { grid-row: 1; }
     .sa__head { display: flex; gap: 6px; min-width: 0; color: var(--accent-text); }
@@ -48,7 +49,7 @@
     .sa__kind { font-weight: 600; flex: none; }
     .sa__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 600; }
     .sa__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--fg-muted); }
-    .sa[data-compact='true'] .sa__act { justify-self: end; text-align: right; max-width: 16em; }
+    .sa[data-compact='true'] .sa__act { justify-self: end; text-align: right; max-width: 9em; }
     .sa__tool { grid-column: 2; padding-left: 0; font-family: var(--font-mono); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sa__tool[data-kind='text'] { font-family: var(--font-sans); }
     .sa__ver { grid-column: 2; height: 26px; justify-self: start; font-size: var(--fs-1); margin-top: 2px; }
