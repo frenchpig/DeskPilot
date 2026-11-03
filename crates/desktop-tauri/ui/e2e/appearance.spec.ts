@@ -1,7 +1,7 @@
 /** Apariencia (Alt+T): piel, movimiento y tamaño con vista previa; guardar, cancelar, restaurar; importar y exportar JSON. */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { SKINS } from './helpers.ts';
+import { SKINS, skinsOfFamily } from './helpers.ts';
 
 const html = (page: Page) => page.locator('html');
 const saveButton = (page: Page) => page.getByRole('button', { name: 'Guardar', exact: true });
@@ -136,7 +136,7 @@ test.describe('apariencia', () => {
     await expect(html(page)).toHaveAttribute('data-size', 'lg');
   });
 
-  for (const skin of SKINS) {
+  for (const skin of [...SKINS, ...skinsOfFamily('alma')]) {
     test(`la apariencia es legible y completa en la piel ${skin}`, async ({ page }) => {
       await openAppearance(page, { skin, motion: 'none' });
       await expect(page.getByRole('group', { name: 'Tamaño' })).toBeVisible();

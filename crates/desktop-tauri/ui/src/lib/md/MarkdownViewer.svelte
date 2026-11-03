@@ -34,7 +34,9 @@
       </ul>
     </nav>
   {/if}
-  <div class="mdv__body" bind:this={body}>
+  <!-- Región con scroll: debe poder enfocarse para desplazarla con el teclado (WCAG 2.1.1). -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="mdv__body" role="region" aria-label="Contenido de {title ?? 'documento'}" tabindex="0" bind:this={body}>
     {#if status === 'loading' || status === 'idle'}
       <Skeleton lines={6} label="Cargando el documento" />
     {:else if status === 'error'}
