@@ -5,7 +5,7 @@ import type { MascotSize } from '../../features/shell/mascot.ts';
 export type Variant = 'malvavisco' | 'sonda' | 'fogata';
 
 /** Lado en píxeles de la figura por hueco (pie del árbol, cabecera del panel, chat). */
-export const SIZE: Readonly<Record<MascotSize, number>> = { md: 104, sm: 52, xs: 28 };
+export const SIZE: Readonly<Record<MascotSize, number>> = { md: 116, sm: 46, xs: 24 };
 
 /** Centro y radio del anillo del bucle y de la supernova, en la caja 100x100 de cada figura. */
 export const ANCHOR: Readonly<Record<Variant, { x: number; y: number; r: number }>> = {

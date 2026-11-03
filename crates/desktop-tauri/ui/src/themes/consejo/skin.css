@@ -12,6 +12,8 @@
     --k: 1;
     /* Herramienta elegida en la paleta flotante, según el estado (desplazamiento del marco de selección). */
     --sx: 42px; --sy: 54px;
+    --dateline: 'Edición de la mañana · día tranquilo en el consejo';
+    --headline: 'Calma en el distrito: el consejo espera órdenes';
     --gauge-thin-h: 8px;
     --ico-dozer: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='8' y='7' width='9' height='8' fill='%23f2b705' stroke='%23000'/><rect x='10' y='9' width='4' height='3' fill='%23cfe9ff'/><rect x='5' y='15' width='15' height='5' rx='2.5' fill='%23333' stroke='%23000'/><path d='M1.5 7h3.500v12h-3.500z' fill='%238b919b' stroke='%23000'/><path d='M5 11h3' stroke='%23000' stroke-width='1.5'/></svg>");
     --ico-road: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M3 21L9 3h6l6 18z' fill='%23555' stroke='%23000'/><path d='M12 5.500v3M12 11v3M12 16.500v3' stroke='%23fff' stroke-width='1.600'/></svg>");
@@ -34,10 +36,10 @@
   :root[data-skin='consejo']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --k: 0.4; }
 
   :root[data-skin='consejo'] {
-    &[data-mood='running'] { --sx: 4px; --sy: 16px; }
-    &[data-mood='waiting'] { --sx: 4px; --sy: 54px; }
-    &[data-mood='ok'] { --sx: 4px; --sy: 92px; }
-    &[data-mood='error'] { --sx: 42px; --sy: 130px; }
+    &[data-mood='running'] { --sx: 4px; --sy: 16px; --dateline: 'Edición extra · obras en marcha en toda la ciudad'; --headline: 'Obras en marcha; vecinos expectantes'; }
+    &[data-mood='waiting'] { --sx: 4px; --sy: 54px; --dateline: 'Última hora · sesión extraordinaria del pleno'; --headline: 'El pleno vota un permiso de obra; suspense en el despacho'; }
+    &[data-mood='ok'] { --sx: 4px; --sy: 92px; --dateline: 'Edición especial · gran inauguración'; --headline: 'Obra inaugurada sin incidentes; vecinos encantados'; }
+    &[data-mood='error'] { --sx: 42px; --sy: 130px; --dateline: 'Extra · extra · desastre en la ciudad'; --headline: 'Incendio en el centro; se pierde el enlace con el servicio'; }
 
     /* ---------- Terreno isométrico y viñeta de alarma ---------- */
     body {
@@ -141,7 +143,11 @@
     .tab[data-pending='true'] .badge { margin-right: 2px; }
 
     /* ---------- Cabecera: portada del periódico, con la paleta de herramientas flotando a la derecha ---------- */
-    .abar { position: relative; padding: 8px 20px 10px; background: var(--cn-paper); border-bottom: 3px double var(--cn-ink); }
+    .abar { position: relative; align-items: flex-end; row-gap: 2px; padding: 8px 20px 10px; background: var(--cn-paper); border-bottom: 3px double var(--cn-ink); }
+    /* Mástil del periódico a todo el ancho, sobre la fila de título y herramientas; el titular se pinta bajo la cabecera (`.chat::before`). */
+    .abar::before { content: 'El Heraldo del Consejo'; order: -1; flex: 0 0 100%; padding-bottom: 3px; text-align: center; font: 700 30px/1 var(--font-masthead); color: var(--cn-ink); border-bottom: 1px solid var(--cn-ink); }
+    .abar__id::before { content: var(--dateline); order: -1; font: italic 12.5px/1.3 var(--font-paper); color: var(--fg-muted); }
+    .abar__cwd::before { content: 'Dirección de obra: '; font-family: var(--font-ui); }
     .abar__title { font: 400 26px/1.05 var(--font-headline); text-transform: uppercase; letter-spacing: 0.01em; color: var(--cn-ink); }
     .abar__cwd { font: 400 12px/1.3 var(--font-mono); color: var(--fg-muted); }
     .abar__sep { background: var(--cn-ink); opacity: 0.4; }
@@ -162,6 +168,10 @@
     }
 
     /* ---------- Chat: la portada ---------- */
+    /* Titular de portada según el estado: la cabecera pasa al principio del flex del chat y el titular va justo debajo. Una sola línea para no robar altura a la conversación. */
+    .chat > .abar { order: -2; }
+    .chat::before { content: var(--headline); order: -1; flex: none; padding: 8px 120px 8px 22px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--cn-paper); border-bottom: 3px double var(--cn-ink); font: 400 clamp(18px, 1.9vw, 25px)/1.1 var(--font-headline); text-transform: uppercase; color: var(--cn-ink); }
+    .chat[data-layout='zen']::before, .chat[data-layout='zen'] .abar::before, .chat:has(.chat__dock)::before { display: none; }
     .chat .vwrap { background: radial-gradient(circle at 1px 1px, oklch(0.2 0.03 80 / 0.07) 1px, transparent 1.3px) 0 0 / 5px 5px, var(--cn-paper); font-family: var(--font-paper); }
     .chat .vlist__row { padding-left: 4px; }
     .chat__empty, .chat__older { font-family: var(--font-paper); font-style: italic; }
@@ -213,7 +223,7 @@
       box-shadow: 0 0 0 2px var(--cn-red), 0 0 0 3px var(--cn-paper), 0 0 0 4px var(--cn-ink); font: 700 15px/1.3 var(--font-paper);
     }
     .err > svg { display: none; }
-    .err::before { content: ''; flex: none; width: 30px; height: 30px; background: var(--ico-fire) center / contain no-repeat; }
+    .err::before { content: '¡Extra!'; flex: none; padding: 3px 9px; background: var(--cn-red); color: #fff; font: 400 20px/1 var(--font-headline); transform: rotate(-3deg); }
     .note { align-self: stretch; padding: 10px 14px 12px; text-align: center; background: oklch(0.995 0.008 92); border: 3px double var(--cn-ink); font: italic 14px/1.3 var(--font-paper); color: var(--fg-muted); }
 
     /* ---------- Redactor ---------- */

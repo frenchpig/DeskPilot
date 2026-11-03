@@ -5,7 +5,7 @@
   export type Variant = 'gota' | 'perilla' | 'mojon';
 
   /** Lado en píxeles de la figura (la caja del dibujo es cuadrada) por hueco: pie del árbol, cabecera y chat. */
-  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 116, sm: 56, xs: 30 };
+  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 124, sm: 56, xs: 28 };
 
   /**
    * Figura que corresponde a un `kind` del catálogo.

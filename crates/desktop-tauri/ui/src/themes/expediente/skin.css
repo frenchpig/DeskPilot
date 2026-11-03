@@ -117,8 +117,9 @@
   :root[data-skin='expediente'] .card__actions .btn::before { counter-increment: opt; content: counter(opt) '.'; margin-right: 6px; font-family: var(--font-mono); font-size: 12px; opacity: 0.75; }
 
   /* Error = sello de check fallido (el mensaje real queda a la vista) */
-  :root[data-skin='expediente'] .err { padding: 10px 14px 12px; color: var(--fg); background: oklch(0.24 0.07 27 / 0.6); border: 2px solid var(--danger); border-radius: 1px; transform: rotate(-0.6deg); }
-  :root[data-skin='expediente'] .err::before { content: '✕'; display: inline-block; margin-right: 8px; padding: 0 7px; font: 900 13px/1.5 var(--font-display); color: var(--danger); border: 2px solid currentColor; transform: rotate(-4deg); }
+  :root[data-skin='expediente'] .err { display: block; padding: 10px 14px 12px; color: var(--fg); background: oklch(0.24 0.07 27 / 0.6); border: 2px solid var(--danger); border-radius: 1px; transform: rotate(-0.6deg); }
+  :root[data-skin='expediente'] .err > svg { display: none; }
+  :root[data-skin='expediente'] .err::before { content: 'CHECK FALLIDO'; display: inline-block; margin-bottom: 6px; padding: 1px 9px; font: 900 13px var(--font-display); letter-spacing: 0.2em; color: var(--danger); border: 2px solid currentColor; transform: rotate(-3deg); }
 
   /* Composer: renglón de máquina de escribir con raya de diálogo */
   :root[data-skin='expediente'] .composer__box { border: 0; border-bottom: 2px solid var(--ex-ochre); border-radius: 2px 2px 0 0; box-shadow: inset 0 1px 0 oklch(0.9 0.05 88 / 0.08); }

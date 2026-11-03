@@ -190,7 +190,7 @@
     /* Error = ventana del Debugger con su pestaña roja. */
     .err { position: relative; margin-top: 18px; align-items: flex-start; padding: 12px 14px; color: var(--be-black); background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-black), var(--bevel-out); }
     .err::before { content: ''; position: absolute; left: 0; top: -19px; width: 60px; height: 19px; background: var(--be-red); border-radius: 6px 0 0 0; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 100%, 0 100%); }
-    .err svg { color: var(--be-red); }
+    .err > svg { box-sizing: border-box; flex: none; width: 22px; height: 22px; padding: 3px; color: var(--be-white); background: var(--be-red); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 
     .composer { padding: var(--space-3) 8px 8px; }
     .composer__box { padding: 4px 4px 4px var(--space-3); background: var(--be-field); border: 0; border-radius: 0; box-shadow: var(--bevel-in); }

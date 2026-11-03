@@ -2,7 +2,7 @@
   import type { MascotSize } from '../../features/shell/mascot.ts';
 
   /** Lado en píxeles de la figura (la caja del dibujo es cuadrada, de 20 celdas) por hueco: pie del árbol, cabecera y chat. */
-  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 100, sm: 50, xs: 30 };
+  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 104, sm: 50, xs: 30 };
 
   /** Estados en los que la figura del pie del árbol dice una frase suelta, como un personaje de la aventura. */
   export const SPEAKING: ReadonlySet<string> = new Set(['waiting', 'ok', 'error']);

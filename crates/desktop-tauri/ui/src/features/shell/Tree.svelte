@@ -186,7 +186,7 @@
     .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .sess__close { flex: none; width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
-    .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-top: 1px solid var(--line); }
+    .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: center; padding: var(--space-3) var(--space-2) var(--space-2); border-top: 1px solid var(--line); }
     .tree__palette { width: 100%; justify-content: flex-start; }
     .tree__palette .kbd { margin-left: auto; }
   }

@@ -80,6 +80,7 @@
 
     /* ---------- Pestañas: escenas ---------- */
     .tabs { gap: var(--space-3); padding: 0 var(--space-3); border-bottom: 2px solid var(--line); }
+    .tabs::before { content: 'Escenas' / ''; flex: none; font-size: var(--fs-2); color: var(--v-magenta); }
     .tabs__list { gap: 4px; align-items: center; }
     .tab { border: 2px solid var(--line); border-radius: 0; background: var(--v-black); }
     .tab__main { height: 32px; font-size: var(--fs-2); }
@@ -91,7 +92,7 @@
     .status__agents { padding: 0 5px; font: 400 var(--fs-2)/1.15 var(--font-ui); color: var(--v-black); background: var(--v-magenta); border: 0; border-radius: 0; box-shadow: 2px 2px 0 #000; }
 
     /* ---------- Cabecera de escena ---------- */
-    .abar { border-bottom: 2px solid var(--line); }
+    .abar { padding-block: var(--space-1); row-gap: 2px; border-bottom: 2px solid var(--line); }
     .abar__title { font-size: var(--fs-4); font-weight: 400; color: var(--v-white); }
     .abar__title::before { content: 'Escena: ' / ''; color: var(--v-magenta); }
     .abar__cwd { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
@@ -156,18 +157,50 @@
     .err { padding: var(--space-2) var(--space-3); color: var(--v-red); background: #000; border: 2px solid var(--v-red); border-radius: 0; font-size: var(--fs-3); }
 
     /* ---------- Compositor: la línea de frase ---------- */
-    .composer { border-top: 2px solid var(--line); background: var(--v-black); }
+    /* El chat manda: el compositor del juego se escalona por la altura de la ventana. Por defecto es el original (una fila de verbos, y ninguna con subagentes, tarjeta
+       o ventana baja); con 1000 px o más de alto vuelve el compositor completo del prototipo (línea de frase + panel de 9 verbos + inventario), que solo cabe sin robarle
+       a la conversación más del 40 % del chat. */
+    .composer { gap: 4px; padding: var(--space-2) var(--space-3); border-top: 2px solid var(--line); background: var(--v-black); --vl: 26px; --vh: var(--v-white); --vc: 2; --vr: 0; }
+    &[data-mood='running'] .composer { --vh: var(--v-yellow); --vc: 2; --vr: 2; }
+    &[data-mood='waiting'] .composer { --vh: var(--v-yellow); --vc: 1; --vr: 1; }
+    &[data-mood='ok'] .composer { --vh: var(--v-green); --vc: 2; --vr: 1; }
+    &[data-mood='error'] .composer { --vh: var(--v-red); --vc: 2; --vr: 2; }
     .composer__box { background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
     .composer__box:focus-within { outline: 2px solid var(--v-yellow); outline-offset: 0; }
     .composer__prompt { font-size: var(--fs-3); color: var(--v-cyan); }
     .composer__input { color: var(--v-white); font-size: var(--fs-3); caret-color: var(--v-cyan); }
     .composer__input::placeholder { color: var(--v-dim); }
     .composer__hint { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
-    /* Panel de verbos: la fila de verbos del juego, de adorno bajo la línea de frase. */
+    /* Fila de verbos del juego, de adorno bajo la línea de frase (de 720 a 999 px de alto). */
     .composer::after { content: 'Abrir  Cerrar  Empujar  Tirar de  Dar  Hablar a  Mirar  Coger  Usar' / ''; display: block; padding: 0 var(--space-3) 2px; font-size: var(--fs-1); line-height: 1.2; color: var(--v-magenta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     &[data-mood='waiting'] .composer::after { color: var(--v-yellow); }
-    /* Con una tarjeta en el dock o subagentes en marcha (enjambre plegado o abierto), el adorno cede su altura a la lectura. */
-    .chat:is(:has(.chat__dock), :has(.slive)) .composer::after { display: none; }
+    /* Con una tarjeta, subagentes en marcha o actividad en curso, el adorno cede su altura a la lectura; en ventanas de menos de 720 px no aparece nunca. */
+    .chat:is(:has(.chat__dock), :has(.slive), :has(.act)) .composer::after { display: none; }
+    @media (max-height: 719px) { .composer::after { display: none; } }
+    /* Compositor completo del prototipo (solo con 1000 px o más de alto y sin tarjeta, subagentes ni actividad): rejilla 3fr / 2fr, línea de frase, panel de 9 verbos
+       con el del estado iluminado (texto recortado sobre un degradado de color) e inventario de herramientas en dos columnas a la altura de su fila. */
+    @media (min-height: 1000px) {
+      .composer { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 12px; row-gap: 8px; }
+      .composer > * { grid-column: 1 / -1; }
+      .composer > .composer__bar { order: 1; }
+      .composer > .composer__note { order: 2; }
+      .composer::before { content: 'Mirar la escena' / ''; order: -1; grid-column: 1 / -1; min-height: 28px; font-size: var(--fs-4); line-height: 28px; text-align: center; color: var(--v-cyan); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      &[data-mood='running'] .composer::before { content: 'Usar Agent con los subagentes' / ''; }
+      &[data-mood='waiting'] .composer::before { content: 'Dar permiso a la herramienta' / ''; }
+      &[data-mood='ok'] .composer::before { content: 'Coger el resumen de la misión' / ''; }
+      &[data-mood='error'] .composer::before { content: 'Usar el enlace con el servicio' / ''; color: var(--v-red); }
+      .composer::after {
+        content: 'Abrir\A Cerrar\A Empujar\A Tirar de\A Dar\A Hablar a\A Mirar\A Coger\A Usar' / ''; grid-column: 1; white-space: pre; columns: 3; column-gap: 0; column-fill: auto; overflow: visible; padding: 0;
+        height: calc(var(--vl) * 3); font-size: var(--fs-3); line-height: var(--vl); color: transparent;
+        background: linear-gradient(var(--vh), var(--vh)) calc(var(--vc) * 50%) calc(var(--vr) * 50%) / 33.34% 33.34% no-repeat, linear-gradient(var(--v-magenta), var(--v-magenta));
+        -webkit-background-clip: text; background-clip: text;
+      }
+      .composer__box::after {
+        content: 'Bash\A Read\A Edit\A Grep\A Agent\A Web' / ''; position: absolute; top: calc(100% + 8px); right: 0; width: calc((100% - 12px) * 0.4); height: calc(var(--vl) * 3); padding-left: 12px; box-sizing: border-box;
+        white-space: pre; columns: 2; column-gap: 0; column-fill: auto; font-size: var(--fs-3); line-height: var(--vl); color: var(--v-cyan); border-left: 2px solid var(--line);
+      }
+      .chat:is(:has(.chat__dock), :has(.slive), :has(.act)) .composer::before, .chat:is(:has(.chat__dock), :has(.slive), :has(.act)) .composer__box::after { display: none; }
+    }
 
     /* ---------- Panel de personajes ---------- */
     .side__body, .box__body { gap: var(--space-2); }

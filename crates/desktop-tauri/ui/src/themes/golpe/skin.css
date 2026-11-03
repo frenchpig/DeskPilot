@@ -160,6 +160,7 @@
     .note { font-family: var(--font-mono); letter-spacing: 0.04em; }
     .note::before, .note::after { height: 3px; background: var(--g-red); transform: skewX(-30deg); }
     .err { margin-inline: 28px; padding: 10px 26px 10px 16px; color: var(--g-paper); background: var(--g-red); border: 0; border-radius: 0; font-weight: 700; clip-path: polygon(0 0, 100% 8px, calc(100% - 10px) 100%, 6px calc(100% - 6px)); }
+    .err > svg { box-sizing: border-box; width: 26px; height: 26px; padding: 5px; flex: none; background: var(--g-ink-0); color: var(--g-paper); clip-path: var(--gl-diamond); }
     .row[data-selected='true'], .row[data-matched='true'] { background: rgba(249, 219, 56, 0.12); }
 
     /* Llamada a herramienta: ficha de objeto con barra de estado */

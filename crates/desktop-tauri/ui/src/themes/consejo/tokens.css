@@ -66,6 +66,9 @@
     --fs-4: 17px;
     --fs-5: 21px;
     --lh-body: 1.45;
+    --mascot-md: 128px;
+    --mascot-sm: 48px;
+    --mascot-xs: 26px;
 
     /* Ventanas cuadradas con bisel de dos tonos y sombra dura. */
     --r-1: 0;

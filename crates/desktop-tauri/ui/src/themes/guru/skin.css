@@ -217,6 +217,7 @@
   :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); border-radius: 0; outline: 2px solid var(--ami-white); outline-offset: 0; box-shadow: none; }
   :root[data-skin='guru'] .card__head { margin: 0 calc(var(--space-3) * -1) var(--space-2); padding: 1px var(--space-3); color: var(--ami-orange); background: var(--ami-black); }
   :root[data-skin='guru'] .card__title { font-size: 24px; font-weight: 400; color: var(--ami-orange); }
+  :root[data-skin='guru'] .card__title::before { content: 'System Request: ' / ''; }
   :root[data-skin='guru'] .card__tool { color: var(--ami-orange); }
   :root[data-skin='guru'] .card__desc { color: var(--ami-black); }
   :root[data-skin='guru'] .card__cmd { color: var(--ami-white); background: var(--ami-black); border: 0; font-size: 20px; }
@@ -235,8 +236,11 @@
     background: var(--ami-black); border: 5px solid var(--ami-black); border-radius: 0; text-align: center;
   }
   :root[data-skin='guru'] .err::after { content: ''; position: absolute; inset: -5px; pointer-events: none; border: 5px solid var(--ami-red); }
-  :root[data-skin='guru'] .err svg { color: var(--ami-red); }
+  :root[data-skin='guru'] .err svg { display: none; }
+  /* Banner del Guru: dos líneas rojas sobre el mensaje real (la segunda cuelga del párrafo porque `::after` es el borde que parpadea). */
+  :root[data-skin='guru'] .err::before { content: 'Software Failure.   Press left mouse button to continue.' / ''; order: -1; color: var(--ami-red); font-size: 24px; line-height: 1.15; }
   :root[data-skin='guru'] .err > p { color: var(--ami-white); font-size: 21px; line-height: 1.15; }
+  :root[data-skin='guru'] .err > p::before { content: 'Guru Meditation #8000000B.0000AAC4' / ''; display: block; margin-bottom: var(--space-3); color: var(--ami-red); font-size: 24px; line-height: 1.15; }
 
   :root[data-skin='guru'] .composer { border-top: 2px solid var(--ami-white); }
   :root[data-skin='guru'] .composer__box { padding: 2px var(--space-2); }
@@ -292,6 +296,7 @@
 
   /* ---------- Barra de estado: barra de título de la pantalla ---------- */
   :root[data-skin='guru'] .sbar { padding: 0 var(--space-3); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); font-size: 19px; }
+  :root[data-skin='guru'] .sbar::before { content: 'AgentTeam Workbench' / ''; flex: none; margin-right: var(--space-3); padding-right: var(--space-4); border-right: 2px solid var(--ami-black); }
   :root[data-skin='guru'] .sbar__ticker { font-style: normal; }
   :root[data-skin='guru'] .sbar__dot { width: 12px; height: 8px; border-radius: 0; background: var(--ami-black); }
   :root[data-skin='guru'] .sbar__link[data-state] .sbar__dot { clip-path: none; background: var(--ami-black); }

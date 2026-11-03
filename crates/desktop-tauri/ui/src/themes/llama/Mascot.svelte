@@ -5,7 +5,7 @@
   export type Variant = 'llama' | 'disco' | 'auriculares';
 
   /** Lado en píxeles de la figura (la caja del dibujo es cuadrada) por hueco: pie del árbol, cabecera y chat. */
-  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 108, sm: 54, xs: 30 };
+  export const SIDE: Readonly<Record<MascotSize, number>> = { md: 124, sm: 56, xs: 30 };
 
   /**
    * Figura que corresponde a un `kind` del catálogo.

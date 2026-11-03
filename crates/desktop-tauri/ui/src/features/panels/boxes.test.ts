@@ -133,9 +133,9 @@ describe('SidePanel con la sesión completa', () => {
   });
   afterAll(clear);
 
-  it('muestra las 13 cajas y, con el turno en curso, el orquestador bajo el agente', () => {
+  it('muestra las 13 cajas y, con subagentes activos, el swarm bajo el agente y antes del orquestador', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'said', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log',
+      'header', 'swarm', 'said', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log',
     ]);
   });
 

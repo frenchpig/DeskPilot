@@ -94,6 +94,13 @@
     .center[data-view='chat']::after { content: ' Sesión ' / ''; color: var(--tb-yellow); font-weight: 600; }
     .tree__brand::after { content: '[1]' / ''; right: 14px; color: var(--tb-gray); }
     .tabs::after { content: '[2]' / ''; right: 14px; color: var(--tb-white); }
+    /* Marco del panel lateral: `.side` es el contenedor con scroll (recortaría un parche sobre el borde), así que el título va en una franja fija
+       de su primera fila, pegada arriba. Sin `[3]` a la derecha: un solo pseudo no puede alinear dos textos y `::after` iría al final del scroll. */
+    .side::before {
+      content: '[■]  Ventanas' / ''; position: sticky; top: 0; z-index: 3; flex: none; display: block; box-sizing: border-box; height: 22px; padding: 0 14px;
+      white-space: pre; overflow: hidden; background: var(--tb-blue); color: var(--tb-gray);
+      border-bottom: 1px solid var(--tb-gray); font: 400 var(--fs-2) / 21px var(--font-ui); pointer-events: none;
+    }
 
     /* ---------- Árbol ---------- */
     .tree__brand {
@@ -181,7 +188,8 @@
     /* ---------- Pestañas ---------- */
     .tabs { gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--tb-gray); }
     .tabs__list { gap: 6px; }
-    .tab { flex: 0 1 200px; min-width: 104px; color: var(--tb-cyan-hi); }
+    .tab { flex: 0 1 200px; min-width: 124px; color: var(--tb-cyan-hi); }
+    .tab[data-pending='true'] { min-width: 168px; }
     .tab[data-active='true'] { min-width: 180px; color: var(--tb-black); background: var(--tb-gray); font-weight: 600; box-shadow: 4px 4px 0 0 var(--tb-black); }
     .tab[data-dim='true']::after { background: var(--tb-cyan-hi); height: 3px; }
     .tab__main { height: 24px; padding: 0 4px 0 1ch; gap: 1ch; font-size: var(--fs-2); }
@@ -195,6 +203,7 @@
     .abar { padding: 6px 12px; border-bottom: 1px solid var(--tb-gray); }
     .abar__title { font-size: var(--fs-4); font-weight: 600; color: var(--tb-white); }
     .abar__cwd { color: var(--tb-cyan-hi); font-size: var(--fs-1); }
+    .abar__cwd::before { content: 'C:\\' / ''; }
     .abar__sep { background: var(--tb-gray); }
 
     /* ---------- Chat: editor con margen de número de línea ---------- */

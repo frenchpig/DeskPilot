@@ -13,7 +13,7 @@
   let { kind = 'golpe-mascara', mood, pose = null, size = 'md' }: FigureProps = $props();
 
   /** Lado en píxeles de la figura por tamaño: pie del árbol, cabecera del panel y línea del chat. */
-  const SIDE: Readonly<Record<MascotSize, number>> = { md: 104, sm: 52, xs: 28 };
+  const SIDE: Readonly<Record<MascotSize, number>> = { md: 124, sm: 52, xs: 26 };
 
   const figure = $derived(kind === 'golpe-tarjeta' ? 'tarjeta' : kind === 'golpe-cuervo' ? 'cuervo' : 'mascara');
   const run = $derived(mascotRun.running);
