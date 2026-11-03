@@ -1,0 +1,133 @@
+/*
+ * Mascotas de «unix» (Cubo, Torre, Demonio). Todo se anima por `[data-state]` de la raíz de la figura y solo con
+ * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
+ * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
+ * Solo transform y opacity. `--k` (escala de ritmo según subagentes) lo define la interfaz; sin él vale 1.
+ */
+@layer skin {
+  .uxm {
+    --u-top: #cfe0ff;
+    --u-left: #4f86ff;
+    --u-right: #1d3d96;
+    --u-line: #0c1424;
+    --u-gold: #e0b020;
+    --u-warn: #ffb020;
+    --u-err: #d3243b;
+    --u-pad-t: #3b5fb0;
+    --u-pad-l: #274583;
+    --u-pad-r: #1a3162;
+    --u-dem: #d2492d;
+    --u-dem-dark: #8f2a18;
+    --u-dem-lite: #f6a679;
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+  }
+  .uxm [data-part] { transform-box: fill-box; transform-origin: center; }
+  .uxm [data-part='shadow'] { opacity: 0.22; }
+  .uxm__tool circle { fill: #fff; stroke: var(--u-line); stroke-width: 1.6; }
+  .uxm__tool { color: var(--u-line); }
+
+  /* Partes que solo existen en algún estado. */
+  .uxm :is([data-part='glints'], [data-part='aura'], [data-part='blks'], [data-part='mark-waiting'], [data-part='mark-error']) { opacity: 0; }
+
+  /* Detalle que se pierde a 30 px. */
+  .uxm[data-size='xs'] :is([data-part='shadow'], [data-part='glints'], [data-part='aura'], [data-part='vents'], [data-part='windows'], [data-part='wire'], [data-part='belly'], [data-part='feet'], [data-part='tail']) { display: none; }
+
+  /* Apagado (detenida): sin movimiento, desteñida. */
+  .uxm[data-state='killed'] { filter: grayscale(0.85) brightness(0.8); opacity: 0.75; }
+
+  /* =====================================================================
+     Cara compartida: el gesto cambia con el estado.
+     ===================================================================== */
+  .uxm :is([data-part='eyes-closed'], [data-part='eyes-x'], [data-part='mouth-smile'], [data-part='mouth-frown']) { opacity: 0; }
+  .uxm:is([data-state='waiting'], [data-state='killed']) [data-part='eyes'] { opacity: 0; }
+  .uxm:is([data-state='waiting'], [data-state='killed']) [data-part='eyes-closed'] { opacity: 1; }
+  .uxm[data-state='ok'] [data-part='mouth-flat'] { opacity: 0; }
+  .uxm[data-state='ok'] [data-part='mouth-smile'] { opacity: 1; }
+  .uxm[data-state='error'] :is([data-part='eyes'], [data-part='mouth-flat']) { opacity: 0; }
+  .uxm[data-state='error'] :is([data-part='eyes-x'], [data-part='mouth-frown']) { opacity: 1; }
+  .uxm[data-state='waiting'] [data-part='mark-waiting'], .uxm[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+  .uxm[data-state='ok'] [data-part='glints'] { opacity: 1; }
+  .uxm[data-state='ok'] [data-part='aura'] { opacity: 0.9; }
+
+  /* =====================================================================
+     Cubo.
+     ===================================================================== */
+  .uxm--cubo [data-part='led'] { opacity: 0.4; }
+  .uxm--cubo[data-state='running'] [data-part='blks'] { opacity: 1; }
+  .uxm--cubo[data-state='running'] [data-part='led'] { opacity: 1; }
+  .uxm--cubo[data-state='waiting'] [data-part='figure'] { transform: translateY(-6px); }
+  .uxm--cubo[data-state='waiting'] [data-part='shadow'] { transform: scale(0.7, 0.8); opacity: 0.12; }
+  .uxm--cubo[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); }
+  .uxm--cubo[data-state='error'] [data-part='figure'] { transform: rotate(-7deg); opacity: 0.5; }
+
+  /* =====================================================================
+     Torre: el cuerpo crece desde la losa; la corona cambia de color.
+     ===================================================================== */
+  .uxm--torre [data-part='tower'] { transform-origin: 50% 100%; transform: scaleY(0.78); }
+  .uxm--torre[data-state='running'] [data-part='tower'], .uxm--torre[data-state='ok'] [data-part='tower'] { transform: scaleY(1); }
+  .uxm--torre[data-state='waiting'] [data-part='tower'] { transform: scaleY(0.9); }
+  .uxm--torre[data-state='waiting'] [data-part='cap'] { fill: var(--u-warn); }
+  .uxm--torre[data-state='ok'] [data-part='cap'] { fill: #55e08f; }
+  .uxm--torre[data-state='error'] [data-part='cap'] { fill: var(--u-err); }
+  .uxm--torre[data-state='error'] [data-part='seg'][data-seg='1'] { transform: translateX(-3px); }
+  .uxm--torre[data-state='error'] [data-part='seg'][data-seg='2'] { transform: translate(4px, -2px) rotate(3deg); }
+  .uxm--torre[data-state='error'] [data-part='seg'][data-seg='3'] { transform: translate(-7px, -5px) rotate(-9deg); }
+  .uxm--torre[data-state='error'] [data-part='tower'] { opacity: 0.6; }
+
+  /* =====================================================================
+     Demonio.
+     ===================================================================== */
+  .uxm--demonio [data-part='demon'] { transform-origin: 78% 100%; }
+  .uxm--demonio [data-part='trident'] { transform-box: view-box; transform-origin: 84px 66px; }
+  .uxm--demonio [data-part='tail'] { transform-box: view-box; transform-origin: 62px 82px; }
+  .uxm--demonio[data-state='waiting'] [data-part='demon'] { transform: scaleY(0.93); }
+  .uxm--demonio[data-state='waiting'] [data-part='trident'] { transform: rotate(10deg); }
+  .uxm--demonio[data-state='ok'] [data-part='demon'] { transform: translateY(-3px); }
+  .uxm--demonio[data-state='error'] [data-part='demon'] { transform: rotate(-74deg); opacity: 0.55; }
+  .uxm--demonio[data-state='error'] [data-part='trident'] { transform: rotate(-24deg); opacity: 0.55; }
+
+  /* =====================================================================
+     Movimiento (solo transform y opacity, solo con data-run).
+     ===================================================================== */
+  .uxm--cubo[data-run='true'][data-state='idle'] [data-part='figure'] { animation: uxm-bob 3.2s ease-in-out infinite; }
+  .uxm--cubo[data-run='true'][data-state='running'] [data-part='figure'] { animation: uxm-bob calc(0.9s * var(--k, 1)) ease-in-out infinite; }
+  .uxm--cubo[data-run='true'][data-state='running'] [data-part='blk'] { animation: uxm-orbit calc(2.4s * var(--k, 1)) linear infinite; }
+  .uxm--cubo[data-run='true'][data-state='running'] [data-part='blk']:nth-child(2) { animation-delay: -0.8s; }
+  .uxm--cubo[data-run='true'][data-state='running'] [data-part='blk']:nth-child(3) { animation-delay: -1.6s; }
+  .uxm--cubo[data-run='true'][data-state='waiting'] [data-part='figure'] { animation: uxm-float 2.4s ease-in-out infinite; }
+  .uxm--cubo[data-run='true'][data-state='ok'] [data-part='figure'] { animation: uxm-hop 0.7s 1; }
+  .uxm--cubo[data-run='true'][data-state='error'] [data-part='figure'] { animation: uxm-shake 0.4s 1; }
+
+  .uxm--torre[data-run='true'][data-state='running'] [data-part='tower'] { animation: uxm-grow calc(1.1s * var(--k, 1)) ease-in-out infinite alternate; }
+  .uxm--torre[data-run='true'][data-state='waiting'] [data-part='cap'] { animation: uxm-blink 1.6s steps(1, end) infinite; }
+  .uxm--torre[data-run='true'][data-state='ok'] [data-part='tower'] { animation: uxm-hop 0.7s 1; }
+  .uxm--torre[data-run='true'][data-state='error'] [data-part='tower'] { animation: uxm-shake 0.4s 1; }
+
+  .uxm--demonio[data-run='true'][data-state='idle'] [data-part='demon'] { animation: uxm-bob 3.4s ease-in-out infinite; }
+  .uxm--demonio[data-run='true'][data-state='running'] [data-part='trident'] { animation: uxm-jab calc(0.9s * var(--k, 1)) steps(3, end) infinite; }
+  .uxm--demonio[data-run='true'][data-state='running'] [data-part='pupils'] { animation: uxm-look calc(1.4s * var(--k, 1)) steps(1, end) infinite; }
+  .uxm--demonio[data-run='true'][data-state='running'] [data-part='tail'] { animation: uxm-wag calc(0.7s * var(--k, 1)) ease-in-out infinite alternate; }
+  .uxm--demonio[data-run='true'][data-state='waiting'] [data-part='tail'] { animation: uxm-wag 2.4s ease-in-out infinite alternate; }
+  .uxm--demonio[data-run='true'][data-state='ok'] [data-part='demon'] { animation: uxm-hop 0.7s 1; }
+
+  .uxm[data-run='true'][data-state='waiting'] [data-part='mark-waiting'] { animation: uxm-blink 1.6s steps(1, end) infinite; }
+  .uxm[data-run='true'][data-state='ok'] [data-part='glint'] { animation: uxm-twinkle 1.2s steps(1, end) infinite; }
+  .uxm[data-run='true'][data-state='ok'] [data-part='glint']:nth-child(2) { animation-delay: 0.5s; }
+  .uxm[data-run='true'][data-state='ok'] [data-part='aura'] { animation: uxm-glow 1.8s ease-in-out infinite; }
+
+  @keyframes uxm-bob { 50% { transform: translateY(-3px); } }
+  @keyframes uxm-float { 50% { transform: translateY(-11px); } }
+  @keyframes uxm-hop { 40% { transform: translateY(-12px); } }
+  @keyframes uxm-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  @keyframes uxm-orbit { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(5px, 3px); } 50% { transform: translate(0, 6px); } 75% { transform: translate(-5px, 3px); } }
+  @keyframes uxm-grow { from { transform: scaleY(0.94); } to { transform: scaleY(1.05); } }
+  @keyframes uxm-blink { 50% { opacity: 0.25; } }
+  @keyframes uxm-jab { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-6px) rotate(3deg); } }
+  @keyframes uxm-look { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+  @keyframes uxm-wag { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
+  @keyframes uxm-twinkle { 0% { transform: scale(0.4); } 50% { transform: scale(1.1); } 100% { transform: scale(0.7); } }
+  @keyframes uxm-glow { 50% { opacity: 0.35; transform: scale(1.04); } }
+}

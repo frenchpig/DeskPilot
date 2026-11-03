@@ -1,0 +1,177 @@
+/*
+ * Mascotas de Goo (Gota, Perilla, Mojón): mercurio y piedra pulida. Todo se anima por `[data-state]` de la raíz de la figura
+ * y solo con `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el
+ * fotograma estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
+ * Solo transform y opacity. `--pace` (ritmo según subagentes) lo define `skin.css`; sin él vale 1,5 s.
+ * Los degradados se simulan con capas planas suavizadas por un `filter: blur` estático en el grupo `soft`.
+ */
+@layer skin {
+  .goo {
+    --m-lo: oklch(0.2 0.02 280);
+    --m-mid: oklch(0.5 0.035 265);
+    --m-hi: oklch(0.9 0.03 230);
+    --m-rim: oklch(0.92 0.09 205);
+    --m-glint: oklch(1 0 0);
+    --m-ink: oklch(0.14 0.02 270);
+    --m-shadow: oklch(0 0 0 / 0.5);
+    --m-ok: oklch(0.8 0.155 155);
+    --m-ok-ink: oklch(0.2 0.05 155);
+    --m-crack-lit: oklch(0.9 0.06 60);
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+  }
+  .goo [data-part] { transform-box: fill-box; transform-origin: center; }
+  .goo [data-part='soft'] { filter: blur(1.1px); }
+  .goo [data-part='pointer'] { transform-box: view-box; transform-origin: 0 0; }
+  .goo--gota [data-part='glint-g'] { transform-box: view-box; transform-origin: 50px 50px; }
+  .goo__tool circle { fill: var(--m-lo); stroke: var(--m-rim); stroke-width: 1.6; }
+  .goo__tool { color: var(--m-rim); }
+
+  /* Partes que solo existen en algún estado. */
+  .goo :is([data-part='halo'], [data-part='crumbs'], [data-part='buds'], [data-part='swirl'], [data-part='eyes-happy'], [data-part='eyes-x'], [data-part='eyes-closed'], [data-part='mouth-ok'], [data-part='mouth-wait'], [data-part='mouth-err'], [data-part='spark'], [data-part='cracks'], [data-part='check-bg'], [data-part='mark-ok']) { opacity: 0; }
+  .goo :is([data-part='bud-3'], [data-part='bud-4'], [data-part='bud-5']) { opacity: 0; }
+  .goo [data-part='ticks'] { opacity: 0.45; }
+  .goo [data-part='pointer'] { transform: rotate(-50deg); }
+
+  /* Detalle que se pierde a 30 px. */
+  .goo[data-size='xs'] :is([data-part='shadow'], [data-part='halo'], [data-part='crumbs'], [data-part='buds'], [data-part='ticks'], [data-part='ribs'], [data-part='swirl'], [data-part='glint-eye'], [data-part='floor'], [data-part='spec'], [data-part='plate-top']) { display: none; }
+
+  /* ===== Estados: paleta y partes visibles (fotograma estático) ===== */
+  .goo[data-state='running'] { --m-hi: oklch(0.92 0.075 205); --m-mid: oklch(0.56 0.09 228); --m-rim: oklch(0.95 0.1 200); }
+  .goo[data-state='running'] [data-part='buds'] { opacity: 1; }
+  .goo[data-state='running'] [data-part='eyes'] { transform: scaleY(0.55); }
+  .goo[data-state='running'] [data-part='ticks'] { opacity: 0.8; }
+  :root:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5'], [data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .goo[data-state='running'] :is([data-part='bud-3'], [data-part='bud-4']) { opacity: 1; }
+  :root:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .goo[data-state='running'] [data-part='bud-5'] { opacity: 1; }
+
+  .goo[data-state='waiting'] { --m-rim: oklch(0.9 0.13 80); --m-mid: oklch(0.52 0.05 280); }
+  .goo[data-state='waiting'] :is([data-part='halo'], [data-part='swirl'], [data-part='mouth-wait']) { opacity: 1; }
+  .goo[data-state='waiting'] [data-part='mouth-idle'] { opacity: 0; }
+  .goo[data-state='waiting'] [data-part='eyes'] { transform: translate(2px, -3px); }
+  .goo[data-state='waiting'] [data-part='ticks'] { opacity: 1; }
+  .goo[data-state='waiting'] [data-part='shadow'] { transform: scale(0.7); opacity: 0.55; }
+
+  .goo[data-state='ok'] { --m-hi: oklch(0.98 0.008 230); --m-mid: oklch(0.64 0.02 260); --m-lo: oklch(0.13 0.02 280); --m-rim: oklch(0.92 0.1 155); }
+  .goo[data-state='ok'] :is([data-part='spark'], [data-part='eyes-happy'], [data-part='mouth-ok'], [data-part='check-bg'], [data-part='mark-ok']) { opacity: 1; }
+  .goo[data-state='ok'] :is([data-part='eyes'], [data-part='mouth-idle']) { opacity: 0; }
+  .goo[data-state='ok'] [data-part='ticks'] { opacity: 0.9; }
+
+  .goo[data-state='error'] { --m-lo: oklch(0.22 0.035 50); --m-mid: oklch(0.42 0.065 52); --m-hi: oklch(0.58 0.075 58); --m-rim: oklch(0.5 0.07 48); --m-glint: oklch(0.8 0.05 70); --m-ink: oklch(0.12 0.02 40); }
+  .goo[data-state='error'] :is([data-part='cracks'], [data-part='crumbs'], [data-part='eyes-x'], [data-part='mouth-err']) { opacity: 1; }
+  .goo[data-state='error'] :is([data-part='eyes'], [data-part='mouth-idle']) { opacity: 0; }
+  .goo[data-state='error'] [data-part='glint'] { opacity: 0.3; }
+  .goo[data-state='error'] [data-part='shadow'] { transform: scale(1.12, 1); }
+  .goo[data-state='error'] [data-part='ticks'] { opacity: 0.2; }
+
+  /* Detenida: enfriada, sin color ni movimiento. */
+  .goo[data-state='killed'] { --m-lo: oklch(0.2 0.004 280); --m-mid: oklch(0.38 0.006 280); --m-hi: oklch(0.58 0.006 280); --m-rim: oklch(0.45 0.006 280); --m-glint: oklch(0.75 0 0); --m-ink: oklch(0.12 0.01 280); }
+  .goo[data-state='killed'] :is([data-part='eyes'], [data-part='glint']) { opacity: 0; }
+  .goo[data-state='killed'] [data-part='eyes-closed'] { opacity: 1; }
+  .goo[data-state='killed'] [data-part='ticks'] { opacity: 0.2; }
+
+  /* ===== Posturas por figura ===== */
+  .goo--gota[data-state='running'] [data-part='drop'] { transform: scale(1.1, 0.92); }
+  .goo--gota[data-state='waiting'] [data-part='figure'] { transform: translateY(-9px); }
+  .goo--gota[data-state='error'] [data-part='drop'] { transform: scale(1.05, 0.95); }
+
+  .goo--perilla [data-part='drop'] { transform-origin: 50% 100%; }
+  .goo--perilla[data-state='running'] [data-part='drop'] { transform: scale(1.04, 0.96); }
+  .goo--perilla[data-state='waiting'] [data-part='figure'] { transform: translateY(-9px); }
+  .goo--perilla[data-state='waiting'] [data-part='pointer'] { transform: rotate(0deg); }
+  .goo--perilla[data-state='ok'] [data-part='pointer'] { transform: rotate(0deg); }
+  .goo--perilla[data-state='error'] [data-part='pointer'] { transform: rotate(140deg); }
+  .goo--perilla[data-state='error'] [data-part='drop'] { transform: scale(1.04, 0.96); }
+  .goo--perilla[data-state='killed'] [data-part='pointer'] { transform: rotate(-90deg); }
+
+  .goo--mojon :is([data-part='stone-a'], [data-part='stone-b'], [data-part='stone-c']) { transform-origin: 50% 100%; }
+  .goo--mojon[data-state='waiting'] [data-part='stone-c'] { transform: translateY(-10px); }
+  .goo--mojon[data-state='waiting'] [data-part='stone-b'] { transform: translateY(-3px); }
+  .goo--mojon[data-state='ok'] [data-part='stone-c'] { transform: translateY(-1px); }
+  .goo--mojon[data-state='error'] [data-part='stone-c'] { transform: translate(22px, 14px) rotate(34deg); }
+  .goo--mojon[data-state='error'] [data-part='stone-b'] { transform: translate(-4px, 3px) rotate(-9deg); }
+  .goo--mojon[data-state='killed'] [data-part='stone-c'] { transform: translate(-3px, 4px) rotate(-8deg); }
+
+  /* ===== Movimiento (solo transform y opacity, solo con data-run) ===== */
+  .goo[data-run='true'][data-state='idle'] [data-part='drop'] { animation: goo-breathe 4.4s ease-in-out infinite; }
+  .goo--gota[data-run='true'][data-state='idle'] [data-part='glint-g'] { animation: goo-glint 5.5s ease-in-out infinite alternate; }
+  .goo:is(.goo--perilla, .goo--mojon)[data-run='true'][data-state='idle'] [data-part='glint-g'] { animation: goo-glint-fade 5.5s ease-in-out infinite alternate; }
+  .goo--perilla[data-run='true'][data-state='idle'] [data-part='pointer'] { animation: goo-dial-idle 6s ease-in-out infinite alternate; }
+  .goo--mojon[data-run='true'][data-state='idle'] [data-part='stone-c'] { animation: goo-sway 5s ease-in-out infinite alternate; }
+
+  .goo--gota[data-run='true'][data-state='running'] [data-part='drop'] { animation: goo-squash var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='sky'] { animation: goo-sky var(--pace, 1.5s) ease-in-out infinite; }
+  .goo[data-run='true'][data-state='running'] [data-part='eyes'] { animation: goo-squint var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='bud-1'] { --bx: -11px; --by: 3px; animation: goo-bud var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='bud-2'] { --bx: 9px; --by: -2px; animation: goo-bud var(--pace, 1.5s) ease-in-out -0.35s infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='bud-3'] { --bx: -8px; --by: 8px; animation: goo-bud var(--pace, 1.5s) ease-in-out -0.6s infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='bud-4'] { --bx: 9px; --by: 7px; animation: goo-bud var(--pace, 1.5s) ease-in-out -0.15s infinite; }
+  .goo--gota[data-run='true'][data-state='running'] [data-part='bud-5'] { --bx: -9px; --by: -6px; animation: goo-bud var(--pace, 1.5s) ease-in-out -0.8s infinite; }
+
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='drop'] { animation: goo-squash-soft var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='pointer'] { animation: goo-dial calc(var(--pace, 1.5s) * 2) ease-in-out infinite alternate; }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='ticks'] { opacity: 1; }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part^='tick-'] { animation: goo-tick var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-2'] { animation-delay: calc(var(--pace, 1.5s) * -0.86); }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-3'] { animation-delay: calc(var(--pace, 1.5s) * -0.72); }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-4'] { animation-delay: calc(var(--pace, 1.5s) * -0.58); }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-5'] { animation-delay: calc(var(--pace, 1.5s) * -0.44); }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-6'] { animation-delay: calc(var(--pace, 1.5s) * -0.3); }
+  .goo--perilla[data-run='true'][data-state='running'] [data-part='tick-7'] { animation-delay: calc(var(--pace, 1.5s) * -0.16); }
+
+  .goo--mojon[data-run='true'][data-state='running'] [data-part='stone-a'] { animation: goo-squash-soft var(--pace, 1.5s) ease-in-out infinite; }
+  .goo--mojon[data-run='true'][data-state='running'] [data-part='stone-b'] { animation: goo-wobble-b var(--pace, 1.5s) ease-in-out -0.3s infinite; }
+  .goo--mojon[data-run='true'][data-state='running'] [data-part='stone-c'] { animation: goo-roll var(--pace, 1.5s) ease-in-out infinite; }
+
+  .goo--gota[data-run='true'][data-state='waiting'] [data-part='figure'] { animation: goo-levitate 2.6s ease-in-out infinite; }
+  .goo--perilla[data-run='true'][data-state='waiting'] [data-part='figure'] { animation: goo-levitate 2.6s ease-in-out infinite; }
+  .goo--mojon[data-run='true'][data-state='waiting'] [data-part='stone-c'] { animation: goo-levitate-c 2.6s ease-in-out infinite; }
+  .goo[data-run='true'][data-state='waiting'] [data-part='shadow'] { animation: goo-shadow 2.6s ease-in-out infinite; }
+  .goo--gota[data-run='true'][data-state='waiting'] [data-part='swirl'] { animation: goo-spin 4.5s linear infinite; }
+  .goo[data-run='true'][data-state='waiting'] [data-part='halo'] { animation: goo-halo 2.6s ease-in-out infinite; }
+  .goo[data-run='true'][data-state='waiting'] [data-part='eyes'] { animation: goo-wander 3.4s ease-in-out infinite; }
+
+  .goo[data-run='true'][data-state='ok'] [data-part='drop'] { animation: goo-settle 0.9s var(--ease-enter, ease-out) 1; }
+  .goo--mojon[data-run='true'][data-state='ok'] :is([data-part='stone-a'], [data-part='stone-b'], [data-part='stone-c']) { animation: goo-settle 0.9s var(--ease-enter, ease-out) 1; }
+  .goo[data-run='true'][data-state='ok'] [data-part='spark'] { animation: goo-twinkle 2.4s ease-in-out infinite; }
+  .goo[data-run='true'][data-state='ok'] :is([data-part='mark-ok'], [data-part='check-bg']) { animation: goo-pop 0.5s var(--ease-enter, ease-out) 0.45s 1 backwards; }
+
+  .goo[data-run='true'][data-state='error'] :is([data-part='drop']) { animation: goo-crumble 0.7s ease-out 1; }
+  .goo--mojon[data-run='true'][data-state='error'] :is([data-part='stone-b'], [data-part='stone-c']) { animation: goo-topple 0.7s cubic-bezier(0.5, 0, 0.9, 0.6) 1; }
+  .goo[data-run='true'][data-state='error'] [data-part='crack-a'] { animation: goo-appear 0.2s ease-out 0.12s 1 backwards; }
+  .goo[data-run='true'][data-state='error'] [data-part='crack-b'] { animation: goo-appear 0.2s ease-out 0.3s 1 backwards; }
+  .goo[data-run='true'][data-state='error'] [data-part='crack-lit'] { animation: goo-appear 0.2s ease-out 0.4s 1 backwards; }
+  .goo[data-run='true'][data-state='error'] [data-part='crumb-1'] { animation: goo-fall 0.5s cubic-bezier(0.5, 0, 0.9, 0.6) 0.3s 1 backwards; }
+  .goo[data-run='true'][data-state='error'] [data-part='crumb-2'] { animation: goo-fall 0.5s cubic-bezier(0.5, 0, 0.9, 0.6) 0.42s 1 backwards; }
+  .goo[data-run='true'][data-state='error'] [data-part='crumb-3'] { animation: goo-fall 0.5s cubic-bezier(0.5, 0, 0.9, 0.6) 0.36s 1 backwards; }
+
+  /* Los fotogramas finales de settle, crumble y topple son el estilo base del estado: solo se declara el origen. */
+  @keyframes goo-breathe { 50% { transform: scale(1.025, 0.975); } }
+  @keyframes goo-glint { 0% { transform: rotate(-12deg); opacity: 0.55; } 45% { opacity: 1; } 100% { transform: rotate(30deg); opacity: 0.35; } }
+  @keyframes goo-glint-fade { 0% { opacity: 0.35; } 100% { opacity: 1; } }
+  @keyframes goo-dial-idle { from { transform: rotate(-58deg); } to { transform: rotate(-40deg); } }
+  @keyframes goo-sway { from { transform: rotate(-3deg) translateX(-1px); } to { transform: rotate(3deg) translateX(1px); } }
+  @keyframes goo-squash { 0%, 100% { transform: scale(1.12, 0.9); } 25% { transform: scale(0.92, 1.1) skewX(4deg); } 50% { transform: scale(1.08, 0.94) skewX(-3deg); } 75% { transform: scale(0.96, 1.07) skewX(2deg); } }
+  @keyframes goo-squash-soft { 0%, 100% { transform: scale(1.04, 0.96); } 50% { transform: scale(0.97, 1.04); } }
+  @keyframes goo-wobble-b { 0%, 100% { transform: translateX(-1.5px) rotate(-2deg); } 50% { transform: translateX(1.5px) rotate(2deg); } }
+  @keyframes goo-roll { 0%, 100% { transform: translateX(-5px) rotate(-14deg); } 50% { transform: translateX(5px) rotate(14deg) translateY(-1px); } }
+  @keyframes goo-dial { from { transform: rotate(-62deg); } to { transform: rotate(62deg); } }
+  @keyframes goo-tick { 0%, 100% { opacity: 0.3; } 35% { opacity: 1; } }
+  @keyframes goo-sky { 50% { transform: translateY(3px); } }
+  @keyframes goo-squint { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(0.4) translateY(1px); } }
+  @keyframes goo-bud { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(var(--bx), var(--by)) scale(0.3); } }
+  @keyframes goo-levitate { 0%, 100% { transform: translateY(-9px); } 50% { transform: translateY(-14px); } }
+  @keyframes goo-levitate-c { 0%, 100% { transform: translateY(-10px); } 50% { transform: translateY(-15px) rotate(4deg); } }
+  @keyframes goo-shadow { 50% { transform: scale(0.55); opacity: 0.35; } }
+  @keyframes goo-spin { to { transform: rotate(360deg); } }
+  @keyframes goo-halo { 50% { transform: scale(1.1); opacity: 0.45; } }
+  @keyframes goo-wander { 0%, 100% { transform: translate(2px, -3px); } 50% { transform: translate(-3px, -3px); } }
+  @keyframes goo-settle { 0% { transform: scale(0.84, 1.14); } 40% { transform: scale(1.1, 0.92); } 70% { transform: scale(0.97, 1.03); } 100% { transform: none; } }
+  @keyframes goo-twinkle { 50% { transform: scale(0.55) rotate(45deg); opacity: 0.4; } }
+  @keyframes goo-pop { from { transform: scale(0); opacity: 0; } }
+  @keyframes goo-crumble { 0% { transform: none; } 35% { transform: scale(1.1, 0.88); } }
+  @keyframes goo-topple { from { transform: none; } }
+  @keyframes goo-appear { from { opacity: 0; } }
+  @keyframes goo-fall { from { transform: translateY(-26px); opacity: 0; } }
+}

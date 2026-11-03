@@ -1,0 +1,147 @@
+/*
+ * Piel «consejo»: Consejo Municipal a lo SimCity 2000. Ventanas grises con bisel de los 90, barras de título azul marino,
+ * papel de periódico para el texto largo y terreno isométrico de fondo. Mismos nombres semánticos que themes/glass/tokens.css.
+ * Primitivos en OKLCH; los semánticos que `contrast.ts` lee van en hexadecimal (ese lector no entiende `oklch()`), con su
+ * OKLCH de origen. Contrastes de texto (WCAG 2.x, verificados por script) sobre las tres superficies grises y el papel:
+ *   --fg 14,4 / 10,8 / 9,4 (surface-2 / 1 / 3) · --fg-muted 11,5 / 8,6 / 7,5 · --fg-subtle 8,7 / 6,5 / 5,7
+ *   --accent-text 10,0 / 7,5 / 6,5 · ok 7,5 / 5,6 / 4,9 · warn 8,0 / 5,9 / 5,2 · danger 7,5 / 5,6 / 4,9 · blanco / azul marino 12,5.
+ */
+@layer tokens {
+  :root[data-skin='consejo'] {
+    /* Primitivos: grises de ventana, tinta, azul marino de título, papel de periódico, terreno y zonas. */
+    --cn-gray-0: oklch(0.985 0.003 250);
+    --cn-gray-1: oklch(0.9 0.004 250);
+    --cn-gray-2: oklch(0.81 0.005 250);
+    --cn-gray-3: oklch(0.77 0.006 250);
+    --cn-gray-4: oklch(0.42 0.008 250);
+    --cn-ink: oklch(0.16 0.012 260);
+    --cn-navy: oklch(0.33 0.125 265);
+    --cn-navy-2: oklch(0.47 0.14 255);
+    --cn-paper: oklch(0.945 0.04 92);
+    --cn-paper-2: oklch(0.9 0.05 88);
+    --cn-memo: oklch(0.94 0.12 98);
+    --cn-sky: oklch(0.86 0.06 235);
+    --cn-terrain-a: oklch(0.55 0.085 160);
+    --cn-terrain-b: oklch(0.5 0.08 170);
+    --cn-terrain-c: oklch(0.44 0.07 185);
+    --cn-zone-r: oklch(0.58 0.15 145);
+    --cn-red: oklch(0.42 0.18 28);
+    --cn-red-hot: oklch(0.6 0.22 28);
+    --cn-led: oklch(0.85 0.17 82);
+    --cn-lime: oklch(0.86 0.2 142);
+    --cn-night: oklch(0.15 0.02 265);
+    --cn-alert-led: oklch(0.78 0.15 30);
+
+    /* Semánticos. */
+    --bg: #bec1c4; /* gray-2 */
+    --page-bg: var(--cn-terrain-b);
+    --surface-1: #bec1c4; /* gray-2 */
+    --surface-2: #dcdee0; /* gray-1 */
+    --surface-3: #b1b4b8; /* gray-3 */
+    --line: rgba(10, 13, 18, 0.35);
+    --line-strong: #0a0d12; /* ink */
+    --fg: #0a0d12; /* ink */
+    --fg-muted: #21242a; /* oklch(0.26 0.012 260) */
+    --fg-subtle: #34383e; /* oklch(0.34 0.012 260) */
+    --accent: #152e74; /* navy */
+    --accent-text: #10286e; /* oklch(0.31 0.125 265) */
+    --accent-fg: #ffffff;
+    --accent-soft: rgba(21, 46, 116, 0.14);
+    --ok: #004d15; /* oklch(0.36 0.12 150) */
+    --warn: #623100; /* oklch(0.37 0.1 65) */
+    --danger: #8a0000; /* oklch(0.38 0.18 28) */
+    --info: #152e74;
+    --brand-fg: #0a0d12;
+    --title-fg: #ffffff;
+
+    --font-ui: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --font-paper: 'Old Standard TT', 'Iowan Old Style', Georgia, serif;
+    --font-headline: 'Rozha One', 'Old Standard TT', Georgia, serif;
+    --font-masthead: 'UnifrakturCook', 'Old Standard TT', Georgia, serif;
+    --font-led: 'VT323', ui-monospace, monospace;
+    --fs-1: 12px;
+    --fs-2: 13.5px;
+    --fs-3: 14.5px;
+    --fs-4: 17px;
+    --fs-5: 21px;
+    --lh-body: 1.45;
+
+    /* Ventanas cuadradas con bisel de dos tonos y sombra dura. */
+    --r-1: 0;
+    --r-2: 2px;
+    --r-3: 3px;
+    --bevel-out: inset -1px -1px 0 var(--cn-gray-4), inset 1px 1px 0 var(--cn-gray-0), inset -2px -2px 0 var(--cn-gray-3), inset 2px 2px 0 var(--cn-gray-1);
+    --bevel-in: inset 1px 1px 0 var(--cn-gray-4), inset -1px -1px 0 var(--cn-gray-0), inset 2px 2px 0 var(--cn-gray-3);
+    --hl: none;
+    --elev-1: 0 0 0 1px var(--cn-ink);
+    --elev-2: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.45);
+    --elev-3: 0 0 0 1px var(--cn-ink), 5px 5px 0 oklch(0.1 0.02 260 / 0.5);
+
+    --pane-bg: var(--surface-1);
+    --pane-border: 0 none;
+    --pane-radius: 0;
+    --pane-shadow: 0 0 0 1px var(--cn-ink), 5px 5px 0 oklch(0.1 0.02 260 / 0.45), var(--bevel-out);
+    --gap: 16px;
+    --shell-pad: 16px;
+    --collapse: 0px;
+    --label-transform: none;
+    --label-tracking: 0.02em;
+    --title-border: 0 none;
+    --status-h: 30px;
+
+    --btn-bg: var(--surface-1);
+    --btn-fg: var(--fg);
+    --btn-border: 0 none;
+    --btn-radius: 0;
+    --btn-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out);
+    --btn-primary-bg: var(--surface-1);
+    --btn-primary-fg: var(--fg);
+    --btn-primary-border: 0 none;
+    --btn-primary-shadow: 0 0 0 2px var(--cn-ink), var(--bevel-out);
+    --chip-bg: var(--cn-night);
+    --chip-border: 0 none;
+    --chip-radius: 0;
+    --field-bg: oklch(0.99 0.004 250);
+    --field-border: 0 none;
+    --hover-overlay: oklch(1 0 0 / 0.28);
+    --press-overlay: oklch(0.2 0.01 260 / 0.16);
+    --sel-bg: #152e74;
+    --sel-fg: #ffffff;
+    --sel-row-bg: var(--cn-navy);
+    --sel-row-fg: #ffffff;
+    --focus: var(--cn-navy-2);
+    --scroll-thumb: var(--cn-gray-4);
+    --badge-bg: var(--cn-gray-1);
+    --badge-fg: var(--fg);
+    --badge-border: 1px solid var(--cn-ink);
+    --pending-bg: #b3201a; /* aprox. oklch(0.42 0.18 28), en hex para la prueba de contraste */
+    --pending-fg: #ffffff;
+    --gauge-track: var(--cn-night);
+    --gauge-bar-h: 12px;
+    --gauge-bar-radius: 0;
+    --status-radius: 0;
+
+    --caret-w: 0.55em;
+    --caret-h: 1em;
+    --caret-color: var(--cn-navy);
+    --caret-period: 1s;
+    --bubble-user-bg: var(--cn-memo);
+    --bubble-user-border: 1px solid var(--cn-ink);
+    --tool-bg: oklch(0.985 0.012 92);
+    --code-bg: #dcdee0; /* gray-1 */
+    --popover-bg: var(--surface-1);
+    --dlg-border: 2px solid var(--cn-ink);
+    --dlg-shadow: 5px 5px 0 oklch(0.1 0.02 260 / 0.5);
+
+    /* Movimiento de interfaz de los 90: a saltos, sin easing continuo. */
+    --dur-fast-ms: 90;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 200;
+    --ease-out: steps(5, end);
+    --ease-enter: steps(5, end);
+    --ease-move: steps(3, end);
+    --anim-enter: enter-fade;
+  }
+}

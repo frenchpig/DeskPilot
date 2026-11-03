@@ -1,0 +1,136 @@
+/*
+ * «unix»: escritorio SGI IRIX con Indigo Magic. Gris azulado de ventana, bisel doble, selección índigo y un escritorio
+ * verde-azulado oscuro que solo asoma entre ventanas (el texto vive siempre dentro de una superficie gris). `--bg` es
+ * por eso el gris de ventana y `backdrops` (detail.ts) declara ese gris; el escritorio es `--page-bg`.
+ * Contrastes verificados (WCAG 2.x): fg/superficie 11,2–15,8; fg-muted 7,7; fg-subtle 6,2 (4,9 sobre surface-3);
+ * accent-text 7,1; blanco sobre índigo 8,5; ok/warn/danger ≥ 4,5 incluso sobre surface-3; texto de terminal #d6e4ff sobre
+ * #0e1626 = 14,1. Los semánticos llevan su valor en hexadecimal (contrast.ts no resuelve primitivos anidados).
+ */
+@layer tokens {
+  :root[data-skin='unix'] {
+    /* Primitivos. */
+    --irix-desk: #3a5266;
+    --irix-s1: #c2c9d6;
+    --irix-s2: #d3d9e3;
+    --irix-s3: #a9b3c4;
+    --irix-ink: #0c1220;
+    --irix-indigo: #2b4a8c;
+    --irix-frame: #0c1424;
+    --irix-lite: #f1f4f9;
+    --irix-shade: #56627a;
+    --irix-term: #0e1626;
+
+    /* Semánticos. */
+    --bg: #c2c9d6;
+    --page-bg: radial-gradient(120% 90% at 50% 0%, #46627a 0%, transparent 60%), linear-gradient(#3a5266, #2f4457);
+    --surface-1: #c2c9d6;
+    --surface-2: #d3d9e3;
+    --surface-3: #a9b3c4;
+    --line: #7f8aa0;
+    --line-strong: #56627a;
+    --fg: #0c1220;
+    --fg-muted: #27324a;
+    --fg-subtle: #34405a;
+    --accent: #2b4a8c;
+    --accent-text: #1b3470;
+    --accent-fg: #ffffff;
+    --accent-soft: #e4e9f2;
+    --ok: #0b4a1e;
+    --warn: #5e3200;
+    --danger: #85101a;
+    --info: #1b3470;
+    --brand-fg: #ffffff;
+
+    --font-ui: 'Archivo Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'Courier New', monospace;
+    --fs-1: 12px;
+    --fs-2: 13px;
+    --fs-3: 14px;
+    --fs-4: 16px;
+    --fs-5: 20px;
+    --lh-body: 1.45;
+
+    /* Ventanas cuadradas y sin sombra difusa: la profundidad la da el bisel de 2 px. */
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --bevel-out: inset 1px 1px 0 var(--irix-lite), inset -1px -1px 0 var(--irix-shade), inset 2px 2px 0 #dfe5ee, inset -2px -2px 0 #8493ac;
+    --bevel-in: inset 1px 1px 0 var(--irix-shade), inset -1px -1px 0 var(--irix-lite), inset 2px 2px 0 #8493ac, inset -2px -2px 0 #dfe5ee;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: 3px 3px 0 rgba(8, 14, 26, 0.55);
+    --elev-3: 6px 6px 0 rgba(8, 14, 26, 0.5);
+
+    --pane-bg: var(--irix-s1);
+    --pane-border: 1px solid var(--irix-frame);
+    --pane-radius: 0;
+    --pane-shadow: var(--bevel-out);
+    --gap: 10px;
+    --shell-pad: 10px;
+    --label-transform: none;
+    --label-tracking: 0;
+    --title-border: 1px solid var(--irix-frame);
+    --status-radius: 0;
+
+    --btn-bg: #cdd3df;
+    --btn-fg: var(--irix-ink);
+    --btn-border: 1px solid var(--irix-frame);
+    --btn-radius: 0;
+    --btn-shadow: var(--bevel-out);
+    --btn-primary-bg: var(--irix-indigo);
+    --btn-primary-fg: #ffffff;
+    --btn-primary-border: 1px solid var(--irix-frame);
+    --btn-primary-shadow: inset 1px 1px 0 #7d97d2, inset -1px -1px 0 #14264d, inset 2px 2px 0 #4a68a8, inset -2px -2px 0 #1c3466;
+    --chip-bg: var(--accent-soft);
+    --chip-border: 1px solid var(--irix-shade);
+    --chip-radius: 0;
+    --field-bg: #e8ecf3;
+    --field-border: 1px solid var(--irix-frame);
+    --hover-overlay: rgba(255, 255, 255, 0.28);
+    --press-overlay: rgba(12, 18, 32, 0.12);
+    --sel-bg: #2b4a8c;
+    --sel-fg: #ffffff;
+    --sel-row-bg: var(--irix-indigo);
+    --sel-row-fg: #ffffff;
+    --focus: var(--accent-text);
+    --scroll-thumb: #7f8aa0;
+    --badge-bg: var(--irix-s2);
+    --badge-fg: var(--irix-ink);
+    --badge-border: 1px solid var(--irix-shade);
+    --pending-bg: var(--danger);
+    --pending-fg: #ffffff;
+    --gauge-track: #e8ecf3;
+    --gauge-bar-h: 14px;
+
+    --caret-w: 0.6em;
+    --caret-h: 1.05em;
+    --caret-color: var(--irix-ink);
+    --caret-period: 1.05s;
+    --bubble-user-bg: #e8ecf3;
+    --bubble-user-border: 1px solid var(--irix-frame);
+    --tool-bg: var(--irix-term);
+    --code-bg: #e8ecf3;
+    --popover-bg: var(--irix-s1);
+    --dlg-border: 1px solid var(--irix-frame);
+    --dlg-shadow: var(--elev-3);
+
+    --dur-fast-ms: 90;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 260;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-enter: var(--ease-out);
+    --anim-enter: enter-fade;
+
+    /* Extras de la piel: terminal y paisaje FSN. */
+    --term-fg: #d6e4ff;
+    --term-muted: #9db6e3;
+    --term-run: #7fd8ff;
+    --term-pend: #ffc65c;
+    --term-ok: #7be89a;
+    --term-fail: #ff8a97;
+    --fsn-sky: #060b1c;
+    --fsn-info-bg: #101a30;
+    --fsn-info-fg: #cfe0ff;
+    --fsn-info-dim: #9fc0ff;
+  }
+}
