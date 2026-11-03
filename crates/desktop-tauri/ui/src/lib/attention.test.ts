@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { newlyWaiting, titleFor, waitingMessage, waitingSessions, workingSessions } from './attention.ts';
-import type { SessionSummary } from './types.ts';
+import { interactions } from './stores/index.ts';
+import type { Interaction, SessionSummary } from './types.ts';
+
+afterEach(() => interactions.clear());
 
 const s = (id: string, status: SessionSummary['status']): SessionSummary => ({ id, label: `sesión ${id}`, project: 'p', status } as SessionSummary);
 
@@ -25,6 +28,18 @@ describe('señales de atención', () => {
     const list = [s('a', 'waiting'), s('b', 'busy'), s('c', 'waiting')];
     expect(waitingSessions(list).map((x) => x.id)).toEqual(['a', 'c']);
     expect(newlyWaiting(new Set(['a']), waitingSessions(list)).map((x) => x.id)).toEqual(['c']);
+  });
+
+  it('una sesión ocupada con un permiso pendiente espera y no cuenta como trabajando', () => {
+    interactions.set('b', [{ id: 'p1', revision: 1 } as Interaction]);
+    const list = [s('a', 'busy'), s('b', 'busy')];
+    expect(waitingSessions(list).map((x) => x.id)).toEqual(['b']);
+    expect(workingSessions(list).map((x) => x.id)).toEqual(['a']);
+  });
+
+  it('una sesión terminada no espera aunque conserve una interacción vieja', () => {
+    interactions.set('a', [{ id: 'p1', revision: 1 } as Interaction]);
+    expect(waitingSessions([s('a', 'ended')])).toEqual([]);
   });
 
   it('el aviso nombra la sesión y su proyecto', () => {
