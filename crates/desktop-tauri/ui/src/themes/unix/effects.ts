@@ -9,10 +9,12 @@
  */
 import type { EffectContext } from '../../lib/theme/types.ts';
 import { activeVoice } from '../../lib/theme/detail.svelte.ts';
+import { watchSwarm, type SwarmEntry } from '../../lib/theme/swarm-state.svelte.ts';
 import { FLAT_H, FLAT_W, flatMarkup } from './flat.ts';
 import { buildLayout, shorten } from './layout.ts';
 import { readModel, signatureOf, type FsnModel } from './model.ts';
 import type { Scene } from './scene.ts';
+import { EMPTY_ASSIGNMENT, assignSlots, assignmentSignature, dotsOf, shownCount, type Assignment } from './swarm.ts';
 
 /** Fotogramas del paisaje por segundo como máximo. */
 const FPS = 30;
@@ -158,6 +160,10 @@ function createInstance(ctx: EffectContext): Instance {
   let panel: Panel | null = null;
   let model: FsnModel = { sessions: [], mood: 'idle', subs: 0 };
   let modelSig = '';
+  /** Subagentes de la sesión visible (de los paneles) y su reparto en casillas del paisaje. */
+  let entries: readonly SwarmEntry[] = [];
+  let assignment: Assignment = EMPTY_ASSIGNMENT;
+  let swarmSig = '';
   let scene: Scene | null = null;
   let sceneResize: ResizeObserver | null = null;
   let sceneTicket = 0;
@@ -174,7 +180,7 @@ function createInstance(ctx: EffectContext): Instance {
 
   const reduced = (): boolean => ctx.motion() === 'none';
   const view = (): ViewKind => effectiveView(reduced(), webglBroken, userFlat);
-  const animating = (): boolean => alive && !!scene && view() === '3d' && !document.hidden && ctx.active();
+  const animating = (): boolean => alive && !!scene && view() === '3d' && !document.hidden && ctx.active() && inView;
 
   /** Elimina el paisaje 3D (renderer, texturas, canvas, contexto) y cancela cargas en curso. */
   function destroyScene(): void {
@@ -205,7 +211,8 @@ function createInstance(ctx: EffectContext): Instance {
         },
       });
       scene.setModel(model.sessions);
-      scene.setMood(model.mood, model.subs);
+      scene.setMood(model.mood);
+      scene.setSwarm(assignment);
       sceneResize = new ResizeObserver(() => scene?.resize());
       sceneResize.observe(panel.view);
       kick();
@@ -232,7 +239,30 @@ function createInstance(ctx: EffectContext): Instance {
 
   function renderFlat(): void {
     if (!panel) return;
-    panel.flat.innerHTML = model.sessions.length ? flatMarkup(buildLayout(model.sessions), model.mood, model.subs) : '';
+    panel.flat.innerHTML = model.sessions.length ? flatMarkup(buildLayout(model.sessions), model.mood, assignment) : '';
+  }
+
+  /**
+   * Reparte los subagentes en casillas (conservando las que ya tenían) y lo comunica al paisaje y al plano.
+   *
+   * @param repaint `true` para redibujar el plano si cambió el reparto (el llamador que ya lo hace pasa `false`).
+   */
+  function applySwarm(repaint: boolean): void {
+    const next = assignSlots(assignment.map, dotsOf(entries, model.mood, model.subs));
+    const sig = assignmentSignature(next);
+    if (sig === swarmSig) return;
+    swarmSig = sig;
+    assignment = next;
+    scene?.setSwarm(next);
+    publishCounts();
+    if (repaint && view() === 'flat') renderFlat();
+  }
+
+  /** Deja en el visor cuántos bloques de subagente hay (`data-agents`) y cuántos van al agregado «+N». */
+  function publishCounts(): void {
+    if (!panel) return;
+    panel.view.dataset.agents = String(shownCount(assignment));
+    panel.view.dataset.agentsMore = String(assignment.overflow);
   }
 
   /** Alinea panel, botones y renderer con la vista efectiva. */
@@ -265,7 +295,8 @@ function createInstance(ctx: EffectContext): Instance {
     model = next;
     renderInfo();
     scene?.setModel(model.sessions);
-    scene?.setMood(model.mood, model.subs);
+    scene?.setMood(model.mood);
+    applySwarm(false);
     if (view() === 'flat') renderFlat();
     kick();
   }
@@ -286,6 +317,7 @@ function createInstance(ctx: EffectContext): Instance {
       host.prepend(panel.el);
       watchTree();
       renderInfo();
+      publishCounts();
       syncView();
     }
   }
@@ -303,8 +335,10 @@ function createInstance(ctx: EffectContext): Instance {
       userFlat = b.dataset.v === 'flat';
       syncView();
     });
-    const io = new IntersectionObserver((entries) => {
-      inView = entries[entries.length - 1]?.isIntersecting ?? true;
+    const io = new IntersectionObserver((seen) => {
+      inView = seen[seen.length - 1]?.isIntersecting ?? true;
+      if (inView) kick();
+      else stopLoop();
     });
     io.observe(p.view);
     observers.push(io);
@@ -376,6 +410,11 @@ function createInstance(ctx: EffectContext): Instance {
   const bodyObserver = new MutationObserver(scheduleRefresh);
   bodyObserver.observe(document.body, { childList: true, subtree: true });
   observers.push(rootObserver, bodyObserver);
+  const stopSwarm = watchSwarm((list) => {
+    entries = list;
+    applySwarm(true);
+    kick();
+  });
   const unsubscribe = ctx.subscribe(onEnvironment);
   document.addEventListener('visibilitychange', onEnvironment);
   window.addEventListener('pagehide', teardown);
@@ -391,6 +430,7 @@ function createInstance(ctx: EffectContext): Instance {
     stopLoop();
     window.clearTimeout(settleTimer);
     window.clearInterval(pollTimer);
+    stopSwarm();
     unsubscribe();
     document.removeEventListener('visibilitychange', onEnvironment);
     window.removeEventListener('pagehide', teardown);

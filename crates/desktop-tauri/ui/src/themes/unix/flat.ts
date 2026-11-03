@@ -2,7 +2,9 @@
  * Vista plana de reserva del paisaje FSN: el mismo árbol (`layout.ts`) en isométrica estática y sin animación.
  * Se usa sin WebGL, con movimiento reducido o si el usuario elige «Plano». Es texto + polígonos: legible y sin GPU.
  */
+import { shortTitle } from '../../features/chat/swarm-summary.ts';
 import { shorten, type Layout, type Tower } from './layout.ts';
+import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, MORE_SLOT, plazaRows, slotOffset, type AgentState, type Assignment } from './swarm.ts';
 
 export const FLAT_W = 320;
 export const FLAT_H = 250;
@@ -61,25 +63,46 @@ function wires(iso: Project, layout: Layout): string {
   return layout.wires.map((w) => `<polyline class="fl-wire" points="${w.pts.map(([x, z]) => pt(iso(x, 0.02, z))).join(' ')}"/>`).join('');
 }
 
-/** Bloques de subagentes sobre la torre activa (2×2 por capa). */
-function subBlocks(iso: Project, t: Tower, subs: number): string {
-  let out = '';
-  for (let i = 0; i < subs; i += 1) {
-    const layer = Math.floor(i / 4);
-    const dx = (i % 2 ? 1 : -1) * 0.24;
-    const dz = (Math.floor(i / 2) % 2 ? 1 : -1) * 0.24;
-    out += box(iso, 'fl-sub', t.x + dx, t.h + layer * 0.34, t.z + dz, 0.3, 0.3, 0.3);
+/** Altura de un bloque de subagente en el plano: en pie si está vivo o necesita atención, hundido si terminó. */
+const AGENT_FLAT_H: Readonly<Record<AgentState, number>> = { working: 0.6, waiting: 0.6, failed: 0.6, done: 0.1, stopped: 0.1 };
+const PLAZA_Y = 0.06;
+
+/**
+ * Plaza y bloques de los subagentes delante de la torre activa, de atrás hacia delante. Cada bloque lleva su estado
+ * (`data-state`, que colorea y hace parpadear `effects.css`) y un `<title>` con su nombre para el puntero y los lectores.
+ */
+function swarmSvg(iso: Project, t: Tower, swarm: Assignment): string {
+  const rows = plazaRows(swarm);
+  if (rows === 0) return '';
+  const cz = t.z + AGENT_Z0 + ((rows - 1) * AGENT_PITCH.z) / 2;
+  let out = box(iso, 'fl-pad fl-plaza', t.x, 0, cz, AGENT_COLS * AGENT_PITCH.x + 0.2, rows * AGENT_PITCH.z + 0.2, PLAZA_Y);
+  const items: { depth: number; svg: string }[] = [];
+  swarm.slots.forEach((dot, i) => {
+    if (!dot) return;
+    const { dx, dz } = slotOffset(i);
+    const name = `${dot.kind || 'agente'} · ${shorten(shortTitle(dot.label).text, 40)}`;
+    items.push({ depth: dx + dz, svg: `<g class="fl-agent" data-state="${dot.state}"><title>${esc(name)}</title>${box(iso, 'fl-sub', t.x + dx, PLAZA_Y, t.z + dz, 0.36, 0.36, AGENT_FLAT_H[dot.state])}</g>` });
+  });
+  if (swarm.overflow > 0) {
+    const { dx, dz } = slotOffset(MORE_SLOT);
+    const [lx, ly] = iso(t.x + dx, PLAZA_Y + 0.5, t.z + dz);
+    const text = `+${swarm.overflow}`;
+    items.push({
+      depth: dx + dz,
+      svg: `<g class="fl-agent" data-state="more"><title>${esc(`${text} subagentes más`)}</title>${box(iso, 'fl-sub', t.x + dx, PLAZA_Y, t.z + dz, 0.62, 0.62, 0.45)}<text class="fl-label" x="${lx.toFixed(1)}" y="${(ly - 3).toFixed(1)}" text-anchor="middle">${text}</text></g>`,
+    });
   }
+  items.sort((a, b) => a.depth - b.depth);
+  for (const it of items) out += it.svg;
   return out;
 }
 
-function towerSvg(iso: Project, t: Tower, subs: number, mood: string): string {
+function towerSvg(iso: Project, t: Tower, mood: string): string {
   let out = box(iso, `fl-tower${t.active ? ' is-active' : ''}`, t.x, 0.1, t.z, 0.95, 0.95, t.h, `cap-${t.status}`);
   if (!t.active) return out;
-  out += subBlocks(iso, { ...t, h: t.h + 0.1 }, subs);
   const mark = MARK_TEXT[mood];
   if (mark) {
-    const top = iso(t.x, t.h + 0.1 + Math.ceil(subs / 4) * 0.34, t.z);
+    const top = iso(t.x, t.h + 0.2, t.z);
     out += `<g class="fl-mark" data-mood="${mood}" transform="translate(${pt([top[0], top[1] - 14])})"><rect x="-8" y="-9" width="16" height="16"/><text y="4" text-anchor="middle">${mark}</text></g>`;
   }
   return out;
@@ -90,12 +113,11 @@ function towerSvg(iso: Project, t: Tower, subs: number, mood: string): string {
  *
  * @param layout resultado de `buildLayout`.
  * @param mood `idle` | `running` | `waiting` | `ok` | `error`.
- * @param subs subagentes de la sesión activa (se limita a 8).
- * @returns marcado SVG sin la etiqueta `<svg>`; cada etiqueta de sesión o proyecto va escapada.
+ * @param swarm reparto de los subagentes de la sesión activa en casillas (`assignSlots`).
+ * @returns marcado SVG sin la etiqueta `<svg>`; cada etiqueta de sesión, proyecto o subagente va escapada.
  */
-export function flatMarkup(layout: Layout, mood: string, subs: number): string {
+export function flatMarkup(layout: Layout, mood: string, swarm: Assignment): string {
   const iso = projector(layout.extent);
-  const count = Math.min(8, subs);
   const nodes: { depth: number; svg: string; label?: string }[] = [];
   const [rx, ry] = iso(layout.root.x, 0, layout.root.z + 0.7);
   nodes.push({
@@ -112,7 +134,8 @@ export function flatMarkup(layout: Layout, mood: string, subs: number): string {
   for (const t of layout.towers) {
     const [lx, ly] = iso(t.x, 0, t.z + 0.75);
     const label = `<text class="fl-label${t.active ? ' fl-label--active' : ''}" x="${lx.toFixed(1)}" y="${(ly + 12).toFixed(1)}" text-anchor="middle">${esc(shorten(t.label, t.active ? 16 : 11))}</text>`;
-    nodes.push({ depth: t.x + t.z, svg: box(iso, 'fl-pad', t.x, 0, t.z, 1.5, 1.5, 0.1) + towerSvg(iso, t, count, mood), label });
+    nodes.push({ depth: t.x + t.z, svg: box(iso, 'fl-pad', t.x, 0, t.z, 1.5, 1.5, 0.1) + towerSvg(iso, t, mood), label });
+    if (t.active) nodes.push({ depth: t.x + t.z + AGENT_Z0 + 0.7, svg: swarmSvg(iso, t, swarm) });
   }
   nodes.sort((a, b) => a.depth - b.depth);
   return [groundGrid(iso, 6), wires(iso, layout), ...nodes.map((n) => n.svg), ...nodes.flatMap((n) => (n.label ? [n.label] : []))].join('');
