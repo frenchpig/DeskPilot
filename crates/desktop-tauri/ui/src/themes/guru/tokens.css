@@ -1,0 +1,130 @@
+/*
+ * Gurú: Amiga Workbench 1.3. Paleta de cuatro colores de la época (azul #0055AA, blanco, negro, naranja #FF8800) más el
+ * rojo del recuadro de Guru Meditation, que solo aparece en el error.
+ * Primitivos en OKLCH (`--ami-*`); los semánticos que `contrast.ts` lee llevan su equivalente sRGB en hexadecimal (ese
+ * lector no entiende `oklch()`). Las superficies de texto semánticas son negras (consola): el naranja (8,8:1) y el rojo
+ * (5,3:1) pasan AA sobre ellas; el azul se usa como marco y fondo de ventana desde `skin.css`, donde el texto es blanco (7,3:1).
+ */
+@layer tokens {
+  :root[data-skin='guru'] {
+    /* Primitivos: #0055AA, #FFFFFF, #000000, #FF8800 y el rojo del Guru #FF0000. */
+    --ami-blue: oklch(0.458 0.153 255.4);
+    --ami-white: oklch(1 0 0);
+    --ami-black: oklch(0 0 0);
+    --ami-orange: oklch(0.744 0.181 56.5);
+    --ami-red: oklch(0.628 0.258 29.2);
+
+    /* Semánticos. */
+    --bg: #000000; /* black */
+    --page-bg: var(--ami-blue);
+    --surface-1: #000000;
+    --surface-2: #000000;
+    --surface-3: #000000;
+    --line: #ffffff;
+    --line-strong: #ffffff;
+    --fg: #ffffff;
+    --fg-muted: #ffffff;
+    --fg-subtle: #ffffff;
+    --accent: #ff8800; /* orange */
+    --accent-text: #ff8800;
+    --accent-fg: #000000;
+    --accent-soft: #000000;
+    --ok: #ffffff;
+    --warn: #ff8800;
+    --danger: #ff0000; /* red */
+    --info: #ffffff;
+    --brand-fg: #000000;
+    --title-fg: #000000;
+
+    --font-ui: 'VT323', 'Topaz', 'Courier New', ui-monospace, monospace;
+    --font-mono: 'VT323', 'Courier New', ui-monospace, monospace;
+    --fs-1: 16px;
+    --fs-2: 19px;
+    --fs-3: 21px;
+    --fs-4: 24px;
+    --fs-5: 30px;
+    --mascot-md: 104px;
+    --mascot-sm: 52px;
+    --mascot-xs: 30px;
+    --lh-tight: 1.1;
+    --lh-body: 1.2;
+
+    /* Esquinas vivas y sin sombras: el Workbench 1.3 es plano. La profundidad es solo orden de ventanas. */
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: none;
+    --elev-3: none;
+
+    --pane-bg: var(--ami-blue);
+    --pane-border: 0 none;
+    --pane-radius: 0;
+    --pane-shadow: none;
+    --gap: 22px;
+    --shell-pad: 16px;
+    --collapse: 0px;
+    --label-transform: none;
+    --label-tracking: 0;
+    --title-border: 2px solid var(--ami-black);
+    --tabs-h: 34px;
+    --status-h: 30px;
+    --control-h: 34px;
+
+    --btn-bg: var(--ami-white);
+    --btn-fg: var(--ami-black);
+    --btn-border: 2px solid var(--ami-black);
+    --btn-radius: 0;
+    --btn-shadow: none;
+    --btn-primary-bg: var(--ami-orange);
+    --btn-primary-fg: var(--ami-black);
+    --btn-primary-border: 2px solid var(--ami-black);
+    --btn-primary-shadow: none;
+    --chip-bg: var(--ami-black);
+    --chip-border: 1px solid var(--ami-white);
+    --chip-radius: 0;
+    --field-bg: var(--ami-black);
+    --field-border: 2px solid var(--ami-white);
+    /* Sin overlays translúcidos (serían un quinto color): hover y pulsación invierten colores en skin.css. */
+    --hover-overlay: transparent;
+    --press-overlay: transparent;
+    --sel-bg: #ff8800;
+    --sel-fg: #000000;
+    --sel-row-bg: var(--ami-orange);
+    --sel-row-fg: var(--ami-black);
+    --focus: var(--ami-orange);
+    --scroll-thumb: var(--ami-white);
+    --badge-bg: var(--ami-orange);
+    --badge-fg: var(--ami-black);
+    --badge-border: 1px solid var(--ami-black);
+    --pending-bg: #ff8800;
+    --pending-fg: #000000;
+    --gauge-track: var(--ami-black);
+    --gauge-bar-h: 16px;
+    --gauge-bar-radius: 0;
+    --status-radius: 0;
+
+    --caret-w: 0.55em;
+    --caret-h: 1em;
+    --caret-color: var(--ami-white);
+    --caret-period: 1s;
+    --bubble-user-bg: var(--ami-white);
+    --bubble-user-border: 0 none;
+    --tool-bg: var(--ami-blue);
+    --code-bg: #000000;
+    --popover-bg: var(--ami-black);
+    --dlg-border: 3px solid var(--ami-white);
+    --dlg-shadow: none;
+
+    /* Movimiento a saltos: el Amiga redibujaba por cuadros. */
+    --dur-fast-ms: 90;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 200;
+    --ease-out: steps(4, end);
+    --ease-enter: steps(3, end);
+    --ease-move: steps(3, end);
+    --anim-enter: enter-fade;
+  }
+}

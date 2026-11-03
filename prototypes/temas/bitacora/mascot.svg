@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <!-- Anillo del bucle (22 min): pista punteada + arco de progreso con su marcador. Solo se ve en «waiting». -->
+  <g data-part="loop">
+    <circle data-part="loop-track" cx="60" cy="34" r="30" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.5 3.5" stroke-linecap="round" opacity="0.7"/>
+    <circle data-part="loop-arc" cx="60" cy="34" r="30" pathLength="100" stroke="var(--m-gold, #f2c14e)" stroke-width="3" stroke-dasharray="72 28" stroke-dashoffset="25" stroke-linecap="round"/>
+    <circle data-part="loop-dot" cx="30.5" cy="39.7" r="3.6" fill="var(--m-gold, #f2c14e)"/>
+  </g>
+
+  <!-- Supernova (solo «error»): rayos y onda -->
+  <g data-part="nova" stroke="var(--m-nova, #ff7a3d)" stroke-width="3" stroke-linecap="round">
+    <circle data-part="nova-wave" cx="60" cy="34" r="27" stroke-width="2"/>
+    <path data-part="nova-rays" d="M91 34h9M29 34h-9M60 3v-9M60 65v9M82 12l6-6M38 12l-6-6M82 56l6 6M38 56l-6 6"/>
+  </g>
+
+  <g data-part="figure">
+    <!-- Palo -->
+    <path data-part="stick" d="M22 96L58 47" stroke="#8a5a2b" stroke-width="3.4" stroke-linecap="round"/>
+    <path data-part="stick-grain" d="M25 92l3-1M31 84l3-1M38 75l3-1" stroke="#5e3b1a" stroke-width="1" stroke-linecap="round" opacity="0.6"/>
+
+    <!-- Halo (solo «ok») -->
+    <circle data-part="halo" cx="60" cy="34" r="27" fill="#ffe08a"/>
+
+    <!-- Malvavisco -->
+    <g data-part="mallow">
+      <rect data-part="body" x="43" y="15" width="34" height="38" rx="13" fill="var(--m-toast, #f2c14e)" stroke="#a9701f" stroke-width="1.6"/>
+      <rect data-part="shine" x="47" y="19" width="7" height="26" rx="3.5" fill="#fff" opacity="0.38"/>
+      <g data-part="char" fill="var(--m-char, #2a1a12)">
+        <ellipse cx="50" cy="47" rx="7.5" ry="5"/>
+        <ellipse cx="72" cy="45" rx="5" ry="6.5"/>
+        <ellipse cx="60" cy="17.5" rx="11" ry="3.2"/>
+        <ellipse cx="46" cy="30" rx="3" ry="6"/>
+      </g>
+      <g data-part="face">
+        <g data-part="eyes" fill="#4a2a10">
+          <circle cx="53" cy="32" r="2"/>
+          <circle cx="67" cy="32" r="2"/>
+        </g>
+        <path data-part="eyes-x" d="M50.5 29.5l5 5m0-5l-5 5M64.5 29.5l5 5m0-5l-5 5" stroke="#f2dcc0" stroke-width="1.8" stroke-linecap="round"/>
+        <ellipse data-part="cheeks" cx="49.5" cy="38.5" rx="3" ry="2" fill="#e8806a" opacity="0.55"/>
+        <ellipse data-part="cheeks" cx="70.5" cy="38.5" rx="3" ry="2" fill="#e8806a" opacity="0.55"/>
+        <path data-part="mouth" d="M55 40q5 4.5 10 0" stroke="#4a2a10" stroke-width="1.8" stroke-linecap="round"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Chispas (solo «running») -->
+  <g fill="var(--m-spark, #ffd35a)">
+    <g transform="translate(82 24)"><path data-part="spark" style="animation-delay:-0.0s" d="M0-4L1.6 0 0 4-1.6 0z"/></g>
+    <g transform="translate(86 44)"><path data-part="spark" style="animation-delay:-0.3s" d="M0-3L1.2 0 0 3-1.2 0z"/></g>
+    <g transform="translate(38 14)"><path data-part="spark" style="animation-delay:-0.6s" d="M0-3.4L1.4 0 0 3.4-1.4 0z"/></g>
+    <g transform="translate(74 8)"><path data-part="spark" style="animation-delay:-0.9s" d="M0-3L1.2 0 0 3-1.2 0z"/></g>
+    <g transform="translate(50 60)"><path data-part="spark" style="animation-delay:-1.2s" d="M0-3L1.2 0 0 3-1.2 0z"/></g>
+    <g transform="translate(92 32)"><path data-part="spark" style="animation-delay:-0.45s" d="M0-2.6L1 0 0 2.6-1 0z"/></g>
+  </g>
+
+  <!-- Destello de «ok» -->
+  <path data-part="mark-ok" d="M84 6l2.2 6.3L92.5 14.5 86.2 16.7 84 23 81.8 16.7 75.5 14.5 81.8 12.3z" fill="#fff3b8" stroke="#f2c14e" stroke-width="1.2" stroke-linejoin="round"/>
+</svg>

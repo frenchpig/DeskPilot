@@ -36,10 +36,10 @@ export const POSE_OF_TOOL: Readonly<Record<ToolKind, MascotPose>> = {
 export type MascotSize = 'md' | 'sm' | 'xs';
 
 /**
- * Figura elegible: ASCII de CRT/TUI (`terminal`, `robot`, `owl`, `cassette`), Thinking Orb de Neo (`orb`, `prism`, `lens`:
- * el mismo orbe a distinta presencia) y SVG de Aero (`drop`, `monitor`, `clip`). Cada piel ofrece al menos tres.
+ * Figura elegible: el `kind` de una mascota declarada en `ThemeManifest.mascots` de alguna piel. Se valida contra el
+ * registro con `isMascotKind`.
  */
-export type MascotKind = 'terminal' | 'robot' | 'owl' | 'cassette' | 'drop' | 'orb' | 'prism' | 'lens' | 'monitor' | 'clip';
+export type MascotKind = string;
 
 /** Propiedades comunes de todas las figuras. */
 export interface FigureProps {

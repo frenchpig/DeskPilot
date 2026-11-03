@@ -1,19 +1,17 @@
 <script lang="ts">
-  import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import Mascot from '../shell/Mascot.svelte';
   import type { MascotPose } from '../shell/mascot.ts';
 
   interface Props {
     /** El turno sigue abierto. */
     busy: boolean;
-    /** Subagentes de la ronda que aún trabajan. */
-    working: number;
+    working?: number;
     pose: MascotPose | null;
   }
-  let { busy, working, pose }: Props = $props();
+  let { busy, working = 0, pose }: Props = $props();
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const label = $derived(working > 0 ? `${working} ${working === 1 ? 'subagente' : 'subagentes'} en swarm` : voice.live);
 </script>
 

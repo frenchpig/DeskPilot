@@ -1,0 +1,149 @@
+/*
+ * Mascotas de Turbo Azul (Bicho, Diálogo, Cursor). Todo se anima por `[data-state]` de la raíz de la figura y solo con
+ * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
+ * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
+ * Solo transform y opacity; el DOS no interpola, así que todo va a saltos (`steps`). Ningún parpadeo pasa de 1,2 Hz.
+ * `--k` (escala de ritmo según subagentes) lo define `skin.css`; sin él vale 1.
+ */
+@layer skin {
+  .tbm {
+    --tb-black: oklch(0 0 0);
+    --tb-navy: oklch(0.246 0.171 264.1);
+    --tb-blue: oklch(0.334 0.231 264.1);
+    --tb-azure: oklch(0.385 0.239 267.5);
+    --tb-gray: oklch(0.738 0 0);
+    --tb-cyan-hi: oklch(0.915 0.136 195);
+    --tb-white: oklch(1 0 0);
+    --tb-yellow: oklch(0.971 0.183 109.4);
+    --tb-green: oklch(0.639 0.218 142.5);
+    --tb-green-hi: oklch(0.88 0.252 143.1);
+    --tb-red: oklch(0.463 0.19 29.2);
+    --tb-red-hi: oklch(0.77 0.136 20.7);
+    --tb-ink: oklch(0.1 0.02 264);
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+    color: var(--tb-cyan-hi);
+  }
+  .tbm [data-part] { transform-box: fill-box; transform-origin: center; }
+
+  /* El color de la figura (currentColor) lo pone el estado. */
+  .tbm[data-state='running'] { color: var(--tb-yellow); }
+  .tbm[data-state='waiting'], .tbm[data-state='killed'] { color: var(--tb-gray); }
+  .tbm[data-state='ok'] { color: var(--tb-green-hi); }
+  .tbm[data-state='error'] { color: var(--tb-red-hi); }
+  .tbm--dialogo { color: var(--tb-azure); }
+  .tbm--dialogo[data-state='running'], .tbm--dialogo[data-state='ok'] { color: var(--tb-green); }
+  .tbm--dialogo[data-state='waiting'] { color: var(--tb-azure); }
+  .tbm--dialogo[data-state='error'] { color: var(--tb-red); }
+  .tbm--dialogo[data-state='killed'] { color: var(--tb-blue); }
+
+  /* Partes que solo existen en algún estado o gesto. */
+  .tbm :is([data-part='mark-run'], [data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='eyes-closed'], [data-part='eye-happy'], [data-part='eye-x'], [data-part='mouth-smile'], [data-part='mouth-error'], [data-part='mouth-focus']) { opacity: 0; }
+
+  .tbm__tool { color: var(--tb-black); }
+  .tbm__tool [data-part='tool-face'] { fill: var(--tb-gray); }
+  .tbm__tool [data-part='tool-shade'] { fill: var(--tb-black); }
+
+  /* Detalle que se pierde a 30 px. */
+  .tbm[data-size='xs'] :is([data-part='dither'], [data-part='title-marks'], [data-part='mark-run'], [data-part='shadow']) { display: none; }
+
+  /* Apagado (detenida): sin movimiento, desteñida y con los ojos cerrados. */
+  .tbm[data-state='killed'] { filter: grayscale(0.85) brightness(0.8); opacity: 0.75; }
+  .tbm[data-state='killed'] :is([data-part='eyes'], [data-part='pupils']) { opacity: 0; }
+  .tbm[data-state='killed'] [data-part='eyes-closed'] { opacity: 1; }
+
+  /* Gestos comunes de la cara: contento y error sustituyen a los ojos y la boca. */
+  .tbm[data-state='ok'] :is([data-part='eyes'], [data-part='pupils'], [data-part='mouth']) { opacity: 0; }
+  .tbm[data-state='ok'] :is([data-part='eye-happy'], [data-part='mouth-smile'], [data-part='mark-ok']) { opacity: 1; }
+  .tbm[data-state='error'] :is([data-part='eyes'], [data-part='pupils'], [data-part='mouth']) { opacity: 0; }
+  .tbm[data-state='error'] :is([data-part='eye-x'], [data-part='mouth-error'], [data-part='mark-error']) { opacity: 1; }
+  .tbm[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
+  .tbm[data-state='running'] [data-part='mark-run'] { opacity: 1; }
+  .tbm[data-state='running'] [data-part='mark-run-fill'] { transform: scaleX(0.6); }
+
+  /* =====================================================================
+     Bicho: el insecto de píxeles del depurador.
+     ===================================================================== */
+  .tbm--bicho [data-part] { transform-box: view-box; }
+  .tbm--bicho[data-state='running'] [data-part='leg-a'] { transform: translateX(-2px); }
+  .tbm--bicho[data-state='running'] [data-part='leg-b'] { transform: translateX(2px); }
+  .tbm--bicho[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(2px); }
+  .tbm--bicho[data-state='running'] [data-part='mark-run-fill'] { transform-origin: 30px 85px; }
+  .tbm--bicho[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(4px, -3px); }
+  .tbm--bicho[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); }
+  .tbm--bicho[data-state='error'] [data-part='figure'] { transform: translateY(10px); }
+  .tbm--bicho[data-state='error'] [data-part='antennae'] { transform: translate(0, 2px) rotate(-8deg); transform-origin: 50px 20px; }
+  .tbm--bicho[data-state='killed'] [data-part='antennae'] { transform: translate(0, 3px) rotate(-6deg); transform-origin: 50px 20px; }
+
+  /* =====================================================================
+     Diálogo: la ventana de Turbo Vision con cara.
+     ===================================================================== */
+  .tbm--dialogo [data-part='shadow'] { transform-box: view-box; }
+  .tbm--dialogo[data-state='running'] [data-part='mouth'] { opacity: 0; }
+  .tbm--dialogo[data-state='running'] [data-part='mark-run-fill'] { transform-origin: 27px 65px; transform-box: view-box; }
+  .tbm--dialogo[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(2px); }
+  .tbm--dialogo[data-state='waiting'] [data-part='mouth-focus'] { opacity: 1; }
+  .tbm--dialogo[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(3px, -2px); }
+  .tbm--dialogo[data-state='ok'] [data-part='mouth'], .tbm--dialogo[data-state='error'] [data-part='mouth'] { opacity: 0; }
+  .tbm--dialogo[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); }
+  .tbm--dialogo[data-state='error'] [data-part='figure'] { transform: translateY(2px); }
+
+  /* =====================================================================
+     Cursor: el bloque del editor, con el texto que escribe a su paso.
+     ===================================================================== */
+  .tbm--cursor [data-part='block'] { transform-box: view-box; transform-origin: 34px 82px; }
+  .tbm--cursor [data-part='text'] [data-part='line'] { transform-box: view-box; opacity: 0.55; }
+  .tbm--cursor[data-state='running'] [data-part='text'] [data-part='line'] { opacity: 1; }
+  .tbm--cursor[data-state='error'] [data-part='text'] { opacity: 0; }
+  .tbm--cursor[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(-2px); }
+  .tbm--cursor[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(2px, -3px); }
+  .tbm--cursor[data-state='ok'] [data-part='block'] { transform: translateY(-3px); }
+  .tbm--cursor[data-state='error'] [data-part='block'] { transform: rotate(80deg); }
+  .tbm--cursor[data-state='killed'] [data-part='block'] { transform: rotate(8deg); }
+
+  /* =====================================================================
+     Movimiento (solo transform y opacity, solo con data-run).
+     ===================================================================== */
+  .tbm--bicho[data-run='true'][data-state='idle'] [data-part='body'] { animation: tbm-cursor 1.2s steps(1, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='running'] [data-part='leg-a'] { animation: tbm-gait-a calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='running'] [data-part='leg-b'] { animation: tbm-gait-b calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='running'] [data-part='body'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='running'] [data-part='mark-run-fill'] { animation: tbm-progress calc(2.4s * var(--k, 1)) steps(10, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { animation: tbm-look 3s steps(1, end) infinite; }
+  .tbm--bicho[data-run='true'][data-state='ok'] [data-part='figure'] { animation: tbm-hop 0.8s steps(1, end) 1; }
+  .tbm--bicho[data-run='true'][data-state='error'] [data-part='figure'] { animation: tbm-shake 0.8s steps(1, end) infinite; }
+
+  .tbm--dialogo[data-run='true'][data-state='idle'] [data-part='figure'] { animation: tbm-bob 3s steps(1, end) infinite; }
+  .tbm--dialogo[data-run='true'][data-state='running'] [data-part='mark-run-fill'] { animation: tbm-progress calc(2.4s * var(--k, 1)) steps(10, end) infinite; }
+  .tbm--dialogo[data-run='true'][data-state='running'] [data-part='figure'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
+  .tbm--dialogo[data-run='true'][data-state='waiting'] [data-part='mouth-focus'] { animation: tbm-blink 1.2s steps(1, end) infinite; }
+  .tbm--dialogo[data-run='true'][data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { animation: tbm-look 3s steps(1, end) infinite; }
+  .tbm--dialogo[data-run='true'][data-state='ok'] [data-part='figure'] { animation: tbm-hop 0.8s steps(1, end) 1; }
+  .tbm--dialogo[data-run='true'][data-state='error'] [data-part='figure'] { animation: tbm-shake-small 0.8s steps(1, end) infinite; }
+
+  .tbm--cursor[data-run='true'][data-state='idle'] [data-part='block'] { animation: tbm-cursor 1.2s steps(1, end) infinite; }
+  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line'] { animation: tbm-type calc(1.8s * var(--k, 1)) steps(6, end) infinite; transform-origin: 6px 0; }
+  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line']:nth-child(2) { animation-delay: 0.3s; }
+  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line']:nth-child(3) { animation-delay: 0.6s; }
+  .tbm--cursor[data-run='true'][data-state='running'] [data-part='block'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
+  .tbm--cursor[data-run='true'][data-state='waiting'] [data-part='block'] { animation: tbm-cursor 2s steps(1, end) infinite; }
+  .tbm--cursor[data-run='true'][data-state='ok'] [data-part='block'] { animation: tbm-hop 0.8s steps(1, end) 1; }
+  .tbm--cursor[data-run='true'][data-state='error'] [data-part='block'] { animation: tbm-fall 0.8s steps(1, end) infinite; }
+
+  .tbm[data-run='true'][data-state='waiting'] [data-part='mark-waiting'] { animation: tbm-blink 1.6s steps(1, end) infinite; }
+
+  @keyframes tbm-cursor { 50% { opacity: 0.35; } }
+  @keyframes tbm-blink { 50% { opacity: 0.4; } }
+  @keyframes tbm-gait-a { 0% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+  @keyframes tbm-gait-b { 0% { transform: translateX(2px); } 50% { transform: translateX(-2px); } }
+  @keyframes tbm-bob { 50% { transform: translateY(-2px); } }
+  @keyframes tbm-progress { from { transform: scaleX(0.05); } to { transform: scaleX(1); } }
+  @keyframes tbm-look { 0% { transform: translate(-2px, 0); } 40% { transform: translate(4px, -3px); } 70% { transform: translate(2px, 2px); } }
+  @keyframes tbm-hop { 40% { transform: translateY(-9px); } }
+  @keyframes tbm-shake { 0% { transform: translate(-2px, 10px); } 50% { transform: translate(2px, 10px); } }
+  @keyframes tbm-shake-small { 0% { transform: translate(-2px, 2px); } 50% { transform: translate(2px, 2px); } }
+  @keyframes tbm-type { from { transform: scaleX(0.1); } to { transform: scaleX(1); } }
+  @keyframes tbm-fall { 0% { transform: rotate(80deg); } 50% { transform: rotate(77deg); } }
+}

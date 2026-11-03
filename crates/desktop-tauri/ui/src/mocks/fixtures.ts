@@ -9,7 +9,7 @@ const CAPS = { compact: true, permissions: true, questions: true, images: true, 
 export const MOCK_NOW = 1_791_991_960;
 
 function session(id: string, label: string, project: string, agent: SessionSummary['agent'], status: SessionSummary['status']): SessionSummary {
-  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, revision: 12, capabilities: CAPS };
+  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, active_agents: 0, revision: 12, capabilities: CAPS };
 }
 
 /** Uso por agente para la vista de uso. Cursor no tiene fuente de ventanas en el CLI. */
@@ -203,6 +203,46 @@ async fn corte_a_mitad_de_respuesta_reintenta_con_el_mismo_id() {
 | Servicio caído | 5 | 4,5 s |
 
 Los tres comparten el mismo contador de intentos, así que el tope de cinco se respeta en cualquier combinación. Si te parece bien, sigo con la prueba de integración contra el servicio real en Linux.`;
+
+const SWARM_KINDS = ['Explore', 'Review', 'Test', 'Plan'] as const;
+const SWARM_NAMES = ['buscar usos', 'revisar errores', 'probar cortes', 'trazar plan', 'leer logs', 'medir latencia'] as const;
+
+/**
+ * Cómo va el subagente `i` de una ronda simulada: cada sexto termina bien (desde el tercero) y cada sexto falla (desde el quinto).
+ *
+ * @param i posición del subagente en la ronda.
+ * @returns `null` si trabaja, `completed` o `failed`.
+ */
+function swarmDone(i: number): string | null {
+  if (i % 6 === 2) return 'completed';
+  return i % 6 === 4 ? 'failed' : null;
+}
+
+/**
+ * Ronda simulada de `n` subagentes en el formato de `panel_data` (`panels.agents`), mezclando los que trabajan, los que
+ * terminan y los que fallan.
+ *
+ * @param n cuántos subagentes (0 = ninguno).
+ */
+export function swarmAgents(n: number): Record<string, unknown>[] {
+  return Array.from({ length: n }, (_, i) => {
+    const kind = SWARM_KINDS[i % SWARM_KINDS.length];
+    const done = swarmDone(i);
+    return {
+      id: `sw${i}`, label: `${SWARM_NAMES[i % SWARM_NAMES.length]} ${i + 1}`, kind, done, tools: 2 + i, tokens: 3_000 + i * 700, summary: '',
+      elapsed_ms: 20_000 + i * 4_000, last_tool: done ? '' : 'Bash cargo test', last_kind: 'Shell',
+    };
+  });
+}
+
+/**
+ * Cuántos subagentes de una ronda simulada siguen trabajando (lo que publica `active_agents`).
+ *
+ * @param n tamaño de la ronda.
+ */
+export function swarmWorking(n: number): number {
+  return Array.from({ length: n }, (_, i) => swarmDone(i)).filter((d) => d === null).length;
+}
 
 /**
  * Snapshot completo de la sesión visible.

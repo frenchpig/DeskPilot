@@ -28,9 +28,7 @@ export class MascotChoice {
     const urlKind = params.get('mascot');
     if (urlKind) {
       const skin = parseSkin(params.get('skin'));
-      if ((SKIN_MASCOTS[skin] as readonly string[]).includes(urlKind)) {
-        this.picks = { ...this.picks, [skin]: urlKind as MascotKind };
-      }
+      if (SKIN_MASCOTS[skin]?.includes(urlKind)) this.picks = { ...this.picks, [skin]: urlKind };
     }
   }
 
@@ -41,7 +39,7 @@ export class MascotChoice {
 
   /** Cambia la mascota de una piel y la guarda. */
   set(skin: SkinId, mascot: MascotKind): void {
-    if (!(SKIN_MASCOTS[skin] as readonly string[]).includes(mascot)) return;
+    if (!SKIN_MASCOTS[skin]?.includes(mascot)) return;
     this.picks = { ...this.picks, [skin]: mascot };
     if (!this.persist || !this.storage) return;
     try {

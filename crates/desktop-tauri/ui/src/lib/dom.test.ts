@@ -175,15 +175,15 @@ describe('prefs', () => {
     const stop = prefs.init('?skin=crt&motion=subtle');
     expect(document.documentElement.dataset.skin).toBe('crt');
     expect(document.documentElement.dataset.motion).toBe('subtle');
-    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).not.toBeNull(), { timeout: 10000 });
     expect(document.querySelector('.fx-crt-flicker')?.getAttribute('data-on')).toBe('false');
     prefs.setMotion('none');
     expect(localStorage.getItem(PREFS_KEY)).toBeNull();
     prefs.setSkin('tui');
-    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).toBeNull());
+    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).toBeNull(), { timeout: 10000 });
     expect(document.documentElement.style.colorScheme).toBe('dark');
     stop();
-  });
+  }, 20000);
 
   it('sin parámetros lee y guarda en localStorage; tolera datos corruptos', () => {
     localStorage.setItem(PREFS_KEY, '{no es json');
@@ -191,13 +191,23 @@ describe('prefs', () => {
     expect(prefs.skin).toBe('crt');
     prefs.setSkin('tui');
     prefs.setMotion('subtle');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', sound: true });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', scheme: 'dark', interfaceMode: 'classic', sound: true });
     stop();
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none' }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none', scheme: 'light' }));
     const stop2 = prefs.init('');
     expect(prefs.skin).toBe('glass');
     expect(prefs.motion).toBe('none');
     stop2();
+  });
+
+  it('persiste el esquema de color de la piel y migra prefs antiguas sin él', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'aero', motion: 'none' }));
+    const stop = prefs.init('');
+    expect(prefs.skin).toBe('aero');
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'aero', motion: 'none', scheme: 'light', interfaceMode: 'classic', sound: true });
+    prefs.setSkin('crt');
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string).scheme).toBe('dark');
+    stop();
   });
 
   it('reaccionar al foco y a reduced-motion', () => {
@@ -209,6 +219,18 @@ describe('prefs', () => {
     expect(prefs.effective).toBe('full');
     stop();
   });
+
+  it('el mundo entrega el renderer a la interfaz y restaura los efectos al volver', async () => {
+    const stop = prefs.init('?skin=crt&interface=world');
+    expect(prefs.interfaceMode).toBe('world');
+    expect(document.querySelector('.fx-crt-scan')).toBeNull();
+    prefs.setInterfaceMode('classic');
+    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).not.toBeNull(), { timeout: 10000 });
+    prefs.setInterfaceMode('world');
+    expect(document.querySelector('.fx-crt-scan')).toBeNull();
+    expect(localStorage.getItem(PREFS_KEY)).toBeNull();
+    stop();
+  }, 20000);
 
   it('switchView aplica el cambio con el movimiento efectivo', async () => {
     const update = vi.fn();

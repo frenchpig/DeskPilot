@@ -63,6 +63,21 @@ interface Input {
   unseen?: boolean;
 }
 
+/** `Input` de `sessionLine`: además, cuántos subagentes siguen trabajando. */
+interface LineInput extends Input {
+  agents?: number;
+}
+
+/**
+ * Cuántos subagentes trabajan, en texto.
+ *
+ * @param count subagentes activos.
+ * @returns «1 subagente» o «N subagentes».
+ */
+export function agentsText(count: number): string {
+  return `${count} ${count === 1 ? 'subagente' : 'subagentes'}`;
+}
+
 /** Cuántas entradas finales se miran para encontrar la herramienta en curso. */
 const LOOKBACK = 40;
 
@@ -110,10 +125,16 @@ export function elapsedText(ms: number): string {
  * Línea corta de actividad de una sesión para el árbol (también las que no están a la vista).
  *
  * @param input estado conocido de la sesión; sin conversación cargada solo se conoce su estado.
- * @returns texto corto («Ejecutando cargo test», «Esperando tu permiso · Bash»), o `''` si está inactiva.
+ * @returns texto corto («Ejecutando cargo test», «Esperando tu permiso · Bash», «Trabajando · 2 subagentes»),
+ * o `''` si está inactiva.
  */
-export function sessionLine(input: Input): string {
+export function sessionLine(input: LineInput): string {
   const a = currentActivity(input);
+  const agents = input.agents ?? 0;
+  if (a?.waiting) return activityText(a);
+  if (agents > 0 && (a || input.status === 'busy')) {
+    return `${a && a.kind !== 'working' ? activityText(a) : 'Trabajando'} · ${agentsText(agents)}`;
+  }
   if (a) return activityText(a);
   if (input.status === 'waiting') return 'Esperando tu respuesta';
   if (input.status === 'busy') return 'Trabajando…';

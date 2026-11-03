@@ -26,7 +26,8 @@ export interface LayoutInput {
  *
  * Siempre están: agente, swarm, actividad, recap y log. El resto aparece solo con datos: plan (o el aviso de
  * Cursor), worktrees (más de uno), diff, código, origen (si difiere del último mensaje), usuario, orquestador y workflows.
- * Con el turno en curso la caja de la última respuesta sube justo debajo del agente.
+ * Con el turno en curso la caja del orquestador sube justo debajo del agente; con subagentes activos, el swarm
+ * sube aún más y queda como primera caja tras el agente.
  *
  * @param i datos de la sesión.
  */
@@ -54,7 +55,7 @@ export function visibleBoxes(i: LayoutInput): BoxId[] {
   if (data.agents.some((a) => a.done === null)) {
     const swarmAt = order.indexOf('swarm');
     if (swarmAt >= 0) order.splice(swarmAt, 1);
-    order.splice((i.busy && show.said) ? 2 : 1, 0, 'swarm');
+    order.splice(1, 0, 'swarm');
   }
   return order;
 }

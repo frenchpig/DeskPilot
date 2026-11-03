@@ -63,6 +63,7 @@ export class SyncController {
     this.clearWait();
     this.stop?.();
     this.stop = null;
+    this.clearWait();
   }
 
   /**
@@ -101,6 +102,8 @@ export class SyncController {
 
   /**
    * Cambia la sesión visible: el núcleo empieza a seguirla y empuja su historial por el canal.
+   * Un `show(null)` del montaje que termina después de un `show(id)` no pisa el id: solo viaja
+   * la generación vigente, en orden.
    *
    * @param session sesión visible, o `null` si no hay ninguna.
    */

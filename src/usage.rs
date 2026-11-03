@@ -1,23 +1,192 @@
 //! Uso de la cuenta: límites (5 h / semanal) y ventana de contexto por agente.
 //! Se guarda en `usage.toml` para mostrarlo al abrir la app antes del primer mensaje.
 
+use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::backend::BackendKind;
 use crate::store::{self, StoreError};
+use crate::task::{self, Task};
 
 /// Archivo TOML con el último uso conocido.
 const USAGE_FILE: &str = "usage.toml";
 /// Umbrales de uso semanal (%) que disparan un aviso, de menor a mayor.
 const WEEK_ALERTS: [f64; 2] = [80.0, 95.0];
+const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
+const CLAUDE_USAGE_POLL: Duration = Duration::from_secs(60);
+const CLAUDE_USAGE_RETRY: Duration = Duration::from_secs(300);
 /// Ventana de contexto típica de Codex si aún no informó otra.
 pub const DEFAULT_CODEX_WINDOW: u64 = 258_400;
 /// Ventana típica de Cursor (Composer/Auto) si aún no se infirió otra del modelo.
 pub const DEFAULT_CURSOR_WINDOW: u64 = crate::cursor::DEFAULT_CURSOR_WINDOW;
 
 pub use agent_team_core::usage::{RateLimit, Window};
+
+/// Consulta en segundo plano el uso real de Claude y limita la frecuencia de reintentos.
+pub struct ClaudeUsageRefresh {
+    task: Option<Task<Option<RateLimit>>>,
+    next_at: Instant,
+}
+
+impl Default for ClaudeUsageRefresh {
+    fn default() -> Self {
+        Self { task: None, next_at: Instant::now() }
+    }
+}
+
+impl ClaudeUsageRefresh {
+    /// Devuelve una lectura nueva si terminó; inicia otra consulta cuando corresponde.
+    ///
+    /// @returns límites nuevos o `None` mientras espera o si falló la consulta.
+    pub fn poll(&mut self) -> Option<RateLimit> {
+        if let Some(result) = task::take_ready(&mut self.task) {
+            let limit = result.ok().flatten();
+            self.next_at = Instant::now() + if limit.is_some() { CLAUDE_USAGE_POLL } else { CLAUDE_USAGE_RETRY };
+            return limit;
+        }
+        if self.task.is_none() && Instant::now() >= self.next_at && !cfg!(test) {
+            self.task = Some(Task::spawn(fetch_claude_usage));
+        }
+        None
+    }
+
+    /// Inyecta una lectura terminada en pruebas sin iniciar una petición de red.
+    #[cfg(test)]
+    pub(crate) fn from_result(limit: RateLimit) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Some(limit)).expect("canal de prueba");
+        Self { task: Some(Task::from_receiver(rx)), next_at: Instant::now() }
+    }
+}
+
+/// Lee el token local y consulta la API sin exponerlo en argumentos ni registros.
+///
+/// @returns límites válidos o `None` ante cualquier fallo de credenciales, red o respuesta.
+fn fetch_claude_usage() -> Option<RateLimit> {
+    let credentials = std::fs::read(store::claude_home()?.join(".credentials.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&credentials).ok()?;
+    let token = value.get("claudeAiOauth")?.get("accessToken")?.as_str()?;
+    if token.is_empty() || token.bytes().any(|byte| byte.is_ascii_control()) {
+        return None;
+    }
+    let mut child = Command::new("curl")
+        .args(["--disable", "--fail", "--silent", "--connect-timeout", "5", "--max-time", "15"])
+        .args(["--header", "anthropic-beta: oauth-2025-04-20", "--header", "@-"])
+        .arg(CLAUDE_USAGE_URL)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let write_result = child.stdin.take()?.write_all(format!("Authorization: Bearer {token}\n").as_bytes());
+    if write_result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let output = child.wait_with_output().ok()?;
+    output.status.success().then(|| parse_claude_usage(&output.stdout)).flatten()
+}
+
+/// Normaliza los porcentajes de la API a fracciones usadas por `RateLimit`.
+///
+/// @param body JSON devuelto por Claude.
+/// @returns al menos una ventana válida o `None` si la respuesta no es utilizable.
+fn parse_claude_usage(body: &[u8]) -> Option<RateLimit> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let limit = RateLimit {
+        five_hour: parse_claude_window(value.get("five_hour")),
+        seven_day: parse_claude_window(value.get("seven_day")),
+    };
+    (limit.five_hour.is_some() || limit.seven_day.is_some()).then_some(limit)
+}
+
+/// Valida una ventana de uso y su fecha de reinicio.
+///
+/// @param value ventana JSON opcional.
+/// @returns ventana normalizada si ambos campos son válidos.
+fn parse_claude_window(value: Option<&serde_json::Value>) -> Option<Window> {
+    let value = value?;
+    let percent = value.get("utilization")?.as_f64()?;
+    if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
+        return None;
+    }
+    let resets_at = parse_reset_time(value.get("resets_at")?.as_str()?)?;
+    Some(Window { utilization: percent / 100.0, resets_at })
+}
+
+/// Convierte una fecha ISO 8601 con zona a segundos Unix.
+///
+/// @param value fecha del reinicio con zona `Z` o desplazamiento `±HH:MM`.
+/// @returns segundos Unix si la fecha existe y está bien formada.
+fn parse_reset_time(value: &str) -> Option<u64> {
+    let bytes = value.as_bytes();
+    if !value.is_ascii() || bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-'
+        || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    if ![0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+        .into_iter().all(|index| bytes[index].is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = value[0..4].parse().ok()?;
+    let month: i64 = value[5..7].parse().ok()?;
+    let day: i64 = value[8..10].parse().ok()?;
+    let hour: i64 = value[11..13].parse().ok()?;
+    let minute: i64 = value[14..16].parse().ok()?;
+    let second: i64 = value[17..19].parse().ok()?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if year < 1970 || day < 1 || day > days || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute) || !(0..=59).contains(&second) {
+        return None;
+    }
+    let mut zone_at = 19;
+    if bytes.get(zone_at) == Some(&b'.') {
+        zone_at += 1;
+        let start = zone_at;
+        while bytes.get(zone_at).is_some_and(u8::is_ascii_digit) {
+            zone_at += 1;
+        }
+        if zone_at == start { return None; }
+    }
+    let offset = match &value[zone_at..] {
+        "Z" => 0,
+        zone if zone.len() == 6 && zone.as_bytes()[3] == b':' => {
+            if !zone.as_bytes()[1..3].iter().chain(&zone.as_bytes()[4..6]).all(u8::is_ascii_digit) {
+                return None;
+            }
+            let hours: i64 = zone[1..3].parse().ok()?;
+            let minutes: i64 = zone[4..6].parse().ok()?;
+            if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) { return None; }
+            let seconds = hours * 3600 + minutes * 60;
+            match zone.as_bytes()[0] {
+                b'+' => seconds,
+                b'-' => -seconds,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let year = year - i64::from(month <= 2);
+    let era = year / 400;
+    let year_of_era = year - era * 400;
+    let month_prime = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let unix_days = era * 146_097 + day_of_era - 719_468;
+    u64::try_from(unix_days * 86_400 + hour * 3600 + minute * 60 + second - offset).ok()
+}
 
 /// Últimos límites conocidos de la cuenta de un agente.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -218,6 +387,31 @@ struct LegacyFlat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_claude_usage_normaliza_porcentaje() {
+        let body = br#"{"five_hour":null,"seven_day":{"utilization":65.0,"resets_at":"2026-11-01T05:00:00.119645+00:00"}}"#;
+        let limit = parse_claude_usage(body).expect("uso válido");
+        assert_eq!(limit.five_hour, None);
+        let week = limit.seven_day.expect("ventana semanal");
+        assert_eq!(week.utilization, 0.65);
+        assert_eq!(week.resets_at, 1_793_509_200);
+    }
+
+    #[test]
+    fn parse_claude_usage_descarta_respuestas_invalidas() {
+        for body in [
+            br#"{"five_hour":null,"seven_day":null}"#.as_slice(),
+            br#"{"seven_day":{"utilization":101,"resets_at":"2026-11-01T05:00:00Z"}}"#,
+            br#"{"seven_day":{"utilization":65,"resets_at":"fecha invalida"}}"#,
+            br#"{"seven_day":{"utilization":65,"resets_at":"2026-11-01T-1:00:00Z"}}"#,
+            br#"{"seven_day":{"utilization":65,"resets_at":"2026-11-01T05:00:00+-1:00"}}"#,
+            br#"{"seven_day":{"utilization":"65","resets_at":"2026-11-01T05:00:00Z"}}"#,
+            b"{".as_slice(),
+        ] {
+            assert_eq!(parse_claude_usage(body), None);
+        }
+    }
 
     fn week(utilization: f64) -> RateLimit {
         week_until(utilization, 10)

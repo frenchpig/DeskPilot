@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import tui from './manifest.ts';
+import detail from './detail.ts';
 
 const dir = import.meta.dirname;
 const strip = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -46,18 +47,19 @@ describe('piel TUI: accesibilidad del texto generado', () => {
 describe('piel TUI: presupuesto', () => {
   it('no monta efectos en ejecución y respeta su presupuesto de RAM', () => {
     expect(tui.effects).toBeUndefined();
-    expect(tui.ramBudgetMiB).toBe(120);
-    expect(tui.motionProfile).toBe('steps');
+    expect(detail.ramBudgetMiB).toBe(120);
+    expect(detail.motionProfile).toBe('steps');
   });
 
   it('pide Cascadia Mono con JetBrains Mono de respaldo', () => {
-    expect(tui.fonts).toEqual(['Cascadia Mono', 'JetBrains Mono']);
+    expect(detail.fonts).toEqual(['Cascadia Mono', 'JetBrains Mono']);
     expect(tokens).toMatch(/--font-ui:\s*'Cascadia Mono',\s*'JetBrains Mono Variable'/);
   });
 
   it('la única fuente empaquetada es la variable woff2 por subconjuntos (unicode-range, se descargan solo los usados)', () => {
-    const manifest = readFileSync(resolve(dir, 'manifest.ts'), 'utf8');
-    const fontImports = [...manifest.matchAll(/import\s+'(@fontsource[^']+)'/g)].map((m) => m[1]);
-    expect(fontImports).toEqual(['@fontsource-variable/jetbrains-mono/wght.css']);
+    const fonts = readFileSync(resolve(dir, 'fonts.ts'), 'utf8');
+    const fontImports = [...fonts.matchAll(/from\s+'(@fontsource[^']+)'/g)].map((m) => m[1]);
+    expect(fontImports).toEqual(['@fontsource-variable/jetbrains-mono/wght.css?inline']);
+    expect(readFileSync(resolve(dir, 'manifest.ts'), 'utf8')).not.toMatch(/@fontsource/);
   });
 });

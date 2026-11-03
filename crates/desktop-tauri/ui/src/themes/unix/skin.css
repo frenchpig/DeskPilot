@@ -1,0 +1,205 @@
+/*
+ * Piel «unix»: «¡Es un sistema Unix!». SGI IRIX con Indigo Magic (ventanas gris azulado con bisel doble, barras de título
+ * índigo, escritorio verde-azulado) y, en el panel lateral, el navegador de archivos 3D FSN (su visor vive en effects.css).
+ * Reglas del mundo:
+ *  - profundidad = bisel (--bevel-out / --bevel-in), nunca sombras difusas; esquinas rectas;
+ *  - las herramientas son una terminal xterm: negro azulado con texto claro; lo seleccionado es índigo con texto blanco;
+ *  - lo 3D solo vive en el visor FSN (con vista plana legible) y no hace falta para entender nada.
+ * Los textos con significado (marca, estados, títulos, prefijo de órdenes, ticker) salen de `voice`.
+ * Movimiento: lo animado cuelga de `:not([data-motion='none'])`; los estilos base son el fotograma estático.
+ */
+@layer skin {
+  :root[data-skin='unix'] { color-scheme: light; }
+  :root[data-skin='unix'] ::selection { color: #fff; background: var(--irix-indigo); }
+  :root[data-skin='unix'] * { scrollbar-width: thin; scrollbar-color: #7f8aa0 #b7c0cf; }
+
+  /* ---------- Barras de título: índigo plano, texto blanco ---------- */
+  :root[data-skin='unix'] :is(.pane__title, .tree__brand, .dlg__head, .card__head) {
+    --title-fg: #fff;
+    color: #fff; background: var(--irix-indigo); font-weight: 700; font-size: var(--fs-2);
+    box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466;
+  }
+  :root[data-skin='unix'] .tree__brand { min-height: 40px; gap: 8px; border-bottom: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .tree__brand-name { display: inline-flex; align-items: center; gap: 8px; }
+  /* Logo: cubo isométrico hecho con tres cuñas cónicas. */
+  :root[data-skin='unix'] .tree__brand-name::before {
+    content: ''; width: 18px; height: 20px; flex: none;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: conic-gradient(from -60deg at 50% 50%, #cfe0ff 0 120deg, #4f86ff 120deg 240deg, #1d3d96 240deg 360deg);
+  }
+  :root[data-skin='unix'] .tree__brand::after { content: 'IRIX 6.5' / ''; margin-left: auto; color: #cfe0ff; font: 600 10px var(--font-mono); letter-spacing: 0.04em; }
+  /* Botón de menú de la ventana, a la izquierda del título. */
+  :root[data-skin='unix'] :is(.pane__title, .dlg__head)::before {
+    content: ''; flex: none; width: 14px; height: 14px; background: #b8c3d8; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
+  }
+  :root[data-skin='unix'] .dlg__head { padding: 0 var(--space-2) 0 var(--space-3); gap: var(--space-2); border-bottom: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .dlg__titles { flex: 1; min-width: 0; }
+  :root[data-skin='unix'] .dlg__title { color: #fff; }
+  :root[data-skin='unix'] .dlg__sub { color: #dbe3f2; }
+  :root[data-skin='unix'] .dlg { background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-3); }
+  :root[data-skin='unix'] :is(.dlg__head, .card__head) .btn { color: var(--fg); }
+
+  /* ---------- Árbol ---------- */
+  :root[data-skin='unix'] .tree__nav { background: var(--surface-1); }
+  :root[data-skin='unix'] .navbtn { font-weight: 500; }
+  :root[data-skin='unix'] .navbtn:hover:not([aria-current='page']) { color: var(--fg); background: #cdd3df; box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .tree__scroll { margin: 6px; padding: 4px; background: var(--surface-2); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .proj__head { font-weight: 700; color: var(--fg); }
+  :root[data-skin='unix'] .proj__count { font-family: var(--font-mono); color: var(--fg-muted); }
+  :root[data-skin='unix'] .sess:hover:not([aria-current='true']) { background: #c7cfdc; }
+  :root[data-skin='unix'] .sess__act { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .tree__empty { color: var(--fg-muted); }
+  :root[data-skin='unix'] .tree__foot { background: var(--surface-1); border-top: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .tree .btn--icon { background: transparent; border-color: transparent; box-shadow: none; }
+  :root[data-skin='unix'] .tree .sess__edit { background: var(--surface-2); }
+  :root[data-skin='unix'] .tree .btn--icon:hover { color: var(--fg); background: #cdd3df; box-shadow: var(--bevel-out); }
+
+  /* Sobre filas y pestañas seleccionadas (índigo) los textos y estados cambian a tonos claros para no perder contraste. */
+  :root[data-skin='unix'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true']) { box-shadow: var(--btn-primary-shadow); }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) { --sel-status: #dbe3f2; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status { color: var(--sel-status); }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='busy'] { color: #a9dcff; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='waiting'] { color: #ffd27a; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='ended'] { color: #9df0b2; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='interrupted'] { color: #ffb3bb; }
+  :root[data-skin='unix'] .sess[aria-current='true'] .sess__act[data-status='waiting'] { color: #ffd27a; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .agent-badge { color: #fff; background: transparent; border-color: #9fb3dd; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .badge { color: var(--fg); }
+
+  /* ---------- Pestañas ---------- */
+  :root[data-skin='unix'] .tabs { padding: 6px 8px 0; gap: 6px; align-items: flex-end; background: var(--surface-3); border-bottom: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .tabs .btn--icon { margin-bottom: 4px; }
+  :root[data-skin='unix'] .tab { color: var(--fg-muted); font-weight: 500; background: #cdd3df; border: 1px solid var(--irix-frame); border-bottom: 0; box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .tab[data-active='true'] { margin-bottom: -1px; padding-bottom: 1px; color: #fff; font-weight: 600; background: var(--irix-indigo); }
+  :root[data-skin='unix'] .tab[data-dim='true']::after { height: 3px; background: var(--irix-indigo); }
+  :root[data-skin='unix'] .tab__main { height: 30px; }
+  :root[data-skin='unix'] .tab__close { border-radius: 0; }
+  :root[data-skin='unix'] .tab__close:hover { color: var(--fg); background: #cdd3df; opacity: 1; box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .tab[data-active='true'] .tab__close:hover { color: var(--fg); }
+  :root[data-skin='unix'] .tab[data-pending='true']:not([data-active='true']) .tab__label { font-weight: 700; }
+
+  /* ---------- Marca de ocupado, estados y ×N (un bloque del FSN: cubo con tapa) ---------- */
+  :root[data-skin='unix'] .status { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .status__mark { width: 9px; height: 9px; border-radius: 0; }
+  :root[data-skin='unix'] .status[data-s='idle'] .status__mark { clip-path: none; background: transparent; box-shadow: inset 0 0 0 2px currentColor; }
+  :root[data-skin='unix'] .status[data-s='starting'] .status__mark { clip-path: none; background: transparent; box-shadow: inset 0 0 0 2px currentColor; }
+  :root[data-skin='unix'] .status[data-s='busy'] .status__mark { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); width: 10px; height: 11px; }
+  :root[data-skin='unix'] .status__dots i { width: 5px; height: 5px; border-radius: 0; }
+  :root[data-skin='unix'] .status__agents {
+    display: inline-flex; align-items: center; gap: 4px; padding: 0 5px 0 4px; color: var(--term-run); background: var(--irix-term);
+    border: 1px solid var(--irix-frame); border-radius: 0; font: 600 11px/16px var(--font-mono);
+  }
+  :root[data-skin='unix'] .status__agents::before {
+    content: ''; width: 8px; height: 9px; flex: none; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: conic-gradient(from -60deg at 50% 50%, #cfe0ff 0 120deg, #4f86ff 120deg 240deg, #1d3d96 240deg 360deg);
+  }
+  :root[data-skin='unix']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5'], [data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .status__agents { color: var(--term-ok); }
+
+  /* ---------- Cabecera, chat y compositor ---------- */
+  :root[data-skin='unix'] .abar { background: var(--surface-1); border-bottom: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .abar__title { font-weight: 700; letter-spacing: -0.005em; }
+  :root[data-skin='unix'] .abar__cwd { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .chat { margin: 8px 8px 0; background: var(--surface-2); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .chat__dock { background: var(--surface-1); }
+  :root[data-skin='unix'] .msg--assistant .msg__who { color: var(--accent-text); font-family: var(--font-mono); font-weight: 600; }
+  :root[data-skin='unix'] .msg--user { box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .msg__text code { font-family: var(--font-mono); font-size: 0.92em; padding: 0 4px; background: #e8ecf3; border: 1px solid var(--irix-shade); }
+  :root[data-skin='unix'] .composer { background: var(--surface-1); border-top: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .composer__box { box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .composer__prompt { font-family: var(--font-mono); font-weight: 600; color: var(--accent-text); }
+  :root[data-skin='unix'] .suggest { background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-2); }
+  :root[data-skin='unix'] .btn:hover { color: var(--fg); }
+  :root[data-skin='unix'] .btn:active:not(.btn--primary) { box-shadow: var(--bevel-in); transform: none; }
+  :root[data-skin='unix'] .btn--primary:hover { color: #fff; }
+  :root[data-skin='unix'] .btn--primary:active { box-shadow: inset 1px 1px 0 #14264d, inset -1px -1px 0 #7d97d2; transform: none; }
+  :root[data-skin='unix'] .btn--danger { color: var(--danger); font-weight: 600; }
+  :root[data-skin='unix'] .kbd { font-family: var(--font-mono); background: #e8ecf3; border-color: var(--irix-shade); }
+  :root[data-skin='unix'] .agent-badge { font-family: var(--font-mono); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .badge { font-family: var(--font-mono); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35); }
+  :root[data-skin='unix'] .chip { font-weight: 500; }
+  :root[data-skin='unix'] .note { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .work__label { font-family: var(--font-mono); font-style: normal; }
+
+  /* Herramientas = terminal xterm: negro azulado, texto claro, estado en color de fósforo. El prefijo sale de voice.toolPrefix. */
+  :root[data-skin='unix'] .tool { color: var(--term-fg); font-family: var(--font-mono); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .tool[data-status='Running'] { border-color: var(--term-run); }
+  :root[data-skin='unix'] .tool[data-status='Failed'] { border-color: var(--term-fail); }
+  :root[data-skin='unix'] .tool__line { font-size: var(--fs-1); }
+  :root[data-skin='unix'] .tool__prefix { font-style: normal; font-weight: 600; color: var(--term-ok); }
+  :root[data-skin='unix'] .tool[data-status='Failed'] .tool__prefix { color: var(--term-fail); }
+  :root[data-skin='unix'] :is(.tool__kind, .tool__label, .tool__time, .tool__sub, .tool__full, .tool__more, .tool__agent) { color: var(--term-muted); }
+  :root[data-skin='unix'] :is(.tool__name, .tool__agent-name) { color: var(--term-fg); }
+  :root[data-skin='unix'] .tool__state { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__state[data-status='Running'] { color: var(--term-run); }
+  :root[data-skin='unix'] .tool__state[data-status='Pending'] { color: var(--term-pend); }
+  :root[data-skin='unix'] .tool__state[data-status='Done'] { color: var(--term-ok); }
+  :root[data-skin='unix'] .tool__state[data-status='Failed'] { color: var(--term-fail); }
+  :root[data-skin='unix'] .tool__agent[data-live='true'] { color: var(--term-run); }
+  :root[data-skin='unix'] .tool__caret { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__spin { border-radius: 0; }
+  :root[data-skin='unix'] .tool__detail { color: var(--term-fail); background: #07101f; }
+  :root[data-skin='unix'] .tool__live { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__live strong { color: var(--term-fg); font-weight: 600; }
+  :root[data-skin='unix'] .tool .btn { color: var(--fg); }
+
+  /* Permiso = ventana modal de Indigo Magic con su barra de título. */
+  :root[data-skin='unix'] .card { padding: 0 0 12px; background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-2); }
+  :root[data-skin='unix'] .card > :not(.card__head, .sr-only) { margin-inline: 12px; }
+  :root[data-skin='unix'] .card__head { padding: 4px 12px; border-bottom: 1px solid var(--irix-frame); color: #fff; }
+  :root[data-skin='unix'] .card__title { color: #fff; font-size: var(--fs-2); }
+  :root[data-skin='unix'] .card__tool { color: #cfe0ff; font-family: var(--font-mono); }
+  :root[data-skin='unix'] .card__head .chip { color: var(--fg); }
+  :root[data-skin='unix'] .card__desc { color: var(--fg); }
+  :root[data-skin='unix'] .card__cmd { font-family: var(--font-mono); color: var(--term-fg); background: var(--irix-term); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .card__cmd code::before { color: var(--term-ok); }
+  :root[data-skin='unix'] .card__diff { border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .card__more { color: var(--accent-text); }
+  :root[data-skin='unix'] .err { color: var(--danger); font-weight: 600; background: #efd5d8; border: 1px solid var(--danger); border-radius: 0; }
+
+  /* ---------- Enjambre vivo del chat: otra terminal ---------- */
+  :root[data-skin='unix'] .slive { color: var(--term-fg); background: var(--irix-term); border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .slive__who { color: var(--term-run); font-family: var(--font-mono); font-weight: 600; }
+  :root[data-skin='unix'] .slive__toggle { color: var(--term-fg); }
+  :root[data-skin='unix'] .slive__toggle:hover { color: #fff; }
+  :root[data-skin='unix'] .slive__tool { color: var(--term-muted); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .slive__tool + .slive__tool::before { color: var(--term-muted); }
+  :root[data-skin='unix'] .slive__all { color: var(--fg); }
+  :root[data-skin='unix'] .slive__said { color: var(--term-fg); }
+
+  /* ---------- Panel lateral ---------- */
+  :root[data-skin='unix'] .side { padding-bottom: var(--space-2); }
+  :root[data-skin='unix'] .side .box + .box { border-top: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .side .box__title { background: var(--surface-3); border-bottom: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .side .box__toggle { min-height: 28px; font-size: var(--fs-2); font-weight: 700; color: var(--fg); }
+  :root[data-skin='unix'] .side .box__toggle:hover { color: var(--fg); }
+  :root[data-skin='unix'] .side .box__meta { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); }
+  :root[data-skin='unix'] .side .box[data-tone='live'] .box__toggle { color: var(--accent-text); }
+  :root[data-skin='unix'] .side .box[data-tone='alert'] .box__toggle { color: var(--warn); }
+  :root[data-skin='unix'] .box__empty { color: var(--fg-muted); }
+  :root[data-skin='unix'] .head__mood { font-family: var(--font-mono); color: var(--fg); }
+  :root[data-skin='unix'] .head__cwd { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .head__thought { font-style: normal; }
+  :root[data-skin='unix'] .agent, :root[data-skin='unix'] .sa { background: var(--surface-2); border: 1px solid var(--irix-shade); border-radius: 0; box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] :is(.agent__act, .sa__act, .sa__tool) { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .sa .btn { color: var(--fg); }
+  :root[data-skin='unix'] .gauge__track { padding: 1px; border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .gauge__bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--irix-indigo) 0 7px, transparent 7px 9px); }
+  :root[data-skin='unix'] .gauge__row { font-weight: 500; }
+  :root[data-skin='unix'] :is(.gauge__label, .gauge__num, .gauge__detail) { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .bar { border-radius: 0; }
+  :root[data-skin='unix'] .bar__fill { background: repeating-linear-gradient(90deg, var(--bar-color, var(--irix-indigo)) 0 7px, transparent 7px 9px); }
+
+  /* ---------- Barra de estado: una ventana más sobre el escritorio ---------- */
+  :root[data-skin='unix'] .sbar { color: var(--fg); background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .sbar__ticker { font-family: var(--font-mono); font-style: normal; }
+  :root[data-skin='unix'] .sbar__item, :root[data-skin='unix'] .sbar__link { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .sbar__dot { border-radius: 0; }
+
+  /* ---------- Apariencia: la opción elegida se hunde y se marca con índigo ---------- */
+  :root[data-skin='unix'] :is(.skin, .motion, .size, .figure):has(input:checked) { border-color: var(--irix-indigo); box-shadow: var(--bevel-in), 0 0 0 1px var(--irix-indigo); }
+
+  /* ---------- Movimiento (solo transform y opacity) ---------- */
+  :root[data-skin='unix']:not([data-motion='none']) .tab[data-active='true'] { animation: ux-enter 0.2s var(--ease-out) 1 both; }
+  :root[data-skin='unix']:not([data-motion='none']) .err { animation: ux-enter 0.25s var(--ease-out) 1; }
+  @keyframes ux-enter { from { opacity: 0; } }
+}

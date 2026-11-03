@@ -1,0 +1,276 @@
+/*
+ * Piel «unix»: «¡Es un sistema Unix!». SGI IRIX con Indigo Magic (ventanas gris azulado con bisel doble, barras de
+ * título índigo, escritorio verde-azulado) y, en el panel lateral, un navegador de archivos 3D al estilo FSN:
+ * suelo cuadriculado oscuro, sesiones como torres azules unidas por cables y subagentes como bloques.
+ * Reglas del mundo:
+ *  - profundidad = bisel (--bevel-out / --bevel-in), nunca sombras difusas; esquinas rectas;
+ *  - el terminal (herramientas) es negro azulado con texto claro; lo seleccionado es índigo con texto blanco;
+ *  - lo 3D solo vive en el panel FSN y en la mascota-cubo, ambos con versión plana legible sin movimiento.
+ * Fuentes (ambas OFL, vía Google Fonts solo para el prototipo): Archivo (interfaz, grotesca tipo Helvetica) e
+ * IBM Plex Mono (consola).
+ */
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+@layer skin {
+  :root[data-skin='unix'] body {
+    background:
+      radial-gradient(120% 90% at 50% 0%, #46627a 0%, transparent 60%),
+      linear-gradient(#3a5266, #2f4457);
+  }
+  :root[data-skin='unix'] ::selection { background: var(--irix-indigo); color: #fff; }
+  :root[data-skin='unix'] * { scrollbar-width: thin; scrollbar-color: #7f8aa0 #b7c0cf; }
+
+  /* ---------- Barras de título (Indigo Magic: índigo plano, texto blanco, botón de menú a la izquierda) ---------- */
+  :root[data-skin='unix'] :is(.pane__title, .tree__brand) {
+    background: var(--irix-indigo); color: #fff; font-weight: 700; font-size: var(--fs-2);
+    box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466;
+  }
+  :root[data-skin='unix'] .tree__brand { --brand-fg: #fff; min-height: 40px; gap: 8px; }
+  :root[data-skin='unix'] .pane__title::before {
+    content: ''; flex: none; width: 14px; height: 14px; background: #b8c3d8; box-shadow: var(--bevel-out); border: 1px solid var(--irix-frame);
+  }
+  :root[data-skin='unix'] .tree__brand-name { display: inline-flex; align-items: center; gap: 8px; }
+  /* Logo: cubo isométrico hecho con tres cuñas cónicas. */
+  :root[data-skin='unix'] .tree__brand-name::before {
+    content: ''; width: 18px; height: 20px; flex: none;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: conic-gradient(from -60deg at 50% 50%, #cfe0ff 0 120deg, #4f86ff 120deg 240deg, #1d3d96 240deg 360deg);
+  }
+  :root[data-skin='unix'] .tree__brand::after {
+    content: 'IRIX 6.5'; margin-left: auto; font: 500 11px var(--font-mono); color: #d6e2ff;
+  }
+
+  /* ---------- Árbol ---------- */
+  :root[data-skin='unix'] .tree__nav { background: var(--surface-1); }
+  :root[data-skin='unix'] .navbtn { font-weight: 500; }
+  :root[data-skin='unix'] .navbtn:hover:not([aria-current='page']) { box-shadow: var(--bevel-out); background: #cdd3df; color: var(--fg); }
+  :root[data-skin='unix'] .tree__scroll { margin: 6px; padding: 4px; background: var(--surface-2); box-shadow: var(--bevel-in); border: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .proj__head { font-weight: 700; color: var(--fg); }
+  :root[data-skin='unix'] .proj__head::before { content: '▾'; flex: none; font-size: 10px; color: var(--accent-text); }
+  :root[data-skin='unix'] .proj__count { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .sess:hover:not([aria-current='true']) { background: #c7cfdc; }
+  :root[data-skin='unix'] .sess__act { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .tree__foot { background: var(--surface-1); }
+
+  /* Estados sobre filas/pestañas seleccionadas (índigo): tonos claros para no perder contraste. */
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='busy'] { color: #a9dcff; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='waiting'] { color: #ffd27a; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='ended'] { color: #9df0b2; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .status[data-s='idle'] { color: #dbe3f2; }
+  :root[data-skin='unix'] :is(.sess[aria-current='true'], .tab[data-active='true']) .subs { background: #e4e9f2; }
+
+  /* ---------- Pestañas ---------- */
+  :root[data-skin='unix'] .tabs { padding: 6px 8px 0; background: var(--surface-3); border-bottom: 1px solid var(--irix-frame); align-items: flex-end; gap: 6px; }
+  :root[data-skin='unix'] .tabs .btn--icon { margin-bottom: 4px; }
+  :root[data-skin='unix'] .tab {
+    background: #cdd3df; box-shadow: var(--bevel-out); border: 1px solid var(--irix-frame); border-bottom: 0; color: var(--fg-muted); font-weight: 500;
+  }
+  :root[data-skin='unix'] .tab[data-active='true'] { background: var(--irix-indigo); color: #fff; font-weight: 600; box-shadow: var(--btn-primary-shadow); margin-bottom: -1px; padding-bottom: 1px; }
+  :root[data-skin='unix'] .tab__main { height: 30px; }
+  :root[data-skin='unix'] .tab__close { border-radius: 0; }
+  :root[data-skin='unix'] .tab__close:hover { box-shadow: var(--bevel-out); background: #cdd3df; color: var(--fg); opacity: 1; }
+  :root[data-skin='unix'] .tab[data-pending='true']:not([data-active='true']) .tab__label { font-weight: 700; }
+  :root[data-skin='unix'] .subs { font-family: var(--font-mono); }
+
+  /* ---------- Cabecera, chat y compositor ---------- */
+  :root[data-skin='unix'] .abar { background: var(--surface-1); }
+  :root[data-skin='unix'] .abar__title { font-weight: 700; letter-spacing: -0.005em; }
+  :root[data-skin='unix'] .chat { margin: 8px 8px 0; background: var(--surface-2); box-shadow: var(--bevel-in); border: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .msg--assistant .msg__who::before { content: '% '; font-family: var(--font-mono); }
+  :root[data-skin='unix'] .msg--user { box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .msg__text code { font-family: var(--font-mono); font-size: 0.92em; padding: 0 4px; background: #e8ecf3; border: 1px solid var(--irix-shade); }
+  :root[data-skin='unix'] .composer__box { box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .composer__prompt { font-weight: 600; color: var(--accent-text); }
+  :root[data-skin='unix'] .btn:hover { color: var(--fg); }
+  :root[data-skin='unix'] .btn:active:not(.btn--primary) { box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .btn--primary:hover { color: #fff; }
+  :root[data-skin='unix'] .btn--primary:active { box-shadow: inset 1px 1px 0 #14264d, inset -1px -1px 0 #7d97d2; }
+  :root[data-skin='unix'] .btn--danger { color: var(--danger); font-weight: 600; }
+  :root[data-skin='unix'] .kbd { font-family: var(--font-mono); background: #e8ecf3; border-color: var(--irix-shade); }
+  :root[data-skin='unix'] .agent-badge { font-family: var(--font-mono); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .badge { font-family: var(--font-mono); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35); }
+  :root[data-skin='unix'] .chip { font-weight: 500; }
+
+  /* Herramientas = terminal xterm: negro azulado, texto claro, estado en color de fósforo. */
+  :root[data-skin='unix'] .tool { color: var(--term-fg); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .tool__line { font-size: var(--fs-1); }
+  :root[data-skin='unix'] .tool__kind, :root[data-skin='unix'] .tool__label, :root[data-skin='unix'] .tool__time { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__name { color: var(--term-fg); }
+  :root[data-skin='unix'] .tool__state[data-status='Running'] { color: var(--term-run); }
+  :root[data-skin='unix'] .tool__state[data-status='Pending'] { color: var(--term-pend); }
+  :root[data-skin='unix'] .tool__state[data-status='Completed'] { color: var(--term-ok); }
+  :root[data-skin='unix'] .tool__state[data-status='Failed'] { color: var(--term-fail); }
+  :root[data-skin='unix'] .tool__live { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__live strong { color: var(--term-fg); font-weight: 600; }
+  :root[data-skin='unix'] .tool__live li::before { content: '$'; color: var(--term-ok); }
+
+  /* Diálogo de permiso = ventana modal de Indigo Magic con su barra de título. */
+  :root[data-skin='unix'] .card { padding: 0; background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-2); }
+  :root[data-skin='unix'] .card > :not(.card__title) { margin-left: 12px; margin-right: 12px; }
+  :root[data-skin='unix'] .card > p:nth-of-type(2) { margin-top: 10px; }
+  :root[data-skin='unix'] .card__title { margin: 0; padding: 4px 12px; background: var(--irix-indigo); color: #fff; font-size: var(--fs-2); }
+  :root[data-skin='unix'] .card__title::before { content: '! '; font-family: var(--font-mono); }
+  :root[data-skin='unix'] .card__code { font-family: var(--font-mono); box-shadow: var(--bevel-in); border: 1px solid var(--irix-frame); background: var(--irix-term); color: var(--term-fg); }
+  :root[data-skin='unix'] .card__actions { margin-bottom: 12px; }
+  :root[data-skin='unix'] .err { background: #efd5d8; border-color: var(--danger); color: var(--danger); font-weight: 600; }
+  :root[data-skin='unix'] .note { font-family: var(--font-mono); }
+
+  /* ---------- Panel lateral ---------- */
+  :root[data-skin='unix'] .agent { background: var(--surface-2); border: 1px solid var(--irix-shade); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .agent__act { font-family: var(--font-mono); }
+  :root[data-skin='unix'] .gauge__track { box-shadow: var(--bevel-in); border: 1px solid var(--irix-frame); border-radius: 0; padding: 1px; }
+  :root[data-skin='unix'] .gauge__bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--irix-indigo) 0 7px, transparent 7px 9px); }
+  :root[data-skin='unix'] .gauge__row { font-weight: 500; }
+  :root[data-skin='unix'] .sbar { background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .sbar__dot { border-radius: 0; }
+
+  /* ---------- Navegador FSN ---------- */
+  :root[data-skin='unix'] .side__body { grid-template-columns: minmax(0, 1fr); }
+  :root[data-skin='unix'] .fsn { min-width: 0; display: flex; flex-direction: column; background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .fsn__bar { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 0 8px; background: var(--irix-indigo); color: #fff; font-weight: 700; font-size: var(--fs-2); box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466; }
+  :root[data-skin='unix'] .fsn__path { margin-left: 6px; font: 500 11px var(--font-mono); color: #d6e2ff; }
+  :root[data-skin='unix'] .fsn__switch { margin-left: auto; display: flex; gap: 2px; }
+  :root[data-skin='unix'] .fsn__switch button {
+    min-width: 40px; height: 20px; padding: 0 8px; font: 600 11px var(--font-ui); color: var(--fg);
+    background: #cdd3df; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
+  }
+  :root[data-skin='unix'] .fsn__switch button[aria-pressed='true'] { background: #e8ecf3; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .fsn__switch button:disabled { color: var(--fg-subtle); cursor: not-allowed; }
+  :root[data-skin='unix'] .fsn__view {
+    position: relative; height: clamp(230px, 36vh, 330px); margin: 6px 6px 0; overflow: hidden; background: var(--fsn-sky);
+    border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in);
+  }
+  :root[data-skin='unix'] .fsn__canvas, :root[data-skin='unix'] .fsn__flat, :root[data-skin='unix'] .fsn__labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+  :root[data-skin='unix'] .fsn__canvas { display: block; }
+  :root[data-skin='unix'] .fsn__labels { pointer-events: none; overflow: hidden; }
+  :root[data-skin='unix'] .fsn[data-view='3d'] .fsn__flat, :root[data-skin='unix'] .fsn[data-view='flat'] .fsn__labels { display: none; }
+  :root[data-skin='unix'] .fsn__tag {
+    position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 11px/1.25 var(--font-mono); color: #fff;
+    background: rgba(6, 11, 28, 0.82); padding: 1px 4px; border: 1px solid rgba(120, 160, 255, 0.55); will-change: transform;
+  }
+  :root[data-skin='unix'] .fsn__tag--tower[data-active='true'] { border-color: #fff; font-weight: 700; }
+  :root[data-skin='unix'] .fsn__tag--proj { color: #bcd2ff; border-style: dashed; }
+  :root[data-skin='unix'] .fsn__tag--root { color: #bcd2ff; }
+  :root[data-skin='unix'] .fsn__tag--mark {
+    display: grid; place-items: center; width: 28px; height: 28px; padding: 0; font: 800 20px/1 var(--font-ui);
+    border: 2px solid #060b1c; animation: ux-bob 1.5s ease-in-out infinite;
+  }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='waiting'] { background: #ffb020; color: #1a1100; }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='ok'] { background: #55e08f; color: #04210f; }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='error'] { background: #c62338; color: #fff; }
+  :root[data-skin='unix'] .fsn__info {
+    display: flex; justify-content: space-between; gap: 8px; margin: 0 6px; padding: 4px 6px; background: var(--fsn-info-bg); color: var(--fsn-info-fg);
+    font: 500 11px/1.3 var(--font-mono); border: 1px solid var(--irix-frame); border-top: 0;
+  }
+  :root[data-skin='unix'] .fsn__sel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-skin='unix'] .fsn__meta { flex: none; color: var(--fsn-info-dim); }
+  :root[data-skin='unix'] .fsn__tagline { margin: 0; padding: 6px 8px 7px; font: 700 12px var(--font-ui); font-style: italic; color: var(--accent-text); }
+
+  /* Vista plana (SVG isométrico). */
+  :root[data-skin='unix'] .fl-grid { stroke: #1a3a85; stroke-width: 0.6; fill: none; }
+  :root[data-skin='unix'] .fl-wire { stroke: #4f86ff; stroke-width: 1.4; fill: none; stroke-linejoin: round; }
+  :root[data-skin='unix'] .fl-t, :root[data-skin='unix'] .fl-l, :root[data-skin='unix'] .fl-r { stroke: #0a1230; stroke-width: 0.6; stroke-linejoin: round; }
+  :root[data-skin='unix'] .fl-node.fl-t, :root[data-skin='unix'] .fl-slab.fl-t { fill: #24489a; }
+  :root[data-skin='unix'] .fl-node.fl-l, :root[data-skin='unix'] .fl-slab.fl-l { fill: #17306e; }
+  :root[data-skin='unix'] .fl-node.fl-r, :root[data-skin='unix'] .fl-slab.fl-r { fill: #0f2252; }
+  :root[data-skin='unix'] .fl-pad.fl-t { fill: #1b3678; }
+  :root[data-skin='unix'] .fl-pad.fl-l { fill: #12295f; }
+  :root[data-skin='unix'] .fl-pad.fl-r { fill: #0c1d49; }
+  :root[data-skin='unix'] .fl-tower.fl-t { fill: #7ba3ff; }
+  :root[data-skin='unix'] .fl-tower.fl-l { fill: #3a73f0; }
+  :root[data-skin='unix'] .fl-tower.fl-r { fill: #2250b8; }
+  :root[data-skin='unix'] .fl-tower.is-active { stroke: #fff; stroke-width: 1.3; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-idle, :root[data-skin='unix'] .fl-tower.fl-t.cap-starting { fill: #7f95d0; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-busy { fill: #45d0ff; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-waiting { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-ended { fill: #55e08f; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-interrupted { fill: #ff5a5a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-t { fill: #ff7a8a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-l { fill: #d0344a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-r { fill: #8e1c2e; }
+  :root[data-skin='unix'][data-mood='error'] .fl-grid { stroke: #7a1f33; }
+  :root[data-skin='unix'] .fl-sub.fl-t { fill: #aef0ff; }
+  :root[data-skin='unix'] .fl-sub.fl-l { fill: #46c8ff; }
+  :root[data-skin='unix'] .fl-sub.fl-r { fill: #1f95c8; }
+  :root[data-skin='unix'] .fl-label { font: 600 10px var(--font-mono); fill: #e8f0ff; paint-order: stroke; stroke: #060b1c; stroke-width: 2.6px; stroke-linejoin: round; }
+  :root[data-skin='unix'] .fl-label--active { fill: #fff; font-weight: 700; font-size: 11px; }
+  :root[data-skin='unix'] .fl-label--proj { fill: #bcd2ff; }
+  :root[data-skin='unix'] .fl-mark rect { stroke: #060b1c; stroke-width: 1.5; }
+  :root[data-skin='unix'] .fl-mark text { font: 800 14px var(--font-ui); }
+  :root[data-skin='unix'] .fl-mark[data-mood='waiting'] rect { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-mark[data-mood='waiting'] text { fill: #1a1100; }
+  :root[data-skin='unix'] .fl-mark[data-mood='ok'] rect { fill: #55e08f; }
+  :root[data-skin='unix'] .fl-mark[data-mood='ok'] text { fill: #04210f; }
+  :root[data-skin='unix'] .fl-mark[data-mood='error'] rect { fill: #c62338; }
+  :root[data-skin='unix'] .fl-mark[data-mood='error'] text { fill: #fff; }
+
+  /* ---------- Mascota: cubo SGI con cara. mascot.js gira las caras; aquí el color y los gestos por mood. ---------- */
+  :root[data-skin='unix'] .mascot-slot { background: var(--fsn-sky); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); overflow: hidden; }
+  :root[data-skin='unix'] .mascot-slot > svg { overflow: visible; }
+  :root[data-skin='unix'] .mascot-slot[data-size='md'] { background-image: linear-gradient(rgba(58, 106, 208, 0.28) 1px, transparent 1px), linear-gradient(90deg, rgba(58, 106, 208, 0.28) 1px, transparent 1px); background-size: 14px 14px; background-position: center bottom; }
+  :root[data-skin='unix'] .mascot {
+    color: #7fb2ff; --mascot-body: #2f66e0; --mascot-top: #86b0ff; --mascot-top-2: #5f90f2; --mascot-eye: #f3f7ff;
+    --mascot-mark: #ffb020; --mascot-ok: #55e08f; --mascot-err: #ff4d62;
+  }
+  :root[data-skin='unix'] .mascot :is(.fc) { fill: var(--mascot-body); }
+  :root[data-skin='unix'] .mascot .ta { fill: var(--mascot-top); }
+  :root[data-skin='unix'] .mascot .tb { fill: var(--mascot-top-2); }
+  :root[data-skin='unix'] .mascot .sh { fill: #050a1a; }
+  :root[data-skin='unix'] .mascot :is([data-part='eye-l'], [data-part='eye-r'], [data-part^='mouth-']) { fill: var(--mascot-eye); }
+  :root[data-skin='unix'] .mascot [data-part='slit'] { fill: #0a1a4a; opacity: 0.6; }
+  :root[data-skin='unix'] .mascot [data-part='led'] { fill: #55e08f; }
+  :root[data-skin='unix'] .mascot [data-part='blk'] .fc { fill: #46c8ff; }
+  :root[data-skin='unix'] .mascot [data-part='blk'] .ta { fill: #bdf2ff; }
+  :root[data-skin='unix'] .mascot [data-part='blk'] .tb { fill: #8fe3ff; }
+  :root[data-skin='unix'] .mascot [data-part='plug'] .fc { fill: #ffc93c; }
+  :root[data-skin='unix'] .mascot [data-part='plug'] .ta { fill: #fff0b3; }
+  :root[data-skin='unix'] .mascot [data-part='plug'] .tb { fill: #ffe07a; }
+  :root[data-skin='unix'] .mascot [data-part='shard'] { fill: #e0334a; stroke: #5c0f1c; stroke-width: 1; stroke-linejoin: round; }
+  :root[data-skin='unix'] .mascot [data-part='shard']:nth-child(odd) { fill: #ff5a6e; }
+  :root[data-skin='unix'] .mascot :is([data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='blk'], [data-part='plug'], [data-part='shard'], [data-part^='mouth-']) { opacity: 0; transition: opacity var(--dur-base), transform var(--dur-slow) var(--ease-out); }
+  :root[data-skin='unix'] .mascot [data-part^='mouth-'] { display: none; }
+  :root[data-skin='unix'] .mascot :is([data-part='eyes'], [data-part='aura'], [data-part='pulse'], [data-part='pulse-2'], [data-part='mark-ok']) { transform-box: fill-box; transform-origin: center; }
+  :root[data-skin='unix'] .mascot [data-part='figure'] { transition: opacity var(--dur-fast); }
+  :root[data-skin='unix'] .mascot [data-part='shard'] { transform-box: fill-box; transform-origin: center; }
+
+  /* idle: gira lento (mascot.js) y parpadea */
+  :root[data-skin='unix'][data-mood='idle'] .mascot [data-part='mouth-idle'] { display: inline; opacity: 1; }
+  :root[data-skin='unix'][data-mood='idle'] .mascot [data-part='eyes'] { animation: ux-blink 5s steps(1) infinite; }
+
+  /* running: bloques que suben y bajan alrededor y pulsos en el suelo */
+  :root[data-skin='unix'][data-mood='running'] .mascot [data-part='mouth-run'] { display: inline; opacity: 1; }
+  :root[data-skin='unix'][data-mood='running'] .mascot [data-part='blk'] { opacity: 1; }
+  :root[data-skin='unix'][data-mood='running'] .mascot [data-part='aura'] { opacity: 0.13; animation: ux-aura 1.4s ease-in-out infinite; }
+  :root[data-skin='unix'][data-mood='running'] .mascot [data-part='pulse'] { animation: ux-pulse 1.6s ease-out infinite; }
+  :root[data-skin='unix'][data-mood='running'] .mascot [data-part='pulse-2'] { animation: ux-pulse 1.6s ease-out 0.8s infinite; }
+  :root[data-skin='unix'][data-mood='running'][data-subagents='0'] .mascot [data-part='pulse'] { animation-duration: 2.4s; }
+
+  /* waiting: flota con un «?» */
+  :root[data-skin='unix'][data-mood='waiting'] .mascot [data-part='figure'] { transform: translateY(-5px); animation: ux-float 2.4s ease-in-out infinite; }
+  :root[data-skin='unix'][data-mood='waiting'] .mascot [data-part='mouth-wait'] { display: inline; opacity: 1; }
+  :root[data-skin='unix'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; animation: ux-bob-svg 1.2s ease-in-out infinite; }
+  :root[data-skin='unix'][data-mood='waiting'] .mascot [data-part='shadow'] { transform-box: fill-box; transform-origin: center; transform: scale(0.8); }
+
+  /* ok: se ilumina y encaja la pieza dorada */
+  :root[data-skin='unix'][data-mood='ok'] .mascot { --mascot-body: #3f86ff; --mascot-top: #b7d3ff; --mascot-top-2: #8fb9ff; color: #55e08f; }
+  :root[data-skin='unix'][data-mood='ok'] .mascot [data-part='body'] { filter: brightness(1.18) saturate(1.1); }
+  :root[data-skin='unix'][data-mood='ok'] .mascot [data-part='aura'] { opacity: 0.32; }
+  :root[data-skin='unix'][data-mood='ok'] .mascot [data-part='plug'] { opacity: 1; }
+  :root[data-skin='unix'][data-mood='ok'] .mascot [data-part='mouth-ok'] { display: inline; opacity: 1; }
+  :root[data-skin='unix'][data-mood='ok'] .mascot [data-part='mark-ok'] { opacity: 1; animation: ux-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+
+  /* error: se desarma en polígonos rojos */
+  :root[data-skin='unix'][data-mood='error'] .mascot [data-part='figure'] { opacity: 0; }
+  :root[data-skin='unix'][data-mood='error'] .mascot [data-part='shadow'] { opacity: 0.08; }
+  :root[data-skin='unix'][data-mood='error'] .mascot [data-part='shard'] { opacity: 1; transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5)) rotate(var(--rot)) scale(0.82); }
+  :root[data-skin='unix'][data-mood='error'] .mascot [data-part='mark-error'] { opacity: 1; }
+
+  @keyframes enter-fade { from { opacity: 0; } }
+  @keyframes ux-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+  @keyframes ux-aura { 50% { transform: scale(1.1); opacity: 0.05; } }
+  @keyframes ux-pulse { 0% { transform: scale(0.55); opacity: 0.8; } 100% { transform: scale(1.5); opacity: 0; } }
+  @keyframes ux-float { 0%, 100% { transform: translateY(-5px); } 50% { transform: translateY(-9px); } }
+  @keyframes ux-bob-svg { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  @keyframes ux-bob { 50% { translate: 0 -4px; } }
+  @keyframes ux-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+}

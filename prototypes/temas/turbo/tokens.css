@@ -1,0 +1,86 @@
+/*
+ * Tema «turbo»: Turbo Azul, el IDE de DOS de Borland (Turbo Vision / Turbo Pascal 7 / Norton Commander). Escritorio azul punteado,
+ * ventanas de marco doble con sombra de un carácter, barra de menú y de teclas F gris, diálogos modales grises.
+ * Primitivos OKLCH (L C H) → semánticos con los nombres de themes/glass/tokens.css. Contraste AA de texto verificado con script.
+ * Fuente (OFL, vía Google Fonts solo para el prototipo): IBM Plex Mono (ancho fijo real: la rejilla de caracteres de skin.css depende de ello).
+ */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap');
+
+@layer tokens {
+  :root[data-skin='turbo'] {
+    /* Primitivos: la paleta VGA de 16 colores de Borland. */
+    --t-black: oklch(0.1 0 0);
+    --t-navy: oklch(0.2 0.14 264);
+    --t-blue: oklch(0.28 0.2 264);
+    --t-azure: oklch(0.37 0.19 264);
+    --t-gray: oklch(0.76 0 0);
+    --t-cyan: oklch(0.72 0.115 195);
+    --t-cyan-hi: oklch(0.92 0.11 196);
+    --t-white: oklch(0.99 0 0);
+    --t-yellow: oklch(0.97 0.2 108);
+    --t-green: oklch(0.7 0.22 142);
+    --t-green-hi: oklch(0.86 0.23 145);
+    --t-red: oklch(0.45 0.19 29);
+    --t-red-hi: oklch(0.76 0.16 24);
+    --t-hot: oklch(0.32 0.16 29);
+    --t-dots: oklch(0.58 0.09 264);
+
+    --bg: var(--t-blue);
+    --page-bg: var(--t-blue);
+    --surface-1: var(--t-blue);
+    --surface-2: var(--t-navy);
+    --surface-3: var(--t-azure);
+    --line: var(--t-gray);
+    --line-strong: var(--t-white);
+    --fg: var(--t-white);
+    --fg-muted: oklch(0.86 0.025 264);
+    --fg-subtle: oklch(0.82 0.09 195);
+    --accent: var(--t-cyan-hi);
+    --accent-text: var(--t-cyan-hi);
+    --accent-fg: var(--t-black);
+    --accent-soft: var(--t-cyan);
+    --ok: var(--t-green-hi);
+    --warn: var(--t-yellow);
+    --danger: var(--t-red-hi);
+    --info: var(--t-cyan-hi);
+
+    --font-ui: 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, 'DejaVu Sans Mono', monospace;
+    --font-mono: var(--font-ui);
+    --fs-1: 13px; --fs-2: 14px; --fs-3: 14px; --fs-4: 15px; --fs-5: 17px;
+    --lh-tight: 1.25; --lh-body: 1.4;
+    --tabs-h: 34px; --status-h: 26px; --menu-h: 26px;
+    /* Ancho de un carácter: base de la rejilla de menú y teclas F. `1ch` se resuelve en cada elemento con su propia fuente
+       (el suavizado de Linux redondea los 8,4 px de Plex Mono a 8, por eso no se fija en píxeles). */
+    --ch: 1ch;
+
+    /* Cero esquinas, cero blandura: sombra dura de un carácter. */
+    --r-1: 0; --r-2: 0; --r-3: 0;
+    --hl: none;
+    --elev-1: none; --elev-2: 8px 8px 0 0 var(--t-black); --elev-3: 8px 8px 0 0 var(--t-black);
+
+    --pane-bg: var(--t-blue); --pane-border: 3px double var(--t-gray); --pane-radius: 0; --pane-shadow: 8px 8px 0 0 var(--t-black);
+    --gap: 16px; --shell-pad: 16px;
+    --label-transform: none; --label-tracking: 0; --title-border: 1px solid var(--t-gray);
+
+    --btn-bg: var(--t-green); --btn-fg: var(--t-black); --btn-border: 0 none; --btn-radius: 0; --btn-shadow: 3px 3px 0 0 var(--t-black);
+    --btn-primary-bg: var(--t-green-hi); --btn-primary-fg: var(--t-black); --btn-primary-border: 0 none; --btn-primary-shadow: 3px 3px 0 0 var(--t-black);
+    --chip-bg: var(--t-gray); --chip-border: 0 none; --chip-radius: 0;
+    --field-bg: var(--t-navy); --field-border: 3px double var(--t-cyan);
+    --hover-overlay: transparent; --press-overlay: transparent;
+    --sel-bg: var(--t-cyan); --sel-fg: var(--t-black); --sel-row-bg: var(--t-cyan); --sel-row-fg: var(--t-black);
+    --focus: var(--t-yellow); --scroll-thumb: var(--t-gray);
+    --badge-bg: var(--t-red); --badge-fg: var(--t-white); --badge-border: 0 none;
+    --pending-bg: var(--t-red); --pending-fg: var(--t-white);
+    --gauge-track: var(--t-navy); --gauge-bar-h: 16px;
+
+    --caret-w: 1ch; --caret-h: 1.15em; --caret-color: var(--t-yellow); --caret-period: 1s;
+    --bubble-user-bg: transparent; --bubble-user-border: 0 none;
+    --tool-bg: var(--t-navy); --code-bg: var(--t-navy); --popover-bg: var(--t-gray);
+
+    /* Movimiento a saltos: el DOS no interpola. */
+    --ease-out: steps(3, end); --ease-enter: steps(3, end); --ease-move: steps(2, end);
+    --anim-enter: enter-fade;
+
+    --mascot-md: 104px; --mascot-sm: 46px; --mascot-xs: 28px;
+  }
+}

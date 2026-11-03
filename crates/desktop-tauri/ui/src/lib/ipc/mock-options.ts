@@ -18,14 +18,19 @@ export interface MockOptions {
   nativeFx: boolean;
   /** Primer uso: sin sesiones ni proyectos. */
   empty: boolean;
+  /** Subagentes de la sesión principal (`?swarm=N`): una ronda de N, de los que trabajan los que no terminan ni fallan. */
+  swarm: number;
 }
 
-export const DEFAULT_MOCK_OPTIONS: Readonly<MockOptions> = { history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false, nativeFx: false, empty: false };
+/** Tope de `?swarm=`. */
+export const MAX_MOCK_SWARM = 60;
+
+export const DEFAULT_MOCK_OPTIONS: Readonly<MockOptions> = { history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false, nativeFx: false, empty: false, swarm: 0 };
 
 const STREAM_MODES = ['live', 'frozen', 'off'] as const;
 
 /**
- * Lee las opciones del servidor simulado de la URL (`?stream=frozen&history=10000&page=10000&q=1&latency=40&legacy=1&fx=native`).
+ * Lee las opciones del servidor simulado de la URL (`?stream=frozen&history=10000&page=10000&q=1&latency=40&legacy=1&fx=native&swarm=12`).
  *
  * @param search cadena de consulta.
  * @returns opciones completas; los valores ausentes o inválidos usan los de por defecto.
@@ -47,5 +52,6 @@ export function parseMockOptions(search: string): MockOptions {
     legacy: p.get('legacy') === '1',
     nativeFx: p.get('fx') === 'native',
     empty: p.get('empty') === '1',
+    swarm: int('swarm', DEFAULT_MOCK_OPTIONS.swarm, MAX_MOCK_SWARM),
   };
 }

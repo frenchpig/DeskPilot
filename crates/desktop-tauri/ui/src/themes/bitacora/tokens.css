@@ -1,0 +1,159 @@
+/*
+ * Bitácora (Ship Log de exploradores). Primitivos → semánticos con los nombres de los demás tokens.css.
+ * La raíz es la noche estelar (barra de estado, panel lateral, diálogos). El papel de bitácora (.center) y la
+ * madera del campamento (.tree) reasignan los semánticos en skin.css a partir de los primitivos --papel-* / --madera-*.
+ *
+ * Los primitivos que alimentan los semánticos de la raíz van en hex porque `lib/theme/contrast.ts` no lee OKLCH; cada
+ * uno lleva su OKLCH de origen. Los de papel y madera (solo los usa skin.css) van en OKLCH.
+ * Contraste AA (texto >= 4.5:1) comprobado en cada pareja texto/superficie.
+ */
+@layer tokens {
+  :root[data-skin='bitacora'] {
+    /* Noche estelar (hex = OKLCH indicado) */
+    --noche-0: #080717; /* oklch(0.14 0.035 285) */
+    --noche-1: #111125; /* oklch(0.19 0.04 283) */
+    --noche-2: #1c1c34; /* oklch(0.24 0.045 282) */
+    --noche-3: #292b46; /* oklch(0.30 0.05 280) */
+    --noche-codigo: #0e0d1e; /* oklch(0.17 0.035 284) */
+    --estrella: #f6eed8; /* oklch(0.95 0.03 90) */
+    --brasa: #ff9d36; /* oklch(0.78 0.16 62) */
+    --brasa-tinta: #2c1204; /* oklch(0.22 0.05 50) */
+    --turquesa: #65d2d2; /* oklch(0.80 0.10 195) */
+    --oro: #faca4b; /* oklch(0.86 0.15 88) */
+    --estrella-2: #ccc3af; /* oklch(0.82 0.03 88) */
+    --estrella-3: #aea48c; /* oklch(0.72 0.035 88) */
+    --brasa-texto: #ffba67; /* oklch(0.84 0.13 68) */
+    --verde-noche: #6ad895; /* oklch(0.80 0.14 155) */
+    --ambar-noche: #f1c955; /* oklch(0.85 0.14 90) */
+    --rojo-noche: #ff8179; /* oklch(0.75 0.16 25) */
+
+    /* Papel de bitácora, tinta y óxido */
+    --papel-0: oklch(0.93 0.032 88);
+    --papel-1: oklch(0.89 0.04 85);
+    --papel-2: oklch(0.84 0.05 82);
+    --papel-cabecera: oklch(0.96 0.03 90);
+    --papel-nota: oklch(0.97 0.04 98);
+    --papel-nota-2: oklch(0.94 0.05 92);
+    --papel-campo: oklch(0.96 0.02 88);
+    --papel-herramienta: oklch(0.96 0.03 88);
+    --papel-codigo: oklch(0.86 0.045 82);
+    --tinta: oklch(0.24 0.04 60);
+    --tinta-2: oklch(0.36 0.045 60);
+    --tinta-3: oklch(0.43 0.045 60);
+    --oxido: oklch(0.45 0.13 42);
+    --papel-ok: oklch(0.4 0.1 150);
+    --papel-aviso: oklch(0.42 0.1 70);
+    --papel-error: oklch(0.45 0.16 25);
+    --papel-info: oklch(0.4 0.09 215);
+    --margen: oklch(0.55 0.17 25 / 0.4);
+
+    /* Madera del campamento */
+    --madera-0: oklch(0.25 0.045 52);
+    --madera-1: oklch(0.31 0.05 54);
+    --madera-2: oklch(0.38 0.055 56);
+    --madera-oscura: oklch(0.15 0.03 52);
+    --madera-fg: oklch(0.94 0.03 88);
+    --madera-fg-2: oklch(0.84 0.04 85);
+    --madera-fg-3: oklch(0.76 0.045 85);
+
+    /* Semánticos (raíz: noche estelar) */
+    --bg: var(--noche-0);
+    --page-bg: var(--noche-0);
+    --surface-1: var(--noche-1);
+    --surface-2: var(--noche-2);
+    --surface-3: var(--noche-3);
+    --line: rgba(231, 221, 200, 0.2);
+    --line-strong: rgba(231, 221, 200, 0.45);
+    --fg: var(--estrella);
+    --fg-muted: var(--estrella-2);
+    --fg-subtle: var(--estrella-3);
+    --accent: var(--brasa);
+    --accent-text: var(--brasa-texto);
+    --accent-fg: var(--brasa-tinta);
+    --accent-soft: rgba(255, 157, 54, 0.16);
+    --ok: var(--verde-noche);
+    --warn: var(--ambar-noche);
+    --danger: var(--rojo-noche);
+    --info: var(--turquesa);
+
+    --font-ui: 'Courier Prime', 'Courier New', ui-monospace, monospace;
+    --font-mono: 'Space Mono', ui-monospace, 'Cascadia Mono', monospace;
+    --font-hand: 'Caveat Variable', 'Segoe Print', cursive;
+    --fs-1: 12px;
+    --fs-2: 13.5px;
+    --fs-3: 15px;
+    --fs-4: 17px;
+    --fs-5: 22px;
+    --lh-body: 1.55;
+
+    --r-1: 2px;
+    --r-2: 3px;
+    --r-3: 6px;
+    --hl: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --elev-1: 0 1px 0 rgba(0, 0, 0, 0.4);
+    --elev-2: 0 3px 0 rgba(0, 0, 0, 0.28);
+    --elev-3: 0 14px 30px rgba(0, 0, 0, 0.5);
+
+    --pane-bg: var(--noche-1);
+    --pane-border: 1px solid var(--line-strong);
+    --pane-radius: 4px;
+    --pane-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 28px rgba(0, 0, 0, 0.45);
+    --gap: 10px;
+    --shell-pad: 10px;
+    --label-transform: uppercase;
+    --label-tracking: 0.09em;
+    --title-border: 1px dashed var(--line-strong);
+
+    --btn-bg: var(--noche-3);
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid var(--line-strong);
+    --btn-radius: 3px;
+    --btn-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+    --btn-primary-bg: var(--brasa);
+    --btn-primary-fg: var(--brasa-tinta);
+    --btn-primary-border: 1px solid #c9690c;
+    --btn-primary-shadow: 0 2px 0 #713408;
+    --chip-bg: var(--noche-3);
+    --chip-border: 1px dashed var(--line-strong);
+    --chip-radius: 3px;
+    --field-bg: #f7f1e3;
+    --field-border: 1px solid #624a37;
+    --hover-overlay: rgba(255, 255, 255, 0.07);
+    --press-overlay: rgba(0, 0, 0, 0.14);
+    --sel-bg: rgba(255, 157, 54, 0.25);
+    --sel-fg: var(--estrella);
+    --sel-row-bg: rgba(255, 157, 54, 0.18);
+    --sel-row-fg: var(--estrella);
+    --focus: var(--oro);
+    --scroll-thumb: rgba(190, 175, 150, 0.5);
+    --badge-bg: var(--noche-3);
+    --badge-fg: var(--estrella);
+    --badge-border: 1px solid var(--line-strong);
+    --pending-bg: var(--brasa);
+    --pending-fg: var(--brasa-tinta);
+    --gauge-track: rgba(255, 255, 255, 0.12);
+    --gauge-bar-h: 8px;
+    --status-radius: 50%;
+
+    --caret-w: 8px;
+    --caret-h: 1em;
+    --caret-color: var(--oxido);
+    --caret-period: 1s;
+    --bubble-user-bg: var(--papel-nota);
+    --bubble-user-border: 1px solid oklch(0.8 0.06 90);
+    --tool-bg: var(--papel-herramienta);
+    --code-bg: var(--noche-codigo);
+    --popover-bg: var(--noche-2);
+
+    --dur-fast-ms: 140;
+    --dur-base-ms: 240;
+    --dur-slow-ms: 380;
+    --dur-view-ms: 340;
+    --ease-enter: var(--spring-soft);
+    --ease-move: var(--spring-soft);
+    --anim-enter: enter-rise;
+    --anim-pop: enter-pop;
+    --view-in: vt-rise-in;
+    --view-out: vt-rise-out;
+  }
+}

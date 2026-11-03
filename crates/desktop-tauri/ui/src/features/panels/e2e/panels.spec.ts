@@ -57,9 +57,18 @@ async function seed(page: Page, scenario: Scenario): Promise<void> {
   }, { panels: freshLimits(PANELS[scenario]), disk, usage: freshUsage() });
 }
 
+/** Bajo 1100 px de ancho (p. ej. el 200 % en la ventana mínima) el panel lateral parte oculto: se muestra con su botón. */
+async function revealSide(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? Infinity) >= 1100) return;
+  const toggle = page.getByRole('button', { name: 'Mostrar u ocultar el panel lateral' });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+}
+
 async function openPanels(page: Page, scenario: Scenario, skin: Skin, extra: Record<string, string> = {}): Promise<void> {
   await seed(page, scenario);
   await openApp(page, { skin, motion: 'none', ...extra });
+  if (extra.view === undefined) await revealSide(page);
   if (extra.view === undefined) await expect(page.locator('.side [data-box]').first()).toBeVisible();
 }
 
@@ -205,12 +214,13 @@ test.describe('comportamiento', () => {
 
   test('Aero: el orquestador queda anclado y los subagentes muestran mascota', async ({ page }) => {
     await openPanels(page, 'full', 'aero', { motion: 'full' });
-    const dock = page.locator('.orch');
+    // Orquestador y swarm son una sola tarjeta (`.slive`); con la acción pendiente del mock queda plegada y bloqueada.
+    const dock = page.locator('.slive');
     await expect(dock).toBeVisible();
-    await expect(dock).toContainText('Orquestador');
-    await expect(dock.locator('svg, .ca-cq')).toBeVisible();
-    await expect(page.locator('.slive')).toBeVisible();
-    await expect(page.locator('.slive .sa[data-live="true"]')).toHaveCount(2);
+    await expect(dock.locator('.slive__who')).toHaveText('Orquestador');
+    await expect(dock.locator('.slive__fig svg, .slive__fig .ca-cq')).toBeVisible();
+    await expect(dock.locator('.slive__toggle')).toBeDisabled();
+    await expect(dock.locator('.chip')).toContainText('2');
     await expect(page.locator('[data-box="swarm"] .sa[data-live="true"]')).toHaveCount(2);
     await expect(page.locator('[data-box="said"] .box__name')).toContainText('Última respuesta');
     await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'plain');

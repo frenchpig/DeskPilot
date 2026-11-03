@@ -39,6 +39,7 @@ impl Model {
             cwd: "/tmp".into(),
             agent: BackendKind::Claude,
             status: self.status.clone(),
+            active_agents: 0,
             revision: self.rev,
             capabilities: AgentCapabilities::default(),
         }

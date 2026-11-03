@@ -97,25 +97,25 @@ pub enum State {
     Rejected,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Status {
     pub state: State,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Part {
     Text { text: String },
     Data { data: Value },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Message {
     pub role: String,
     pub parts: Vec<Part>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Artifact {
     pub id: String,
     pub name: String,
@@ -336,7 +336,7 @@ pub struct StageMark {
     pub at: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Task {
     pub id: String,
     pub member_id: String,
@@ -443,12 +443,15 @@ impl Task {
     }
 
     /// Suma el uso de un turno terminado a lo acumulado de la tarea.
+    ///
+    /// Un costo no finito (NaN, infinito) se ignora: con NaN la comparación estructural de
+    /// `Task` nunca daría igual y cada transacción reescribiría el estado.
     pub fn add_turn(&mut self, input: u64, output: u64, cost_usd: f64, duration_ms: u64) {
         if input + output > 0 {
             self.input_tokens = Some(self.input_tokens.unwrap_or(0) + input);
             self.output_tokens = Some(self.output_tokens.unwrap_or(0) + output);
         }
-        if cost_usd > 0.0 {
+        if cost_usd.is_finite() && cost_usd > 0.0 {
             self.cost_usd = Some(self.cost_usd.unwrap_or(0.0) + cost_usd);
         }
         self.duration_ms += duration_ms;
@@ -468,14 +471,14 @@ impl Task {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Approval {
     pub version: u64,
     pub fingerprint: String,
     pub at: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Mission {
     pub id: String,
     pub team: Team,
@@ -708,7 +711,7 @@ impl Mission {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Database {
     pub schema: u32,
     #[serde(default)]
@@ -721,6 +724,7 @@ pub struct Database {
 pub struct Store {
     pub data: Database,
     path: PathBuf,
+    writes: u64,
 }
 
 impl Store {
@@ -741,13 +745,31 @@ impl Store {
         if data.schema != 1 {
             return Err("versión de estado no compatible".into());
         }
-        Ok(Self { data, path })
+        Ok(Self { data, path, writes: 0 })
+    }
+
+    /// Escrituras a disco completadas desde que se abrió el estado.
+    #[cfg(test)]
+    pub fn writes(&self) -> u64 {
+        self.writes
     }
 
     /// Transacción de estado: escribe y sincroniza antes de publicar; en error restaura memoria.
+    ///
+    /// Trabaja sobre una copia para poder descartarla si `change` falla, de modo que el estado
+    /// publicado nunca queda a medias. Una transacción que no modifica nada no sube la revisión
+    /// ni toca el disco; las misiones cambiadas se detectan por comparación estructural, sin
+    /// serializarlas, y el estado se serializa una sola vez.
+    ///
+    /// @param change cambio a aplicar sobre la copia.
+    /// @return lo que devuelva `change`.
+    /// @throws si `change` falla, la revisión se agota o la escritura no se puede confirmar.
     pub fn transaction<T>(&mut self, change: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
         let mut next = self.data.clone();
         let result = change(&mut next)?;
+        if next == self.data {
+            return Ok(result);
+        }
         next.revision = next
             .revision
             .checked_add(1)
@@ -755,12 +777,7 @@ impl Store {
         let now = crate::store::now_secs();
         for (mid, mission) in &mut next.missions {
             let prev = self.data.missions.get(mid);
-            let same = match prev {
-                Some(p) => serde_json::to_vec(p).map_err(|e| e.to_string())?
-                    == serde_json::to_vec(&*mission).map_err(|e| e.to_string())?,
-                None => false,
-            };
-            if !same {
+            if prev != Some(&*mission) {
                 mission.track(prev, now, next.revision);
             }
         }
@@ -778,6 +795,7 @@ impl Store {
             .map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.path).map_err(|e| e.to_string())?;
         self.data = next;
+        self.writes += 1;
         File::open(self.path.parent().ok_or("sin directorio de estado")?)
             .and_then(|f| f.sync_all())
             .map_err(|e| e.to_string())?;
@@ -919,6 +937,10 @@ mod tests {
         m.tasks[0].add_turn(50, 5, 0.25, 1000);
         assert_eq!((m.tasks[0].input_tokens, m.tasks[0].output_tokens, m.tasks[0].duration_ms, m.tasks[0].turns), (Some(150), Some(15), 3000, 2));
         assert!((m.cost_usd() - 0.75).abs() < 1e-9);
+        m.tasks[0].add_turn(0, 0, f64::NAN, 0);
+        m.tasks[0].add_turn(0, 0, f64::INFINITY, 0);
+        assert!((m.cost_usd() - 0.75).abs() < 1e-9, "un costo no finito no se acumula");
+        assert_eq!(m.tasks[0], m.tasks[0].clone());
         assert_eq!(m.attention(), Attention::Running);
         m.tasks[0].status.state = State::AuthRequired;
         assert_eq!(m.attention(), Attention::Permission);
@@ -934,6 +956,17 @@ mod tests {
         assert_eq!(planned.events.len(), EVENTS_KEPT, "se descartan los más antiguos");
         assert_eq!(clip("  a\n b  ", 10), "a b");
         assert_eq!(clip("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn unchanged_transaction_skips_revision_and_disk() {
+        let dir = std::env::temp_dir().join(id().unwrap());
+        let mut store = Store::open(&dir).unwrap();
+        store.transaction(|db| { db.requests.insert("a".into(), "b".into()); Ok(()) }).unwrap();
+        let (writes, revision) = (store.writes(), store.data.revision);
+        store.transaction(|db| { db.requests.insert("a".into(), "b".into()); Ok(()) }).unwrap();
+        assert_eq!((store.writes(), store.data.revision), (writes, revision));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

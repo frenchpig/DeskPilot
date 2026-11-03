@@ -512,6 +512,34 @@ fn extract_id(frame: &[u8]) -> Option<u64> {
     })
 }
 
+/// Tope de una línea JSON del stdout de un proveedor (Codex, Cursor). Una línea mayor se
+/// descarta entera para que un evento desmesurado no agote la memoria del proceso.
+pub(crate) const MAX_PROVIDER_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Recorre las líneas de `reader` hasta EOF o error de E/S sin acumular más de `limit` bytes por línea.
+///
+/// Las líneas que superan el límite se descartan enteras (el flujo sigue alineado con la
+/// siguiente) y se avisa con `on_overflow`; nunca llegan a `on_line`.
+///
+/// @param reader origen de las líneas.
+/// @param limit bytes máximos por línea, sin contar el salto.
+/// @param on_line recibe cada línea completa sin `\n`; devuelve `false` para dejar de leer.
+/// @param on_overflow se invoca una vez por cada línea descartada.
+pub(crate) fn for_each_bounded_line<R: BufRead>(reader: &mut R, limit: usize, mut on_line: impl FnMut(&[u8]) -> bool, mut on_overflow: impl FnMut()) {
+    let mut buf = Vec::new();
+    loop {
+        match read_line_bounded(reader, &mut buf, limit) {
+            Ok(Line::Complete) => {
+                if !on_line(&buf) {
+                    return;
+                }
+            }
+            Ok(Line::TooLong) => on_overflow(),
+            Ok(Line::Eof) | Err(_) => return,
+        }
+    }
+}
+
 /// Resultado de leer una línea acotada.
 #[derive(Debug, PartialEq, Eq)]
 enum Line {

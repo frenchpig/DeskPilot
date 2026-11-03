@@ -1,0 +1,136 @@
+/*
+ * Tema «verbos»: aventura gráfica SCUMM (Maniac Mansion / Monkey Island). Negro de pantalla, línea de frase cian, verbos
+ * magenta, diálogos de personaje con su propio color. Primitivos OKLCH (`--v-*`, fuente de la decoración) → semánticos con
+ * los nombres de themes/glass/tokens.css. Los semánticos que `contrast.ts` lee llevan su equivalente sRGB en hexadecimal
+ * (ese lector no entiende `oklch()`); el original va en el comentario. Contraste de texto sobre negro >= 7:1 en todas las tintas.
+ */
+@layer tokens {
+  :root[data-skin='verbos'] {
+    /* Primitivos: la paleta EGA de la época, un punto más viva. */
+    --v-black: oklch(0.1 0.012 285);
+    --v-night: oklch(0.19 0.06 280);
+    --v-ink: oklch(0.27 0.1 285);
+    --v-line: oklch(0.42 0.12 285);
+    --v-white: oklch(0.97 0.012 95);
+    --v-cyan: oklch(0.9 0.125 195);
+    --v-magenta: oklch(0.76 0.23 335);
+    --v-yellow: oklch(0.93 0.18 100);
+    --v-green: oklch(0.86 0.2 145);
+    --v-red: oklch(0.72 0.19 25);
+    --v-orange: oklch(0.8 0.15 65);
+    --v-blue: oklch(0.74 0.14 265);
+    --v-gray: oklch(0.8 0.03 270);
+    --v-dim: oklch(0.7 0.05 275);
+
+    /* Semánticos. */
+    --bg: #030306; /* black */
+    --page-bg: #030306;
+    --surface-1: #030306; /* black */
+    --surface-2: #100f2e; /* night */
+    --surface-3: #241a54; /* ink */
+    --line: #48408b; /* oklch(0.42 0.12 285) */
+    --line-strong: #725ec2; /* oklch(0.55 0.15 290) */
+    --fg: #f7f5ec; /* white */
+    --fg-muted: #b6bdd2; /* gray */
+    --fg-subtle: #959dbe; /* dim */
+    --accent: #64f8f8; /* cyan */
+    --accent-text: #64f8f8;
+    --accent-fg: #030306;
+    --accent-soft: #003636; /* oklch(0.3 0.07 195) */
+    --ok: #6ef278; /* green */
+    --warn: #ffea6e; /* yellow */
+    --danger: #ff726b; /* red */
+    --info: #82a8fe; /* blue */
+
+    --font-ui: 'Jersey 15', ui-monospace, monospace;
+    --font-mono: 'Jersey 15', ui-monospace, monospace;
+    --fs-1: 16px;
+    --fs-2: 19px;
+    --fs-3: 22px;
+    --fs-4: 25px;
+    --fs-5: 30px;
+    --mascot-md: 104px;
+    --mascot-sm: 50px;
+    --mascot-xs: 30px;
+    --lh-tight: 1.05;
+    --lh-body: 1.12;
+    --tabs-h: 46px;
+    --status-h: 30px;
+    --control-h: 34px;
+
+    /* Cero esquinas redondas, cero sombras suaves: bloques de píxel y contornos duros de 2 px. */
+    --r-1: 0;
+    --r-2: 0;
+    --r-3: 0;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: 4px 4px 0 0 #030306;
+    --elev-3: 6px 6px 0 0 #030306;
+
+    --pane-bg: #030306;
+    --pane-border: 2px solid var(--line);
+    --pane-radius: 0;
+    --pane-shadow: none;
+    --gap: 6px;
+    --shell-pad: 6px;
+    --collapse: 0px;
+    --label-transform: none;
+    --label-tracking: 0.02em;
+    --title-border: 2px solid var(--line);
+    --title-fg: var(--v-magenta);
+    --brand-fg: var(--v-yellow);
+
+    --btn-bg: #030306;
+    --btn-fg: var(--v-magenta);
+    --btn-border: 2px solid var(--line-strong);
+    --btn-radius: 0;
+    --btn-shadow: none;
+    --btn-primary-bg: var(--v-cyan);
+    --btn-primary-fg: #030306;
+    --btn-primary-border: 2px solid var(--v-cyan);
+    --btn-primary-shadow: none;
+    --chip-bg: #030306;
+    --chip-border: 2px solid var(--line);
+    --chip-radius: 0;
+    --field-bg: #030306;
+    --field-border: 2px solid var(--line-strong);
+    /* Sin velos translúcidos: el realce de un verbo es cambiar de color, como en el original (ver skin.css). */
+    --hover-overlay: transparent;
+    --press-overlay: transparent;
+    --sel-bg: #241a54; /* ink */
+    --sel-fg: #f7f5ec;
+    --sel-row-bg: #241a54;
+    --sel-row-fg: #f7f5ec;
+    --focus: #ffea6e; /* yellow */
+    --scroll-thumb: #725ec2;
+    --badge-bg: #030306;
+    --badge-fg: #f7f5ec;
+    --badge-border: 2px solid var(--line-strong);
+    --pending-bg: #fe75e5; /* magenta */
+    --pending-fg: #030306;
+    --gauge-track: #241a54;
+    --gauge-bar-h: 12px;
+
+    --caret-w: 0.55em;
+    --caret-h: 0.9em;
+    --caret-color: var(--v-cyan);
+    --caret-period: 1s;
+    --bubble-user-bg: transparent;
+    --bubble-user-border: 0 none;
+    --tool-bg: #030306;
+    --code-bg: #100f2e; /* night */
+    --popover-bg: #030306;
+    --dlg-border: 2px solid var(--line-strong);
+    --dlg-shadow: var(--elev-3);
+
+    /* Movimiento a saltos de píxel. */
+    --dur-fast-ms: 0;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 160;
+    --ease-out: steps(4, end);
+    --ease-enter: steps(4, end);
+    --ease-move: steps(2, end);
+    --anim-enter: enter-fade;
+  }
+}

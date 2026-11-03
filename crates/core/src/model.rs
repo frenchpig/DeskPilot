@@ -1039,6 +1039,12 @@ impl State {
     pub fn working_agents(&self) -> usize {
         self.agents.iter().filter(|a| a.done.is_none()).count()
     }
+
+    /// Hay trabajo en curso: el turno principal o algún subagente sin terminar.
+    /// El fin del turno principal no implica que sus tareas de fondo hayan acabado.
+    pub fn is_working(&self) -> bool {
+        self.busy || self.working_agents() > 0
+    }
 }
 
 #[cfg(test)]

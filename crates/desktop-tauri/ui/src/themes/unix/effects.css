@@ -1,0 +1,120 @@
+/*
+ * Navegador FSN de «unix» (lo monta effects.ts como primer hijo del panel lateral). Barra de título índigo, visor de
+ * fondo azul noche con el paisaje (canvas WebGL o SVG plano), línea de información y la frase de la voz.
+ * Las etiquetas (`.fsn__tag`) llevan `transform` en línea (las coloca scene.ts): su animación solo toca `opacity`.
+ */
+@layer skin {
+  :root[data-skin='unix'] .fsn { flex: none; min-width: 0; display: flex; flex-direction: column; margin: 0 0 var(--space-3); background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .fsn__bar {
+    display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 0 8px; color: #fff; background: var(--irix-indigo);
+    font-weight: 700; font-size: var(--fs-2); box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466;
+  }
+  :root[data-skin='unix'] .fsn__title { font-family: var(--font-mono); letter-spacing: 0.02em; }
+  :root[data-skin='unix'] .fsn__switch { margin-left: auto; display: flex; gap: 2px; }
+  :root[data-skin='unix'] .fsn__switch button {
+    min-width: 40px; height: 20px; padding: 0 8px; font: 600 11px var(--font-ui); color: var(--fg);
+    background: #cdd3df; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
+  }
+  :root[data-skin='unix'] .fsn__switch button[aria-pressed='true'] { background: #e8ecf3; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .fsn__switch button:disabled { color: var(--fg-subtle); cursor: not-allowed; }
+  :root[data-skin='unix'] .fsn__view {
+    position: relative; height: clamp(200px, 30vh, 300px); margin: 6px 6px 0; overflow: hidden; background: var(--fsn-sky);
+    border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in);
+  }
+  :root[data-skin='unix'] :is(.fsn__canvas, .fsn__flat, .fsn__labels) { position: absolute; inset: 0; width: 100%; height: 100%; }
+  :root[data-skin='unix'] .fsn__canvas { display: block; }
+  :root[data-skin='unix'] .fsn__labels { pointer-events: none; overflow: hidden; }
+  :root[data-skin='unix'] .fsn[data-view='3d'] .fsn__flat,
+  :root[data-skin='unix'] .fsn[data-view='flat'] .fsn__labels { display: none; }
+  :root[data-skin='unix'] .fsn__tag {
+    position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 11px/1.25 var(--font-mono); color: #fff;
+    background: rgba(6, 11, 28, 0.82); padding: 1px 4px; border: 1px solid rgba(120, 160, 255, 0.55); will-change: transform;
+  }
+  :root[data-skin='unix'] .fsn__tag[hidden] { display: none; }
+  :root[data-skin='unix'] .fsn__tag--tower[data-active='true'] { border-color: #fff; font-weight: 700; }
+  :root[data-skin='unix'] .fsn__tag--proj { color: #bcd2ff; border-style: dashed; }
+  :root[data-skin='unix'] .fsn__tag--root { color: #bcd2ff; }
+  :root[data-skin='unix'] .fsn__tag--mark { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; font: 800 20px/1 var(--font-ui); border: 2px solid #060b1c; }
+  :root[data-skin='unix'] .fsn__tag--mark[hidden] { display: none; }
+  /* Etiqueta del subagente tocado o más reciente, y bloque agregado «+N». */
+  :root[data-skin='unix'] .fsn__tag--agent { max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: #aef0ff; border-color: #45d0ff; }
+  :root[data-skin='unix'] .fsn__tag--agent[data-state='waiting'] { color: #ffd27a; border-color: #ffb020; }
+  :root[data-skin='unix'] .fsn__tag--agent[data-state='failed'] { color: #ff8a99; border-color: #ff4d62; }
+  :root[data-skin='unix'] .fsn__tag--agent:is([data-state='done'], [data-state='stopped']) { color: #9fb0d8; border-color: #3f6ad0; }
+  :root[data-skin='unix'] .fsn__tag--more { color: #fff; border-color: #c9d6ff; font-weight: 800; }
+  :root[data-skin='unix'] .fsn__view:not([data-agents='0']) .fsn__tag:is(.fsn__tag--tower, .fsn__tag--proj, .fsn__tag--root) { visibility: hidden; }
+  :root[data-skin='unix'] .fsn__tag--agent[hidden],:root[data-skin='unix'] .fsn__tag--more[hidden] { display: none; }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='waiting'] { background: #ffb020; color: #1a1100; }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='ok'] { background: #55e08f; color: #04210f; }
+  :root[data-skin='unix'] .fsn__tag--mark[data-mood='error'] { background: #c62338; color: #fff; }
+  :root[data-skin='unix'] .fsn__info {
+    display: flex; justify-content: space-between; gap: 8px; margin: 0 6px; padding: 4px 6px; color: var(--fsn-info-fg); background: var(--fsn-info-bg);
+    font: 500 11px/1.3 var(--font-mono); border: 1px solid var(--irix-frame); border-top: 0;
+  }
+  :root[data-skin='unix'] .fsn__sel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-skin='unix'] .fsn__meta { flex: none; color: var(--fsn-info-dim); }
+  :root[data-skin='unix'] .fsn__tagline { margin: 0; padding: 6px 8px 7px; font: italic 700 12px var(--font-ui); color: var(--accent-text); }
+
+  /* Vista plana (SVG isométrico). */
+  :root[data-skin='unix'] .fl-grid { stroke: #1a3a85; stroke-width: 0.6; fill: none; }
+  :root[data-skin='unix'] .fl-wire { stroke: #4f86ff; stroke-width: 1.4; fill: none; stroke-linejoin: round; }
+  :root[data-skin='unix'] :is(.fl-t, .fl-l, .fl-r) { stroke: #0a1230; stroke-width: 0.6; stroke-linejoin: round; }
+  :root[data-skin='unix'] :is(.fl-node, .fl-slab).fl-t { fill: #24489a; }
+  :root[data-skin='unix'] :is(.fl-node, .fl-slab).fl-l { fill: #17306e; }
+  :root[data-skin='unix'] :is(.fl-node, .fl-slab).fl-r { fill: #0f2252; }
+  :root[data-skin='unix'] .fl-pad.fl-t { fill: #1b3678; }
+  :root[data-skin='unix'] .fl-pad.fl-l { fill: #12295f; }
+  :root[data-skin='unix'] .fl-pad.fl-r { fill: #0c1d49; }
+  :root[data-skin='unix'] .fl-tower.fl-t { fill: #7ba3ff; }
+  :root[data-skin='unix'] .fl-tower.fl-l { fill: #3a73f0; }
+  :root[data-skin='unix'] .fl-tower.fl-r { fill: #2250b8; }
+  :root[data-skin='unix'] .fl-tower.is-active { stroke: #fff; stroke-width: 1.3; }
+  :root[data-skin='unix'] .fl-tower.fl-t:is(.cap-idle, .cap-starting) { fill: #7f95d0; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-busy { fill: #45d0ff; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-waiting { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-ended { fill: #55e08f; }
+  :root[data-skin='unix'] .fl-tower.fl-t.cap-interrupted { fill: #ff5a5a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-t { fill: #ff7a8a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-l { fill: #d0344a; }
+  :root[data-skin='unix'][data-mood='error'] .fl-tower.is-active.fl-r { fill: #8e1c2e; }
+  :root[data-skin='unix'][data-mood='error'] .fl-grid { stroke: #7a1f33; }
+  :root[data-skin='unix'] .fl-plaza.fl-t { fill: #10224f; }
+  :root[data-skin='unix'] .fl-plaza.fl-l { fill: #0b1a3e; }
+  :root[data-skin='unix'] .fl-plaza.fl-r { fill: #081431; }
+  /* Subagentes: cian al trabajar, ámbar al esperar, rojo al fallar, apagados al terminar o detenerse. */
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-t { fill: #aef0ff; }
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-l { fill: #46c8ff; }
+  :root[data-skin='unix'] .fl-agent .fl-sub.fl-r { fill: #1f95c8; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-t { fill: #ffd27a; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-l { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-agent[data-state='waiting'] .fl-sub.fl-r { fill: #b87800; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-t { fill: #ff8a99; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-l { fill: #d0344a; }
+  :root[data-skin='unix'] .fl-agent[data-state='failed'] .fl-sub.fl-r { fill: #8e1c2e; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-t { fill: #3f7a63; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-l { fill: #1f3c6e; }
+  :root[data-skin='unix'] .fl-agent:is([data-state='done'], [data-state='stopped']) .fl-sub.fl-r { fill: #162b52; }
+  :root[data-skin='unix'] .fl-agent[data-state='stopped'] .fl-sub.fl-t { fill: #5a6a96; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-t { fill: #c9d6ff; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-l { fill: #4a5fa8; }
+  :root[data-skin='unix'] .fl-agent[data-state='more'] .fl-sub.fl-r { fill: #34457f; }
+  :root[data-skin='unix'] .fl-label { font: 600 10px var(--font-mono); fill: #e8f0ff; paint-order: stroke; stroke: #060b1c; stroke-width: 2.6px; stroke-linejoin: round; }
+  :root[data-skin='unix'] .fl-label--active { fill: #fff; font-weight: 700; font-size: 11px; }
+  :root[data-skin='unix'] .fl-label--proj { fill: #bcd2ff; }
+  :root[data-skin='unix'] .fl-mark rect { stroke: #060b1c; stroke-width: 1.5; }
+  :root[data-skin='unix'] .fl-mark text { font: 800 14px var(--font-ui); }
+  :root[data-skin='unix'] .fl-mark[data-mood='waiting'] rect { fill: #ffb020; }
+  :root[data-skin='unix'] .fl-mark[data-mood='waiting'] text { fill: #1a1100; }
+  :root[data-skin='unix'] .fl-mark[data-mood='ok'] rect { fill: #55e08f; }
+  :root[data-skin='unix'] .fl-mark[data-mood='ok'] text { fill: #04210f; }
+  :root[data-skin='unix'] .fl-mark[data-mood='error'] rect { fill: #c62338; }
+  :root[data-skin='unix'] .fl-mark[data-mood='error'] text { fill: #fff; }
+
+  /* La marca respira con la opacidad (≈0,6 Hz); su posición la fija scene.ts con transform en línea. */
+  :root[data-skin='unix']:not([data-motion='none']) .fsn__tag--mark { animation: ux-mark 1.6s ease-in-out infinite; }
+  @keyframes ux-mark { 50% { opacity: 0.6; } }
+  /* Plano con movimiento: respiran los que trabajan y parpadean los que esperan o fallan (con movimiento apagado, quietos). */
+  :root[data-skin='unix']:not([data-motion='none']) .fl-agent[data-state='working'] { animation: ux-mark 1.2s ease-in-out infinite; }
+  :root[data-skin='unix']:not([data-motion='none']) .fl-agent:is([data-state='waiting'], [data-state='failed']) { animation: ux-blink 0.8s steps(2, jump-none) infinite; }
+  @keyframes ux-blink { 50% { opacity: 0.35; } }
+}

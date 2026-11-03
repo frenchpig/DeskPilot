@@ -1,0 +1,104 @@
+/*
+ * Tema «pestana»: Pestaña Amarilla (BeOS R5). Escritorio azul #336699, ventanas gris #D8D8D8 con biseles de 1 px y la
+ * pestaña amarilla #FFCB00 como único acento. Mismos nombres semánticos que themes/glass/tokens.css.
+ * Primitivos OKLCH (L C H) → semánticos. Contraste de texto verificado por script (todos los pares ≥ 4.5:1 en AA;
+ * LED y bordes ≥ 3:1). Fuentes OFL por @import: Libre Franklin (interfaz, sustituto de Swis721) y Courier Prime
+ * (monoespaciada, sustituto de Courier10 BT de la Terminal de Be).
+ */
+@import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Libre+Franklin:wght@400;500;600;700&display=swap');
+
+@layer tokens {
+  :root[data-skin='pestana'] {
+    /* Primitivos. El amarillo y el azul de escritorio son los hex de la época: #FFCB00 y #336699. */
+    --be-desk: oklch(0.499 0.099 250.4);
+    --be-yellow: oklch(0.863 0.176 89.9);
+    --be-yellow-lo: oklch(0.7 0.15 88);
+    --be-yellow-hi: oklch(0.95 0.1 95);
+    --be-tab-idle: oklch(0.9 0.05 95);
+    --be-mint: oklch(0.89 0.1 165);
+    --be-red: oklch(0.47 0.2 27);
+    --be-face: oklch(0.882 0 90);
+    --be-white: oklch(1 0 0);
+    --be-hi: oklch(0.96 0 90);
+    --be-shade: oklch(0.6 0 90);
+    --be-dark: oklch(0.42 0 90);
+    --be-black: oklch(0.15 0 90);
+    --be-field: oklch(0.985 0 90);
+    --be-sel: oklch(0.8 0.055 265);
+    --be-blue: oklch(0.4 0.12 258);
+    --be-led-on: oklch(0.53 0.19 145);
+    --be-led-warn: oklch(0.55 0.14 70);
+    --be-led-err: oklch(0.55 0.22 27);
+    --be-led-off: oklch(0.52 0 90);
+
+    /* Semánticos. */
+    --bg: var(--be-desk);
+    --page-bg: var(--be-desk);
+    --surface-1: var(--be-field);
+    --surface-2: var(--be-face);
+    --surface-3: oklch(0.8 0 90);
+    --line: var(--be-shade);
+    --line-strong: var(--be-black);
+    --fg: var(--be-black);
+    --fg-muted: oklch(0.32 0 90);
+    --fg-subtle: oklch(0.4 0 90);
+    --accent: var(--be-yellow);
+    --accent-text: var(--be-blue);
+    --accent-fg: var(--be-black);
+    --accent-soft: oklch(0.94 0.08 95);
+    --ok: oklch(0.4 0.12 150);
+    --warn: oklch(0.4 0.1 65);
+    --danger: oklch(0.45 0.19 27);
+    --info: var(--be-blue);
+    --brand-fg: var(--be-black);
+
+    --font-ui: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: 'Courier Prime', 'Courier New', ui-monospace, monospace;
+    --fs-1: 12px; --fs-2: 13px; --fs-3: 14px; --fs-4: 16px; --fs-5: 20px;
+    --lh-body: 1.45;
+
+    /* Biseles de 1 px: ventana (relieve), campo (hundido) y botón. */
+    --bevel-out: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade), inset 2px 2px 0 var(--be-hi), inset -2px -2px 0 oklch(0.76 0 90);
+    --bevel-in: inset 1px 1px 0 var(--be-dark), inset -1px -1px 0 var(--be-white), inset 2px 2px 0 var(--be-shade);
+    --window: 0 0 0 1px var(--be-black), var(--bevel-out);
+    --r-1: 2px; --r-2: 3px; --r-3: 4px;
+    --hl: none;
+    --elev-1: none;
+    --elev-2: 2px 2px 0 oklch(0.2 0.03 250 / 0.45);
+    --elev-3: 3px 3px 0 oklch(0.2 0.03 250 / 0.55);
+
+    --pane-bg: var(--be-face); --pane-border: 0 none; --pane-radius: 0; --pane-shadow: var(--window);
+    --gap: 14px; --shell-pad: 10px;
+    --label-transform: none; --label-tracking: 0; --title-border: 0 none;
+    --tabs-h: 30px;
+
+    --btn-bg: var(--be-face); --btn-fg: var(--be-black); --btn-border: 1px solid var(--be-black); --btn-radius: 3px;
+    --btn-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade);
+    --btn-primary-bg: var(--be-yellow); --btn-primary-fg: var(--be-black); --btn-primary-border: 1px solid var(--be-black);
+    --btn-primary-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset -1px -1px 0 var(--be-yellow-lo), 0 0 0 1px var(--be-white), 0 0 0 2px var(--be-black);
+    --chip-bg: var(--be-face); --chip-border: 1px solid var(--be-shade); --chip-radius: 2px;
+    --field-bg: var(--be-field); --field-border: 0 none;
+    --hover-overlay: oklch(1 0 0 / 0.4); --press-overlay: oklch(0 0 0 / 0.14);
+    --sel-bg: var(--be-sel); --sel-fg: var(--be-black); --sel-row-bg: var(--be-sel); --sel-row-fg: var(--be-black);
+    --focus: var(--be-blue); --scroll-thumb: oklch(0.62 0 90);
+    --badge-bg: var(--be-face); --badge-fg: var(--be-black); --badge-border: 1px solid var(--be-black);
+    --pending-bg: var(--be-red); --pending-fg: var(--be-white);
+    --gauge-track: var(--be-field); --gauge-bar-h: 12px;
+
+    --caret-w: 1px; --caret-h: 1.15em; --caret-color: var(--be-black); --caret-period: 1s;
+    --bubble-user-bg: var(--be-face); --bubble-user-border: 0 none;
+    --tool-bg: var(--be-face); --code-bg: var(--be-hi); --popover-bg: var(--be-face);
+
+    /* Movimiento seco, de interfaz de los noventa: nada de resortes. */
+    --ease-out: cubic-bezier(0.3, 0, 0.2, 1);
+    --ease-enter: var(--ease-out); --ease-move: var(--ease-out);
+    --anim-enter: enter-fade;
+
+    --mascot-md: 100px; --mascot-sm: 48px; --mascot-xs: 26px;
+  }
+
+  /* Pestaña activa según el mood: amarilla, menta (ok) o roja (error de enlace). */
+  :root[data-skin='pestana'] { --tab: var(--be-yellow); --tab-fg: var(--be-black); }
+  :root[data-skin='pestana'][data-mood='ok'] { --tab: var(--be-mint); }
+  :root[data-skin='pestana'][data-mood='error'] { --tab: var(--be-red); --tab-fg: var(--be-white); }
+}

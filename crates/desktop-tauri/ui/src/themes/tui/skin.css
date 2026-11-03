@@ -125,6 +125,14 @@
     /* Estados: la celda es cuadrada (1ch) y conserva su forma por estado. */
     .status__mark, .sbar__dot, .step__dot { width: 1ch; height: 1ch; border-radius: 0; }
     .status[data-s='busy'] .status__mark { animation: tui-blink 1.06s steps(1) infinite; }
+    /* Ocupado compacto: tres celdas que parpadean en cadena; el contador de subagentes va entre corchetes como los chips. */
+    .status__dots { gap: 1px; }
+    .status__dots i { width: 0.6ch; height: 1ch; border-radius: 0; animation: tui-blink 1.06s steps(1) infinite; }
+    .status__dots i:nth-child(2) { animation-delay: 0.35s; }
+    .status__dots i:nth-child(3) { animation-delay: 0.7s; }
+    .status__agents { padding: 0; background: transparent; }
+    .status__agents::before { content: '[' / ''; }
+    .status__agents::after { content: ']' / ''; }
     .chip { gap: 0; padding: 0; }
     .chip:not(.msg__head .chip)::before { content: '[' / ''; }
     .chip:not(.msg__head .chip)::after { content: ']' / ''; }

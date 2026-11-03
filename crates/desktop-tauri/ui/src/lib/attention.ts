@@ -10,13 +10,18 @@ export const APP_TITLE = 'DeskPilot';
  * Título de la ventana.
  *
  * @param waiting sesiones que esperan a la persona.
- * @param unseen sesiones con un turno recién terminado aún no abierto.
- * @returns «DeskPilot», «(N) esperando · DeskPilot» o «(N) listo · DeskPilot».
+ * @param unseen sesiones terminadas aún no vistas.
+ * @param working sesiones trabajando (turno principal o subagentes); las que esperan no cuentan.
+ * @returns «DeskPilot», «(N) esperando · Agent Team», «M trabajando · Agent Team» o «(N) esperando · M trabajando · Agent Team».
  */
-export function titleFor(waiting: number, unseen = 0): string {
-  if (waiting > 0) return `(${waiting}) esperando · ${APP_TITLE}`;
-  if (unseen > 0) return `(${unseen}) listo · ${APP_TITLE}`;
-  return APP_TITLE;
+export function titleFor(waiting: number, unseen = 0, working = 0): string {
+  const parts = [waiting > 0 ? `(${waiting}) esperando` : unseen > 0 ? `(${unseen}) listo` : '', working > 0 ? `${working} trabajando` : '', APP_TITLE];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** Sesiones trabajando: el turno principal o algún subagente siguen en curso (el servicio las marca `busy`). */
+export function workingSessions(list: readonly SessionSummary[]): SessionSummary[] {
+  return list.filter((s) => s.status === 'busy');
 }
 
 /** Sesiones que esperan a la persona (permiso, pregunta o aprobación de plan). */

@@ -4,8 +4,7 @@
   import Markdown from '../../lib/md/Markdown.svelte';
   import { sound } from '../../lib/sound/engine.ts';
   import { palette } from '../../lib/stores/index.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
-  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { itemKind, type ChatItem } from '../../lib/types.ts';
   import Mascot from '../shell/Mascot.svelte';
   import { entryText } from './search.svelte.ts';
@@ -24,7 +23,7 @@
   }
   let { item, streaming, sequence, matched = false, selecting = false, selected = false, ontoggle }: Props = $props();
 
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   const kind = $derived(streaming !== undefined ? 'Assistant' : itemKind(item as ChatItem));
   const copyable = $derived(streaming === undefined && (kind === 'User' || kind === 'Assistant'));
 

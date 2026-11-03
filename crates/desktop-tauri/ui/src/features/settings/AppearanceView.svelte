@@ -7,10 +7,12 @@
   import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
   import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
   import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { detailOf } from '../../lib/theme/detail.svelte.ts';
   import { THEMES, themeById, type SkinId } from '../../lib/theme/registry.ts';
+  import type { ThemeFamily } from '../../lib/theme/types.ts';
   import Mascot from '../shell/Mascot.svelte';
   import { mascotChoice } from '../shell/mascot-choice.svelte.ts';
-  import { MASCOT_COPY, SKIN_MASCOTS } from '../shell/mascot-choice.ts';
+  import { mascotsOf } from '../shell/mascot-choice.ts';
   import type { MascotPose, MascotState } from '../shell/mascot.ts';
   import {
     APPEARANCE_DEFAULTS, MAX_IMPORT_BYTES, SIZES, SIZE_COPY, exportAppearance, importAppearance, sameAppearance, type Appearance,
@@ -31,6 +33,10 @@
     { pose: 'search', label: 'Buscando' }, { pose: 'edit', label: 'Editando' }, { pose: 'shell', label: 'Terminal' },
     { pose: 'spawn', label: 'Delegando' }, { pose: 'web', label: 'Web' }, { pose: 'think', label: 'Pensando' },
   ];
+  /** Familias del selector de pieles, en el orden en que se muestran. */
+  const FAMILIES: readonly { family: ThemeFamily; label: string }[] = [
+    { family: 'clasica', label: 'Clásicas' }, { family: 'alma', label: 'Con alma' },
+  ];
   const FIELD_NAMES: Record<keyof Appearance, string> = { skin: 'piel', motion: 'movimiento', size: 'tamaño', mascot: 'mascota' };
   const FILE_NAME = 'agent-team-apariencia.json';
 
@@ -49,7 +55,11 @@
   let fileInput = $state<HTMLInputElement>();
 
   const current = $derived<Appearance>({ skin: prefs.skin, motion: prefs.motion, size: sizePref.size, mascot: mascotChoice.of(prefs.skin, themeById(prefs.skin).mascot) });
-  const catalog = $derived(SKIN_MASCOTS[prefs.skin]);
+  /** Pieles por familia; una familia sin pieles no se pinta. */
+  const skinGroups = $derived(FAMILIES.map((f) => ({ ...f, themes: THEMES.filter((t) => t.family === f.family) })).filter((g) => g.themes.length > 0));
+  const catalog = $derived(mascotsOf(prefs.skin));
+  /** Descripción de una figura: viene del detalle lazy de la piel activa (la galería no carga el de las demás). */
+  const mascotText = (kind: string): string => detailOf(prefs.skin)?.mascotTexts[kind] ?? '';
   const dirty = $derived(!sameAppearance(current, saved));
   const changes = $derived((Object.keys(current) as (keyof Appearance)[]).filter((k) => current[k] !== saved[k]).map((k) => FIELD_NAMES[k]));
 
@@ -156,21 +166,25 @@
 
   <fieldset class="group">
     <legend class="group__legend">Piel</legend>
-    <div class="skins">
-      {#each THEMES as t}
-        <label class="skin hv" data-skin-option={t.id}>
-          <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => prefs.setSkin(t.id as SkinId)} />
-          <span class="skin__swatch" aria-hidden="true">
-            {#each t.swatch as c}<span style:background={c}></span>{/each}
-          </span>
-          <span class="skin__text">
-            <span class="skin__name">{t.name}</span>
-            <span class="skin__tag">{t.tagline}</span>
-          </span>
-          {#if prefs.skin === t.id}<span class="chip" data-tone="accent">Activa</span>{/if}
-        </label>
-      {/each}
-    </div>
+    {#each skinGroups as g (g.family)}
+      <div role="group" aria-labelledby="skins-{g.family}">
+        <h3 class="skins__family" id="skins-{g.family}">{g.label}</h3>
+        <div class="skins">
+          {#each g.themes as t (t.id)}
+            <label class="skin hv" data-skin-option={t.id}>
+              <input class="sr-only" type="radio" name="skin" value={t.id} checked={prefs.skin === t.id} onchange={() => prefs.setSkin(t.id as SkinId)} />
+              <span class="skin__swatch" aria-hidden="true">
+                {#each t.swatch as c}<span style:background={c}></span>{/each}
+              </span>
+              <span class="skin__text">
+                <span class="skin__name">{t.name}{#if prefs.skin === t.id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+                <span class="skin__tag">{t.tagline}</span>
+              </span>
+            </label>
+          {/each}
+        </div>
+      </div>
+    {/each}
   </fieldset>
 
   <fieldset class="group">
@@ -209,13 +223,13 @@
   <section class="group" aria-labelledby="mascot-title">
     <h3 id="mascot-title" class="group__legend">Mascota de la piel</h3>
     <div class="figures" role="radiogroup" aria-label="Mascota de {themeById(prefs.skin).name}">
-      {#each catalog as id (id)}
+      {#each catalog as { kind: id, name } (id)}
         <label class="figure hv" data-mascot-option={id}>
           <input class="sr-only" type="radio" name="mascot" value={id} checked={current.mascot === id} onchange={() => mascotChoice.set(prefs.skin, id)} />
           <span class="figure__art" aria-hidden="true"><Mascot kind={id} mood="idle" size="sm" /></span>
           <span class="figure__text">
-            <span class="figure__name">{MASCOT_COPY[id].name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
-            <span class="figure__tag">{MASCOT_COPY[id].text}</span>
+            <span class="figure__name">{name}{#if current.mascot === id} <span class="chip" data-tone="accent">Activa</span>{/if}</span>
+            <span class="figure__tag">{mascotText(id)}</span>
           </span>
         </label>
       {/each}
@@ -283,15 +297,18 @@
     .head__lead { margin-top: 2px; font-size: var(--fs-2); color: var(--fg-muted); }
     .group { border: 0; padding: 0; min-width: 0; }
     .group__legend { padding: 0; margin-bottom: var(--space-3); font-size: var(--fs-2); font-weight: 600; color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
-    .skins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .skins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+    .skins__family { margin: var(--space-3) 0 var(--space-2); font-size: var(--fs-1); font-weight: 600; color: var(--fg-subtle); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .skins__family:first-child { margin-top: 0; }
     .skin, .motion, .size { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--pane-radius); background: var(--surface-1); cursor: pointer; }
     .skin:has(input:checked), .motion:has(input:checked), .size:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
     .skin:has(input:focus-visible), .motion:has(input:focus-visible), .size:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-    .skin__swatch { display: inline-flex; flex: none; width: 56px; height: 36px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); }
+    .skin { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-2); }
+    .skin__swatch { display: flex; width: 100%; height: 28px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--btn-radius); }
     .skin__swatch span { flex: 1; }
-    .skin__text { display: grid; min-width: 0; flex: 1; }
-    .skin__name { font-weight: 600; font-size: var(--fs-3); }
-    .skin__tag { font-size: var(--fs-1); color: var(--fg-muted); }
+    .skin__text { display: grid; min-width: 0; }
+    .skin__name { font-weight: 600; font-size: var(--fs-2); overflow-wrap: anywhere; }
+    .skin__tag { font-size: var(--fs-1); color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .motions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
     .motion { display: grid; align-items: start; gap: 2px; }
     .motion__name { font-weight: 600; font-size: var(--fs-3); }
@@ -337,6 +354,6 @@
     .savebar__status[data-tone='ok'] { color: var(--ok); }
     .savebar__status[data-tone='error'] { color: var(--danger); }
     .savebar__actions { display: flex; gap: var(--space-2); }
-    @media (max-width: 1100px) { .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 1100px) { .skins { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   }
 </style>

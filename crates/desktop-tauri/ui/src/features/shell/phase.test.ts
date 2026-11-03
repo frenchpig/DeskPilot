@@ -8,6 +8,11 @@ describe('fase de la sesión', () => {
     expect(phaseOf('starting', 1)).toBe('waiting');
   });
 
+  it('una sesión ocupada solo por subagentes sigue ocupada, y esperar a la persona gana a ocupada', () => {
+    expect(phaseOf('busy', 0)).toBe('busy');
+    expect(phaseOf('busy', 1)).toBe('waiting');
+  });
+
   it('sin nada pendiente conserva el estado del servicio', () => {
     for (const s of ['starting', 'idle', 'busy', 'waiting', 'interrupted', 'ended'] as const) expect(phaseOf(s, 0)).toBe(s);
   });

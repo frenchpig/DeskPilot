@@ -1,0 +1,191 @@
+/*
+ * Mascotas de Verbos (loro, calavera, cangrejo). Todo se anima por `[data-state]` de la raíz de la figura y solo con
+ * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
+ * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible (marcas, ojos y
+ * boca distinguen el ánimo sin movimiento). Las unidades de los `transform` son celdas de la rejilla de 20x20.
+ * Solo transform y opacity; los `keyframes` con solo `from` terminan en el fotograma estático del estado.
+ */
+@layer skin {
+  .vbm { --walk: 10; position: relative; display: block; flex: none; user-select: none; }
+  .vbm[data-size='sm'] { --walk: 5; }
+  .vbm[data-size='xs'] { --walk: 3; }
+  .vbm svg { display: block; overflow: visible; }
+  .vbm [data-part] { transform-box: view-box; }
+  .vbm [data-part='figure'] { transform-origin: 10px 10px; }
+
+  /* Piezas que solo aparecen en un estado. */
+  .vbm :is([data-part^='mark-'], [data-part='eye-happy'], [data-part='eye-x'], [data-part='scratch'], [data-part='mouth'], [data-part='legs-b'], [data-part='mouth-smile'], [data-part='mouth-frown']) { opacity: 0; }
+  .vbm[data-state='running'] [data-part='mark-busy'],
+  .vbm[data-state='waiting'] [data-part='mark-waiting'],
+  .vbm[data-state='ok'] [data-part='mark-ok'],
+  .vbm[data-state='error'] [data-part='mark-error'] { opacity: 1; }
+  .vbm[data-state='ok'] [data-part='eye-happy'], .vbm[data-state='error'] [data-part='eye-x'] { opacity: 1; }
+  .vbm[data-state='ok'] :is([data-part='eye-open'], [data-part='pupil']),
+  .vbm[data-state='error'] :is([data-part='eye-open'], [data-part='pupil']),
+  .vbm[data-state='killed'] [data-part='pupil'] { opacity: 0; }
+
+  /* Detalle que se pierde a 30 px. */
+  .vbm[data-size='xs'] :is([data-part='glyph'], [data-part='earring'], [data-part='nose'], [data-part='hat'], [data-part='mouth-smile'], [data-part='mouth-frown'], [data-part='stalks']) { display: none; }
+
+  /* Apagado (detenida): sin movimiento, desteñida. */
+  .vbm[data-state='killed'] { filter: grayscale(0.85) brightness(0.75); opacity: 0.8; }
+  .vbm[data-state='error'] [data-part='figure'] { filter: saturate(0.5) brightness(0.9); }
+
+  /* Frase del personaje (solo en el pie del árbol): texto flotante con contorno negro, sin globo, como en el juego. */
+  .vbm__say { position: absolute; left: 50%; bottom: calc(100% + 2px); width: 236px; transform: translateX(-50%); text-align: center; text-wrap: balance; font-size: var(--fs-3); line-height: 1.02; color: var(--v-orange); text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #000; pointer-events: none; }
+  .vbm__say[data-mood='waiting'] { color: var(--v-yellow); }
+  .vbm__say[data-mood='ok'] { color: var(--v-green); }
+  .vbm__say[data-mood='error'] { color: var(--v-red); }
+
+  /* =====================================================================
+     Loro: el pirata de la maqueta, de pie sobre el escenario.
+     ===================================================================== */
+  .vbm--loro[data-state='running'] [data-part='leg-front'] { transform: translateY(-1px); }
+  .vbm--loro[data-state='waiting'] [data-part='leg-front'] { transform: translateY(-1px); }
+  .vbm--loro[data-state='waiting'] [data-part='eye-open'] { transform: translate(-1px, 0); }
+  .vbm--loro[data-state='ok'] [data-part='wing'] { transform: rotate(-32deg); transform-origin: 6px 11.6px; }
+  .vbm--loro:is([data-state='error'], [data-state='killed']) :is([data-part='head'], [data-part='hat'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-x'], [data-part='eye-open']) { transform: translateY(1px); }
+  .vbm--loro:is([data-state='error'], [data-state='killed']) [data-part='wing'] { transform: rotate(14deg); transform-origin: 6px 11.6px; }
+
+  .vbm[data-run='true'].vbm--loro {
+    &[data-state='idle'] {
+      [data-part='leg-front'] { animation: vm-leg-rest 7s steps(1) infinite; }
+      [data-part='scratch'] { animation: vm-scratch 7s steps(1) infinite; }
+      :is([data-part='head'], [data-part='hat'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-open']) { animation: vm-peck 7s steps(1) infinite; }
+      [data-part='tail'] { animation: vm-tail 3.5s steps(1) infinite; transform-origin: 6px 14.4px; }
+    }
+    &[data-state='running'] {
+      [data-part='figure'] { animation: vm-walk calc(var(--pace, 1.9s) * 3) steps(16) infinite; }
+      [data-part='leg-front'] { animation: vm-step 0.5s steps(1) infinite; }
+      [data-part='leg-back'] { animation: vm-step 0.5s steps(1) infinite -0.25s; }
+      :is([data-part='body'], [data-part='belly'], [data-part='wing'], [data-part='head'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-open'], [data-part='hat']) { animation: vm-bob 0.5s steps(1) infinite; }
+      [data-part='tail'] { animation: vm-tail 0.5s steps(1) infinite; transform-origin: 6px 14.4px; }
+    }
+    &[data-state='waiting'] {
+      [data-part='leg-front'] { animation: vm-tap 0.7s steps(1) infinite; }
+      [data-part='eye-open'] { animation: vm-look 3s steps(1) infinite; }
+    }
+    &[data-state='ok'] {
+      [data-part='figure'] { animation: vm-hop 0.9s steps(4) infinite; }
+      [data-part='wing'] { animation: vm-flap 0.5s steps(1) infinite; transform-origin: 6px 11.6px; }
+    }
+  }
+
+  /* =====================================================================
+     Calavera: la cabeza parlanchina, con la mandíbula suelta sobre la boca oscura.
+     ===================================================================== */
+  .vbm--calavera[data-state='running'] [data-part='jaw'],
+  .vbm--calavera[data-state='waiting'] [data-part='jaw'],
+  .vbm--calavera[data-state='ok'] [data-part='jaw'] { transform: translateY(1px); }
+  .vbm--calavera:is([data-state='running'], [data-state='waiting'], [data-state='ok'], [data-state='error']) [data-part='mouth'] { opacity: 1; }
+  .vbm--calavera[data-state='error'] [data-part='jaw'] { transform: translateY(2px); }
+  .vbm--calavera[data-state='error'] [data-part='head'] { transform: rotate(-5deg); transform-origin: 8px 12px; }
+  .vbm--calavera[data-state='waiting'] [data-part='pupil'] { transform: translate(-1px, 0); }
+
+  .vbm[data-run='true'].vbm--calavera {
+    &[data-state='idle'] {
+      [data-part='pupil'] { animation: vm-glow 3s steps(1) infinite; }
+      [data-part='jaw'] { animation: vm-yawn 8s steps(1) infinite; }
+      [data-part='mouth'] { animation: vm-yawn-mouth 8s steps(1) infinite; }
+    }
+    &[data-state='running'] {
+      [data-part='figure'] { animation: vm-walk calc(var(--pace, 1.9s) * 3) steps(16) infinite; }
+      [data-part='jaw'] { animation: vm-chatter 0.5s steps(1) infinite; }
+      [data-part='head'] { animation: vm-bob 0.5s steps(1) infinite; }
+    }
+    &[data-state='waiting'] [data-part='pupil'] { animation: vm-look 3s steps(1) infinite; }
+    &[data-state='ok'] [data-part='figure'] { animation: vm-hop 0.9s steps(4) infinite; }
+  }
+
+  /* =====================================================================
+     Cangrejo: de lado, con las pinzas listas y dos juegos de patas que se alternan.
+     ===================================================================== */
+  .vbm--cangrejo[data-state='running'] [data-part='claw-r'] { transform: translateY(-1px); }
+  .vbm--cangrejo[data-state='waiting'] [data-part='claw-r'] { transform: translateY(-1px); }
+  .vbm--cangrejo[data-state='waiting'] [data-part='eye-open'] { transform: translate(-1px, 0); }
+  .vbm--cangrejo[data-state='ok'] :is([data-part='claw-l'], [data-part='claw-r']) { transform: translateY(-1px); }
+  .vbm--cangrejo:is([data-state='error'], [data-state='killed']) :is([data-part='claw-l'], [data-part='claw-r']) { transform: translateY(1px); }
+  .vbm--cangrejo[data-state='ok'] [data-part='mouth-smile'], .vbm--cangrejo[data-state='error'] [data-part='mouth-frown'] { opacity: 1; }
+  .vbm--cangrejo:is([data-state='ok'], [data-state='error']) [data-part='mouth-flat'] { opacity: 0; }
+
+  .vbm[data-run='true'].vbm--cangrejo {
+    &[data-state='idle'] [data-part='eye-open'] { animation: vm-look 4s steps(1) infinite; }
+    &[data-state='running'] {
+      [data-part='figure'] { animation: vm-walk calc(var(--pace, 1.9s) * 3) steps(16) infinite; }
+      [data-part='legs-a'] { animation: vm-legs-a 0.5s steps(1) infinite; }
+      [data-part='legs-b'] { animation: vm-legs-b 0.5s steps(1) infinite; }
+      [data-part='claw-l'] { animation: vm-claw 0.5s steps(1) infinite; }
+      [data-part='claw-r'] { animation: vm-claw 0.5s steps(1) infinite -0.25s; }
+      :is([data-part='body'], [data-part='stalks'], [data-part='eye-white'], [data-part='eye-open'], [data-part='hat'], [data-part='mouth-flat']) { animation: vm-bob 0.5s steps(1) infinite; }
+    }
+    &[data-state='waiting'] {
+      [data-part='claw-r'] { animation: vm-tap 0.7s steps(1) infinite; }
+      [data-part='eye-open'] { animation: vm-look 3s steps(1) infinite; }
+    }
+    &[data-state='ok'] {
+      [data-part='figure'] { animation: vm-hop 0.9s steps(4) infinite; }
+      :is([data-part='claw-l'], [data-part='claw-r']) { animation: vm-claw 0.5s steps(1) infinite; }
+    }
+  }
+
+  /* Marcas y sacudida de error, comunes a las tres figuras. */
+  .vbm[data-run='true'] {
+    &[data-state='running'] [data-part='mark-busy'] { animation: vm-flip 1.2s steps(1) infinite; transform-origin: 17.5px 2.5px; }
+    &[data-state='waiting'] [data-part='mark-waiting'],
+    &[data-state='ok'] [data-part='mark-ok'],
+    &[data-state='error'] [data-part='mark-error'] { animation: vm-blink 1.2s steps(1) infinite; }
+    &[data-state='error'] [data-part='figure'] { animation: vm-shake 0.5s steps(1) 1; }
+  }
+
+  /* Utensilio de la pose (5x5, abajo a la derecha). */
+  .vbm[data-run='true'] [data-part='glyph'] {
+    &[data-glyph='search'] { animation: vm-sweep 0.8s steps(1) infinite; }
+    &[data-glyph='edit'] { animation: vm-write 0.5s steps(1) infinite; }
+    &[data-glyph='spawn'] { animation: vm-pulse 1s steps(1) infinite; transform-origin: 17.5px 17.5px; }
+    &[data-glyph='web'] { animation: vm-blink 1.2s steps(1) infinite; }
+    [data-part='cursor'] { animation: vm-blink 1s steps(1) infinite; }
+    [data-part='dot-a'] { animation: vm-dot 1.2s steps(1) infinite; }
+    [data-part='dot-b'] { animation: vm-dot 1.2s steps(1) infinite 0.3s; }
+    [data-part='dot-c'] { animation: vm-dot 1.2s steps(1) infinite 0.6s; }
+  }
+
+  @keyframes vm-walk {
+    0% { transform: translateX(calc(var(--walk) * -1px)) scaleX(1); }
+    47% { transform: translateX(calc(var(--walk) * 1px)) scaleX(1); }
+    50% { transform: translateX(calc(var(--walk) * 1px)) scaleX(-1); }
+    97% { transform: translateX(calc(var(--walk) * -1px)) scaleX(-1); }
+    100% { transform: translateX(calc(var(--walk) * -1px)) scaleX(1); }
+  }
+  @keyframes vm-step { 0% { transform: translateY(-1px); } 50% { transform: translateY(0); } }
+  @keyframes vm-bob { 0% { transform: translateY(-0.5px); } 50% { transform: translateY(0); } }
+  @keyframes vm-tail { 0% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+  @keyframes vm-flip { 0% { transform: rotate(0deg); } 50% { transform: rotate(180deg); } }
+  @keyframes vm-blink { 50% { opacity: 0.2; } }
+  @keyframes vm-tap { 0% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+  @keyframes vm-look { 0%, 60% { transform: translate(-1px, 0); } 61%, 100% { transform: translate(0, 0); } }
+  @keyframes vm-hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  @keyframes vm-flap { 0% { transform: rotate(-38deg); } 50% { transform: rotate(-8deg); } }
+  @keyframes vm-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-0.6px); } 40% { transform: translateX(0.6px); } 60% { transform: translateX(-0.4px); } 80% { transform: translateX(0.4px); } }
+  @keyframes vm-claw { 0% { transform: translateY(-1px); } 50% { transform: translateY(0); } }
+  @keyframes vm-legs-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+  @keyframes vm-legs-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+  @keyframes vm-chatter { 0% { transform: translateY(0); } 50% { transform: translateY(1px); } }
+  @keyframes vm-glow { 0%, 70% { opacity: 1; } 71%, 100% { opacity: 0.35; } }
+  /* idle del loro: a los 3,0 s levanta la pata y se rasca hasta los 5,6 s; pica el suelo una vez. */
+  @keyframes vm-leg-rest { 0%, 41% { opacity: 1; } 42%, 80% { opacity: 0; } 81%, 100% { opacity: 1; } }
+  @keyframes vm-scratch {
+    0%, 41% { opacity: 0; transform: translateX(0); }
+    42% { opacity: 1; transform: translateX(0); }
+    48% { transform: translateX(-0.8px); } 54% { transform: translateX(0); } 60% { transform: translateX(-0.8px); }
+    66% { transform: translateX(0); } 72% { transform: translateX(-0.8px); } 78% { transform: translateX(0); }
+    80%, 100% { opacity: 0; transform: translateX(0); }
+  }
+  @keyframes vm-peck { 0%, 41% { transform: translateY(0); } 42%, 80% { transform: translateY(0.5px); } 81%, 100% { transform: translateY(0); } }
+  /* idle de la calavera: a los 3,2 s abre la boca de par en par y la cierra a los 4,4 s. */
+  @keyframes vm-yawn { 0%, 39% { transform: translateY(0); } 40%, 55% { transform: translateY(2px); } 56%, 100% { transform: translateY(0); } }
+  @keyframes vm-yawn-mouth { 0%, 39% { opacity: 0; } 40%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+  @keyframes vm-sweep { 0% { transform: translateX(-0.5px); } 50% { transform: translateX(0); } }
+  @keyframes vm-write { 0% { transform: translate(0, 0); } 50% { transform: translate(-0.5px, 0.5px); } }
+  @keyframes vm-pulse { 0% { transform: scale(1); } 50% { transform: scale(1.12); } }
+  @keyframes vm-dot { 0% { opacity: 0.25; } 33% { opacity: 1; } }
+}

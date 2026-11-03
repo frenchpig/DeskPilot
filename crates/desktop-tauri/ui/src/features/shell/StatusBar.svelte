@@ -1,8 +1,12 @@
 <script lang="ts">
   import { connection, panels, prefs, sessions } from '../../lib/stores/index.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { themeById } from '../../lib/theme/registry.ts';
+  import { tickerOf } from '../../lib/theme/voice.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
+  import { mascotState } from './mascot.ts';
+  import { sessionPhase } from './phase.ts';
 
   const theme = $derived(themeById(prefs.skin));
   const usage = $derived(panels.panels(sessions.activeId)?.usage ?? null);
@@ -13,6 +17,8 @@
     connected: 'Conectado', degraded: 'Conectado (modo degradado)', connecting: 'Conectando', reconnecting: 'Reconectando', offline: 'Sin conexión',
   };
   const link = $derived(connection.status);
+  /** Línea del ticker según el ánimo de la sesión visible; vacía (y sin elemento) en pieles sin `voice.ticker`. */
+  const ticker = $derived(tickerOf(activeVoice(), mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online)));
 </script>
 
 <footer class="sbar" aria-label="Barra de estado">
@@ -25,6 +31,10 @@
     {#if sessions.active}<span class="sbar__agent"><AgentMark agent={sessions.active.agent} size={11} />{agentLabel(sessions.active.agent)}</span>{#if meta?.model} · {meta.model}{/if}{/if}
     {#if ctxPct !== null}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
   </span>
+  {#if ticker}<span class="sbar__item sbar__ticker" aria-hidden="true">{ticker}</span>{/if}
+  {#if prefs.interfaceMode === 'classic'}
+    <button class="btn sbar__world" type="button" onclick={() => prefs.setInterfaceMode('world')}>Modo Mundo</button>
+  {/if}
   <span class="sbar__item">{theme.name}</span>
   <span class="sbar__item">{MOTION_LABEL[prefs.effective]}</span>
 </footer>
@@ -33,8 +43,10 @@
   @layer components {
     .sbar { grid-area: status; display: flex; align-items: center; gap: var(--space-4); min-height: var(--status-h); padding: 0 var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); background: var(--status-bg, transparent); border: var(--status-border, 0); border-radius: var(--status-radius-box, 0); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .sbar__item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sbar__world { flex: none; padding: 2px 8px; font-size: inherit; }
     .sbar__cwd { flex: 0 1 28ch; }
     .sbar__grow { flex: 1; display: flex; gap: var(--space-4); }
+    .sbar__ticker { flex: 0 1 44ch; min-width: 0; font-style: italic; text-transform: none; letter-spacing: normal; }
     .sbar__agent { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__link { display: inline-flex; align-items: center; gap: 6px; }
     .sbar__dot { width: 8px; height: 8px; flex: none; border-radius: var(--status-radius, 50%); background: var(--ok); }

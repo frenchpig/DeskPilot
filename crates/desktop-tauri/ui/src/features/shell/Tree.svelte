@@ -7,7 +7,9 @@
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
   import { chat, connection, interactions, palette, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { themeById } from '../../lib/theme/registry.ts';
+  import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
   import { liveActivity } from '../chat/live-activity.ts';
@@ -34,7 +36,7 @@
   const NAV = allViews().filter((v) => v.nav !== false);
 
   let collapsed = $state<Record<string, boolean>>({});
-  const voice = $derived(themeById(prefs.skin).voice);
+  const voice = $derived(activeVoice());
   /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
   const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
   /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */
@@ -52,7 +54,7 @@
     const slice = chat.has(s.id) ? chat.slice(s.id) : null;
     return sessionLine({
       entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id), unseen: unseen.has(s.id),
+      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id),
     });
   }
 
@@ -60,7 +62,7 @@
 
 <nav class="tree pane" aria-label="Proyectos y sesiones">
   <div class="tree__brand">
-    <span class="tree__brand-name">{voice.brand}</span>
+    <span class="tree__brand-name"><ThemedTitle text={voice.brand} /></span>
   </div>
 
   <ul class="tree__nav" aria-label="Vistas">
@@ -119,7 +121,7 @@
                   </span>
                   {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
                   <PendingBadge count={pending} />
-                  <StatusMark status={phase} compact />
+                  <StatusMark status={phase} agents={s.active_agents} compact />
                 </button>
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
                   <PencilSimple size={12} aria-hidden="true" />
@@ -187,7 +189,7 @@
     .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .sess__close { flex: none; width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
-    .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3); border-top: 1px solid var(--line); }
+    .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: center; padding: var(--space-3) var(--space-2) var(--space-2); border-top: 1px solid var(--line); }
     .tree__palette { width: 100%; justify-content: flex-start; }
     .tree__palette .kbd { margin-left: auto; }
   }

@@ -1,0 +1,311 @@
+/*
+ * Piel «verbos»: aventura gráfica SCUMM. Las sesiones son «escenas», el chat es la escena con diálogos de personaje (texto
+ * de color con contorno negro), la caja de composición es la línea de frase cian + el panel de verbos magenta + el
+ * inventario (las herramientas), cada subagente es un personaje con su propio color y el ×N cuenta quién está en escena.
+ * La mascota es un loro pirata de 20×20 píxeles; en la ranura grande camina por un «escenario» y habla con texto flotante.
+ * Movimiento: todo lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base son el fotograma
+ * estático legible de cada estado (marcas, ojos, caption y color distinguen el mood sin movimiento).
+ */
+@layer skin {
+  :root[data-skin='verbos'] {
+    /* Tintas de personaje: un color por subagente, como los colores de diálogo de cada protagonista. */
+    --c1: var(--v-yellow); --c2: var(--v-green); --c3: var(--v-magenta); --c4: var(--v-cyan);
+    --c5: var(--v-orange); --c6: var(--v-blue); --c7: var(--v-red); --c8: var(--v-white);
+    --outline: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #000;
+    --vl: 26px;
+    --pace: 1.9s;
+    /* Escena: el arte va en data-URI porque un fondo SVG no ve las variables; los tonos son los de los primitivos, oscurecidos. */
+    --scene-moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' shape-rendering='crispEdges'%3E%3Cg fill='%23c9c59a'%3E%3Crect x='12' y='0' width='16' height='4'/%3E%3Crect x='8' y='4' width='24' height='4'/%3E%3Crect x='4' y='8' width='32' height='8'/%3E%3Crect x='0' y='16' width='40' height='8'/%3E%3Crect x='4' y='24' width='32' height='8'/%3E%3Crect x='8' y='32' width='24' height='4'/%3E%3Crect x='12' y='36' width='16' height='4'/%3E%3C/g%3E%3Cg fill='%23a8a478'%3E%3Crect x='12' y='12' width='8' height='4'/%3E%3Crect x='24' y='20' width='8' height='8'/%3E%3Crect x='8' y='24' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E");
+    --scene-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='150' shape-rendering='crispEdges'%3E%3Cg fill='%23b8c4ff'%3E%3Crect x='14' y='22' width='2' height='2'/%3E%3Crect x='62' y='60' width='2' height='2'/%3E%3Crect x='96' y='14' width='2' height='2'/%3E%3Crect x='140' y='48' width='2' height='2'/%3E%3Crect x='184' y='26' width='2' height='2'/%3E%3Crect x='30' y='104' width='2' height='2'/%3E%3Crect x='120' y='96' width='2' height='2'/%3E%3Crect x='206' y='88' width='2' height='2'/%3E%3C/g%3E%3Cg fill='%23ffffff'%3E%3Crect x='78' y='34' width='2' height='2'/%3E%3Crect x='160' y='112' width='2' height='2'/%3E%3Crect x='46' y='130' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+    --scene-land: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 80' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Crect y='46' width='320' height='34' fill='%23090934'/%3E%3Cg fill='%230e0e48'%3E%3Crect x='0' y='54' width='320' height='2'/%3E%3Crect x='0' y='64' width='320' height='2'/%3E%3Crect x='0' y='74' width='320' height='2'/%3E%3C/g%3E%3Cg fill='%2322226a'%3E%3Crect x='236' y='50' width='28' height='2'/%3E%3Crect x='242' y='58' width='16' height='2'/%3E%3Crect x='246' y='68' width='8' height='2'/%3E%3C/g%3E%3Cg fill='%2316122b'%3E%3Crect x='0' y='38' width='70' height='10'/%3E%3Crect x='6' y='32' width='50' height='6'/%3E%3Crect x='14' y='26' width='30' height='6'/%3E%3Crect x='22' y='20' width='14' height='6'/%3E%3Crect x='268' y='42' width='34' height='4'/%3E%3Crect x='284' y='26' width='2' height='16'/%3E%3Crect x='287' y='28' width='10' height='12'/%3E%3C/g%3E%3Cg fill='%23f7d23e'%3E%3Crect x='26' y='40' width='2' height='2'/%3E%3Crect x='38' y='42' width='2' height='2'/%3E%3Crect x='50' y='40' width='2' height='2'/%3E%3Crect x='29' y='22' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+  }
+  :root[data-skin='verbos']:is([data-subagents='1'], [data-subagents='2']) { --pace: 1.5s; }
+  :root[data-skin='verbos']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --pace: 1.1s; }
+  :root[data-skin='verbos']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --pace: 0.8s; }
+
+  :root[data-skin='verbos'] body { font-size: var(--fs-3); font-weight: 400; letter-spacing: 0.01em; }
+  :root[data-skin='verbos'] ::selection { background: var(--v-magenta); color: var(--v-black); }
+  :root[data-skin='verbos'] :focus-visible { outline: 2px solid var(--v-yellow); outline-offset: 0; }
+  :root[data-skin='verbos'] .btn { min-height: 32px; font-size: var(--fs-3); }
+  :root[data-skin='verbos'] .btn:hover { color: var(--v-white); border-color: var(--v-white); }
+  :root[data-skin='verbos'] .btn:active { color: var(--v-yellow); border-color: var(--v-yellow); }
+  :root[data-skin='verbos'] .btn--primary:hover { background: var(--v-white); border-color: var(--v-white); color: var(--v-black); }
+  :root[data-skin='verbos'] .btn--danger { color: var(--v-red); }
+  :root[data-skin='verbos'] .hv:hover { color: var(--v-white); }
+  :root[data-skin='verbos'] .kbd { font-family: var(--font-ui); border: 2px solid var(--line); color: var(--v-dim); }
+  :root[data-skin='verbos'] .pane__title { font-size: var(--fs-2); color: var(--v-magenta); letter-spacing: 0.04em; }
+  :root[data-skin='verbos'] .chip { font-size: var(--fs-2); }
+
+  /* ---------- Árbol: título de juego, verbos de navegación, escenas ---------- */
+  :root[data-skin='verbos'] .tree__brand { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 74px; padding: 6px var(--space-4); border-bottom: 2px solid var(--line); background: linear-gradient(var(--v-night), var(--v-black)); }
+  :root[data-skin='verbos'] .tree__brand::before { content: 'El secreto de' / ''; font-size: var(--fs-1); line-height: 1; color: var(--v-cyan); letter-spacing: 0.08em; }
+  :root[data-skin='verbos'] .tree__brand-name { font-size: 40px; line-height: 0.95; color: var(--v-yellow); letter-spacing: 0.02em; text-shadow: 2px 2px 0 oklch(0.55 0.17 45), 3px 3px 0 #000, -1px -1px 0 #000; }
+  :root[data-skin='verbos'] .navbtn { padding: 2px var(--space-3); font-size: var(--fs-3); line-height: 1.15; color: var(--v-gray); }
+  :root[data-skin='verbos'] .navbtn::before { content: 'Ir a ' / ''; color: var(--v-magenta); }
+  :root[data-skin='verbos'] .navbtn[aria-current='page'] { color: var(--v-yellow); background: transparent; box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
+  :root[data-skin='verbos'] .navbtn:hover { color: var(--v-white); }
+  :root[data-skin='verbos'] .tree__tool { color: var(--v-magenta); }
+  :root[data-skin='verbos'] .tree__nav, :root[data-skin='verbos'] .tree__tools, :root[data-skin='verbos'] .tree__brand { border-bottom-width: 2px; }
+  :root[data-skin='verbos'] .proj__head { font-size: var(--fs-2); color: var(--v-cyan); text-transform: none; letter-spacing: 0.02em; }
+  :root[data-skin='verbos'] .proj__count::after { content: ' esc.' / ''; }
+  :root[data-skin='verbos'] .sess { min-height: 38px; padding: 3px var(--space-2); }
+  :root[data-skin='verbos'] .sess__label { font-size: var(--fs-3); }
+  :root[data-skin='verbos'] .sess__act { font-size: var(--fs-1); color: var(--v-dim); }
+  :root[data-skin='verbos'] .sess[aria-current='true'] { box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
+  :root[data-skin='verbos'] .sess[aria-current='true'] .sess__label { color: var(--v-yellow); }
+  :root[data-skin='verbos'] .agent-badge { width: 22px; height: 22px; font: 400 15px var(--font-ui); color: var(--v-white); background: var(--v-night); border: 2px solid var(--line-strong); }
+  :root[data-skin='verbos'] .badge { font-size: var(--fs-1); line-height: 1.2; padding: 0 5px; font-weight: 400; }
+
+  /* Indicador de ocupado: cursor de SCUMM. Ocupado = reloj de arena; espera = «?»; sin actividad = mira; terminada = marca. */
+  :root[data-skin='verbos'] .status__mark { position: relative; width: 12px; height: 14px; border-radius: 0; box-shadow: none; background: currentColor; }
+  :root[data-skin='verbos'] .status[data-s='busy'] .status__mark { clip-path: polygon(0 0, 100% 0, 100% 12%, 62% 50%, 100% 88%, 100% 100%, 0 100%, 0 88%, 38% 50%, 0 12%); }
+  :root[data-skin='verbos'] .status[data-s='idle'] .status__mark { background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; box-shadow: none; }
+  :root[data-skin='verbos'] .status[data-s='ended'] .status__mark { clip-path: polygon(0 55%, 18% 40%, 40% 62%, 82% 6%, 100% 22%, 40% 100%); }
+  :root[data-skin='verbos'] .status[data-s='interrupted'] .status__mark { background: linear-gradient(currentColor, currentColor) center / 100% 3px no-repeat, linear-gradient(currentColor, currentColor) center / 3px 100% no-repeat; transform: rotate(45deg); }
+  :root[data-skin='verbos'] .status[data-s='waiting'] .status__mark { background: none; }
+  :root[data-skin='verbos'] .status[data-s='waiting'] .status__mark::after { content: '?' / ''; position: absolute; inset: -4px 0 auto 1px; font: 400 20px/1 var(--font-ui); color: currentColor; }
+
+  /* Mascota grande: escenario con suelo y un texto flotante de personaje (sin globo, como en el juego). */
+  :root[data-skin='verbos'] .tree__foot { padding-top: 56px; gap: var(--space-3); border-top: 2px solid var(--line); background: linear-gradient(180deg, var(--v-black), var(--v-night)); }
+  :root[data-skin='verbos'] .mascot-slot[data-size='md'] { position: relative; --walk: 54; }
+  :root[data-skin='verbos'] .mascot-slot[data-size='md']::before { content: ''; position: absolute; left: -58px; right: -58px; bottom: -3px; height: 6px; background: repeating-linear-gradient(90deg, var(--v-line) 0 6px, transparent 6px 10px); opacity: 0.8; }
+  :root[data-skin='verbos'] .mascot-slot[data-size='md']::after { position: absolute; left: 50%; bottom: calc(100% + 2px); width: 236px; transform: translateX(-50%); text-align: center; text-wrap: balance; font-size: var(--fs-3); line-height: 1.02; color: var(--v-orange); text-shadow: var(--outline); pointer-events: none; }
+  :root[data-skin='verbos'][data-mood='waiting'] .mascot-slot[data-size='md']::after { content: '¿Y ahora qué?' / ''; color: var(--v-yellow); }
+  :root[data-skin='verbos'][data-mood='ok'] .mascot-slot[data-size='md']::after { content: '¡Eso funcionó!' / ''; color: var(--v-green); }
+  :root[data-skin='verbos'][data-mood='error'] .mascot-slot[data-size='md']::after { content: 'No puedo usar eso con eso' / ''; color: var(--v-red); }
+  :root[data-skin='verbos'] .mascot-slot:not([data-size='md']) { --walk: 18; }
+  :root[data-skin='verbos'] .mascot-slot[data-size='xs'] { --walk: 9; }
+  :root[data-skin='verbos'] .tree__palette { color: var(--v-magenta); }
+
+  /* ---------- Pestañas: escenas ---------- */
+  :root[data-skin='verbos'] .tabs { gap: var(--space-3); padding: 0 var(--space-3); border-bottom: 2px solid var(--line); }
+  :root[data-skin='verbos'] .tabs::before { content: 'Escenas' / ''; font-size: var(--fs-2); color: var(--v-magenta); }
+  :root[data-skin='verbos'] .tabs__list { gap: 4px; align-items: center; }
+  :root[data-skin='verbos'] .tab { border: 2px solid var(--line); background: var(--v-black); }
+  :root[data-skin='verbos'] .tab__main { height: 32px; font-size: var(--fs-2); }
+  :root[data-skin='verbos'] .tab[data-active='true'] { border-color: var(--v-cyan); background: var(--v-ink); color: var(--v-white); font-weight: 400; }
+  :root[data-skin='verbos'] .tab[data-pending='true']:not([data-active='true']) { border-color: var(--v-magenta); }
+  :root[data-skin='verbos'] .tab__close { color: var(--v-dim); opacity: 1; }
+  :root[data-skin='verbos'] .tab__close:hover { color: var(--v-red); }
+  /* ×N: cuántos personajes hay en escena. Un recuadro magenta con el número, como el retrato de un secundario. */
+  :root[data-skin='verbos'] .subs, :root[data-skin='verbos'] #side-count { padding: 0 5px; font: 400 var(--fs-2)/1.15 var(--font-ui); color: var(--v-black); background: var(--v-magenta); border: 0; border-radius: 0; box-shadow: 2px 2px 0 #000; }
+  :root[data-skin='verbos'] #side-count:empty { display: none; }
+  :root[data-skin='verbos'] #side-count::after { content: ' en escena' / ''; }
+
+  /* ---------- Cabecera de escena ---------- */
+  :root[data-skin='verbos'] .abar { border-bottom: 2px solid var(--line); }
+  :root[data-skin='verbos'] .abar__title { font-size: var(--fs-4); font-weight: 400; color: var(--v-white); }
+  :root[data-skin='verbos'] .abar__title::before { content: 'Escena: ' / ''; color: var(--v-magenta); }
+  :root[data-skin='verbos'] .abar__cwd { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
+
+  /* ---------- Chat: la escena y su gente ---------- */
+  :root[data-skin='verbos'] .chat {
+    gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-4);
+    background:
+      var(--scene-moon) calc(78% - 20px) calc(100% - 156px) / 40px 40px no-repeat,
+      var(--scene-land) left bottom / 100% 150px no-repeat,
+      var(--scene-stars) 0 0 / 220px 150px repeat,
+      linear-gradient(180deg, #04041a 0 20%, #070726 20% 40%, #0a0a33 40% 60%, #0d0d40 60% 80%, #10104a 80%);
+  }
+  :root[data-skin='verbos'] .msg { max-width: 58ch; }
+  :root[data-skin='verbos'] .msg__text { font-size: var(--fs-4); line-height: 1.08; text-shadow: var(--outline); text-wrap: pretty; }
+  :root[data-skin='verbos'] .msg__text code { padding: 0 3px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: #000; text-shadow: none; }
+  :root[data-skin='verbos'] .msg__head { margin-bottom: 0; font-size: var(--fs-1); }
+  :root[data-skin='verbos'] .msg__who { font-weight: 400; color: var(--v-dim); text-shadow: var(--outline); }
+  :root[data-skin='verbos'] .msg--assistant .msg__who { color: var(--v-orange); }
+  :root[data-skin='verbos'] .msg--assistant .msg__who::after { content: ':' / ''; }
+  :root[data-skin='verbos'] .msg--assistant .msg__text { color: var(--v-orange); }
+  :root[data-skin='verbos'] .msg--user { padding: 0; align-self: flex-end; text-align: right; }
+  :root[data-skin='verbos'] .msg--user .msg__who { color: var(--v-yellow); }
+  :root[data-skin='verbos'] .msg--user .msg__text { color: var(--v-yellow); }
+  :root[data-skin='verbos'] .msg__head .chip { padding: 0 2px; border: 0; color: var(--v-cyan); text-shadow: var(--outline); }
+  :root[data-skin='verbos'] .msg__head .chip::before { content: ''; display: inline-block; width: 9px; height: 12px; margin-right: 6px; background: currentColor; clip-path: polygon(0 0, 100% 0, 100% 12%, 62% 50%, 100% 88%, 100% 100%, 0 100%, 0 88%, 38% 50%, 0 12%); }
+  :root[data-skin='verbos'] .caret { vertical-align: baseline; }
+  :root[data-skin='verbos'] .note { align-self: center; font-size: var(--fs-2); color: var(--v-cyan); text-shadow: var(--outline); }
+  :root[data-skin='verbos'] .note span::before { content: 'Fin de la escena · ' / ''; color: var(--v-magenta); }
+
+  /* Herramienta = una orden ejecutada: «Usar <herramienta> con <objeto>» en la línea de frase. */
+  :root[data-skin='verbos'] .tool { background: #000; border: 2px solid var(--line-strong); }
+  :root[data-skin='verbos'] .tool__line { gap: var(--space-2); padding: 4px var(--space-3); font-size: var(--fs-3); }
+  :root[data-skin='verbos'] .tool__kind { font-size: 0; }
+  :root[data-skin='verbos'] .tool__kind::before { content: 'Usar' / ''; font: 400 var(--fs-3) var(--font-ui); color: var(--v-magenta); }
+  :root[data-skin='verbos'] .tool__name { font-weight: 400; color: var(--v-cyan); }
+  :root[data-skin='verbos'] .tool__label { color: var(--v-gray); }
+  :root[data-skin='verbos'] .tool__label::before { content: 'con ' / ''; color: var(--v-dim); }
+  :root[data-skin='verbos'] .tool__state { font-size: var(--fs-2); }
+  :root[data-skin='verbos'] .tool__spin { width: 11px; height: 14px; border: 0; border-radius: 0; background: currentColor; clip-path: polygon(0 0, 100% 0, 100% 12%, 62% 50%, 100% 88%, 100% 100%, 0 100%, 0 88%, 38% 50%, 0 12%); }
+  :root[data-skin='verbos'] .tool__live { padding-left: calc(var(--space-3) + 6px); font-size: var(--fs-2); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(1) strong { color: var(--c1); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(2) strong { color: var(--c2); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(3) strong { color: var(--c3); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(4) strong { color: var(--c4); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(5) strong { color: var(--c5); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(6) strong { color: var(--c6); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(7) strong { color: var(--c7); }
+  :root[data-skin='verbos'] .tool__live li:nth-child(8) strong { color: var(--c8); }
+  :root[data-skin='verbos'] .tool__live strong { font-weight: 400; }
+  :root[data-skin='verbos'][data-mood='ok'] .tool::after { content: '¡Eso funcionó!' / ''; display: block; padding: 0 var(--space-3) 4px; color: var(--v-green); font-size: var(--fs-3); }
+  :root[data-skin='verbos'][data-mood='error'] .tool::after { content: 'No puedo usar eso con eso.' / ''; display: block; padding: 0 var(--space-3) 4px; color: var(--v-red); font-size: var(--fs-3); }
+
+  /* Permiso pendiente = árbol de diálogo: opciones en lista, la elegida se ilumina. */
+  :root[data-skin='verbos'] .card { padding: var(--space-3) var(--space-4); background: #000; border: 2px solid var(--v-magenta); box-shadow: 4px 4px 0 #000; }
+  :root[data-skin='verbos'] .card__title { margin-bottom: 4px; font-size: var(--fs-4); font-weight: 400; color: var(--v-yellow); text-shadow: var(--outline); }
+  :root[data-skin='verbos'] .card__code { padding: 2px 8px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: var(--v-night); border-left: 4px solid var(--v-cyan); }
+  :root[data-skin='verbos'] .card__actions { flex-direction: column; gap: 0; }
+  :root[data-skin='verbos'] .card__actions .btn { justify-content: flex-start; min-height: 30px; padding: 0 2px; border: 0; background: transparent; color: var(--v-cyan); font-size: var(--fs-3); font-weight: 400; }
+  :root[data-skin='verbos'] .card__actions .btn::before { content: '» ' / ''; color: var(--v-magenta); }
+  :root[data-skin='verbos'] .card__actions .btn:hover, :root[data-skin='verbos'] .card__actions .btn:focus-visible { color: var(--v-white); background: transparent; border: 0; }
+
+  :root[data-skin='verbos'] .err { padding: var(--space-2) var(--space-3); color: var(--v-red); background: #000; border: 2px solid var(--v-red); font-size: var(--fs-3); }
+  :root[data-skin='verbos'] .err > span { display: inline-grid; place-items: center; width: 20px; height: 22px; color: var(--v-black); background: var(--v-red); }
+
+  /* ---------- Compositor: línea de frase + panel de verbos + inventario ---------- */
+  :root[data-skin='verbos'] .composer { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 12px; row-gap: 8px; padding: 8px 12px 12px; border-top: 2px solid var(--line); background: var(--v-black); --vh: var(--v-white); --vc: 2; --vr: 0; }
+  :root[data-skin='verbos'] .composer::before { content: 'Mirar Rediseño del panel' / ''; grid-column: 1 / -1; min-height: 28px; font-size: var(--fs-4); line-height: 28px; text-align: center; color: var(--v-cyan); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :root[data-skin='verbos'][data-mood='running'] .composer::before { content: 'Usar Codex con repo/api' / ''; }
+  :root[data-skin='verbos'][data-mood='waiting'] .composer::before { content: 'Dar permiso a cargo test' / ''; }
+  :root[data-skin='verbos'][data-mood='ok'] .composer::before { content: 'Coger resumen de la misión' / ''; }
+  :root[data-skin='verbos'][data-mood='error'] .composer::before { content: 'Usar enlace con el servicio' / ''; color: var(--v-red); }
+  :root[data-skin='verbos'][data-mood='running'] .composer { --vh: var(--v-yellow); --vc: 2; --vr: 2; }
+  :root[data-skin='verbos'][data-mood='waiting'] .composer { --vh: var(--v-yellow); --vc: 1; --vr: 1; }
+  :root[data-skin='verbos'][data-mood='ok'] .composer { --vh: var(--v-green); --vc: 2; --vr: 1; }
+  :root[data-skin='verbos'][data-mood='error'] .composer { --vh: var(--v-red); --vc: 2; --vr: 2; }
+
+  :root[data-skin='verbos'] .composer__box { grid-column: 1 / -1; position: relative; padding: 2px var(--space-3); background: #000; border: 2px solid var(--line-strong); }
+  :root[data-skin='verbos'] .composer__box:focus-within { outline: 2px solid var(--v-yellow); outline-offset: 0; }
+  :root[data-skin='verbos'] .composer__prompt { padding-bottom: 6px; font-size: var(--fs-3); color: var(--v-magenta); }
+  :root[data-skin='verbos'] .composer__input { color: var(--v-white); font-size: var(--fs-3); caret-color: var(--v-cyan); }
+  :root[data-skin='verbos'] .composer__input::placeholder { color: var(--v-dim); }
+
+  /* Panel de verbos: 9 verbos en 3 columnas; el activo del mood se ilumina (texto recortado sobre un degradado de color). */
+  :root[data-skin='verbos'] .composer::after {
+    content: 'Abrir\A Cerrar\A Empujar\A Tirar de\A Dar\A Hablar a\A Mirar\A Coger\A Usar' / '';
+    grid-column: 1; white-space: pre; columns: 3; column-gap: 0; column-fill: auto; height: calc(var(--vl) * 3); font-size: var(--fs-3); line-height: var(--vl);
+    color: transparent;
+    background: linear-gradient(var(--vh), var(--vh)) calc(var(--vc) * 50%) calc(var(--vr) * 50%) / 33.34% 33.34% no-repeat, linear-gradient(var(--v-magenta), var(--v-magenta));
+    -webkit-background-clip: text; background-clip: text;
+  }
+  /* Inventario = las herramientas, en dos columnas, junto al panel de verbos. */
+  :root[data-skin='verbos'] .composer__box::after {
+    content: 'Bash\A Read\A Edit\A Grep\A Agent\A Web' / '';
+    position: absolute; top: calc(100% + 8px); right: 0; width: calc((100% - 12px) * 0.4); height: calc(var(--vl) * 3); padding-left: 12px; box-sizing: border-box;
+    white-space: pre; columns: 2; column-gap: 0; column-fill: auto; font-size: var(--fs-3); line-height: var(--vl); color: var(--v-cyan); border-left: 2px solid var(--line);
+  }
+  :root[data-skin='verbos'][data-mood='running'] .composer__box::after { color: var(--v-cyan); }
+
+  /* ---------- Panel de personajes ---------- */
+  :root[data-skin='verbos'] .side__body { gap: 0; padding: var(--space-2); }
+  :root[data-skin='verbos'] .agents { gap: 0; }
+  :root[data-skin='verbos'] .agent { padding: var(--space-2) var(--space-2); background: transparent; border: 0; border-bottom: 2px dotted var(--line); }
+  :root[data-skin='verbos'] .agent__name { font-size: var(--fs-3); text-shadow: var(--outline); }
+  :root[data-skin='verbos'] .agent__act { font: 400 var(--fs-1) var(--font-ui); color: var(--v-gray); }
+  :root[data-skin='verbos'] .agent__act::before { content: '» ' / ''; color: var(--v-magenta); }
+  :root[data-skin='verbos'] .agent:nth-child(1) .agent__name { color: var(--c1); }
+  :root[data-skin='verbos'] .agent:nth-child(2) .agent__name { color: var(--c2); }
+  :root[data-skin='verbos'] .agent:nth-child(3) .agent__name { color: var(--c3); }
+  :root[data-skin='verbos'] .agent:nth-child(4) .agent__name { color: var(--c4); }
+  :root[data-skin='verbos'] .agent:nth-child(5) .agent__name { color: var(--c5); }
+  :root[data-skin='verbos'] .agent:nth-child(6) .agent__name { color: var(--c6); }
+  :root[data-skin='verbos'] .agent:nth-child(7) .agent__name { color: var(--c7); }
+  :root[data-skin='verbos'] .agent:nth-child(8) .agent__name { color: var(--c8); }
+  :root[data-skin='verbos'] .agents__empty { font-size: var(--fs-2); color: var(--v-gray); }
+  :root[data-skin='verbos'] .gauge { padding: var(--space-3) var(--space-2); font-size: var(--fs-2); color: var(--v-gray); }
+  :root[data-skin='verbos'] .gauge__track { border-radius: 0; border: 2px solid var(--line); background: var(--v-black); height: 18px; }
+  :root[data-skin='verbos'] .gauge__bar { border-radius: 0; background: repeating-linear-gradient(90deg, var(--v-cyan) 0 8px, transparent 8px 11px); }
+
+  /* ---------- Barra de estado ---------- */
+  :root[data-skin='verbos'] .sbar { border-top: 2px solid var(--line); font-size: var(--fs-2); color: var(--v-gray); }
+  :root[data-skin='verbos'] .sbar__dot { width: 8px; height: 8px; border-radius: 0; background: var(--v-green); }
+  :root[data-skin='verbos'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--v-red); }
+  :root[data-skin='verbos'] .sbar__cwd::before { content: 'Lugar: ' / ''; color: var(--v-magenta); }
+
+  /* ---------- Mascota: loro pirata (20×20 px) ---------- */
+  :root[data-skin='verbos'] .mascot { overflow: visible; }
+  :root[data-skin='verbos'] .mascot [data-part] { transform-box: view-box; }
+  :root[data-skin='verbos'] .mascot :is([data-part='scratch'], [data-part='eye-happy'], [data-part='eye-x'], [data-part^='mark-']) { opacity: 0; }
+
+  /* idle: de pie y quieto (fotograma estático); el rascado vive en el bloque de movimiento. */
+
+  /* running: reloj de arena sobre la cabeza y paso a medias */
+  :root[data-skin='verbos'][data-mood='running'] .mascot [data-part='mark-busy'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='running'] .mascot [data-part='leg-front'] { transform: translateY(-5px); }
+
+  /* waiting: mira de lado, interrogación y pie impaciente */
+  :root[data-skin='verbos'][data-mood='waiting'] .mascot [data-part='mark-waiting'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='waiting'] .mascot [data-part='eye-open'] { transform: translate(-5px, 0); }
+  :root[data-skin='verbos'][data-mood='waiting'] .mascot [data-part='leg-front'] { transform: translateY(-5px); }
+
+  /* ok: ojos felices, ala en alto y destello */
+  :root[data-skin='verbos'][data-mood='ok'] .mascot [data-part='mark-ok'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='ok'] .mascot [data-part='eye-happy'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='ok'] .mascot [data-part='eye-open'] { opacity: 0; }
+  :root[data-skin='verbos'][data-mood='ok'] .mascot [data-part='wing'] { transform: rotate(-32deg); transform-origin: 30px 58px; }
+
+  /* error: ojos en cruz, cabeza gacha, ala caída y colores apagados */
+  :root[data-skin='verbos'][data-mood='error'] .mascot [data-part='mark-error'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='error'] .mascot [data-part='eye-x'] { opacity: 1; }
+  :root[data-skin='verbos'][data-mood='error'] .mascot [data-part='eye-open'] { opacity: 0; }
+  :root[data-skin='verbos'][data-mood='error'] .mascot [data-part='figure'] { filter: saturate(0.45) brightness(0.9); }
+  :root[data-skin='verbos'][data-mood='error'] .mascot :is([data-part='head'], [data-part='hat'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-x']) { transform: translateY(5px); }
+  :root[data-skin='verbos'][data-mood='error'] .mascot [data-part='wing'] { transform: rotate(14deg); transform-origin: 30px 58px; }
+
+  /* ---------- Movimiento: solo transform y opacity, a saltos de píxel ---------- */
+  :root[data-skin='verbos']:not(.reduced-motion) {
+    /* El logo parpadea poco; el resto del movimiento es la mascota y los relojes de arena. */
+    &[data-mood='idle'] .mascot [data-part='leg-front'] { animation: vb-leg-rest 7s steps(1) infinite; }
+    &[data-mood='idle'] .mascot [data-part='scratch'] { animation: vb-scratch 7s steps(1) infinite; }
+    &[data-mood='idle'] .mascot :is([data-part='head'], [data-part='hat'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-open']) { animation: vb-peck 7s steps(1) infinite; }
+    &[data-mood='idle'] .mascot [data-part='tail'] { animation: vb-tail 3.5s steps(1) infinite; transform-origin: 30px 72px; }
+
+    &[data-mood='running'] .mascot [data-part='figure'] { animation: vb-walk calc(var(--pace) * 3) steps(16) infinite; transform-origin: 50px 50px; }
+    &[data-mood='running'] .mascot [data-part='leg-front'] { animation: vb-step 0.36s steps(1) infinite; }
+    &[data-mood='running'] .mascot [data-part='leg-back'] { animation: vb-step 0.36s steps(1) infinite -0.18s; }
+    &[data-mood='running'] .mascot :is([data-part='body'], [data-part='belly'], [data-part='wing'], [data-part='head'], [data-part='beak-top'], [data-part='beak-bottom'], [data-part='eye-open'], [data-part='hat']) { animation: vb-bob 0.36s steps(1) infinite; }
+    &[data-mood='running'] .mascot [data-part='tail'] { animation: vb-tail 0.36s steps(1) infinite; transform-origin: 30px 72px; }
+    &[data-mood='running'] .mascot [data-part='mark-busy'] { animation: vb-flip 1.2s steps(1) infinite; transform-origin: 87.5px 12.5px; }
+
+    &[data-mood='waiting'] .mascot [data-part='mark-waiting'] { animation: vb-blink 1.2s steps(1) infinite; }
+    &[data-mood='waiting'] .mascot [data-part='leg-front'] { animation: vb-tap 0.6s steps(1) infinite; }
+    &[data-mood='waiting'] .mascot [data-part='eye-open'] { animation: vb-look 3s steps(1) infinite; }
+
+    &[data-mood='ok'] .mascot [data-part='figure'] { animation: vb-hop 0.9s steps(4) infinite; }
+    &[data-mood='ok'] .mascot [data-part='wing'] { animation: vb-flap 0.45s steps(1) infinite; transform-origin: 30px 58px; }
+    &[data-mood='ok'] .mascot [data-part='mark-ok'] { animation: vb-blink 0.6s steps(1) infinite; }
+
+    &[data-mood='error'] .mascot [data-part='figure'] { animation: vb-shake 0.5s steps(1) 1; }
+    &[data-mood='error'] .mascot [data-part='mark-error'] { animation: vb-blink 0.7s steps(1) infinite; }
+
+    .status[data-s='busy'] .status__mark, .tool__spin { animation: vb-flip 1.2s steps(1) infinite; }
+    .status[data-s='waiting'] .status__mark { animation: vb-blink 1.2s steps(1) infinite; }
+    .msg__head .chip::before { animation: vb-flip 1.2s steps(1) infinite; }
+    .caret { animation: caret-blink 1s steps(1) infinite; }
+  }
+
+  @keyframes vb-walk {
+    0% { transform: translateX(calc(var(--walk) * -1px)) scaleX(1); }
+    47% { transform: translateX(calc(var(--walk) * 1px)) scaleX(1); }
+    50% { transform: translateX(calc(var(--walk) * 1px)) scaleX(-1); }
+    97% { transform: translateX(calc(var(--walk) * -1px)) scaleX(-1); }
+    100% { transform: translateX(calc(var(--walk) * -1px)) scaleX(1); }
+  }
+  @keyframes vb-step { 0% { transform: translateY(-5px); } 50% { transform: translateY(0); } }
+  @keyframes vb-bob { 0% { transform: translateY(-2.5px); } 50% { transform: translateY(0); } }
+  @keyframes vb-tail { 0% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+  @keyframes vb-flip { 0% { transform: rotate(0deg); } 50% { transform: rotate(180deg); } }
+  @keyframes vb-blink { 50% { opacity: 0.2; } }
+  @keyframes vb-tap { 0% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+  @keyframes vb-look { 0%, 60% { transform: translate(-5px, 0); } 61%, 100% { transform: translate(0, 0); } }
+  @keyframes vb-hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+  @keyframes vb-flap { 0% { transform: rotate(-38deg); } 50% { transform: rotate(-8deg); } }
+  @keyframes vb-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+  /* idle: a los 3,0 s levanta la pata y se rasca hasta los 5,6 s; pica el suelo una vez. */
+  @keyframes vb-leg-rest { 0%, 41% { opacity: 1; } 42%, 80% { opacity: 0; } 81%, 100% { opacity: 1; } }
+  @keyframes vb-scratch {
+    0%, 41% { opacity: 0; transform: translateX(0); }
+    42% { opacity: 1; transform: translateX(0); }
+    48% { transform: translateX(-4px); } 54% { transform: translateX(0); } 60% { transform: translateX(-4px); }
+    66% { transform: translateX(0); } 72% { transform: translateX(-4px); } 78% { transform: translateX(0); }
+    80%, 100% { opacity: 0; transform: translateX(0); }
+  }
+  @keyframes vb-peck { 0%, 41% { transform: translateY(0); } 42%, 80% { transform: translateY(2.5px); } 81%, 100% { transform: translateY(0); } }
+}

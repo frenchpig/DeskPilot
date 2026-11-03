@@ -163,7 +163,7 @@ Definido y documentado en `src/lib/md/ast.ts` (`MD_AST_VERSION = 1`). El núcleo
 (`app.security.csp`) permite exactamente ese script por hash:
 
 ```
-script-src 'self' 'sha256-UyC/rlLJa8QUb8JAHGTkg6AVlNr7aOrCONW45rqnoTY='
+script-src 'self' 'sha256-BVpl4apfn7NA8e3hk+A4Perf0SBHOUUXgu2mKlEFzYI='
 ```
 
 El hash es el de `dist/index.html` (Vite no toca el script) y coincide con el de origen. Si se edita el script, ejecuta
