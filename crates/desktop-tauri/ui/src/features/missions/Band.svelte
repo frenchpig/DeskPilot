@@ -5,16 +5,23 @@
     /** Tono de la franja: `warn` pide acción, `good` informa un cierre, `muted` es una pausa. */
     tone?: 'warn' | 'good' | 'muted' | 'bad';
     label: string;
+    /** Avisos visibles bajo el texto: por qué un botón no está disponible o qué pasará al confirmar. */
+    notes?: string[];
+    /** `id` del párrafo de avisos, para enlazarlo con `aria-describedby`. */
+    notesId?: string;
     icon?: Snippet;
     children: Snippet;
     actions?: Snippet;
   }
-  let { tone = 'warn', label, icon, children, actions }: Props = $props();
+  let { tone = 'warn', label, notes = [], notesId, icon, children, actions }: Props = $props();
 </script>
 
 <section class="band pop" data-tone={tone} aria-label={label}>
   {#if icon}<span class="band__icon">{@render icon()}</span>{/if}
-  <div class="band__text">{@render children()}</div>
+  <div class="band__text">
+    {@render children()}
+    {#if notes.length > 0}<p class="band__why" id={notesId}>{notes.join(' · ')}</p>{/if}
+  </div>
   {#if actions}<div class="band__actions">{@render actions()}</div>{/if}
 </section>
 
@@ -33,6 +40,7 @@
     .band__text { flex: 1 1 280px; min-width: 0; display: grid; gap: 2px; font-size: var(--fs-2); line-height: var(--lh-body); }
     .band__text :global(strong) { font-size: var(--fs-3); color: var(--fg); }
     .band__text :global(.band__detail) { color: var(--fg-muted); overflow-wrap: anywhere; }
+    .band__why { font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; }
     .band__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   }
 </style>

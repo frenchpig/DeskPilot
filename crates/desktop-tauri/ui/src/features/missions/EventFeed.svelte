@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ago, feedOf } from './derive.ts';
+  import { ago, FEED_LIMIT, feedOf } from './derive.ts';
   import type { LiveTool, Mission } from './model.ts';
   import StateIcon from '../../lib/ui/StateIcon.svelte';
 
@@ -23,7 +23,7 @@
     <p class="feed__empty">Sin eventos todavía.</p>
   {:else}
     <ol class="feed__list" aria-label="Eventos de la misión">
-      {#each items as item, i (`${item.at}-${i}-${item.text}`)}
+      {#each items as item (item.key)}
         <li class="ev" data-tone={item.tone}>
           <span class="ev__time num">{ago(now, item.at)}</span>
           <span class="ev__icon"><StateIcon glyph={item.glyph} size={12} /></span>
@@ -34,6 +34,7 @@
         </li>
       {/each}
     </ol>
+    {#if items.length >= FEED_LIMIT}<p class="feed__cap">Se muestran los {FEED_LIMIT} eventos más recientes.</p>{/if}
   {/if}
 </div>
 
@@ -42,7 +43,7 @@
     .feed { display: grid; gap: var(--space-2); min-height: 0; }
     .feed__bar { display: flex; justify-content: flex-end; }
     .feed__toggle { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-1); color: var(--fg-muted); cursor: pointer; }
-    .feed__empty { font-size: var(--fs-2); color: var(--fg-muted); }
+    .feed__empty, .feed__cap { font-size: var(--fs-2); color: var(--fg-muted); }
     .feed__list { display: grid; gap: 2px; }
     .ev { display: grid; grid-template-columns: 3.2em 14px minmax(0, 1fr); align-items: baseline; gap: var(--space-2); padding: 3px 0; font-size: var(--fs-2); line-height: 1.4; }
     .ev__time { color: var(--fg-subtle); font-size: var(--fs-1); text-align: right; }

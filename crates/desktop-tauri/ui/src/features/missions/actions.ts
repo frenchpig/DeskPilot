@@ -45,6 +45,21 @@ const EFFECTS: Record<Action, string> = {
   open: 'ves la conversación del agente en una pestaña',
 };
 
+/**
+ * Motivos visibles de los botones no disponibles, en el orden dado.
+ *
+ * @param items pares (nombre del botón, disponibilidad).
+ * @returns frases «Botón: motivo» solo de las acciones bloqueadas con motivo; los botones con el mismo motivo se agrupan.
+ */
+export function blockedNotes(items: readonly (readonly [string, Availability])[]): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const [label, a] of items) {
+    if (a.allowed || a.why === '') continue;
+    byReason.set(a.why, [...(byReason.get(a.why) ?? []), label]);
+  }
+  return [...byReason].map(([why, labels]) => `${labels.join(' y ')}: ${why}`);
+}
+
 /** Nombre corto para botones y menús. */
 export function actionLabel(a: Action): string {
   return LABELS[a];
