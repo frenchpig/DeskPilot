@@ -207,8 +207,10 @@
     .abar__sep { background: var(--tb-gray); }
 
     /* ---------- Chat: editor con margen de número de línea ---------- */
-    .chat { gap: 6px; }
-    .chat__dock { border-top: 1px solid var(--tb-gray); }
+    /* `.center` es `overflow: visible` (los parches del marco sobresalen): el chat se recorta a sí mismo y la tarjeta pendiente cede alto
+       (con su propio scroll) en ventanas bajas, para que el contenido no rebase el marco y tape la barra de teclas. */
+    .chat { gap: 6px; min-height: 0; overflow: hidden; }
+    .chat__dock { flex: 0 1 auto; min-height: 96px; border-top: 1px solid var(--tb-gray); }
     .row { padding-left: calc(3ch + 8px); }
     .row[data-seq]::before {
       content: attr(data-seq) / ''; position: absolute; left: 6px; top: 8px; width: 3ch; color: var(--fg-subtle);
@@ -366,12 +368,14 @@
     /* ---------- Apariencia: la opción elegida se marca con marco doble cian ---------- */
     :is(.skin, .motion, .size, .figure):has(input:checked) { border: 3px double var(--tb-cyan-hi); }
 
-    /* Atenuación del fondo mientras se espera una respuesta: punteado del 25 % sobre el escritorio y los paneles; la columna central (el chat y su tarjeta) y el árbol (fondo sólido, texto legible) quedan por encima, sin velo. */
+    /* Atenuación del fondo mientras se espera una respuesta: punteado del 25 % sobre el escritorio y los paneles; el chat, el árbol, el panel lateral y las barras de menú y de teclas (todas con fondo sólido y texto legible) quedan por encima, sin velo; solo se atenúan los huecos del escritorio. */
     &[data-mood='waiting'] body::after {
       content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none;
       background: conic-gradient(var(--tb-black) 25%, transparent 0) 0 0 / 4px 4px;
     }
-    &[data-mood='waiting'] :is(.center, .tree) { position: relative; z-index: 11; }
+    &[data-mood='waiting'] :is(.center, .tree, .side, .sbar) { position: relative; z-index: 11; }
+    &[data-mood='waiting'] .shell::before,
+    &[data-mood='waiting'] .shell::after { z-index: 11; }
 
     /* ---------- Movimiento (solo transform y opacity): barra giratoria del DOS y odómetro de líneas ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {
