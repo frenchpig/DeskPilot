@@ -97,25 +97,25 @@ pub enum State {
     Rejected,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Status {
     pub state: State,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Part {
     Text { text: String },
     Data { data: Value },
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Message {
     pub role: String,
     pub parts: Vec<Part>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Artifact {
     pub id: String,
     pub name: String,
@@ -336,7 +336,7 @@ pub struct StageMark {
     pub at: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Task {
     pub id: String,
     pub member_id: String,
@@ -468,14 +468,14 @@ impl Task {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Approval {
     pub version: u64,
     pub fingerprint: String,
     pub at: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Mission {
     pub id: String,
     pub team: Team,
@@ -708,7 +708,7 @@ impl Mission {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Database {
     pub schema: u32,
     #[serde(default)]
@@ -721,6 +721,7 @@ pub struct Database {
 pub struct Store {
     pub data: Database,
     path: PathBuf,
+    writes: u64,
 }
 
 impl Store {
@@ -741,13 +742,31 @@ impl Store {
         if data.schema != 1 {
             return Err("versión de estado no compatible".into());
         }
-        Ok(Self { data, path })
+        Ok(Self { data, path, writes: 0 })
+    }
+
+    /// Escrituras a disco completadas desde que se abrió el estado.
+    #[cfg(test)]
+    pub fn writes(&self) -> u64 {
+        self.writes
     }
 
     /// Transacción de estado: escribe y sincroniza antes de publicar; en error restaura memoria.
+    ///
+    /// Trabaja sobre una copia para poder descartarla si `change` falla, de modo que el estado
+    /// publicado nunca queda a medias. Una transacción que no modifica nada no sube la revisión
+    /// ni toca el disco; las misiones cambiadas se detectan por comparación estructural, sin
+    /// serializarlas, y el estado se serializa una sola vez.
+    ///
+    /// @param change cambio a aplicar sobre la copia.
+    /// @return lo que devuelva `change`.
+    /// @throws si `change` falla, la revisión se agota o la escritura no se puede confirmar.
     pub fn transaction<T>(&mut self, change: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
         let mut next = self.data.clone();
         let result = change(&mut next)?;
+        if next == self.data {
+            return Ok(result);
+        }
         next.revision = next
             .revision
             .checked_add(1)
@@ -755,12 +774,7 @@ impl Store {
         let now = crate::store::now_secs();
         for (mid, mission) in &mut next.missions {
             let prev = self.data.missions.get(mid);
-            let same = match prev {
-                Some(p) => serde_json::to_vec(p).map_err(|e| e.to_string())?
-                    == serde_json::to_vec(&*mission).map_err(|e| e.to_string())?,
-                None => false,
-            };
-            if !same {
+            if prev != Some(&*mission) {
                 mission.track(prev, now, next.revision);
             }
         }
@@ -778,6 +792,7 @@ impl Store {
             .map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.path).map_err(|e| e.to_string())?;
         self.data = next;
+        self.writes += 1;
         File::open(self.path.parent().ok_or("sin directorio de estado")?)
             .and_then(|f| f.sync_all())
             .map_err(|e| e.to_string())?;
@@ -934,6 +949,17 @@ mod tests {
         assert_eq!(planned.events.len(), EVENTS_KEPT, "se descartan los más antiguos");
         assert_eq!(clip("  a\n b  ", 10), "a b");
         assert_eq!(clip("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn unchanged_transaction_skips_revision_and_disk() {
+        let dir = std::env::temp_dir().join(id().unwrap());
+        let mut store = Store::open(&dir).unwrap();
+        store.transaction(|db| { db.requests.insert("a".into(), "b".into()); Ok(()) }).unwrap();
+        let (writes, revision) = (store.writes(), store.data.revision);
+        store.transaction(|db| { db.requests.insert("a".into(), "b".into()); Ok(()) }).unwrap();
+        assert_eq!((store.writes(), store.data.revision), (writes, revision));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

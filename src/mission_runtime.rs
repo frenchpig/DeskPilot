@@ -314,41 +314,11 @@ impl Runtime {
             return Ok(());
         };
         let messages: Vec<_> = run.rx.try_iter().collect();
-        let mut finished = false;
-        for message in messages {
-            if finished {
-                break;
-            }
-            match message {
-                HostMsg::Events(events) => {
-                    for event in events {
-                        if finished {
-                            break;
-                        }
-                        if let Event::ToolUse { parent: None, tool } = &event {
-                            note_tool(run, tool);
-                            self.activity_seq += 1;
-                            continue;
-                        }
-                        finished = consume(run, event, store)?;
-                    }
-                }
-                HostMsg::Stderr(text) => note_stderr(run, &text),
-                HostMsg::Exited => {
-                    let why = match run.turn_error.take() {
-                        Some(text) => BlockReason::TurnError { text },
-                        None => BlockReason::Exited { text: stderr_tail(run) },
-                    };
-                    store.transaction(|db| {
-                        flush_activity(db, run);
-                        log(db, &run.mission, key, EventKind::Error { text: why.describe() });
-                        get_task(db, &run.mission, key)?.block(why, Task::stopped_state(run.writing));
-                        Ok(())
-                    })?;
-                    finished = true;
-                }
-            }
+        if messages.is_empty() {
+            return Ok(());
         }
+        let seq = &mut self.activity_seq;
+        let finished = store.transaction(|db| apply_messages(run, messages, seq, db))?;
         if finished {
             self.running.remove(key);
         }
@@ -546,28 +516,79 @@ pub fn ready(mission: &Mission, task: &Task) -> bool {
     task.dependencies.iter().all(|id| done.contains(id))
 }
 
-/// Normaliza eventos y persiste evidencias antes de avanzar la misión.
-fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
+/// Aplica todos los mensajes de un sondeo sobre la misma copia de la base.
+///
+/// El llamador los confirma en una única transacción: N eventos son una sola escritura, y si
+/// alguno falla no se publica ninguno.
+///
+/// @param run tarea en ejecución a la que pertenecen los mensajes.
+/// @param messages mensajes drenados del proveedor, en orden.
+/// @param activity_seq contador de actividad visible que se avanza por cada herramienta.
+/// @param db copia de la base sobre la que se escribe.
+/// @return `true` si la tarea terminó (resultado o salida del proceso).
+/// @throws si falta la misión o la tarea, o si no se puede responder un permiso.
+fn apply_messages(
+    run: &mut Running,
+    messages: Vec<HostMsg>,
+    activity_seq: &mut u64,
+    db: &mut Database,
+) -> Result<bool> {
+    let mut finished = false;
+    for message in messages {
+        if finished {
+            break;
+        }
+        match message {
+            HostMsg::Events(events) => {
+                for event in events {
+                    if finished {
+                        break;
+                    }
+                    if let Event::ToolUse { parent: None, tool } = &event {
+                        note_tool(run, tool);
+                        *activity_seq += 1;
+                        continue;
+                    }
+                    finished = consume(run, event, db)?;
+                }
+            }
+            HostMsg::Stderr(text) => note_stderr(run, &text),
+            HostMsg::Exited => {
+                let why = match run.turn_error.take() {
+                    Some(text) => BlockReason::TurnError { text },
+                    None => BlockReason::Exited { text: stderr_tail(run) },
+                };
+                flush_activity(db, run);
+                let (mission, task) = (run.mission.clone(), run.task.clone());
+                log(db, &mission, &task, EventKind::Error { text: why.describe() });
+                get_task(db, &mission, &task)?.block(why, Task::stopped_state(run.writing));
+                finished = true;
+            }
+        }
+    }
+    Ok(finished)
+}
+
+/// Normaliza un evento y lo aplica a `db`; la persistencia la confirma quien llama.
+fn consume(run: &mut Running, event: Event, db: &mut Database) -> Result<bool> {
     match event {
-        Event::Init { session_id, .. } => store.transaction(|db| {
+        Event::Init { session_id, .. } => {
             get_task(db, &run.mission, &run.task)?.provider_session = Some(session_id);
             Ok(false)
-        }),
+        }
         Event::AssistantText { parent: None, text } => {
             // Un bloque vacío no debe borrar el texto anterior del turno.
             if text.trim().is_empty() {
                 return Ok(false);
             }
             run.output = text.clone();
-            store.transaction(|db| {
-                get_task(db, &run.mission, &run.task)?
-                    .messages
-                    .push(Message {
-                        role: "agent".into(),
-                        parts: vec![Part::Text { text }],
-                    });
-                Ok(false)
-            })
+            get_task(db, &run.mission, &run.task)?
+                .messages
+                .push(Message {
+                    role: "agent".into(),
+                    parts: vec![Part::Text { text }],
+                });
+            Ok(false)
         }
         Event::TextDelta { parent: None, text } => {
             run.delta.push_str(&text);
@@ -592,34 +613,26 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
                 return Ok(false);
             }
             run.pending.push(Pending { id: request_id, input, ask: false, tool: tool.clone() });
-            store.transaction(|db| {
-                log(db, &run.mission, &run.task, EventKind::Permission { tool: tool.clone(), question: false });
-                get_task(db, &run.mission, &run.task)?.block(BlockReason::Permission { tool }, State::AuthRequired);
-                Ok(false)
-            })
+            log(db, &run.mission, &run.task, EventKind::Permission { tool: tool.clone(), question: false });
+            get_task(db, &run.mission, &run.task)?.block(BlockReason::Permission { tool }, State::AuthRequired);
+            Ok(false)
         }
         Event::Ask { request_id, input } => {
             run.pending.push(Pending { id: request_id, input, ask: true, tool: "AskUserQuestion".into() });
-            store.transaction(|db| {
-                log(db, &run.mission, &run.task, EventKind::Permission { tool: "AskUserQuestion".into(), question: true });
-                get_task(db, &run.mission, &run.task)?.block(BlockReason::Question, State::InputRequired);
-                Ok(false)
-            })
+            log(db, &run.mission, &run.task, EventKind::Permission { tool: "AskUserQuestion".into(), question: true });
+            get_task(db, &run.mission, &run.task)?.block(BlockReason::Question, State::InputRequired);
+            Ok(false)
         }
         Event::ControlCancel { request_id } => {
             run.pending.retain(|p| p.id != request_id);
-            store.transaction(|db| {
-                settle_pending(get_task(db, &run.mission, &run.task)?, &run.pending);
-                Ok(false)
-            })
+            settle_pending(get_task(db, &run.mission, &run.task)?, &run.pending);
+            Ok(false)
         }
         Event::TurnError(error) => {
             let text = clip(&error, ERROR_CHARS);
             run.turn_error = Some(error);
-            store.transaction(|db| {
-                log(db, &run.mission, &run.task, EventKind::Error { text });
-                Ok(false)
-            })
+            log(db, &run.mission, &run.task, EventKind::Error { text });
+            Ok(false)
         }
         Event::TurnResult {
             is_error,
@@ -639,23 +652,21 @@ fn consume(run: &mut Running, event: Event, store: &mut Store) -> Result<bool> {
             };
             let stopped = (is_error || output.trim().is_empty()).then(|| turn_block(run, is_error, &stop_reason, &output));
             let why = stopped.or_else(|| (run.writing && !reports_complete(&output)).then_some(BlockReason::Incomplete));
-            store.transaction(|db| {
-                flush_activity(db, run);
-                if let Some(why) = &why {
-                    log(db, &run.mission, &run.task, EventKind::Error { text: why.describe() });
-                }
-                let task = get_task(db, &run.mission, &run.task)?;
-                match why {
-                    Some(why @ BlockReason::Incomplete) => task.block(why, State::InputRequired),
-                    Some(why) => task.block(why, Task::stopped_state(run.writing)),
-                    None => task.unblock(State::Completed),
-                }
-                if !output.trim().is_empty() {
-                    task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
-                }
-                task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
-                Ok(true)
-            })
+            flush_activity(db, run);
+            if let Some(why) = &why {
+                log(db, &run.mission, &run.task, EventKind::Error { text: why.describe() });
+            }
+            let task = get_task(db, &run.mission, &run.task)?;
+            match why {
+                Some(why @ BlockReason::Incomplete) => task.block(why, State::InputRequired),
+                Some(why) => task.block(why, Task::stopped_state(run.writing)),
+                None => task.unblock(State::Completed),
+            }
+            if !output.trim().is_empty() {
+                task.artifacts.push(Artifact { id: id()?, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
+            }
+            task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
+            Ok(true)
         }
         _ => Ok(false),
     }
@@ -726,5 +737,87 @@ fn flush_activity(db: &mut Database, run: &mut Running) {
 fn log(db: &mut Database, mid: &str, tid: &str, kind: EventKind) {
     if let Some(mission) = db.missions.get_mut(mid) {
         mission.log(Some(tid), kind, crate::store::now_secs());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::mpsc::{Sender, channel};
+
+    /// Tarea en marcha con un proveedor inerte (`true`) y un canal propio para inyectar mensajes.
+    fn running(mid: &str, tid: &str) -> (Runtime, Sender<HostMsg>) {
+        let cfg = Config::parse("[claude]\nbin=\"true\"\n").unwrap();
+        let (host, _unused) = backend::spawn(
+            BackendKind::Claude,
+            &HostConfig::from_agent(cfg.agent(BackendKind::Claude), None, None),
+        )
+        .unwrap();
+        let (tx, rx) = channel();
+        let mut runtime = Runtime::new(cfg);
+        runtime.running.insert(
+            tid.into(),
+            Running {
+                kind: BackendKind::Claude,
+                mission: mid.into(),
+                task: tid.into(),
+                path: "/tmp".into(),
+                writing: false,
+                host,
+                rx,
+                output: String::new(),
+                delta: String::new(),
+                pending: vec![],
+                activity: vec![],
+                stderr: vec![],
+                turn_error: None,
+                last_tool: None,
+            },
+        );
+        (runtime, tx)
+    }
+
+    fn open_store() -> (Store, std::path::PathBuf, String, String) {
+        let dir = std::env::temp_dir().join(id().unwrap());
+        let mut store = Store::open(&dir).unwrap();
+        let mission = crate::mission_flow::tests::fixture();
+        let (mid, tid) = (mission.id.clone(), mission.tasks[0].id.clone());
+        store.transaction(|db| { db.missions.insert(mid.clone(), mission); Ok(()) }).unwrap();
+        (store, dir, mid, tid)
+    }
+
+    #[test]
+    fn n_events_of_one_poll_are_one_write() {
+        let (mut store, dir, mid, tid) = open_store();
+        let (mut runtime, tx) = running(&mid, &tid);
+        let before = store.writes();
+        let mut events = vec![Event::Init { session_id: "s1".into(), model: "m".into(), permission_mode: "plan".into() }];
+        events.extend((0..5).map(|i| Event::AssistantText { parent: None, text: format!("parte {i}") }));
+        events.push(Event::TurnError("caída".into()));
+        tx.send(HostMsg::Events(events)).unwrap();
+        runtime.poll(&tid, &mut store).unwrap();
+        assert_eq!(store.writes(), before + 1, "un sondeo, una escritura");
+        let task = &store.data.missions[&mid].tasks[0];
+        assert_eq!(task.messages.len(), 5);
+        assert_eq!(task.provider_session.as_deref(), Some("s1"));
+        runtime.poll(&tid, &mut store).unwrap();
+        assert_eq!(store.writes(), before + 1, "sin mensajes no se escribe");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_poll_batch_publishes_nothing() {
+        let (mut store, dir, mid, _) = open_store();
+        let (mut runtime, tx) = running(&mid, "fantasma");
+        let before = (store.writes(), store.data.clone());
+        tx.send(HostMsg::Events(vec![
+            Event::TurnError("x".into()),
+            Event::Init { session_id: "s".into(), model: "m".into(), permission_mode: "plan".into() },
+        ]))
+        .unwrap();
+        assert!(runtime.poll("fantasma", &mut store).is_err());
+        assert_eq!((store.writes(), store.data.clone()), before);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
