@@ -4,6 +4,8 @@ import type { ThemeManifest } from '../../lib/theme/types.ts';
 
 const aero: ThemeManifest = {
   id: 'aero',
+  order: 3,
+  family: 'clasica',
   name: 'Frutiger Aero',
   tagline: 'Cielo y agua, brillos de cristal y burbujas.',
   scheme: 'light',

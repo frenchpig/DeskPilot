@@ -3,15 +3,18 @@ import { SKIN_ORDER } from '../../lib/theme/registry.ts';
 import type { MascotKind } from './mascot.ts';
 
 /** Figuras que se pueden elegir en cada piel (al menos tres). El primero no es necesariamente el default del manifiesto. */
-export const SKIN_MASCOTS = {
+const BUILTIN_MASCOTS = {
   crt: ['terminal', 'owl', 'cassette'],
   tui: ['robot', 'owl', 'cassette'],
   glass: ['orb', 'prism', 'lens'],
   aero: ['monitor', 'clip', 'drop'],
 } as const satisfies Record<SkinId, readonly MascotKind[]>;
 
+/** Catálogo por piel; indexable por cualquier `SkinId` porque el registro de pieles es abierto. */
+export const SKIN_MASCOTS: Readonly<Record<SkinId, readonly MascotKind[]>> = BUILTIN_MASCOTS;
+
 /** Alias del catálogo Aero (pruebas y JSON antiguos). */
-export const AERO_MASCOTS = SKIN_MASCOTS.aero;
+export const AERO_MASCOTS = BUILTIN_MASCOTS.aero;
 export type AeroMascot = (typeof AERO_MASCOTS)[number];
 export const DEFAULT_AERO_MASCOT: AeroMascot = 'drop';
 

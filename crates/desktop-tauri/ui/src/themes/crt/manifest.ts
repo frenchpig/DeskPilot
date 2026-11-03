@@ -5,6 +5,8 @@ import type { ThemeManifest } from '../../lib/theme/types.ts';
 
 const crt: ThemeManifest = {
   id: 'crt',
+  order: 0,
+  family: 'clasica',
   name: 'CRT naranja',
   tagline: 'Fósforo ámbar, scanlines y glow solo en acentos.',
   scheme: 'dark',

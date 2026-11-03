@@ -1,3 +1,5 @@
+import type { Component } from 'svelte';
+import type { MascotState } from '../../features/shell/mascot.ts';
 import type { MotionLevel } from '../motion/engine.ts';
 
 /** Tipo de ventana nativa que la piel pide al núcleo Tauri (en navegador se simula). */
@@ -23,10 +25,24 @@ export interface EffectModule {
 /** Perfil de movimiento propio de la piel. */
 export type MotionProfile = 'phosphor' | 'steps' | 'soft-spring' | 'bounce-spring';
 
+/** Familia de la piel en el selector: las cuatro originales o las de «alma». */
+export type ThemeFamily = 'clasica' | 'alma';
+
+/** Mascota propia de una piel, cargada bajo demanda. */
+export interface ThemeMascot {
+  kind: string;
+  name: string;
+  text: string;
+  load: () => Promise<{ default: Component }>;
+}
+
 /** Manifiesto de una piel: lo único que el motor necesita saber de ella. */
 export interface ThemeManifest {
   id: string;
   name: string;
+  /** Posición en el ciclo de pieles (menor primero); `SKIN_ORDER` se deriva de aquí. */
+  order: number;
+  family: ThemeFamily;
   /** Una línea para el selector. */
   tagline: string;
   scheme: 'dark' | 'light';
@@ -49,9 +65,23 @@ export interface ThemeManifest {
     live: string;
     idle: string;
     waiting: string;
+    /** Títulos de paneles que la piel renombra. */
+    titles?: Partial<Record<'agents' | 'context' | 'sessions' | 'swarm', string>>;
+    /** Etiquetas del estado de ánimo de la mascota. */
+    moodLabels?: Partial<Record<MascotState, string>>;
+    /** Texto del ticker según el estado de la mascota. */
+    ticker?: Partial<Record<MascotState, string>>;
+    /** Prefijo de las líneas de herramienta según su resultado. */
+    toolPrefix?: Partial<Record<'running' | 'ok' | 'error', string>>;
+    /** Decoración tipográfica especial de la piel. */
+    decor?: 'ransom';
   };
   /** Colores de la muestra del selector. */
   swatch: readonly [string, string, string];
+  /** Fondos reales sobre los que se apoyan las superficies translúcidas (pruebas de contraste). */
+  backdrops?: string[];
+  /** Mascotas propias de la piel (se registran en el selector). */
+  mascots?: ThemeMascot[];
   /** Efectos opcionales; se importan solo cuando la piel está activa. */
   effects?: () => Promise<EffectModule>;
 }

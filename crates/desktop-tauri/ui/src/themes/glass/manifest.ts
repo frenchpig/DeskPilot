@@ -4,6 +4,8 @@ import type { ThemeManifest } from '../../lib/theme/types.ts';
 
 const glass: ThemeManifest = {
   id: 'glass',
+  order: 2,
+  family: 'clasica',
   name: 'Neo Wiwo',
   tagline: 'Beige, azul y lima. El Thinking Orb habla por el estado.',
   scheme: 'light',

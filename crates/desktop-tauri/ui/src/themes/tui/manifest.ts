@@ -3,6 +3,8 @@ import type { ThemeManifest } from '../../lib/theme/types.ts';
 
 const tui: ThemeManifest = {
   id: 'tui',
+  order: 1,
+  family: 'clasica',
   name: 'TUI simulada',
   tagline: 'Rejilla de celdas, líneas finas y cursor de bloque.',
   scheme: 'dark',

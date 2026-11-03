@@ -1,5 +1,5 @@
 import { MOTION_LEVELS, type MotionLevel } from '../../lib/motion/engine.ts';
-import { SKIN_ORDER, type SkinId } from '../../lib/theme/registry.ts';
+import { SKIN_ORDER, themeById, type SkinId } from '../../lib/theme/registry.ts';
 import { isMascotKind, SKIN_MASCOTS } from '../shell/mascot-choice.ts';
 import type { MascotKind } from '../shell/mascot.ts';
 
@@ -50,9 +50,25 @@ export function parseSize(value: unknown, fallback: SizeId = DEFAULT_SIZE): Size
   return SIZES.includes(value as SizeId) ? (value as SizeId) : fallback;
 }
 
-/** Default de mascota de una piel (el del manifiesto / primer extra del catálogo). */
+/**
+ * Default de mascota de una piel.
+ *
+ * @param skin piel registrada.
+ * @returns la mascota declarada en su manifiesto.
+ * @throws Error si la piel no tiene manifiesto.
+ */
 export function defaultMascotOf(skin: SkinId): MascotKind {
-  return ({ crt: 'terminal', tui: 'robot', glass: 'orb', aero: 'drop' } as const)[skin];
+  return themeById(skin).mascot;
+}
+
+/**
+ * Figuras elegibles en una piel.
+ *
+ * @param skin identificador de piel.
+ * @returns el catálogo de `SKIN_MASCOTS`, o vacío si la piel aún no tiene catálogo.
+ */
+function mascotsOf(skin: SkinId): readonly string[] {
+  return SKIN_MASCOTS[skin] ?? [];
 }
 
 /** Dos conjuntos de preferencias son iguales. */
@@ -99,14 +115,14 @@ export function importAppearance(text: string, current: Appearance): ImportResul
     if (typeof value !== 'string' || !allowed.includes(value)) return { ok: false, error: `Valor no válido en «${field}»: ${JSON.stringify(value)}. Admite: ${allowed.join(', ')}.` };
     (next as unknown as Record<string, string>)[field] = value;
   }
-  if (next.skin !== current.skin && !(SKIN_MASCOTS[next.skin] as readonly string[]).includes(next.mascot)) {
+  if (next.skin !== current.skin && !mascotsOf(next.skin).includes(next.mascot)) {
     next.mascot = defaultMascotOf(next.skin);
   }
   if (raw.mascot !== undefined) {
     if (typeof raw.mascot !== 'string' || !isMascotKind(raw.mascot)) {
-      return { ok: false, error: `Valor no válido en «mascot»: ${JSON.stringify(raw.mascot)}. Admite: ${SKIN_MASCOTS[next.skin].join(', ')}.` };
+      return { ok: false, error: `Valor no válido en «mascot»: ${JSON.stringify(raw.mascot)}. Admite: ${mascotsOf(next.skin).join(', ')}.` };
     }
-    if ((SKIN_MASCOTS[next.skin] as readonly string[]).includes(raw.mascot)) next.mascot = raw.mascot;
+    if (mascotsOf(next.skin).includes(raw.mascot)) next.mascot = raw.mascot;
   }
   const changed = (Object.keys(next) as (keyof Appearance)[]).filter((k) => next[k] !== current[k]);
   return { ok: true, value: next, changed };
