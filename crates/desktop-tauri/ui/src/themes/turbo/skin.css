@@ -357,12 +357,12 @@
     /* ---------- Apariencia: la opción elegida se marca con marco doble cian ---------- */
     :is(.skin, .motion, .size, .figure):has(input:checked) { border: 3px double var(--tb-cyan-hi); }
 
-    /* Atenuación del fondo mientras se espera una respuesta: punteado del 25 %; el dock de la tarjeta queda por encima. */
+    /* Atenuación del fondo mientras se espera una respuesta: punteado del 25 % sobre árbol y paneles; la columna central (el chat y su tarjeta) queda por encima, sin velo. */
     &[data-mood='waiting'] body::after {
       content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none;
       background: conic-gradient(var(--tb-black) 25%, transparent 0) 0 0 / 4px 4px;
     }
-    &[data-mood='waiting'] .chat__dock { position: relative; z-index: 20; }
+    &[data-mood='waiting'] .center { position: relative; z-index: 11; }
 
     /* ---------- Movimiento (solo transform y opacity): barra giratoria del DOS y odómetro de líneas ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {

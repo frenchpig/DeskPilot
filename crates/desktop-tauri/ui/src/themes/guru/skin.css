@@ -161,9 +161,12 @@
   :root[data-skin='guru'] .tabs .btn--icon:hover { color: var(--ami-white); background: var(--ami-black); }
 
   /* ---------- Cabecera, chat y composer: consola negra ---------- */
-  :root[data-skin='guru'] .abar { padding: var(--space-3) var(--space-4); border-bottom: 2px solid var(--ami-white); }
-  :root[data-skin='guru'] .abar__title { font: 30px/1 var(--font-ui); }
-  :root[data-skin='guru'] .abar__cwd { font-size: 18px; color: var(--ami-orange); }
+  /* Compacta: título y ruta en una fila y los botones en otra (menú del modelo recortado para que no envuelvan a una tercera). */
+  :root[data-skin='guru'] .abar { gap: 4px var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .abar__tools { gap: 4px; }
+  :root[data-skin='guru'] .abar .menu__btn { max-width: 108px; }
+  :root[data-skin='guru'] .abar__title { font: 26px/1 var(--font-ui); }
+  :root[data-skin='guru'] .abar__cwd { font-size: 16px; line-height: 1.1; color: var(--ami-orange); }
   :root[data-skin='guru'] .abar__sep { background: var(--ami-white); }
   :root[data-skin='guru'] .chat { gap: var(--space-4); padding: var(--space-4) var(--space-5); }
   :root[data-skin='guru'] .chat__dock { border-top: 2px solid var(--ami-white); }
@@ -273,9 +276,9 @@
   /* Agente = una ventanita blanca con su disco de mascota. */
   :root[data-skin='guru'] .sa { padding: 4px var(--space-2); color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; font-size: 18px; }
   :root[data-skin='guru'] .sa__head, :root[data-skin='guru'] .sa[data-live='false'] .sa__head { color: var(--ami-black); }
-  :root[data-skin='guru'] .sa__label { font-size: 22px; font-weight: 400; color: var(--ami-black); }
+  :root[data-skin='guru'] .sa__label { font-size: 20px; font-weight: 400; color: var(--ami-black); }
   :root[data-skin='guru'] .sa__kind { font-weight: 400; }
-  :root[data-skin='guru'] .sa__act, :root[data-skin='guru'] .sa__tool { color: var(--ami-black); font-size: 17px; }
+  :root[data-skin='guru'] .sa__act, :root[data-skin='guru'] .sa__tool { color: var(--ami-black); font-size: 16px; }
   :root[data-skin='guru'] .sa .btn { color: var(--ami-white); background: var(--ami-black); border-color: var(--ami-black); }
   :root[data-skin='guru'] .sa .btn:hover { color: var(--ami-black); background: var(--ami-orange); }
   :root[data-skin='guru'] .tool__live .sa { background: var(--ami-white); }

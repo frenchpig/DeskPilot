@@ -112,9 +112,10 @@
   :root[data-skin='goo'] .tab__close:hover { opacity: 1; background: oklch(1 0 0 / 0.1); }
 
   /* ---------- Cabecera: la esfera de preview de la sesión y sus lentes ---------- */
-  :root[data-skin='goo'] .abar { gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); justify-content: flex-start; background: radial-gradient(50% 140% at 6% 50%, color-mix(in oklch, var(--mood-tint) 14%, transparent), transparent 70%); }
-  :root[data-skin='goo'] .abar__tools { margin-left: auto; }
-  :root[data-skin='goo'] .abar::before { --tint: var(--mood-tint); content: ''; flex: none; width: 44px; height: 44px; box-shadow: 0 8px 14px -4px oklch(0 0 0 / 0.65), 0 0 22px color-mix(in oklch, var(--mood-tint) 40%, transparent); }
+  :root[data-skin='goo'] .abar { gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); justify-content: flex-start; background: radial-gradient(50% 140% at 6% 50%, color-mix(in oklch, var(--mood-tint) 14%, transparent), transparent 70%); }
+  :root[data-skin='goo'] .abar__tools { margin-left: auto; gap: 4px; }
+  :root[data-skin='goo'] .abar .menu__btn { max-width: 116px; }
+  :root[data-skin='goo'] .abar::before { --tint: var(--mood-tint); content: ''; flex: none; width: 40px; height: 40px; box-shadow: 0 8px 14px -4px oklch(0 0 0 / 0.65), 0 0 22px color-mix(in oklch, var(--mood-tint) 40%, transparent); }
   :root[data-skin='goo']:is([data-subagents='1'], [data-subagents='2']) .abar::before { margin: 0 6px; box-shadow: 0 8px 14px -4px oklch(0 0 0 / 0.65), 0 0 0 3px oklch(0.83 0.115 205 / 0.25), 0 0 0 4px oklch(0.83 0.115 205 / 0.55); }
   :root[data-skin='goo']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) .abar::before { margin: 0 12px; box-shadow: 0 8px 14px -4px oklch(0 0 0 / 0.65), 0 0 0 3px oklch(0.83 0.115 205 / 0.25), 0 0 0 4px oklch(0.83 0.115 205 / 0.55), 0 0 0 8px oklch(0.83 0.115 205 / 0.12), 0 0 0 9px oklch(0.83 0.115 205 / 0.4); }
   :root[data-skin='goo']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) .abar::before { margin: 0 18px; box-shadow: 0 8px 14px -4px oklch(0 0 0 / 0.65), 0 0 0 3px oklch(0.83 0.115 205 / 0.25), 0 0 0 4px oklch(0.83 0.115 205 / 0.55), 0 0 0 8px oklch(0.83 0.115 205 / 0.12), 0 0 0 9px oklch(0.83 0.115 205 / 0.4), 0 0 0 13px oklch(0.83 0.115 205 / 0.08), 0 0 0 14px oklch(0.83 0.115 205 / 0.3); }

@@ -195,11 +195,11 @@
     & .active, & .slive__list { counter-reset: trk; }
     & :is(.active, .slive__list) > li { counter-increment: trk; }
     & .sa { position: relative; padding: 5px 52px 5px 8px; background: var(--lcd); box-shadow: var(--lcd-box); border: 1px solid var(--ll-metal-line); border-radius: 2px; }
-    & .sa__head { color: var(--lcd-fg); font: 400 19px/1 var(--font-lcd); letter-spacing: 0.03em; }
+    & .sa__head { color: var(--lcd-fg); font: 400 17px/1 var(--font-lcd); letter-spacing: 0.02em; }
     & .sa__kind { font-weight: 400; color: var(--lcd-dim); }
     & .sa__label { font-weight: 400; color: var(--lcd-fg); }
     & .sa__head::before { content: counter(trk, decimal-leading-zero) '.'; flex: none; color: var(--lcd-amber); }
-    & .sa__act, & .sa__tool { font: 400 15px/1.1 var(--font-lcd); color: var(--lcd-dim); }
+    & .sa__act, & .sa__tool { font: 400 14px/1.1 var(--font-lcd); color: var(--lcd-dim); }
     & .sa[data-compact='true'] { padding-right: 52px; }
     & .box__empty { font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
     /* Ecualizador: dos grupos de barras entrelazadas, cada uno con su altura (solo scaleY). */

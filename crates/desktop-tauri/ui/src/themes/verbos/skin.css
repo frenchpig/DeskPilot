@@ -164,8 +164,10 @@
     .composer__input::placeholder { color: var(--v-dim); }
     .composer__hint { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
     /* Panel de verbos: la fila de verbos del juego, de adorno bajo la línea de frase. */
-    .composer::after { content: 'Abrir  Cerrar  Empujar  Tirar de  Dar  Hablar a  Mirar  Coger  Usar' / ''; display: block; padding: 2px var(--space-3) var(--space-2); font-size: var(--fs-2); color: var(--v-magenta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .composer::after { content: 'Abrir  Cerrar  Empujar  Tirar de  Dar  Hablar a  Mirar  Coger  Usar' / ''; display: block; padding: 0 var(--space-3) 2px; font-size: var(--fs-1); line-height: 1.2; color: var(--v-magenta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     &[data-mood='waiting'] .composer::after { color: var(--v-yellow); }
+    /* Con una tarjeta en el dock o subagentes en marcha (enjambre plegado o abierto), el adorno cede su altura a la lectura. */
+    .chat:is(:has(.chat__dock), :has(.slive)) .composer::after { display: none; }
 
     /* ---------- Panel de personajes ---------- */
     .side__body, .box__body { gap: var(--space-2); }

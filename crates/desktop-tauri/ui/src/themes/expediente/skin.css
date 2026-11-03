@@ -67,6 +67,8 @@
 
   /* ---------- Cabecera del agente ---------- */
   :root[data-skin='expediente'] .abar { border-bottom: 1px solid var(--line); }
+  :root[data-skin='expediente'] .abar__tools { gap: 4px; }
+  :root[data-skin='expediente'] .abar .menu__btn { max-width: 116px; }
   :root[data-skin='expediente'] .abar__title { font: italic 700 20px/1.2 var(--font-display); text-transform: none; letter-spacing: 0; color: var(--ex-parch); }
   :root[data-skin='expediente'] .abar__cwd { font-family: var(--font-mono); text-transform: none; letter-spacing: 0; }
 
