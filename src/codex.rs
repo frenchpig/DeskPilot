@@ -5,7 +5,7 @@
 //! Protocolo documentado en `docs/backends.md`.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufReader, Write};
 use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::attach::Attachment;
 use crate::backend::{ChildProc, emit, forward_stderr, spawn_owned, write_images};
+use crate::bridge::{MAX_PROVIDER_LINE_BYTES, for_each_bounded_line};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 use crate::model::PermissionReply;
@@ -509,20 +510,31 @@ fn lock(inner: &Arc<Mutex<Inner>>) -> io::Result<std::sync::MutexGuard<'_, Inner
 }
 
 /// Hilo lector: traduce cada línea, aplica efectos y entrega eventos.
+///
+/// Las líneas mayores que `MAX_PROVIDER_LINE_BYTES` se descartan con un aviso por stderr.
 fn read_loop(stdout: impl io::Read, inner: Arc<Mutex<Inner>>, tx: Sender<HostMsg>) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-        let Ok(mut guard) = inner.lock() else { break };
-        let fx = guard.translator.translate(&v);
-        if let Err(e) = guard.apply(&fx) {
-            let _ = tx.send(HostMsg::Stderr(format!("no se pudo escribir a Codex: {e}")));
-        }
-        drop(guard);
-        if !fx.events.is_empty() && tx.send(HostMsg::Events(fx.events)).is_err() {
-            return;
-        }
+    let mut receiver_gone = false;
+    for_each_bounded_line(
+        &mut BufReader::new(stdout),
+        MAX_PROVIDER_LINE_BYTES,
+        |line| {
+            let Ok(v) = serde_json::from_slice::<Value>(line) else { return true };
+            let Ok(mut guard) = inner.lock() else { return false };
+            let fx = guard.translator.translate(&v);
+            if let Err(e) = guard.apply(&fx) {
+                let _ = tx.send(HostMsg::Stderr(format!("no se pudo escribir a Codex: {e}")));
+            }
+            drop(guard);
+            receiver_gone = !fx.events.is_empty() && tx.send(HostMsg::Events(fx.events)).is_err();
+            !receiver_gone
+        },
+        || {
+            let _ = tx.send(HostMsg::Stderr(format!("línea de Codex descartada: supera {MAX_PROVIDER_LINE_BYTES} bytes")));
+        },
+    );
+    if !receiver_gone {
+        let _ = tx.send(HostMsg::Exited);
     }
-    let _ = tx.send(HostMsg::Exited);
 }
 
 impl CodexHost {
@@ -789,6 +801,18 @@ mod tests {
             settings: Settings { model: cfg.model.clone(), approval: cfg.permission_mode.clone(), collaboration: cfg.collaboration_mode.clone(), effort: None, developer_instructions: None },
             startup: Some(cfg), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, translator: Translator::default(),
         }, rx)
+    }
+
+    #[test]
+    fn linea_sobredimensionada_se_descarta_con_aviso_y_el_lector_termina() {
+        let big = "x".repeat(MAX_PROVIDER_LINE_BYTES + 1);
+        let stream = format!("{{\"method\":\"x\",\"pad\":\"{big}\"}}\n{{\"method\":\"y\"}}\n");
+        let (tx, rx) = mpsc::channel();
+        let (state, _out) = inner(cfg());
+        read_loop(io::Cursor::new(stream.into_bytes()), Arc::new(Mutex::new(state)), tx);
+        let msgs: Vec<HostMsg> = rx.try_iter().collect();
+        assert!(msgs.iter().any(|m| matches!(m, HostMsg::Stderr(s) if s.contains("descartada"))), "{msgs:?}");
+        assert!(matches!(msgs.last(), Some(HostMsg::Exited)), "{msgs:?}");
     }
 
     fn message(rx: &Receiver<Option<String>>) -> Value {

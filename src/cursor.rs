@@ -5,7 +5,7 @@
 //! el modo (`ask`, `plan`, `default`, `force`) se elige al lanzar. Ver `docs/backends.md`.
 
 use std::collections::HashSet;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufReader, Write};
 use std::process::{Child, Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use crate::attach::Attachment;
 use crate::backend::{emit, forward_stderr, spawn_piped, write_images};
+use crate::bridge::{MAX_PROVIDER_LINE_BYTES, for_each_bounded_line};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
 use crate::insights::{PlanItem, PlanStatus};
@@ -761,18 +762,26 @@ fn read_turn(
     resuming: Arc<AtomicBool>,
     tx: Sender<HostMsg>,
 ) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-        let events = t.translate(&v);
-        if let Some(Event::Init { session_id, .. }) = events.first()
-            && let Ok(mut s) = session.lock()
-        {
-            *s = Some(session_id.clone());
-        }
-        if !events.is_empty() {
-            emit(&tx, events);
-        }
-    }
+    for_each_bounded_line(
+        &mut BufReader::new(stdout),
+        MAX_PROVIDER_LINE_BYTES,
+        |line| {
+            let Ok(v) = serde_json::from_slice::<Value>(line) else { return true };
+            let events = t.translate(&v);
+            if let Some(Event::Init { session_id, .. }) = events.first()
+                && let Ok(mut s) = session.lock()
+            {
+                *s = Some(session_id.clone());
+            }
+            if !events.is_empty() {
+                emit(&tx, events);
+            }
+            true
+        },
+        || {
+            let _ = tx.send(HostMsg::Stderr(format!("línea de Cursor descartada: supera {MAX_PROVIDER_LINE_BYTES} bytes")));
+        },
+    );
     if let Ok(mut slot) = child.lock() {
         match slot.take() {
             Some((g, mut c)) if g == my_gen => {
@@ -999,6 +1008,18 @@ mod tests {
         assert_eq!(infer_context_window("x[context=200k]", ""), 200_000);
         assert_eq!(infer_context_window("composer-2.5", "Composer 2.5"), DEFAULT_CURSOR_WINDOW);
         assert_eq!(infer_context_window("auto", "Auto"), DEFAULT_CURSOR_WINDOW);
+    }
+
+    #[test]
+    fn linea_sobredimensionada_se_descarta_con_aviso_y_el_flujo_sigue() {
+        let big = "x".repeat(MAX_PROVIDER_LINE_BYTES + 1);
+        let stream = format!("{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-1\",\"pad\":\"{big}\"}}\n{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-2\",\"model\":\"auto\"}}\n");
+        let (tx, rx) = mpsc::channel();
+        let session = Arc::new(Mutex::new(None));
+        read_turn(io::Cursor::new(stream.into_bytes()), Translator::default(), Arc::clone(&session), Arc::new(Mutex::new(None)), 1, Arc::new(AtomicBool::new(false)), tx);
+        let msgs: Vec<HostMsg> = rx.try_iter().collect();
+        assert!(msgs.iter().any(|m| matches!(m, HostMsg::Stderr(s) if s.contains("descartada"))), "{msgs:?}");
+        assert_eq!(session.lock().unwrap().as_deref(), Some("s-2"));
     }
 
     #[test]
