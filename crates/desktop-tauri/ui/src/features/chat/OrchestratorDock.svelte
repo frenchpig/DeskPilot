@@ -11,23 +11,28 @@
     /** El turno sigue abierto. */
     busy: boolean;
     pose: MascotPose | null;
+    /** Hay una acción pendiente: el bloque se reduce a una vista previa de una línea para dejar sitio a la tarjeta. */
+    compact?: boolean;
   }
-  let { text, busy, pose }: Props = $props();
+  let { text, busy, pose, compact = false }: Props = $props();
 
   const voice = $derived(activeVoice());
   const preview = $derived(foldLines(text, 4, 72).visible.join('\n'));
   const empty = $derived(text.trim() === '');
+  /** Última línea con contenido: la vista previa del modo compacto. */
+  const lastLine = $derived(text.split('\n').findLast((l) => l.trim() !== '')?.trim() ?? '');
 </script>
 
-<section class="orch" data-busy={busy} aria-label="Orquestador">
+<section class="orch" data-busy={busy} data-compact={compact} aria-label="Orquestador">
   <header class="orch__head">
     <Mascot mood={busy ? 'running' : 'ok'} {pose} size="xs" />
     <span class="orch__who">{voice.assistant}</span>
     {#if busy}<span class="chip" data-tone="accent">{voice.live}</span>{/if}
+    {#if compact}<span class="orch__line">{empty ? 'Respondiendo…' : lastLine}</span>{/if}
   </header>
-  {#if empty}
+  {#if !compact && empty}
     <p class="orch__empty">Respondiendo…</p>
-  {:else}
+  {:else if !compact}
     <div class="orch__body"><Markdown source={preview} caret={busy && text !== ''} /></div>
   {/if}
 </section>
@@ -40,5 +45,7 @@
     .orch__who { flex: none; }
     .orch__empty { font-size: var(--fs-2); font-style: italic; color: var(--fg-muted); }
     .orch__body { font-size: var(--fs-2); min-width: 0; overflow-wrap: anywhere; max-height: 7.2em; overflow: hidden; }
+    .orch[data-compact='true'] .orch__head { margin-bottom: 0; }
+    .orch__line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 400; color: var(--fg-muted); text-transform: none; letter-spacing: normal; }
   }
 </style>

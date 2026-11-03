@@ -196,9 +196,13 @@
   {/if}
   {#if session !== null && summary}
     {#if swarmWorking.length > 0}
-      <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
+      <div class="chat__orch">
+        <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
+      </div>
     {:else if busy}
-      <OrchestratorDock text={orchText} {busy} pose={activity?.pose ?? 'think'} />
+      <div class="chat__orch">
+        <OrchestratorDock text={orchText} {busy} pose={activity?.pose ?? 'think'} compact={!!head} />
+      </div>
     {/if}
     <ActivityPill {activity} />
     <QueueStrip {session} />
@@ -216,12 +220,14 @@
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
     /* El dock es la única región con scroll de la tarjeta pendiente: nunca se encoge (la conversación cede antes) y, si la tarjeta lo supera, hace scroll interno con las acciones fijas. */
-    .chat__dock { flex: none; max-height: min(58vh, 560px); overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 160px), 33%); max-height: 30%; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    /* Orquestador y swarm ceden alto antes que el compositor (flex: none) y hacen scroll interno; el tope es relativo al alto del chat, no de la ventana. */
+    .chat__orch { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; }
     /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock, con aire bajo ellas. */
     .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; margin-top: 0; padding-block: var(--space-3) var(--space-2); background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg); border-top: 1px solid var(--line); }
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */
     .chat :global(.vwrap) { min-height: 140px; }
-    .chat:has(.chat__dock) :global(.vwrap) { min-height: 48px; }
+    .chat:has(.chat__dock) :global(.vwrap) { min-height: 0; }
     /* Con una acción pendiente, la píldora de actividad (redundante: la tarjeta ya pide la acción) se oculta para dejar sitio al comando; el swarm sigue a la vista, forzado a plegado por SwarmLive. */
     .chat:has(.chat__dock) :global(.act) { display: none; }
     .chat__select { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); font-size: var(--fs-2); }
