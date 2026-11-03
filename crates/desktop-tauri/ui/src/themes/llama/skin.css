@@ -1,0 +1,266 @@
+/*
+ * Piel «llama»: reproductor de 1999 (Winamp). Chasis de metal cepillado con bisel; pantallas LCD verdes (lista de
+ * reproducción, chat, pistas del panel); cada agente y subagente es una pista con su mini-ecualizador. El estado de la
+ * sesión sale de `voice`: el anunciador (`.status__mood`) y el ticker (`.sbar__ticker`) los pinta la UI; aquí solo se
+ * les da forma de pantalla LCD. Todo lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base
+ * son el fotograma estático de cada estado (un ecualizador a media altura, un «||» fijo).
+ * Los keyframes solo mueven transform y opacity.
+ */
+@layer skin {
+  :root[data-skin='llama'] {
+    color-scheme: dark;
+    --raised: linear-gradient(180deg, var(--ll-metal-1), var(--ll-metal-3));
+    --scan: repeating-linear-gradient(0deg, oklch(0 0 0 / 0.22) 0 1px, transparent 1px 3px);
+    --ridges: repeating-linear-gradient(0deg, var(--ll-metal-hi) 0 1px, var(--ll-metal-lo) 1px 2px, transparent 2px 4px);
+    --bevel-up: inset 1px 1px 0 var(--ll-metal-hi), inset -1px -1px 0 var(--ll-metal-lo);
+    --bevel-down: inset 1px 1px 0 var(--ll-metal-lo), inset -1px -1px 0 var(--ll-metal-1);
+    --lcd-box: inset 1px 1px 0 oklch(0.05 0.01 255), inset -1px -1px 0 oklch(0.55 0.012 255);
+    --lcd-glow: 0 0 6px oklch(0.87 0.21 148 / 0.45);
+    --lcd: var(--scan), var(--lcd-bg);
+    --state-color: var(--lcd-dim);
+
+    background-color: var(--ll-desk-deep);
+
+    /* Pantallas LCD: las variables semánticas cambian dentro de ellas, así los componentes heredan colores LCD. */
+    & :is(.tree__scroll, .chat, .composer__box, .abar__id, .sa, .tool, .card, .status__mood, .sbar__item) {
+      --fg: var(--lcd-fg);
+      --fg-muted: var(--lcd-dim);
+      --fg-subtle: var(--lcd-dim);
+      --accent-text: var(--lcd-fg);
+      --line: oklch(0.45 0.1 150 / 0.6);
+      --line-strong: oklch(0.5 0.12 150 / 0.8);
+      --hover-overlay: oklch(0.87 0.21 148 / 0.1);
+      color: var(--lcd-fg);
+    }
+
+    & body { font-family: var(--font-ui); font-weight: 500; }
+    & .num { font-family: var(--font-lcd); font-size: 1.1em; letter-spacing: 0.03em; }
+    /* Los 7 segmentos solo para contadores de puros dígitos: no dibujan letras legibles (la «s» sería un 5). */
+    & :is(.stat__n, .proj__count, .files__n, .turn__n) { font-family: var(--font-seg); font-size: 0.85em; }
+    & :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+    &[data-mood='running'] { --state-color: var(--lcd-fg); }
+    &[data-mood='waiting'] { --state-color: var(--lcd-amber); }
+    &[data-mood='ok'] { --state-color: var(--lcd-fg); }
+    &[data-mood='error'] { --state-color: var(--lcd-red); }
+
+    /* ---------- Chasis: paneles y barras de título con estrías ---------- */
+    & .pane__title { min-height: 36px; background: var(--ridges), var(--ll-metal-3); color: var(--lcd-fg); font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.16em; }
+    & .pane__title > :first-child { padding: 0 8px; background: var(--ll-metal-3); text-shadow: var(--lcd-glow); }
+    & .main, & .center { background: var(--pane-bg); border: var(--pane-border); border-radius: var(--pane-radius); box-shadow: var(--pane-shadow); }
+
+    /* ---------- Árbol = lista de reproducción ---------- */
+    & .tree__brand { justify-content: center; background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
+    & .tree__brand-name { padding: 0 12px; background: var(--ll-metal-3); font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+    & .tree__nav { grid-template-columns: 1fr 1fr; gap: 5px; padding: 8px; border-bottom-color: var(--ll-metal-line); }
+    & .navbtn { justify-content: center; min-height: 28px; background: var(--raised); box-shadow: var(--bevel-up); border: 1px solid var(--ll-metal-line); border-radius: 3px; color: var(--fg); font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+    & .navbtn[aria-current='page'] { background: var(--ll-metal-lo); box-shadow: var(--bevel-down); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .navbtn[aria-current='page']::before { content: ''; width: 6px; height: 6px; margin-right: 6px; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); }
+    & .tree__tools { border-bottom-color: var(--ll-metal-line); }
+    & .tree__scroll { margin: 8px; padding: 6px 4px; background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; font-family: var(--font-lcd); }
+    & .tree__empty { font-family: var(--font-lcd); font-size: 17px; }
+    & .proj__head { font-family: var(--font-ui); font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--lcd-amber); }
+    & .proj__name::before { content: '[ '; }
+    & .proj__name::after { content: ' ]'; }
+    & .proj__count { color: var(--lcd-dim); }
+    & .proj__list { counter-reset: trk; }
+    & .proj__list > li { counter-increment: trk; }
+    & .sess { gap: 6px; padding: 3px 6px; border-radius: 0; font-size: 18px; line-height: 1.05; font-weight: 400; color: var(--lcd-fg); }
+    & .sess::before { content: counter(trk, decimal-leading-zero) '.'; flex: none; color: var(--lcd-dim); font-size: 16px; }
+    & .sess[aria-current='true'] { background: var(--sel-blue); color: var(--sel-fg); font-weight: 400; --fg-muted: var(--sel-fg); }
+    & .sess[aria-current='true']::before { color: var(--sel-fg); }
+    & .sess__act { font-size: 15px; line-height: 1; color: var(--lcd-dim); }
+    & .sess__act[data-status='busy'] { color: var(--lcd-fg); }
+    & .sess__act[data-status='waiting'] { color: var(--lcd-amber); }
+    & .sess[aria-current='true'] .sess__act { color: var(--sel-fg); }
+    & .tree__foot { justify-items: center; border-top-color: var(--ll-metal-line); }
+    & .tree__foot > .llm { background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .tree__palette { justify-content: flex-start; text-transform: none; letter-spacing: 0.02em; font-size: 14px; }
+
+    /* ---------- Botones, chips, insignias ---------- */
+    & .btn { font-family: var(--font-ui); font-weight: 700; font-size: 13px; letter-spacing: 0.08em; }
+    & .btn:active { background: var(--ll-metal-lo); box-shadow: var(--bevel-down); }
+    & .btn--primary:active { background: oklch(0.62 0.18 148); box-shadow: inset 1px 1px 0 oklch(0.4 0.12 148); }
+    & .btn--danger { color: var(--lcd-red); }
+    & .tree__tool { text-transform: none; letter-spacing: 0.02em; font-size: 14px; }
+    & .kbd { font-family: var(--font-lcd); font-size: 15px; color: var(--lcd-fg); background: var(--lcd-bg); border: 1px solid var(--ll-metal-line); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .chip { font-family: var(--font-lcd); font-size: 15px; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: var(--lcd-box); color: var(--lcd-dim); }
+    & .chip[data-tone='accent'] { background: var(--lcd-bg); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .badge { border-radius: 2px; font-size: 12px; font-weight: 400; box-shadow: 0 0 6px oklch(0.85 0.155 85 / 0.55); }
+    & .agent-badge { font: 400 15px var(--font-lcd); color: var(--lcd-fg); background: var(--lcd-bg); box-shadow: var(--lcd-box); border: 1px solid var(--ll-metal-line); border-radius: 2px; }
+    & .agent-badge--tab { background: transparent; box-shadow: none; border: 0; }
+
+    /* ---------- Marcas de estado = iconos de transporte ---------- */
+    & .status[data-s='busy'] { color: var(--lcd-fg); }
+    & .status[data-s='waiting'] { color: var(--lcd-amber); }
+    & .status[data-s='ended'] { color: var(--lcd-fg); }
+    & .status[data-s='idle'], & .status[data-s='starting'] { color: var(--lcd-dim); }
+    & .status[data-s='interrupted'] { color: var(--lcd-red); }
+    & .status__mark { width: 8px; height: 8px; border-radius: 0; animation: none; }
+    /* Parada = cuadrado hueco; terminada = cuadrado lleno; espera = pausa ‖. */
+    & .status:is([data-s='idle'], [data-s='starting']) .status__mark { clip-path: none; background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+    & .status[data-s='ended'] .status__mark { clip-path: none; transform: none; }
+    & .status[data-s='waiting'] .status__mark { clip-path: none; width: 9px; height: 10px; background: linear-gradient(90deg, currentColor 0 3px, transparent 3px 6px, currentColor 6px 9px); }
+    /* Ocupado: tres barras de espectro. La central es la propia marca; las laterales, sus pseudo-elementos. */
+    & .status[data-s='busy'] .status__mark,
+    & .tool__spin {
+      position: relative; width: 3px; height: 11px; margin: 0 4px; border: 0; border-radius: 0; clip-path: none; background: currentColor;
+      transform: scaleY(0.9); transform-origin: 50% 100%; animation: none;
+    }
+    & .status[data-s='busy'] .status__mark::before,
+    & .status[data-s='busy'] .status__mark::after,
+    & .tool__spin::before,
+    & .tool__spin::after { content: ''; position: absolute; bottom: 0; width: 3px; height: 100%; background: currentColor; transform-origin: 50% 100%; }
+    & .status[data-s='busy'] .status__mark::before, & .tool__spin::before { left: -4px; transform: scaleY(0.55); }
+    & .status[data-s='busy'] .status__mark::after, & .tool__spin::after { left: 4px; transform: scaleY(0.4); }
+    & .status__dots { gap: 1px; align-items: flex-end; height: 11px; }
+    & .status__dots i { width: 3px; height: 11px; border-radius: 0; transform-origin: 50% 100%; animation: none; }
+    & .status__dots i:nth-child(1) { transform: scaleY(0.55); }
+    & .status__dots i:nth-child(2) { transform: scaleY(0.9); }
+    & .status__dots i:nth-child(3) { transform: scaleY(0.4); }
+    /* ×N: dígito de 7 segmentos con los segmentos apagados de fondo, como el display de pista/kbps. */
+    & .status__agents { position: relative; min-width: 2.8em; padding: 0 5px; text-align: right; font-family: var(--font-seg); font-size: 11px; font-weight: 700; line-height: 1.9; color: var(--lcd-fg); background: var(--lcd-bg); border: 1px solid var(--ll-metal-line); box-shadow: var(--lcd-box); border-radius: 2px; text-shadow: var(--lcd-glow); }
+    /* Anunciador de transporte: el texto lo pone `voice.moodLabels`; aquí es una celda LCD. */
+    & .status__mood { padding: 2px 8px; min-width: 6ch; text-align: center; font: 400 17px/1.2 var(--font-lcd); letter-spacing: 0.1em; text-transform: uppercase; color: var(--state-color); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; text-shadow: 0 0 5px color-mix(in oklch, var(--state-color) 45%, transparent); }
+
+    /* ---------- Pestañas: teclas biseladas; la activa es una ventana LCD ---------- */
+    & .tabs { padding: 6px 8px 0; background: var(--ll-metal-lo); border-bottom: 1px solid var(--ll-metal-line); align-items: flex-end; }
+    & .tabs > .btn--icon { margin-bottom: 4px; }
+    & .tab { min-height: 32px; border: 1px solid var(--ll-metal-line); border-bottom: 0; border-radius: 4px 4px 0 0; background: var(--raised); box-shadow: var(--bevel-up); color: var(--fg); font-weight: 600; }
+    & .tab[data-active='true'] { background: var(--lcd); box-shadow: var(--lcd-box); color: var(--lcd-fg); font-weight: 700; }
+    & .tab[data-pending='true']::before { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; background: var(--lcd-amber); box-shadow: 0 0 6px var(--lcd-amber); }
+    & .tab__main { height: 30px; font-size: 14px; }
+    & .tab__close { border-radius: 2px; }
+
+    /* ---------- Cabecera del agente = pantalla LCD ---------- */
+    & .abar { gap: 10px; padding: 8px 10px; background: var(--ll-metal-2); border-bottom: 1px solid var(--ll-metal-line); }
+    & .abar__id { padding: 4px 12px 3px; background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .abar__title { font: 400 27px/1 var(--font-lcd); letter-spacing: 0.04em; text-transform: none; text-shadow: var(--lcd-glow); }
+    & .abar__cwd { font: 400 15px/1.1 var(--font-lcd); color: var(--lcd-dim); }
+    &[data-mood='error'] .abar__id { box-shadow: var(--lcd-box), 0 0 0 1px var(--lcd-red); }
+
+    /* ---------- Chat = pantalla LCD ---------- */
+    & .chat { margin: 8px 8px 4px; padding: 14px 16px; gap: 12px; background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; font-size: 21px; scrollbar-color: var(--lcd-dim) transparent; }
+    & .msg__head { font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+    & .msg__who { color: var(--lcd-amber); font-size: 12px; }
+    & .msg__text { font-family: var(--font-lcd); font-size: 21px; line-height: 1.1; color: var(--lcd-fg); text-shadow: 0 0 4px oklch(0.87 0.21 148 / 0.3); }
+    & .msg--user { padding: 3px 12px 5px; border-radius: 0; --fg: var(--sel-fg); --fg-muted: oklch(0.9 0.08 255); color: var(--sel-fg); }
+    & .msg--user .msg__who { color: oklch(0.9 0.08 255); }
+    & .msg--user .msg__text { color: var(--sel-fg); text-shadow: none; }
+    & code { font-family: var(--font-lcd); font-size: 1em; padding: 0 4px; color: var(--lcd-amber); background: oklch(0.1 0.02 155); border-radius: 0; }
+    & .caret { border-radius: 0; box-shadow: 0 0 6px var(--lcd-fg); }
+    & .note { font: 400 16px var(--font-lcd); color: var(--lcd-dim); letter-spacing: 0.1em; text-transform: uppercase; }
+    & .err { font: 400 19px var(--font-lcd); color: var(--lcd-red); background: oklch(0.2 0.06 30); border: 1px solid var(--lcd-red); border-radius: 0; }
+    & .err > span { display: inline-grid; place-items: center; width: 20px; height: 20px; color: oklch(0.2 0.06 30); background: var(--lcd-red); }
+    & .work__label { font-family: var(--font-lcd); font-size: 19px; letter-spacing: 0.06em; text-transform: uppercase; }
+
+    /* Pista de herramienta: fila de lista; en curso lleva una barra de búsqueda que barre. */
+    & .tool { position: relative; overflow: hidden; border: 1px solid oklch(0.45 0.1 150 / 0.7); border-radius: 0; background: var(--tool-bg); }
+    & .tool__line { font-family: var(--font-lcd); font-size: 19px; }
+    & .tool__kind { color: var(--lcd-amber); }
+    & .tool__name { font-weight: 400; color: var(--lcd-fg); text-transform: uppercase; letter-spacing: 0.06em; }
+    & .tool__prefix { margin-right: 6px; color: var(--lcd-amber); letter-spacing: 0.08em; text-transform: uppercase; }
+    & .tool__label { color: var(--lcd-dim); }
+    & .tool__state { font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+    & .tool__state[data-status='Running'], & .tool__state[data-status='Completed'] { color: var(--lcd-fg); }
+    & .tool__state[data-status='Pending'] { color: var(--lcd-amber); }
+    & .tool__state[data-status='Failed'] { color: var(--lcd-red); }
+    & .tool[data-status='Failed'] { border-color: var(--lcd-red); }
+    & .tool[data-status='Running']::after { content: ''; position: absolute; left: 0; bottom: 0; width: 22%; height: 3px; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); transform: translateX(160%); }
+    & .tool__live { counter-reset: sub; font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
+    & .tool__live > li { counter-increment: sub; align-items: center; }
+    & .tool__live > li::before { content: counter(sub, decimal-leading-zero) '.'; margin-right: 6px; color: var(--lcd-amber); }
+    & .tool__live strong { font-weight: 400; color: var(--lcd-fg); }
+
+    /* Permiso pendiente: ventana con barra estriada; «||» parpadea. */
+    & .card { padding: 0 0 12px; border: 1px solid var(--ll-metal-line); border-radius: 2px; background: var(--lcd); box-shadow: var(--lcd-box), var(--elev-2); font-size: 19px; }
+    & .card > * { margin-inline: 12px; }
+    & .card > .card__head { margin: 0 0 8px; padding: 4px 12px; background: var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
+    & .card__title { margin: 0; color: var(--lcd-amber); font: 700 13px/1.4 var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; }
+    & .card__title::before { content: '|| '; display: inline-block; }
+    & .card__cmd { color: var(--lcd-amber); background: oklch(0.1 0.02 155); font-family: var(--font-lcd); font-size: 18px; border-radius: 0; }
+
+    /* Composer */
+    & .composer { padding: 4px 8px 10px; }
+    & .composer__box { background: var(--lcd); box-shadow: var(--lcd-box); border: 1px solid var(--ll-metal-line); border-radius: 2px; }
+    & .composer__prompt { color: var(--lcd-amber); font-size: 22px; padding-bottom: 3px; }
+    & .composer__input { font: 400 21px/1.1 var(--font-lcd); caret-color: var(--lcd-fg); }
+    & .composer__box:focus-within { outline: 1px solid var(--lcd-fg); outline-offset: 1px; }
+
+    /* ---------- Panel lateral: cada agente es una pista LCD con su ecualizador ---------- */
+    & .box__toggle { font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.12em; }
+    & .box__name { color: var(--lcd-amber); }
+    & .box__meta { font-family: var(--font-lcd); font-size: 16px; letter-spacing: 0.04em; color: var(--fg-muted); }
+    & .box[data-tone='live'] .box__name { color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .active, & .slive__list { counter-reset: trk; }
+    & :is(.active, .slive__list) > li { counter-increment: trk; }
+    & .sa { position: relative; padding: 5px 52px 5px 8px; background: var(--lcd); box-shadow: var(--lcd-box); border: 1px solid var(--ll-metal-line); border-radius: 2px; }
+    & .sa__head { color: var(--lcd-fg); font: 400 19px/1 var(--font-lcd); letter-spacing: 0.03em; }
+    & .sa__kind { font-weight: 400; color: var(--lcd-dim); }
+    & .sa__label { font-weight: 400; color: var(--lcd-fg); }
+    & .sa__head::before { content: counter(trk, decimal-leading-zero) '.'; flex: none; color: var(--lcd-amber); }
+    & .sa__act, & .sa__tool { font: 400 15px/1.1 var(--font-lcd); color: var(--lcd-dim); }
+    & .sa[data-compact='true'] { padding-right: 52px; }
+    & .box__empty { font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
+    /* Ecualizador: dos grupos de barras entrelazadas, cada uno con su altura (solo scaleY). */
+    & .sa::before, & .sa::after { content: ''; position: absolute; bottom: 7px; width: 39px; height: 22px; right: 7px; transform-origin: 50% 100%; pointer-events: none;
+      background: linear-gradient(0deg, var(--lcd-fg) 0 55%, var(--lcd-amber) 55% 80%, var(--lcd-red) 80%); }
+    & .sa::before { -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 10px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 10px); transform: scaleY(0.5); }
+    & .sa::after { -webkit-mask: repeating-linear-gradient(90deg, transparent 0 5px, #000 5px 9px, transparent 9px 10px); mask: repeating-linear-gradient(90deg, transparent 0 5px, #000 5px 9px, transparent 9px 10px); transform: scaleY(0.8); }
+    & .sa[data-live='false']::before, & .sa[data-live='false']::after { transform: scaleY(0.12); }
+    & .sa__ver { text-transform: uppercase; }
+
+    & .gauge { padding: 4px 4px 0; }
+    & .gauge__label { font: 700 12px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
+    & .gauge__num { color: var(--lcd-fg); font: 400 17px/1 var(--font-lcd); letter-spacing: 0.05em; }
+    & .gauge__detail { font-family: var(--font-lcd); font-size: 15px; }
+    & .gauge__track { height: 14px; background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .gauge__bar { inset: 2px; border-radius: 0; background: transparent; }
+    & .gauge__fill { border-radius: 0; background: repeating-linear-gradient(90deg, var(--gauge-color) 0 4px, transparent 4px 6px); }
+
+    /* ---------- Barra de estado: celdas LCD sobre chasis ---------- */
+    & .sbar { gap: 8px; padding: 0 8px; background: var(--pane-bg); border: var(--pane-border); border-radius: 4px; box-shadow: var(--bevel-up); }
+    & .sbar__item { padding: 0 8px; height: 20px; background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; font: 400 16px/20px var(--font-lcd); color: var(--lcd-fg); }
+    & .sbar__cwd { color: var(--lcd-dim); }
+    & .sbar__grow { background: var(--lcd-bg); }
+    & .sbar__ticker { font-style: normal; letter-spacing: 0.04em; text-transform: uppercase; color: var(--state-color); text-shadow: 0 0 5px color-mix(in oklch, var(--state-color) 45%, transparent); }
+    & .sbar__dot { width: 7px; height: 7px; border-radius: 0; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); }
+    & .sbar__link[data-state='offline'] { color: var(--lcd-red); }
+    & .sbar__link[data-state='offline'] .sbar__dot { background: var(--lcd-red); box-shadow: 0 0 6px var(--lcd-red); }
+
+    /* ---------- Diálogos, paleta y menús: ventanas del reproductor ---------- */
+    & .dlg, & .palette, & .menu__list { background: var(--pane-bg); border: var(--dlg-border); border-radius: 4px; box-shadow: var(--bevel-up), var(--dlg-shadow); }
+    & .dlg__head { background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
+    & .dlg__title { color: var(--lcd-amber); font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    & .palette__input { font: 400 20px var(--font-lcd); color: var(--lcd-fg); }
+    & .cmd__title { font-family: var(--font-lcd); font-size: 19px; }
+    & :is(.cmd, .menu__item)[aria-selected='true'], & :is(.cmd, .menu__item)[data-active='true'] { background: var(--sel-blue); color: var(--sel-fg); }
+    & .settings__title, & .group__title { font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
+    & .switch__track { border-radius: 0; }
+
+    /* ---------- Movimiento (solo con movimiento completo) ---------- */
+    &:not(.reduced-motion):not([data-motion='none']) {
+      & .status[data-s='busy'] .status__mark, & .tool__spin { animation: ll-bar 0.9s steps(6) infinite alternate; }
+      & .status[data-s='busy'] .status__mark::before, & .tool__spin::before { animation: ll-bar 0.7s steps(6) infinite alternate-reverse; }
+      & .status[data-s='busy'] .status__mark::after, & .tool__spin::after { animation: ll-bar 1.1s steps(6) infinite alternate; }
+      & .status__dots i { animation: ll-bar 0.8s steps(5) infinite alternate; }
+      & .status__dots i:nth-child(2) { animation-duration: 0.6s; animation-delay: -0.3s; }
+      & .status__dots i:nth-child(3) { animation-duration: 1s; animation-delay: -0.6s; }
+      & .status[data-s='waiting'] .status__mark, & .tab[data-pending='true']::before, & .card__title::before { animation: ll-blink 1s steps(1) infinite; }
+      &[data-mood='waiting'] .status__mood { animation: ll-blink 1s steps(1) infinite; }
+      & .err > span { animation: ll-blink 1s steps(1) infinite; }
+      & .caret { animation-timing-function: steps(1); }
+      & .tool[data-status='Pending'] .tool__state-text { animation: ll-blink 1s steps(1) infinite; }
+      & .tool[data-status='Running']::after { animation: ll-seek 1.8s steps(24) infinite; }
+      & .sa[data-live='true']::before { animation: ll-bar 0.7s steps(6) infinite alternate; }
+      & .sa[data-live='true']::after { animation: ll-bar 1.1s steps(6) infinite alternate-reverse; }
+      & .sa[data-live='true']:nth-child(2n)::before { animation-duration: 0.9s; animation-delay: -0.4s; }
+      & .sa[data-live='true']:nth-child(3n)::after { animation-duration: 1.5s; animation-delay: -0.8s; }
+      & .tool__live > li:nth-child(2n) .tool__spin { animation-delay: -0.3s; animation-duration: 0.7s; }
+    }
+  }
+
+  @keyframes ll-bar { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+  @keyframes ll-blink { 50% { opacity: 0.15; } }
+  @keyframes ll-seek { from { transform: translateX(-100%); } to { transform: translateX(460%); } }
+}

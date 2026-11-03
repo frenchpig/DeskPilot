@@ -1,0 +1,144 @@
+/*
+ * Llama: reproductor de 1999 (Winamp). Chasis de metal cepillado con bisel sobre un escritorio verde azulado oscuro,
+ * pantallas LCD verdes y una llama de mascota. Primitivos en OKLCH (`--ll-*`): son la fuente de la decoración y de las
+ * mascotas. Los semánticos que `contrast.ts` lee (superficies, texto, acento, bordes) llevan su equivalente sRGB en
+ * hexadecimal porque ese lector no entiende `oklch()`; el original va en el comentario de cada línea.
+ * El chasis es oscuro a propósito: el verde LCD, el ámbar y el rojo cumplen AA (>= 4.5:1) sobre el escritorio, los tres
+ * metales y el fondo LCD, y el texto sobre la banda azul de selección supera 8:1.
+ */
+@layer tokens {
+  :root[data-skin='llama'] {
+    /* Primitivos: escritorio, metal, pantalla LCD, fósforos. */
+    --ll-desk: oklch(0.33 0.055 200);
+    --ll-desk-deep: oklch(0.27 0.05 200);
+    --ll-metal-hi: oklch(0.58 0.012 255);
+    --ll-metal-1: oklch(0.42 0.012 255);
+    --ll-metal-2: oklch(0.33 0.012 255);
+    --ll-metal-3: oklch(0.27 0.012 255);
+    --ll-metal-lo: oklch(0.19 0.012 255);
+    --ll-metal-line: oklch(0.1 0.01 255);
+    --ll-lcd-bg: oklch(0.15 0.03 155);
+    --ll-lcd-green: oklch(0.87 0.21 148);
+    --ll-lcd-dim: oklch(0.77 0.15 150);
+    --ll-lcd-amber: oklch(0.85 0.155 85);
+    --ll-lcd-red: oklch(0.76 0.19 35);
+    --ll-blue: oklch(0.4 0.16 262);
+    --ll-paper: oklch(0.96 0.008 255);
+
+    /* Semánticos. */
+    --bg: #023e40; /* ll-desk */
+    --page-bg:
+      radial-gradient(80% 60% at 12% -8%, oklch(0.38 0.06 198 / 0.55), transparent 62%),
+      linear-gradient(180deg, var(--ll-desk), var(--ll-desk-deep));
+    --surface-1: #31363c; /* metal-2 */
+    --surface-2: #23272c; /* metal-3 */
+    --surface-3: #101419; /* metal-lo */
+    --line: rgba(2, 3, 6, 0.6); /* metal-line */
+    --line-strong: #81878d; /* oklch(0.62 0.012 255) */
+    --fg: #e7ecf2; /* oklch(0.94 0.01 255) */
+    --fg-muted: #c9ced4; /* oklch(0.85 0.01 255) */
+    --fg-subtle: #b6bbc1; /* oklch(0.79 0.01 255) */
+    --accent: #5af87f; /* lcd-green */
+    --accent-text: #5af87f;
+    --accent-fg: #071b0c; /* oklch(0.2 0.04 150) */
+    --accent-soft: rgba(90, 248, 127, 0.14);
+    --ok: #5af87f;
+    --warn: #fcc53f; /* lcd-amber */
+    --danger: #ff8a67; /* oklch(0.78 0.17 35) */
+    --info: #64cf80; /* lcd-dim */
+
+    /* Extras del mundo LCD, que usan skin.css y mascot.css. */
+    --lcd-bg: #020f06; /* ll-lcd-bg */
+    --lcd-fg: var(--accent-text);
+    --lcd-dim: var(--info);
+    --lcd-amber: var(--warn);
+    --lcd-red: var(--danger);
+    --sel-blue: #0f3f9c; /* ll-blue */
+
+    --font-ui: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'VT323', ui-monospace, monospace;
+    --font-lcd: 'VT323', ui-monospace, monospace;
+    --font-seg: 'DSEG7 Classic', 'VT323', monospace;
+    --fs-1: 13px;
+    --fs-2: 15px;
+    --fs-3: 17px;
+    --fs-4: 20px;
+    --fs-5: 24px;
+    --lh-body: 1.35;
+    --r-1: 2px;
+    --r-2: 3px;
+    --r-3: 4px;
+    --hl: inset 1px 1px 0 oklch(0.8 0.01 255 / 0.5);
+    --elev-1: 0 1px 0 var(--ll-metal-line);
+    --elev-2: 0 3px 8px oklch(0.1 0.01 255 / 0.45);
+    --elev-3: 0 10px 28px oklch(0.1 0.01 255 / 0.55);
+
+    --pane-bg:
+      repeating-linear-gradient(90deg, oklch(1 0 0 / 0.035) 0 1px, transparent 1px 3px),
+      linear-gradient(180deg, var(--ll-metal-1) 0, var(--ll-metal-2) 14%, var(--ll-metal-2) 86%, var(--ll-metal-3) 100%);
+    --pane-border: 1px solid var(--ll-metal-line);
+    --pane-radius: 4px;
+    --pane-shadow: inset 1px 1px 0 var(--ll-metal-hi), inset -1px -1px 0 var(--ll-metal-lo), 0 6px 16px oklch(0.1 0.01 255 / 0.4);
+    --gap: 10px;
+    --shell-pad: 10px;
+    --collapse: 0px;
+    --label-transform: uppercase;
+    --label-tracking: 0.1em;
+    --title-border: 1px solid var(--ll-metal-line);
+    --title-fg: var(--lcd-fg);
+    --brand-fg: var(--lcd-fg);
+
+    --btn-bg: linear-gradient(180deg, var(--ll-metal-1), var(--ll-metal-3));
+    --btn-fg: var(--fg);
+    --btn-border: 1px solid var(--ll-metal-line);
+    --btn-radius: 3px;
+    --btn-shadow: inset 1px 1px 0 var(--ll-metal-hi), inset -1px -1px 0 var(--ll-metal-lo);
+    --btn-primary-bg: linear-gradient(180deg, oklch(0.84 0.2 148), oklch(0.7 0.19 148));
+    --btn-primary-fg: #071b0c; /* oklch(0.18 0.04 150) */
+    --btn-primary-border: 1px solid var(--ll-metal-line);
+    --btn-primary-shadow: inset 1px 1px 0 oklch(0.95 0.1 148 / 0.7), inset -1px -1px 0 oklch(0.45 0.14 148);
+    --chip-bg: var(--lcd-bg);
+    --chip-border: 1px solid var(--ll-metal-line);
+    --chip-radius: 2px;
+    --field-bg: var(--lcd-bg);
+    --field-border: 1px solid var(--ll-metal-line);
+    --hover-overlay: oklch(1 0 0 / 0.09);
+    --press-overlay: oklch(0 0 0 / 0.2);
+    --sel-bg: #0f3f9c;
+    --sel-fg: #eef2f7; /* ll-paper */
+    --sel-row-bg: var(--sel-blue);
+    --sel-row-fg: #eef2f7;
+    --focus: #fcc53f;
+    --scroll-thumb: #494d54; /* metal-1 */
+    --badge-bg: var(--lcd-bg);
+    --badge-fg: var(--lcd-fg);
+    --badge-border: 1px solid var(--ll-metal-line);
+    --pending-bg: #fcc53f;
+    --pending-fg: #1e1400; /* oklch(0.2 0.04 85) */
+    --gauge-track: var(--lcd-bg);
+    --gauge-bar-h: 10px;
+
+    --caret-w: 0.55em;
+    --caret-h: 1em;
+    --caret-color: var(--lcd-fg);
+    --caret-period: 1s;
+    --bubble-user-bg: #0f3f9c;
+    --bubble-user-border: 1px solid oklch(0.55 0.15 262);
+    --tool-bg: #03160a; /* oklch(0.13 0.025 155) */
+    --code-bg: #000602; /* oklch(0.11 0.025 155) */
+    --popover-bg: var(--surface-1);
+    --dlg-border: 1px solid var(--ll-metal-line);
+    --dlg-shadow: var(--elev-3);
+
+    --status-radius: 0;
+    --dur-fast-ms: 0;
+    --dur-base-ms: 160;
+    --dur-slow-ms: 240;
+    --dur-view-ms: 160;
+    --ease-out: steps(4, end);
+    --ease-enter: steps(4, end);
+    --ease-move: steps(3, end);
+    --anim-enter: enter-fade;
+    --anim-pop: enter-fade;
+  }
+}

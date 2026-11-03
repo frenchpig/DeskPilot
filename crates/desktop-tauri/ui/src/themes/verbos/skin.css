@@ -1,0 +1,206 @@
+/*
+ * Piel «verbos»: aventura gráfica SCUMM. Las sesiones son «escenas», el chat es la escena con diálogos de personaje (texto
+ * de color con contorno negro), la línea de frase es el compositor, cada subagente es un personaje con su propio color y el
+ * ×N cuenta quién está en escena. Los textos con significado (títulos, estados, prefijos de herramienta, frases de la
+ * mascota) salen de `voice`; aquí solo queda la gramática corta de adorno («Ir a», «con», «Escena:»).
+ * Movimiento: todo lo animado vive en un único bloque con `:not(.reduced-motion)`; los estilos base son el fotograma
+ * estático legible de cada estado. Las mascotas se animan en mascot.css.
+ */
+@layer skin {
+  :root[data-skin='verbos'] {
+    color-scheme: dark;
+    /* Tintas de personaje: un color por subagente, como los colores de diálogo de cada protagonista. */
+    --c1: var(--v-yellow); --c2: var(--v-green); --c3: var(--v-magenta); --c4: var(--v-cyan);
+    --c5: var(--v-orange); --c6: var(--v-blue); --c7: var(--v-red); --c8: var(--v-white);
+    --outline: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #000;
+    --pace: 1.9s;
+    /* Escena: el arte va en data-URI porque un fondo SVG no ve las variables; los tonos son los de los primitivos, oscurecidos. */
+    --scene-moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' shape-rendering='crispEdges'%3E%3Cg fill='%23c9c59a'%3E%3Crect x='12' y='0' width='16' height='4'/%3E%3Crect x='8' y='4' width='24' height='4'/%3E%3Crect x='4' y='8' width='32' height='8'/%3E%3Crect x='0' y='16' width='40' height='8'/%3E%3Crect x='4' y='24' width='32' height='8'/%3E%3Crect x='8' y='32' width='24' height='4'/%3E%3Crect x='12' y='36' width='16' height='4'/%3E%3C/g%3E%3Cg fill='%23a8a478'%3E%3Crect x='12' y='12' width='8' height='4'/%3E%3Crect x='24' y='20' width='8' height='8'/%3E%3Crect x='8' y='24' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E");
+    --scene-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='150' shape-rendering='crispEdges'%3E%3Cg fill='%23b8c4ff'%3E%3Crect x='14' y='22' width='2' height='2'/%3E%3Crect x='62' y='60' width='2' height='2'/%3E%3Crect x='96' y='14' width='2' height='2'/%3E%3Crect x='140' y='48' width='2' height='2'/%3E%3Crect x='184' y='26' width='2' height='2'/%3E%3Crect x='30' y='104' width='2' height='2'/%3E%3Crect x='120' y='96' width='2' height='2'/%3E%3Crect x='206' y='88' width='2' height='2'/%3E%3C/g%3E%3Cg fill='%23ffffff'%3E%3Crect x='78' y='34' width='2' height='2'/%3E%3Crect x='160' y='112' width='2' height='2'/%3E%3Crect x='46' y='130' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+    --scene-land: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 80' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Crect y='46' width='320' height='34' fill='%23090934'/%3E%3Cg fill='%230e0e48'%3E%3Crect x='0' y='54' width='320' height='2'/%3E%3Crect x='0' y='64' width='320' height='2'/%3E%3Crect x='0' y='74' width='320' height='2'/%3E%3C/g%3E%3Cg fill='%2322226a'%3E%3Crect x='236' y='50' width='28' height='2'/%3E%3Crect x='242' y='58' width='16' height='2'/%3E%3Crect x='246' y='68' width='8' height='2'/%3E%3C/g%3E%3Cg fill='%2316122b'%3E%3Crect x='0' y='38' width='70' height='10'/%3E%3Crect x='6' y='32' width='50' height='6'/%3E%3Crect x='14' y='26' width='30' height='6'/%3E%3Crect x='22' y='20' width='14' height='6'/%3E%3Crect x='268' y='42' width='34' height='4'/%3E%3Crect x='284' y='26' width='2' height='16'/%3E%3Crect x='287' y='28' width='10' height='12'/%3E%3C/g%3E%3Cg fill='%23f7d23e'%3E%3Crect x='26' y='40' width='2' height='2'/%3E%3Crect x='38' y='42' width='2' height='2'/%3E%3Crect x='50' y='40' width='2' height='2'/%3E%3Crect x='29' y='22' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
+    /* Reloj de arena del cursor de SCUMM. */
+    --hourglass: polygon(0 0, 100% 0, 100% 12%, 62% 50%, 100% 88%, 100% 100%, 0 100%, 0 88%, 38% 50%, 0 12%);
+  }
+  :root[data-skin='verbos']:is([data-subagents='1'], [data-subagents='2']) { --pace: 1.5s; }
+  :root[data-skin='verbos']:is([data-subagents='3'], [data-subagents='4'], [data-subagents='5']) { --pace: 1.1s; }
+  :root[data-skin='verbos']:is([data-subagents='6'], [data-subagents='7'], [data-subagents='8']) { --pace: 0.8s; }
+
+  :root[data-skin='verbos'] {
+    body { font-size: var(--fs-3); font-weight: 400; letter-spacing: 0.01em; }
+    ::selection { background: var(--v-magenta); color: var(--v-black); }
+    :focus-visible { outline: 2px solid var(--v-yellow); outline-offset: 0; }
+    .btn { min-height: 32px; font-size: var(--fs-3); font-weight: 400; }
+    .btn:hover:not(.btn--primary, [disabled]) { color: var(--v-white); border-color: var(--v-white); }
+    .btn:active:not([disabled]) { color: var(--v-yellow); border-color: var(--v-yellow); }
+    .btn--primary:hover:not([disabled]) { background: var(--v-white); border-color: var(--v-white); color: var(--v-black); }
+    .btn--danger { color: var(--v-red); }
+    .hv:hover { color: var(--v-white); }
+    .kbd { font-family: var(--font-ui); border: 2px solid var(--line); border-radius: 0; color: var(--v-dim); }
+    .pane__title { font-size: var(--fs-2); color: var(--v-magenta); letter-spacing: 0.04em; }
+    .chip { font-size: var(--fs-2); }
+
+    /* ---------- Árbol: título de juego, verbos de navegación, escenas ---------- */
+    .tree__brand { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 74px; padding: 6px var(--space-4); border-bottom: 2px solid var(--line); background: linear-gradient(var(--v-night), var(--v-black)); }
+    .tree__brand::before { content: 'El secreto de' / ''; font-size: var(--fs-1); line-height: 1; color: var(--v-cyan); letter-spacing: 0.08em; }
+    .tree__brand-name { font-size: 40px; line-height: 0.95; color: var(--v-yellow); letter-spacing: 0.02em; text-shadow: 2px 2px 0 oklch(0.55 0.17 45), 3px 3px 0 #000, -1px -1px 0 #000; }
+    .navbtn { padding: 2px var(--space-3); font-size: var(--fs-3); font-weight: 400; line-height: 1.15; color: var(--v-gray); }
+    .navbtn::before { content: 'Ir a ' / ''; color: var(--v-magenta); }
+    .navbtn svg { display: none; }
+    .navbtn[aria-current='page'] { color: var(--v-yellow); background: transparent; box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
+    .navbtn:hover { color: var(--v-white); }
+    .tree__tool { color: var(--v-magenta); }
+    :is(.tree__nav, .tree__tools, .tree__brand) { border-bottom-width: 2px; }
+    .proj__head { font-size: var(--fs-2); font-weight: 400; color: var(--v-cyan); text-transform: none; letter-spacing: 0.02em; }
+    .proj__count::after { content: ' esc.' / ''; }
+    .sess { min-height: 38px; padding: 3px var(--space-2); }
+    .sess__label { font-size: var(--fs-3); }
+    .sess__act { font-size: var(--fs-1); color: var(--v-dim); }
+    .sess[aria-current='true'] { box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
+    .sess[aria-current='true'] .sess__label { color: var(--v-yellow); }
+    .agent-badge { width: 22px; height: 22px; font: 400 15px var(--font-ui); color: var(--v-white); background: var(--v-night); border: 2px solid var(--line-strong); border-radius: 0; }
+    .badge { font-size: var(--fs-1); line-height: 1.2; padding: 0 5px; font-weight: 400; }
+    .tree__palette { color: var(--v-magenta); }
+
+    /* Indicador de ocupado: cursor de SCUMM. Ocupado = reloj de arena; espera = «?»; sin actividad = mira; terminada = marca. */
+    .status__mark { position: relative; width: 12px; height: 14px; border-radius: 0; box-shadow: none; background: currentColor; }
+    .status[data-s='busy'] .status__mark { clip-path: var(--hourglass); }
+    .status[data-s='idle'] .status__mark { background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; }
+    .status[data-s='ended'] .status__mark { clip-path: polygon(0 55%, 18% 40%, 40% 62%, 82% 6%, 100% 22%, 40% 100%); }
+    .status[data-s='interrupted'] .status__mark { background: linear-gradient(currentColor, currentColor) center / 100% 3px no-repeat, linear-gradient(currentColor, currentColor) center / 3px 100% no-repeat; transform: rotate(45deg); }
+    .status[data-s='waiting'] .status__mark { background: none; }
+    .status[data-s='waiting'] .status__mark::after { content: '?' / ''; position: absolute; inset: -4px 0 auto 1px; font: 400 20px/1 var(--font-ui); color: currentColor; }
+    .status__dots { gap: 2px; }
+    .status__dots i { width: 4px; height: 4px; border-radius: 0; }
+
+    /* Pie del árbol: escenario con suelo y la frase flotante del personaje (sin globo, como en el juego). */
+    .tree__foot { position: relative; padding-top: 56px; gap: var(--space-3); border-top: 2px solid var(--line); background: linear-gradient(180deg, var(--v-black), var(--v-night)); }
+    .tree__foot > .vbm { align-self: center; justify-self: center; }
+    .tree__foot > .vbm::after { content: ''; position: absolute; left: -58px; right: -58px; bottom: -3px; height: 6px; background: repeating-linear-gradient(90deg, var(--v-line) 0 6px, transparent 6px 10px); opacity: 0.8; }
+    .tree__foot > .vbm[data-size='md'] { --walk: 5; }
+
+    /* ---------- Pestañas: escenas ---------- */
+    .tabs { gap: var(--space-3); padding: 0 var(--space-3); border-bottom: 2px solid var(--line); }
+    .tabs__list { gap: 4px; align-items: center; }
+    .tab { border: 2px solid var(--line); border-radius: 0; background: var(--v-black); }
+    .tab__main { height: 32px; font-size: var(--fs-2); }
+    .tab[data-active='true'] { border-color: var(--v-cyan); background: var(--v-ink); color: var(--v-white); font-weight: 400; }
+    .tab[data-pending='true']:not([data-active='true']) { border-color: var(--v-magenta); }
+    .tab__close { color: var(--v-dim); opacity: 1; }
+    .tab__close:hover { color: var(--v-red); }
+    /* ×N: cuántos personajes hay en escena. Un recuadro magenta con el número, como el retrato de un secundario. */
+    .status__agents { padding: 0 5px; font: 400 var(--fs-2)/1.15 var(--font-ui); color: var(--v-black); background: var(--v-magenta); border: 0; border-radius: 0; box-shadow: 2px 2px 0 #000; }
+
+    /* ---------- Cabecera de escena ---------- */
+    .abar { border-bottom: 2px solid var(--line); }
+    .abar__title { font-size: var(--fs-4); font-weight: 400; color: var(--v-white); }
+    .abar__title::before { content: 'Escena: ' / ''; color: var(--v-magenta); }
+    .abar__cwd { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
+
+    /* ---------- Chat: la escena y su gente ---------- */
+    .chat .vwrap {
+      padding: var(--space-3) var(--space-5);
+      background:
+        var(--scene-moon) calc(78% - 20px) calc(100% - 156px) / 40px 40px no-repeat,
+        var(--scene-land) left bottom / 100% 150px no-repeat,
+        var(--scene-stars) 0 0 / 220px 150px repeat,
+        linear-gradient(180deg, #04041a 0 20%, #070726 20% 40%, #0a0a33 40% 60%, #0d0d40 60% 80%, #10104a 80%);
+    }
+    .msg { max-width: 58ch; }
+    .msg__text { font-size: var(--fs-4); line-height: 1.08; text-shadow: var(--outline); text-wrap: pretty; }
+    .msg__text code { padding: 0 3px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: #000; text-shadow: none; }
+    .msg__head { margin-bottom: 0; font-size: var(--fs-1); }
+    .msg__who { font-weight: 400; color: var(--v-dim); text-shadow: var(--outline); }
+    .msg--assistant .msg__who { color: var(--v-orange); }
+    .msg--assistant .msg__who::after { content: ':' / ''; }
+    .msg--assistant .msg__text { color: var(--v-orange); }
+    .msg--user { padding: 0; align-self: flex-end; text-align: right; }
+    .msg--user .msg__who { color: var(--v-yellow); }
+    .msg--user .msg__text { color: var(--v-yellow); }
+    .msg__head .chip { padding: 0 2px; border: 0; color: var(--v-cyan); text-shadow: var(--outline); }
+    .msg__head .chip::before { content: ''; display: inline-block; width: 9px; height: 12px; margin-right: 6px; background: currentColor; clip-path: var(--hourglass); }
+    .note { align-self: center; font-size: var(--fs-2); color: var(--v-cyan); text-shadow: var(--outline); }
+    .note span::before { content: 'Fin de la escena · ' / ''; color: var(--v-magenta); }
+
+    /* Herramienta = una orden ejecutada: «Usar <herramienta> con <objeto>» en la línea de frase. */
+    .tool { background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
+    .tool__line { gap: var(--space-2); padding: 4px var(--space-3); font-size: var(--fs-3); }
+    .tool__kind { color: var(--v-magenta); }
+    .tool__prefix { font-size: var(--fs-3); font-style: normal; color: var(--v-magenta); }
+    .tool[data-status='Failed'] .tool__prefix { color: var(--v-red); }
+    .tool__name { font-weight: 400; color: var(--v-cyan); }
+    .tool__label { color: var(--v-gray); }
+    .tool__label::before { content: 'con ' / ''; color: var(--v-dim); }
+    .tool__state { font-size: var(--fs-2); }
+    .tool__spin { width: 11px; height: 14px; border: 0; border-radius: 0; background: currentColor; clip-path: var(--hourglass); }
+    .tool__live { padding-left: calc(var(--space-3) + 6px); font-size: var(--fs-2); }
+    .tool[data-status='Completed'] .tool__state-text { color: var(--v-green); }
+    .tool[data-status='Failed'] .tool__state-text { color: var(--v-red); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 1) { --c: var(--c1); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 2) { --c: var(--c2); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 3) { --c: var(--c3); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 4) { --c: var(--c4); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 5) { --c: var(--c5); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 6) { --c: var(--c6); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 7) { --c: var(--c7); }
+    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 8) { --c: var(--c8); }
+    :is(.tool__live, .slive__list, .active) > li :is(.sa__label, .sa__head, strong) { color: var(--c, var(--v-cyan)); font-weight: 400; text-shadow: var(--outline); }
+
+    /* Permiso pendiente = árbol de diálogo: opciones en lista, la elegida se ilumina. */
+    .card { padding: var(--space-3) var(--space-4); background: #000; border: 2px solid var(--v-magenta); border-radius: 0; box-shadow: 4px 4px 0 #000; }
+    .card__title { margin-bottom: 4px; font-size: var(--fs-4); font-weight: 400; color: var(--v-yellow); text-shadow: var(--outline); }
+    :is(.card__cmd, .card__code) { padding: 2px 8px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: var(--v-night); border-radius: 0; border-left: 4px solid var(--v-cyan); }
+    .card__actions { flex-direction: column; align-items: flex-start; gap: 0; }
+    .card__actions .btn { justify-content: flex-start; min-height: 30px; padding: 0 2px; border: 0; background: transparent; color: var(--v-cyan); font-size: var(--fs-3); font-weight: 400; }
+    .card__actions .btn::before { content: '» ' / ''; color: var(--v-magenta); }
+    .card__actions .btn:hover, .card__actions .btn:focus-visible { color: var(--v-white); background: transparent; border: 0; }
+    .err { padding: var(--space-2) var(--space-3); color: var(--v-red); background: #000; border: 2px solid var(--v-red); border-radius: 0; font-size: var(--fs-3); }
+
+    /* ---------- Compositor: la línea de frase ---------- */
+    .composer { border-top: 2px solid var(--line); background: var(--v-black); }
+    .composer__box { background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
+    .composer__box:focus-within { outline: 2px solid var(--v-yellow); outline-offset: 0; }
+    .composer__prompt { font-size: var(--fs-3); color: var(--v-cyan); }
+    .composer__input { color: var(--v-white); font-size: var(--fs-3); caret-color: var(--v-cyan); }
+    .composer__input::placeholder { color: var(--v-dim); }
+    .composer__hint { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
+    /* Panel de verbos: la fila de verbos del juego, de adorno bajo la línea de frase. */
+    .composer::after { content: 'Abrir  Cerrar  Empujar  Tirar de  Dar  Hablar a  Mirar  Coger  Usar' / ''; display: block; padding: 2px var(--space-3) var(--space-2); font-size: var(--fs-2); color: var(--v-magenta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    &[data-mood='waiting'] .composer::after { color: var(--v-yellow); }
+
+    /* ---------- Panel de personajes ---------- */
+    .side__body, .box__body { gap: var(--space-2); }
+    .box__title { border-bottom: 2px solid var(--line); }
+    .box__name { font-weight: 400; color: var(--v-magenta); letter-spacing: 0.04em; }
+    :is(.sa, .slive) { background: transparent; border: 0; border-radius: 0; border-bottom: 2px dotted var(--line); }
+    .slive { border: 2px solid var(--line); }
+    .sa__label { font-size: var(--fs-3); text-shadow: var(--outline); }
+    .sa__act, .sa__tool { font: 400 var(--fs-1) var(--font-ui); color: var(--v-gray); }
+    .sa__act::before { content: '» ' / ''; color: var(--v-magenta); }
+    .sa__kind { color: var(--v-black); background: var(--v-cyan); border-radius: 0; }
+    .slive__who { color: var(--v-yellow); font-weight: 400; }
+    .box__empty, .agents__empty { font-size: var(--fs-2); color: var(--v-gray); }
+    .gauge { font-size: var(--fs-2); color: var(--v-gray); }
+    .gauge__track, .bar { border-radius: 0; border: 2px solid var(--line); background: var(--v-black); }
+    .gauge__bar, .gauge__fill, .bar__fill { border-radius: 0; background: repeating-linear-gradient(90deg, var(--v-cyan) 0 8px, transparent 8px 11px); }
+
+    /* ---------- Barra de estado ---------- */
+    .sbar { border-top: 2px solid var(--line); font-size: var(--fs-2); color: var(--v-gray); }
+    .sbar__dot { width: 8px; height: 8px; border-radius: 0; background: var(--v-green); }
+    .sbar__link[data-state='offline'] .sbar__dot { background: var(--v-red); }
+    .sbar__cwd::before { content: 'Lugar: ' / ''; color: var(--v-magenta); }
+    .sbar__ticker { color: var(--v-cyan); }
+
+    /* ---------- Movimiento: solo transform y opacity, a saltos de píxel ---------- */
+    &:not(.reduced-motion):not([data-motion='none']) {
+      .status[data-s='busy'] .status__mark, .tool__spin, .msg__head .chip::before { animation: vb-flip 1.2s steps(1) infinite; }
+      .status[data-s='waiting'] .status__mark { animation: vb-blink 1.2s steps(1) infinite; }
+      .status__dots i { animation: vb-blink 1.2s steps(1) infinite; }
+      .status__dots i:nth-child(2) { animation-delay: 0.3s; }
+      .status__dots i:nth-child(3) { animation-delay: 0.6s; }
+      .caret { animation: caret-blink 1s steps(1) infinite; }
+    }
+  }
+
+  @keyframes vb-flip { 0% { transform: rotate(0deg); } 50% { transform: rotate(180deg); } }
+  @keyframes vb-blink { 50% { opacity: 0.2; } }
+}
