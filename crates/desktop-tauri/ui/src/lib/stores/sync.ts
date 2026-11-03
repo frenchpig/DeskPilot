@@ -9,6 +9,8 @@ import type { SessionsStore } from './sessions.svelte.ts';
 /** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
 export const RESET_BACKOFF_MS = 1_000;
 export const RESET_BACKOFF_MAX_MS = 30_000;
+/** Si el núcleo no empuja la rebanada visible en este plazo, la UI deja el skeleton (sesión vacía o fallo). */
+export const SHOW_WAIT_MS = 5_000;
 
 export interface SyncStores {
   connection: ConnectionStore;
@@ -27,6 +29,11 @@ export interface SyncStores {
 export class SyncController {
   private stop: (() => void) | null = null;
   private visible: string | null = null;
+  /** Cada `show` incrementa; un `null` tardío no pisa un id más nuevo. */
+  private showGen = 0;
+  /** Encadena `set_visible_session` para que las llamadas en vuelo no se reordenen. */
+  private showChain: Promise<void> = Promise.resolve();
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
   /** Sesiones con un reinicio del seguimiento pedido y aún sin copia nueva (evita repetirlo en cada delta huérfano). */
   private resetting = new Set<string>();
   /** Fallos seguidos de `sync_reset_follow` y hasta cuándo no se reintenta por un delta huérfano. */
@@ -53,6 +60,7 @@ export class SyncController {
   dispose(): void {
     this.stop?.();
     this.stop = null;
+    this.clearWait();
   }
 
   /**
@@ -80,18 +88,62 @@ export class SyncController {
 
   /**
    * Cambia la sesión visible: el núcleo empieza a seguirla y empuja su historial por el canal.
+   * Un `show(null)` del montaje que termina después de un `show(id)` no pisa el id: solo viaja
+   * la generación vigente, en orden.
    *
    * @param session sesión visible, o `null` si no hay ninguna.
    */
   async show(session: string | null): Promise<void> {
+    const gen = ++this.showGen;
     this.visible = session;
     this.resetting.clear();
-    try {
-      if (session) this.s.chat.touch(session);
-      await this.ipc.call('set_visible_session', { session });
-    } catch (e) {
-      this.onError(e as Error);
-    }
+    this.armWait(session, gen);
+    if (session) this.s.chat.touch(session);
+    const run = async (): Promise<void> => {
+      if (gen !== this.showGen) return;
+      try {
+        await this.ipc.call('set_visible_session', { session: this.visible });
+      } catch (e) {
+        this.onError(e as Error);
+      }
+    };
+    const next = this.showChain.then(run, run);
+    this.showChain = next;
+    await next;
+  }
+
+  private clearWait(): void {
+    if (this.waitTimer === null) return;
+    clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+  }
+
+  /**
+   * Si en `SHOW_WAIT_MS` no hay rebanada, aplica un completo vacío para salir del skeleton.
+   *
+   * @param session sesión que se acaba de mostrar, o `null`.
+   * @param gen generación de ese `show`.
+   */
+  private armWait(session: string | null, gen: number): void {
+    this.clearWait();
+    if (!session) return;
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      if (gen !== this.showGen || this.visible !== session || this.s.chat.has(session)) return;
+      this.settleEmpty(session);
+    }, SHOW_WAIT_MS);
+  }
+
+  /** Completo vacío: el chat muestra «Aún no hay mensajes» y el panel deja el skeleton. */
+  private settleEmpty(session: string): void {
+    const summary = this.s.sessions.list.find((s) => s.id === session);
+    if (!summary) return;
+    this.applySnapshot(session, {
+      delta: false, history_rev: 0, history_epoch: 0, history_instance: '', summary,
+      history: { entries: [], next_before: null }, interactions: [], model: '',
+      permission_mode: 'default', collaboration_mode: 'default', streaming: '', thinking: '',
+      panels_rev: '', panels: {},
+    });
   }
 
   /**

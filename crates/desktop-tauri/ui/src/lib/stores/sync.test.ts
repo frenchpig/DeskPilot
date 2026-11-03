@@ -9,7 +9,7 @@ import { InteractionsStore, MissionsStore, PanelsStore } from './collections.sve
 import { ConnectionStore } from './connection.svelte.ts';
 import { PaletteStore } from './palette.svelte.ts';
 import { SessionsStore } from './sessions.svelte.ts';
-import { RESET_BACKOFF_MS, SyncController, type SyncStores } from './sync.ts';
+import { RESET_BACKOFF_MS, SHOW_WAIT_MS, SyncController, type SyncStores } from './sync.ts';
 
 function makeStores(): SyncStores {
   return {
@@ -186,6 +186,60 @@ describe('SyncController con el servidor simulado', () => {
     await flush();
     expect(stores.chat.has('s2')).toBe(true);
     expect(stores.chat.has('s1')).toBe(false);
+  });
+
+  it('un show(null) tardío no pisa el id visible', async () => {
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'set_visible_session' && (args[0] as { session: string | null }).session === null) {
+        await new Promise<void>((r) => { setTimeout(r, 80); });
+      }
+      return original(cmd, ...args);
+    }) as never);
+    const stale = sync.show(null);
+    const current = sync.show('s1');
+    await current;
+    await flush();
+    expect(stores.chat.has('s1')).toBe(true);
+    const before = stores.chat.slice('s1').entries.length;
+    expect(before).toBeGreaterThan(0);
+    await stale;
+    await flush(80);
+    await ipc.call('session_command', {
+      request_id: 'race-null',
+      command: { type: 'send', data: { session: 's1', text: 'hola', attachments: [] } },
+    });
+    expect(stores.chat.slice('s1').entries.length).toBe(before + 1);
+    const last = ipc.calls.filter((c) => c.cmd === 'set_visible_session').at(-1);
+    expect(last?.args).toEqual({ session: 's1' });
+  });
+
+  it('una sesión sin mensajes deja rebanada vacía, no skeleton', async () => {
+    await sync.show('s1');
+    await flush();
+    const summary = stores.sessions.list.find((s) => s.id === 's1');
+    if (!summary) throw new Error('s1');
+    stores.chat.drop('s1');
+    stores.panels.drop('s1');
+    sync.handle(push(stores, 's1', 'empty', 0, false, []));
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.slice('s1').entries).toHaveLength(0);
+  });
+
+  it('si no llega slice, a los N s queda vacío en vez de skeleton eterno', async () => {
+    const original = ipc.call.bind(ipc) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(ipc, 'call').mockImplementation((async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'set_visible_session') return null;
+      return original(cmd, ...args);
+    }) as never);
+    await sync.show('s1');
+    expect(stores.chat.has('s1')).toBe(false);
+    await flush(SHOW_WAIT_MS - 1);
+    expect(stores.chat.has('s1')).toBe(false);
+    await flush(1);
+    expect(stores.chat.has('s1')).toBe(true);
+    expect(stores.chat.slice('s1').entries).toHaveLength(0);
+    expect(stores.panels.raw('s1')).toEqual({});
   });
 
   it('resync de una sesión solo la olvida y no pide nada: la copia completa llega por el canal', async () => {
