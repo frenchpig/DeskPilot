@@ -126,6 +126,7 @@ pub struct App {
     pub(crate) projects: Projects,
     /// Uso de la cuenta (límites y ventana de contexto), común a todas las pestañas.
     pub usage: AccountUsage,
+    usage_refresh: crate::usage::ClaudeUsageRefresh,
     /// Archivo donde el panel CONFIG guarda los cambios; `None` lo deja de solo lectura.
     pub config_path: Option<PathBuf>,
     /// Flags de esta ejecución que mandan sobre el archivo; se reaplican tras cada cambio del panel.
@@ -236,6 +237,7 @@ impl App {
             last_saved: None,
             projects,
             usage,
+            usage_refresh: crate::usage::ClaudeUsageRefresh::default(),
             config_stamp: crate::config::default_path().as_deref().and_then(config_stamp),
             config_checked: Instant::now(),
             config_path: crate::config::default_path(),
@@ -600,7 +602,7 @@ impl App {
             changed = true;
         }
         self.notify(&alerts);
-        self.collect_usage();
+        changed |= self.collect_usage();
         self.autosave();
         changed
     }
@@ -784,8 +786,10 @@ impl App {
         self.startup.as_ref().is_some_and(|s| !s.hidden)
     }
 
-    /// Recoge de las pestañas el uso de cuenta y la ventana de contexto nuevos, y los guarda si cambiaron.
-    fn collect_usage(&mut self) {
+    /// Recoge el uso de las pestañas y de la cuenta, lo guarda y solicita repintar si cambió.
+    ///
+    /// @returns si se recibió una lectura nueva que requiere actualizar la pantalla.
+    fn collect_usage(&mut self) -> bool {
         let mut dirty = false;
         for s in &mut self.sessions {
             if let Some(limit) = s.state.rate_limit.take() {
@@ -799,12 +803,18 @@ impl App {
                 dirty |= self.usage.observe_window(s.backend, window);
             }
         }
+        if let Some(limit) = self.usage_refresh.poll() {
+            let (_, alert) = self.usage.update(BackendKind::Claude, limit, store::now_secs());
+            if let Some(alert) = alert { self.notice = Some(alert); }
+            dirty = true;
+        }
         if dirty
             && let Some(dir) = &self.state_dir
             && let Err(e) = self.usage.save(dir)
         {
             self.notice = Some(e.to_string());
         }
+        dirty
     }
 
     /// Muestra u oculta el árbol lateral (según se ve ahora) y lo guarda en `config.toml` si hay archivo.
@@ -1575,6 +1585,18 @@ mod tests {
         cfg.claude.bin = fake_claude();
         let keys = cfg.keymap().expect("atajos por defecto");
         App::new(cfg, Theme::mono(), keys, dir)
+    }
+
+    #[test]
+    fn external_account_usage_refresh_requests_terminal_redraw() {
+        let mut app = app_with_cat(None);
+        app.usage_refresh = crate::usage::ClaudeUsageRefresh::from_result(crate::usage::RateLimit {
+            five_hour: None,
+            seven_day: Some(crate::usage::Window { utilization: 0.65, resets_at: store::now_secs() + 86400 }),
+        });
+        assert!(app.collect_usage());
+        assert_eq!(app.usage.claude.seven_day.unwrap().percent(), 65.0);
+        assert!(!app.collect_usage());
     }
 
     fn temp(name: &str) -> PathBuf {

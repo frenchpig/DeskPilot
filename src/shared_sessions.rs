@@ -119,6 +119,7 @@ pub struct Sessions {
     delegates: BTreeMap<String, usize>,
     panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
     usage: crate::usage::AccountUsage,
+    usage_refresh: crate::usage::ClaudeUsageRefresh,
     usage_dirty: bool,
     /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
     team_views: Vec<TeamView>,
@@ -208,6 +209,7 @@ impl Sessions {
             panel_tasks: BTreeMap::new(),
             delegates: BTreeMap::new(),
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
+            usage_refresh: crate::usage::ClaudeUsageRefresh::default(),
             usage_dirty: false,
             team_views: Vec::new(),
         };
@@ -554,6 +556,21 @@ impl Sessions {
                 self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
             }
             if !exited && self.deliver_queued(&id)? { dirty = true; }
+        }
+        if let Some(limit) = self.usage_refresh.poll() {
+            let (_, notice) = self.usage.update(BackendKind::Claude, limit, crate::store::now_secs());
+            self.usage_dirty = true;
+            for (id, saved) in &mut self.saved {
+                if saved.snapshot.summary.agent != BackendKind::Claude { continue; }
+                saved.snapshot.panels["rate_limit"] = json!(self.usage.of(BackendKind::Claude));
+                saved.snapshot.summary.revision += 1;
+                self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
+                if let Some(notice) = &notice
+                    && let Some(live) = self.live.get_mut(id) {
+                    live.state.provider_note(notice.clone());
+                }
+            }
+            dirty = true;
         }
         if dirty { self.persist()?; }
         Ok(())
@@ -1546,6 +1563,30 @@ mod tests {
         assert_eq!(command(&mut sessions, "over-capacity", create.clone()).unwrap_err().code, ErrorCode::Conflict);
         command(&mut sessions, "finish", Command::Finish { session: id }).unwrap();
         assert!(command(&mut sessions, "after-finish", create).is_ok());
+    }
+
+    #[test]
+    fn external_account_usage_refreshes_idle_panels_and_persisted_cache() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let reset = crate::store::now_secs() + 86400;
+        sessions.usage.update(BackendKind::Claude, crate::usage::RateLimit {
+            five_hour: None,
+            seven_day: Some(crate::usage::Window { utilization: 0.20, resets_at: reset }),
+        }, 1);
+        sessions.refresh(&id).unwrap();
+        let revision = sessions.saved[&id].snapshot.summary.revision;
+        sessions.usage_refresh = crate::usage::ClaudeUsageRefresh::from_result(crate::usage::RateLimit {
+            five_hour: None,
+            seven_day: Some(crate::usage::Window { utilization: 0.65, resets_at: reset }),
+        });
+        sessions.tick().unwrap();
+        assert_eq!(sessions.usage.claude.seven_day.unwrap().percent(), 65.0);
+        assert_eq!(sessions.saved[&id].snapshot.panels["rate_limit"]["seven_day"]["utilization"], json!(0.65));
+        assert!(sessions.saved[&id].snapshot.summary.revision > revision);
+        let persisted = crate::usage::AccountUsage::load(&fixture.dir).unwrap();
+        assert_eq!(persisted.claude.seven_day.unwrap().percent(), 65.0);
     }
 
     #[test]
