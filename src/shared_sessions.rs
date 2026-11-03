@@ -23,8 +23,18 @@ type Result<T> = std::result::Result<T, ProtocolError>;
 /// Interacción de un CreatePlan sin `ExitPlanMode`.
 const PLAN_REVIEW_ID: &str = "plan-review";
 
+/// Intervalo mínimo entre escrituras de `sessions.json` disparadas por el bucle de eventos.
+const PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Claves de `panels` que no se guardan: el proveedor las vuelve a enviar al recuperar la sesión.
+const EPHEMERAL_PANELS: &[&str] = &["slash_commands"];
+
+/// Claves de `view` que no se guardan: el chat se reconstruye del archivo de conversación en `open`.
+const EPHEMERAL_VIEW: &[&str] = &["chat", "slash_commands"];
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
+    #[serde(serialize_with = "serialize_snapshot")]
     snapshot: SessionSnapshot,
     config: Option<String>,
     resume: Option<String>,
@@ -40,7 +50,7 @@ struct Saved {
     dirty_history: std::collections::BTreeSet<usize>,
     #[serde(skip)]
     archive_ready: bool,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_view")]
     view: Option<Value>,
     #[serde(skip)]
     revs: HistoryRevs,
@@ -88,6 +98,63 @@ impl HistoryRevs {
         self.touched.get(&index).copied().unwrap_or(self.base)
     }
 }
+/// Mapa JSON que se serializa sin las claves indicadas, sin clonar el valor.
+struct WithoutKeys<'a> {
+    value: &'a Value,
+    skipped: &'static [&'static str],
+}
+
+impl Serialize for WithoutKeys<'_> {
+    /// Serializa un objeto omitiendo `skipped`; cualquier otro valor se escribe tal cual.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let Value::Object(map) = self.value else { return self.value.serialize(serializer) };
+        let mut out = serializer.serialize_map(None)?;
+        for (key, value) in map.iter().filter(|(key, _)| !self.skipped.contains(&key.as_str())) {
+            out.serialize_entry(key, value)?;
+        }
+        out.end()
+    }
+}
+
+/// Forma en disco de `SessionSnapshot`: sin `history` (se reconstruye de la conversación en `open`)
+/// y con los paneles efímeros omitidos. Sigue siendo legible como `SessionSnapshot`.
+#[derive(Serialize)]
+struct SnapshotOnDisk<'a> {
+    summary: &'a SessionSummary,
+    history: HistoryPage,
+    interactions: &'a [Interaction],
+    model: &'a str,
+    permission_mode: &'a str,
+    collaboration_mode: &'a str,
+    streaming: &'a str,
+    thinking: &'a str,
+    panels: WithoutKeys<'a>,
+}
+
+/// `serialize_with` de `Saved::snapshot`.
+fn serialize_snapshot<S: serde::Serializer>(snapshot: &SessionSnapshot, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    SnapshotOnDisk {
+        summary: &snapshot.summary,
+        history: HistoryPage { entries: Vec::new(), next_before: None },
+        interactions: &snapshot.interactions,
+        model: &snapshot.model,
+        permission_mode: &snapshot.permission_mode,
+        collaboration_mode: &snapshot.collaboration_mode,
+        streaming: &snapshot.streaming,
+        thinking: &snapshot.thinking,
+        panels: WithoutKeys { value: &snapshot.panels, skipped: EPHEMERAL_PANELS },
+    }.serialize(serializer)
+}
+
+/// `serialize_with` de `Saved::view`: omite el chat y lo efímero.
+fn serialize_view<S: serde::Serializer>(view: &Option<Value>, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    match view {
+        Some(value) => serializer.serialize_some(&WithoutKeys { value, skipped: EPHEMERAL_VIEW }),
+        None => serializer.serialize_none(),
+    }
+}
+
 #[derive(Serialize)]
 struct SessionsOnDisk<'a> {
     schema_version: u32,
@@ -120,6 +187,10 @@ pub struct Sessions {
     panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
     usage: crate::usage::AccountUsage,
     usage_dirty: bool,
+    /// Hay cambios en memoria que `sessions.json` aún no refleja (escritura diferida del bucle de eventos).
+    persist_pending: bool,
+    /// Instante de la última escritura de `sessions.json`.
+    last_persist: std::time::Instant,
     /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
     team_views: Vec<TeamView>,
 }
@@ -209,6 +280,8 @@ impl Sessions {
             delegates: BTreeMap::new(),
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
             usage_dirty: false,
+            persist_pending: false,
+            last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
         };
         sessions.persist()?;
@@ -459,6 +532,7 @@ impl Sessions {
         }
         let ids: Vec<_> = self.live.keys().cloned().collect();
         let mut dirty = false;
+        let mut closed = false;
         for id in ids {
             let live = self.live.get_mut(&id).expect("sesión existente");
             let mut changed = false;
@@ -546,6 +620,7 @@ impl Sessions {
                 dirty = true;
             }
             if exited {
+                closed = true;
                 self.live.remove(&id);
                 let saved = self.saved.get_mut(&id).expect("sesión guardada");
                 saved.snapshot.summary.status = SessionStatus::Interrupted;
@@ -555,8 +630,20 @@ impl Sessions {
             }
             if !exited && self.deliver_queued(&id)? { dirty = true; }
         }
-        if dirty { self.persist()?; }
+        self.persist_pending |= dirty;
+        self.save_usage()?;
+        if self.persist_pending && (closed || self.last_persist.elapsed() >= PERSIST_INTERVAL) {
+            self.persist()?;
+        }
         Ok(())
+    }
+
+    /// Escribe de inmediato lo diferido por el bucle de eventos; no hace nada si no hay cambios pendientes.
+    ///
+    /// @throws si no se pudo guardar el archivo de sesiones.
+    pub fn flush(&mut self) -> Result<()> {
+        if self.persist_pending { self.persist()?; }
+        self.save_usage()
     }
 
     fn execute(&mut self, command: Command) -> Result<Value> {
@@ -1046,11 +1133,23 @@ impl Sessions {
         Ok(true)
     }
 
-    fn persist(&mut self) -> Result<()> {
+    /// Guarda el consumo de cuenta si cambió; es un archivo pequeño y no se difiere.
+    fn save_usage(&mut self) -> Result<()> {
         if self.usage_dirty {
             self.usage.save(&self.directory).map_err(unavailable)?;
             self.usage_dirty = false;
         }
+        Ok(())
+    }
+
+    /// Escribe `sessions.json` y los archivos de conversación pendientes.
+    ///
+    /// Los comandos y las reservas durables la llaman directo; el bucle de eventos agrupa sus
+    /// cambios y solo escribe cada `PERSIST_INTERVAL`.
+    ///
+    /// @throws si falla el guardado del consumo, de una conversación o del archivo de sesiones.
+    fn persist(&mut self) -> Result<()> {
+        self.save_usage()?;
         for (id, saved) in &mut self.saved {
             if !saved.dirty_history.is_empty() || !saved.archive_ready {
                 crate::session_archive::append(&self.directory, id, saved.dirty_history.iter().map(|index| &saved.transcript[*index])).map_err(unavailable)?;
@@ -1059,7 +1158,17 @@ impl Sessions {
             }
         }
         let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
-        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)
+        crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)?;
+        self.persist_pending = false;
+        self.last_persist = std::time::Instant::now();
+        Ok(())
+    }
+}
+
+impl Drop for Sessions {
+    /// Al detener el servicio, escribe lo que el bucle de eventos había diferido.
+    fn drop(&mut self) {
+        let _ = self.flush();
     }
 }
 
@@ -1112,21 +1221,20 @@ fn service_host_config(agent: BackendKind, cwd: &str, resume: Option<String>, se
 }
 
 /// Conserva IDs estables aunque la ventana del modelo descarte mensajes antiguos.
+///
+/// Compara por referencia y solo clona las entradas nuevas o modificadas.
 fn capture_history(saved: &mut Saved, live: &Live) {
     for (index, item) in live.state.chat.iter().enumerate() {
         let position = live.history_base as usize + live.state.trimmed + index;
-        let entry = ChatEntry { sequence: position as u64 + 1, item: item.clone() };
+        let sequence = position as u64 + 1;
         if let Some(previous) = saved.transcript.get_mut(position) {
-            if *previous != entry {
-                *previous = entry;
-                saved.dirty_history.insert(position);
-                saved.revs.touch(position);
-            }
+            if previous.sequence == sequence && previous.item == *item { continue; }
+            *previous = ChatEntry { sequence, item: item.clone() };
         } else {
-            saved.transcript.push(entry);
-            saved.dirty_history.insert(position);
-            saved.revs.touch(position);
+            saved.transcript.push(ChatEntry { sequence, item: item.clone() });
         }
+        saved.dirty_history.insert(position);
+        saved.revs.touch(position);
     }
 }
 
@@ -2088,5 +2196,92 @@ mod tests {
         answers.clear();
         answers.insert("x".into(), json!("única"));
         assert_eq!(answer_text_for(&q, &answers).as_deref(), Some("única"));
+    }
+
+    fn disk(fixture: &Fixture) -> Vec<u8> {
+        std::fs::read(fixture.dir.join("sessions.json")).unwrap()
+    }
+
+    #[test]
+    fn event_loop_writes_are_debounced_and_flushed_on_close() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "finish", Command::Finish { session: id.clone() }).unwrap();
+        let written = disk(&fixture);
+        for round in 0..5 {
+            sessions.saved.get_mut(&id).unwrap().snapshot.model = format!("modelo-{round}");
+            sessions.persist_pending = true;
+            sessions.tick().unwrap();
+        }
+        assert_eq!(disk(&fixture), written, "varios ticks dentro del intervalo no escriben");
+        assert!(sessions.persist_pending);
+        sessions.last_persist -= PERSIST_INTERVAL;
+        sessions.tick().unwrap();
+        let grouped = disk(&fixture);
+        assert_ne!(grouped, written, "vencido el intervalo se escribe una vez con el último estado");
+        assert!(String::from_utf8_lossy(&grouped).contains("modelo-4"));
+        assert!(!sessions.persist_pending);
+
+        sessions.saved.get_mut(&id).unwrap().snapshot.model = "modelo-final".into();
+        sessions.persist_pending = true;
+        drop(sessions);
+        assert!(String::from_utf8_lossy(&disk(&fixture)).contains("modelo-final"), "al cerrar se escribe lo pendiente");
+    }
+
+    #[test]
+    fn disk_form_omits_rebuildable_data_and_old_files_still_load() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        command(&mut sessions, "finish", Command::Finish { session: id.clone() }).unwrap();
+        let note = ChatEntry { sequence: 1, item: crate::model::ChatItem::Note("hola".into()) };
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.transcript.push(note.clone());
+        saved.dirty_history.insert(0);
+        saved.snapshot.history = HistoryPage { entries: vec![note.clone()], next_before: None };
+        saved.snapshot.panels["slash_commands"] = json!([{"name":"compact"}]);
+        saved.snapshot.panels["agent_activity"] = json!({"hijo":[{"id":"1"}]});
+        saved.view = Some(json!({"chat":[{"Note":"hola"}],"slash_commands":[{"name":"compact"}],"busy":false}));
+        sessions.persist().unwrap();
+
+        let on_disk: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        let record = &on_disk["sessions"][&id.0];
+        assert!(record["snapshot"]["history"]["entries"].as_array().unwrap().is_empty());
+        assert!(record["snapshot"]["panels"].get("slash_commands").is_none());
+        assert_eq!(record["snapshot"]["panels"]["agent_activity"]["hijo"][0]["id"], "1");
+        assert!(record["view"].get("chat").is_none() && record["view"].get("slash_commands").is_none());
+        assert_eq!(record["view"]["busy"], false);
+        let reopened = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(reopened.saved[&id].snapshot.history.entries, vec![note]);
+        assert_eq!(reopened.saved[&id].view.as_ref().unwrap()["chat"].as_array().unwrap().len(), 1);
+        drop(reopened);
+
+        let mut old = on_disk;
+        old["sessions"][&id.0]["snapshot"]["history"]["entries"] = json!([{"sequence":1,"item":{"Note":"hola"}}]);
+        old["sessions"][&id.0]["snapshot"]["panels"]["slash_commands"] = json!([{"name":"compact"}]);
+        old["sessions"][&id.0]["view"]["chat"] = json!([{"Note":"viejo"}]);
+        std::fs::write(fixture.dir.join("sessions.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        let legacy = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(legacy.saved[&id].snapshot.history.entries.len(), 1);
+        assert_eq!(legacy.saved[&id].view.as_ref().unwrap()["chat"], json!([{"Note":"hola"}]), "el chat se reconstruye del archivo de conversación");
+    }
+
+    #[test]
+    fn capture_history_marks_only_changed_entries() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let live = sessions.live.get_mut(&id).unwrap();
+        live.state.chat = vec![crate::model::ChatItem::Note("a".into()), crate::model::ChatItem::Note("b".into())];
+        capture_history(sessions.saved.get_mut(&id).unwrap(), &sessions.live[&id]);
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        assert_eq!(saved.dirty_history.len(), 2);
+        saved.dirty_history.clear();
+        capture_history(saved, &sessions.live[&id]);
+        assert!(sessions.saved[&id].dirty_history.is_empty(), "sin cambios no se marca nada");
+        sessions.live.get_mut(&id).unwrap().state.chat[1] = crate::model::ChatItem::Note("c".into());
+        capture_history(sessions.saved.get_mut(&id).unwrap(), &sessions.live[&id]);
+        assert_eq!(sessions.saved[&id].dirty_history.iter().copied().collect::<Vec<_>>(), [1]);
     }
 }
