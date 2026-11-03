@@ -6,7 +6,7 @@ import { SKIN_ORDER, THEMES, isSkinId, parseSkin, themeById } from './registry.t
 const themesDir = resolve(import.meta.dirname, '../../themes');
 
 describe('registro de pieles', () => {
-  it('descubre las cuatro pieles por manifiesto, en orden', () => {
+  it('descubre las pieles por manifiesto, en orden', () => {
     expect(THEMES.map((t) => t.id)).toEqual([...SKIN_ORDER]);
   });
 
@@ -38,7 +38,16 @@ describe('registro de pieles', () => {
   });
 
   it('los presupuestos de RAM coinciden con el plan', () => {
-    expect(Object.fromEntries(THEMES.map((t) => [t.id, t.ramBudgetMiB]))).toEqual({ crt: 130, tui: 120, glass: 140, aero: 145 });
+    expect(Object.fromEntries(THEMES.map((t) => [t.id, t.ramBudgetMiB]))).toEqual({
+      crt: 130,
+      tui: 120,
+      glass: 140,
+      aero: 145,
+      expediente: 150,
+      bitacora: 140,
+      manivela: 110,
+      golpe: 130,
+    });
   });
 
   it('los efectos son diferidos: nunca un módulo ya cargado', () => {

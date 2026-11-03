@@ -15,6 +15,6 @@ describe('efecto de ventana', () => {
   });
 
   it('solo la piel Glass pide un efecto translúcido', () => {
-    expect(Object.fromEntries(THEMES.map((t) => [t.id, t.window]))).toEqual({ crt: 'opaque', tui: 'opaque', glass: 'mica', aero: 'opaque' });
+    for (const t of THEMES) expect(t.window).toBe(t.id === 'glass' ? 'mica' : 'opaque');
   });
 });
