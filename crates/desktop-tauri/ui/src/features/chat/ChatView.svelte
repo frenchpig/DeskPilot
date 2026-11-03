@@ -44,6 +44,8 @@
   /** Esperando la respuesta del núcleo tras abrir el chat: con copia en caché se pinta y se avisa; sin ella, skeleton. */
   const refreshing = $derived(chat.isAwaiting(session));
   const slow = $derived(chat.isSlow(session));
+  /** El servicio rechaza la sesión de forma persistente: se muestra el motivo y un botón para reintentar. */
+  const loadError = $derived(chat.errorOf(session));
   const hasStream = $derived(slice.streaming.length > 0);
   const hasThink = $derived(slice.thinking.length > 0 && !hasStream);
   const busy = $derived(hasStream || summary?.status === 'busy');
@@ -157,12 +159,24 @@
   {/if}
   {#if session === null}
     <FirstRun />
+  {:else if !loaded && loadError !== null}
+    <div class="chat__loading chat__error" role="alert">
+      <p class="chat__error-title">No se pudo cargar este chat</p>
+      <p class="chat__error-detail">{loadError}</p>
+      <button class="btn" type="button" onclick={() => void rt().sync.retry(session)}>Reintentar</button>
+    </div>
   {:else if !loaded}
     <div class="chat__loading">
       <Skeleton lines={6} label={slow ? 'Tardando más de lo normal en cargar la conversación' : 'Cargando la conversación'} />
       {#if slow}<p class="chat__slow">Tardando más de lo normal…</p>{/if}
     </div>
   {:else}
+    {#if loadError !== null}
+      <p class="chat__sync chat__sync--error" role="alert">
+        No se pudo actualizar este chat: {loadError}
+        <button class="btn" type="button" onclick={() => void rt().sync.retry(session)}>Reintentar</button>
+      </p>
+    {/if}
     {#if refreshing}
       <p class="chat__sync" role="status"><span class="chat__sync-bar" aria-hidden="true"></span>{slow ? 'Tardando más de lo normal…' : 'Actualizando…'}</p>
     {/if}
@@ -225,6 +239,10 @@
     .chat { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .chat__loading { flex: 1; padding: var(--space-5); }
     .chat__empty { padding: var(--space-5); color: var(--fg-muted); font-size: var(--fs-2); display: grid; gap: var(--space-3); justify-items: start; }
+    .chat__error { display: grid; gap: var(--space-3); align-content: start; justify-items: start; }
+    .chat__error-title { margin: 0; font-size: var(--fs-2); color: var(--fg); }
+    .chat__error-detail { margin: 0; font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; }
+    .chat__sync--error { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; overflow: visible; }
     .chat__slow { margin: var(--space-3) 0 0; font-size: var(--fs-1); color: var(--fg-muted); }
     .chat__sync { position: relative; flex: none; margin: 0; padding: var(--space-1) var(--space-5); overflow: hidden; font-size: var(--fs-1); color: var(--fg-muted); }
     .chat__sync-bar { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: var(--accent); opacity: 0.6; transform: translateX(-100%); animation: chat-sync-sweep 1.4s ease-in-out infinite; }

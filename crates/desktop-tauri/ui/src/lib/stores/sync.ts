@@ -87,7 +87,27 @@ export class SyncController {
       case 'missions': missions.set(msg.data); break;
       // El núcleo emite el resync de una sesión junto con la copia completa que le sigue.
       case 'resync': if (msg.data.session !== null) chat.drop(msg.data.session); break;
+      // El núcleo reintenta con retroceso; mientras dura el error la carga no puede quedar «tardando» para siempre.
+      case 'session_error':
+        chat.setError(msg.data.session, msg.data.message);
+        if (msg.data.message !== null && msg.data.session === this.visible) this.clearWait();
+        break;
     }
+  }
+
+  /**
+   * Reintenta cargar la sesión visible tras un error persistente: limpia el error, vuelve al indicador de carga
+   * y pide al núcleo un seguimiento nuevo (re-ejecutar solo `set_visible_session` no cambia nada si la sesión ya es la visible).
+   *
+   * @param session sesión con error; se ignora si ya no es la visible.
+   */
+  async retry(session: string): Promise<void> {
+    if (session !== this.visible) return;
+    const { chat } = this.s;
+    chat.setError(session, null);
+    chat.beginRefresh(session);
+    this.armWait(session, this.showGen);
+    await this.resetFollow(session);
   }
 
   /**
@@ -100,6 +120,7 @@ export class SyncController {
   async show(session: string | null): Promise<void> {
     const gen = ++this.showGen;
     this.s.chat.endRefresh(this.visible);
+    this.s.chat.clearErrors();
     this.visible = session;
     this.resetting.clear();
     this.armWait(session, gen);

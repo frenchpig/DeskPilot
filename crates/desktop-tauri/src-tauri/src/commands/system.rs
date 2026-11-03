@@ -53,7 +53,7 @@ pub struct WslPathResult {
 /// `after_rev`, `history_instance` y `panels_rev` describen la copia que la UI ya tiene de esa sesión: con ellos
 /// el primer sondeo pide solo lo nuevo. Sin ellos (o si el servicio no los reconoce) llega el historial completo.
 ///
-/// @throws `InvalidRequest` si `session`, `history_instance` o `panels_rev` superan su longitud máxima.
+/// @throws `InvalidRequest` si `session` es inválida. Una reanudación inválida no falla: se ignora.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn set_visible_session(
     core: CoreState<'_>,
@@ -65,13 +65,15 @@ pub async fn set_visible_session(
     if let Some(session) = session.as_deref() {
         require(session, "session", 512)?;
     }
-    for (value, name) in [(&history_instance, "history_instance"), (&panels_rev, "panels_rev")] {
-        if let Some(value) = value.as_deref() {
-            require(value, name, MAX_RESUME_FIELD)?;
-        }
-    }
-    core.sync.select_session_resuming(session, Some(Resume { after_rev, history_instance, panels_rev }));
+    core.sync.select_session_resuming(session, sanitize_resume(after_rev, history_instance, panels_rev));
     Ok(())
+}
+
+/// Arma la reanudación declarada por la UI. Si algún campo es inválido (vacío o demasiado largo) se ignora
+/// entera: es solo una optimización y el cambio de chat sigue con el historial completo.
+fn sanitize_resume(after_rev: Option<u64>, history_instance: Option<String>, panels_rev: Option<String>) -> Option<Resume> {
+    let valid = [&history_instance, &panels_rev].into_iter().flatten().all(|value| require(value, "resume", MAX_RESUME_FIELD).is_ok());
+    valid.then_some(Resume { after_rev, history_instance, panels_rev })
 }
 
 /// Misión abierta en la vista de misiones (`None` = solo el resumen).
@@ -131,4 +133,23 @@ pub async fn app_version() -> CmdResult<String> {
 /// Arranque de la sincronización con un destino arbitrario (pruebas y puentes distintos de Tauri).
 pub fn start_sync(core: &crate::core::Core, sink: Sink) {
     core.sync.start(core.link.clone(), core.perf.clone(), sink, Tuning::default(), &core.runtime);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn una_reanudacion_valida_se_conserva() {
+        let resume = sanitize_resume(Some(4), Some("i1".into()), Some("p1".into()));
+        assert_eq!(resume, Some(Resume { after_rev: Some(4), history_instance: Some("i1".into()), panels_rev: Some("p1".into()) }));
+        assert_eq!(sanitize_resume(None, None, None), Some(Resume::default()));
+    }
+
+    #[test]
+    fn un_campo_invalido_ignora_la_reanudacion_sin_fallar() {
+        let too_long = "x".repeat(MAX_RESUME_FIELD + 1);
+        assert_eq!(sanitize_resume(Some(4), Some(too_long), Some("p1".into())), None);
+        assert_eq!(sanitize_resume(Some(4), Some("i1".into()), Some(String::new())), None);
+    }
 }

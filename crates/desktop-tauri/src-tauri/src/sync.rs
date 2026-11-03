@@ -47,7 +47,16 @@ pub struct Tuning {
     pub delta_idle: Duration,
     pub board_timeout: Duration,
     pub error_pause: Duration,
+    /// Fallos seguidos de la sesión visible (con el enlace conectado) a partir de los cuales se avisa a la UI.
+    pub session_error_after: u32,
+    /// Tope de la espera creciente entre reintentos de una sesión que falla de forma persistente.
+    pub error_pause_max: Duration,
 }
+
+/// Fallos seguidos de la sesión visible que se consideran persistentes (1-2 son transitorios y no se muestran).
+pub const SESSION_ERROR_AFTER: u32 = 3;
+/// Longitud máxima, en caracteres, del motivo que viaja a la UI.
+const SESSION_ERROR_MAX_CHARS: usize = 200;
 
 impl Default for Tuning {
     fn default() -> Self {
@@ -60,6 +69,8 @@ impl Default for Tuning {
             delta_idle: Duration::from_secs(3),
             board_timeout: Duration::from_secs(45),
             error_pause: Duration::from_millis(500),
+            session_error_after: SESSION_ERROR_AFTER,
+            error_pause_max: Duration::from_secs(8),
         }
     }
 }
@@ -82,6 +93,8 @@ struct Ctx {
     mission: watch::Receiver<Option<String>>,
     paused: watch::Receiver<bool>,
     wake: Arc<Notify>,
+    /// Reintento pedido por la persona: corta la espera creciente de una sesión que falla.
+    retry: Arc<Notify>,
     summaries: Summaries,
     /// Generación del seguimiento: cada cambio de sesión visible o reinicio pedido la incrementa y fuerza un `Follow` nuevo.
     follow_gen: Arc<AtomicU64>,
@@ -92,11 +105,20 @@ struct Ctx {
 /// Sesión y punto de reanudación pendientes de consumir.
 type PendingResume = Arc<Mutex<Option<(String, Resume)>>>;
 
+/// Saca de `slot` la reanudación de `session`; la de otra sesión se deja intacta.
+fn take_pending(slot: &PendingResume, session: &str) -> Option<Resume> {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_some_and(|(owner, _)| owner == session) {
+        return slot.take().map(|(_, resume)| resume);
+    }
+    None
+}
+
 impl Ctx {
-    /// Toma el punto de reanudación pendiente si es de `session`; en otro caso lo descarta.
+    /// Toma el punto de reanudación pendiente si es de `session`; si es de otra se deja en su sitio
+    /// (el bucle puede ir un paso por detrás de la UI y la sesión nueva aún lo necesita).
     fn take_resume(&self, session: &str) -> Option<Resume> {
-        let (owner, resume) = self.resume.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-        (owner == session).then_some(resume)
+        take_pending(&self.resume, session)
     }
 
     fn emit(&self, msg: SyncMsg) {
@@ -342,11 +364,49 @@ struct Follow {
     last_history: Option<Vec<ChatEntry>>,
     legacy_rev: u64,
     interval: Duration,
+    /// Fallos seguidos del servicio con el enlace conectado; los de transporte no cuentan (los cubre la barra de estado).
+    failures: u32,
+    /// Ya se avisó a la UI del error persistente: al recuperarse hay que avisar de que se limpió.
+    error_reported: bool,
 }
 
 impl Follow {
     fn new(session: String, tuning: &Tuning) -> Self {
-        Self { session, rev: None, instance: None, panels_rev: None, meta: None, last_history: None, legacy_rev: 0, interval: tuning.delta_min }
+        Self {
+            session, rev: None, instance: None, panels_rev: None, meta: None, last_history: None, legacy_rev: 0, interval: tuning.delta_min,
+            failures: 0, error_reported: false,
+        }
+    }
+
+    /// Registra un fallo del sondeo. Devuelve el aviso de error persistente la primera vez que se supera el umbral.
+    ///
+    /// Los fallos con el enlace caído o con espera sugerida por el servicio (ocupado) no cuentan.
+    fn record_failure(&mut self, error: &CallError, connected: bool, tuning: &Tuning) -> Option<SyncMsg> {
+        if !connected || error.retry_after_ms().is_some() {
+            return None;
+        }
+        self.failures = self.failures.saturating_add(1);
+        if self.failures < tuning.session_error_after || self.error_reported {
+            return None;
+        }
+        self.error_reported = true;
+        let message: String = error.to_string().chars().take(SESSION_ERROR_MAX_CHARS).collect();
+        Some(SyncMsg::SessionError(SessionErrorMsg { session: self.session.clone(), message: Some(message) }))
+    }
+
+    /// Registra un sondeo correcto. Devuelve el aviso de limpieza si antes se había informado un error.
+    fn record_success(&mut self) -> Option<SyncMsg> {
+        self.failures = 0;
+        std::mem::take(&mut self.error_reported).then(|| SyncMsg::SessionError(SessionErrorMsg { session: self.session.clone(), message: None }))
+    }
+
+    /// Espera extra, creciente y acotada, mientras el error es persistente (sin ella se reintenta cada `error_pause`).
+    fn extra_backoff(&self, tuning: &Tuning) -> Duration {
+        let Some(steps) = self.failures.checked_sub(tuning.session_error_after) else {
+            return Duration::ZERO;
+        };
+        let factor = 1u32.checked_shl(steps.min(16)).unwrap_or(u32::MAX);
+        tuning.error_pause.saturating_mul(factor).min(tuning.error_pause_max)
     }
 
     /// Precarga la revisión conocida por la UI. `after_rev` solo vale junto con su `history_instance`
@@ -506,14 +566,28 @@ async fn delta_loop(ctx: Arc<Ctx>) {
         let result = reply.and_then(|value| state.apply(value, caps));
         let wait = match result {
             Ok(messages) => {
+                let recovered = state.record_success();
                 let changed = !messages.is_empty();
-                for message in messages {
+                for message in recovered.into_iter().chain(messages) {
                     ctx.emit(message);
                 }
                 state.next_interval(changed, &ctx.tuning, caps)
             }
             Err(error) => {
-                ctx.pause_after(&error).await;
+                let connected = matches!(ctx.link.current_state(), LinkState::Connected { .. });
+                if let Some(message) = state.record_failure(&error, connected, &ctx.tuning) {
+                    ctx.emit(message);
+                }
+                let extra = state.extra_backoff(&ctx.tuning);
+                // Un reintento manual o un cambio de sesión cortan la espera; las novedades del servicio no (`wake`).
+                tokio::select! {
+                    () = async {
+                        ctx.pause_after(&error).await;
+                        tokio::time::sleep(extra).await;
+                    } => {}
+                    () = ctx.retry.notified() => {}
+                    _ = visible.changed() => {}
+                }
                 continue;
             }
         };
@@ -598,6 +672,7 @@ pub struct SyncHub {
     mission: watch::Sender<Option<String>>,
     paused: watch::Sender<bool>,
     wake: Arc<Notify>,
+    retry: Arc<Notify>,
     summaries: Summaries,
     follow_gen: Arc<AtomicU64>,
     resume: PendingResume,
@@ -611,6 +686,7 @@ impl Default for SyncHub {
             mission: watch::channel(None).0,
             paused: watch::channel(false).0,
             wake: Arc::new(Notify::new()),
+            retry: Arc::new(Notify::new()),
             summaries: Summaries::default(),
             follow_gen: Arc::new(AtomicU64::new(0)),
             resume: Arc::new(Mutex::new(None)),
@@ -622,6 +698,8 @@ impl SyncHub {
     /// Arranca (o reinicia, p. ej. tras recargar la UI) las tareas de sincronización hacia `sink`.
     pub fn start(&self, link: Supervisor, perf: Arc<Perf>, sink: Sink, tuning: Tuning, runtime: &tokio::runtime::Handle) {
         self.stop();
+        // Una reanudación pendiente de la ejecución anterior no vale para la nueva (la UI recargada no conserva su copia).
+        *self.resume.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let ctx = Arc::new(Ctx {
             link,
             sink,
@@ -632,6 +710,7 @@ impl SyncHub {
             mission: self.mission.subscribe(),
             paused: self.paused.subscribe(),
             wake: self.wake.clone(),
+            retry: self.retry.clone(),
             summaries: self.summaries.clone(),
             follow_gen: self.follow_gen.clone(),
             resume: self.resume.clone(),
@@ -677,6 +756,7 @@ impl SyncHub {
         *self.resume.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.follow_gen.fetch_add(1, Ordering::AcqRel);
         self.wake.notify_one();
+        self.retry.notify_one();
     }
 
     /// Misión abierta en la vista de misiones (`None` = solo el resumen).

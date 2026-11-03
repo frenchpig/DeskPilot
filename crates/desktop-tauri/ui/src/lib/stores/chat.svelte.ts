@@ -65,6 +65,37 @@ export class ChatStore {
     this.awaiting = new Map(this.awaiting).set(session, 'slow');
   }
 
+  /** Sesiones cuyo servicio las rechaza de forma persistente, con el motivo breve. */
+  private loadErrors = $state.raw(new Map<string, string>());
+
+  /** Motivo por el que no se pudo cargar la sesión, o `null` si no hay error vigente. */
+  errorOf(session: string | null): string | null {
+    return (session !== null && this.loadErrors.get(session)) || null;
+  }
+
+  /**
+   * Fija o limpia el error persistente de la sesión. Con error se acaba la espera: ya no es «cargando» ni «lento».
+   *
+   * @param session sesión afectada.
+   * @param message motivo, o `null` para limpiar.
+   */
+  setError(session: string, message: string | null): void {
+    if (message === null) {
+      if (!this.loadErrors.has(session)) return;
+      const next = new Map(this.loadErrors);
+      next.delete(session);
+      this.loadErrors = next;
+      return;
+    }
+    this.loadErrors = new Map(this.loadErrors).set(session, message);
+    this.endRefresh(session);
+  }
+
+  /** Quita todos los errores vigentes (al cambiar de sesión el núcleo vuelve a juzgar la nueva). */
+  clearErrors(): void {
+    if (this.loadErrors.size > 0) this.loadErrors = new Map();
+  }
+
   /** Quita la espera de la sesión (llegó la respuesta o dejó de ser la visible). */
   endRefresh(session: string | null): void {
     if (session === null || !this.awaiting.has(session)) return;
@@ -115,7 +146,8 @@ export class ChatStore {
     // Un delta de otra época (p. ej. tras `/clear`) ya trae todo lo de la época nueva; sin copia local no hay base.
     if (d.delta && !prev) return 'orphan';
     this.endRefresh(session);
-    const base = sameRun && !resumedFull ? (prev as ChatSlice) : undefined;
+    this.setError(session, null);
+    const base =sameRun && !resumedFull ? (prev as ChatSlice) : undefined;
     const merged = base && (d.delta || keepsOlder(base, d)) ? this.combine(base, d) : undefined;
     const capped = capEntries(merged ? merged.entries : sortBySequence(d.history.entries));
     const nextBefore = capped.trimmedBefore ?? (merged ? merged.nextBefore : d.history.next_before);

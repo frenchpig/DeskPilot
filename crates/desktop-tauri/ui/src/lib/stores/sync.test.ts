@@ -310,6 +310,71 @@ describe('SyncController con el servidor simulado', () => {
     expect(stores.chat.slice('s1').entries).toHaveLength(0);
   });
 
+  describe('error persistente de la sesión visible', () => {
+    const failing = (session: string, message: string | null): SyncMsg => ({ type: 'session_error', data: { session, message } });
+
+    it('el error termina la espera: ni cargando ni lento, y la UI cuenta como lista', async () => {
+      silenceService();
+      await sync.show('s1');
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+      sync.handle(failing('s1', 'sesión desconocida'));
+      expect(stores.chat.errorOf('s1')).toBe('sesión desconocida');
+      expect(stores.chat.isAwaiting('s1')).toBe(false);
+      await flush(SHOW_WAIT_MS * 2);
+      expect(stores.chat.isSlow('s1')).toBe(false);
+      expect(stores.chat.has('s1')).toBe(false);
+    });
+
+    it('sin aviso del núcleo (fallos transitorios) no hay error y la espera sigue su curso', async () => {
+      silenceService();
+      await sync.show('s1');
+      await flush(SHOW_WAIT_MS);
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.isSlow('s1')).toBe(true);
+    });
+
+    it('la recuperación limpia el error, también cuando llega el primer delta', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      sync.handle(failing('s1', null));
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      sync.handle(failing('s1', 'otra vez'));
+      sync.handle(push(stores, 's1', 'i1', 1, false, [note(1)]));
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.has('s1')).toBe(true);
+    });
+
+    it('cambiar de sesión descarta el error vigente', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      await sync.show('s2');
+      expect(stores.chat.errorOf('s1')).toBeNull();
+    });
+
+    it('reintentar limpia el error, vuelve a esperar y pide al núcleo un seguimiento nuevo', async () => {
+      silenceService();
+      await sync.show('s1');
+      sync.handle(failing('s1', 'x'));
+      const before = ipc.calls.filter((c) => c.cmd === 'sync_reset_follow').length;
+      await sync.retry('s1');
+      expect(stores.chat.errorOf('s1')).toBeNull();
+      expect(stores.chat.isAwaiting('s1')).toBe(true);
+      expect(ipc.calls.filter((c) => c.cmd === 'sync_reset_follow')).toHaveLength(before + 1);
+      await flush(SHOW_WAIT_MS);
+      expect(stores.chat.isSlow('s1')).toBe(true);
+    });
+
+    it('reintentar una sesión que ya no es la visible no hace nada', async () => {
+      await sync.show('s1');
+      await sync.show('s2');
+      const before = ipc.calls.length;
+      await sync.retry('s1');
+      expect(ipc.calls).toHaveLength(before);
+    });
+  });
+
   describe('refreshing al cambiar de chat', () => {
     it('show lo activa con copia y el primer delta lo limpia conservándola', async () => {
       await sync.show('s1');
