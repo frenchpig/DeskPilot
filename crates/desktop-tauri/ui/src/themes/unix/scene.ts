@@ -30,6 +30,17 @@ const MOOD_ACCENT: Readonly<Record<string, number>> = { idle: 0x7fb2ff, running:
 const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', error: '×' };
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
+/**
+ * Desarme intencional en modo Mundo: la torre se abre hacia la derecha (bahía de info/chat), no es el fallo rojo.
+ * Cada fila es `[dx, dy, dz, rotZ]` de un segmento de abajo hacia arriba.
+ */
+const OPEN_OFFSETS: readonly (readonly number[])[] = [
+  [-0.22, 0.02, 0.12, 0.12],
+  [0.72, 0.28, 0.22, -0.42],
+  [1.45, 0.62, 0.08, -0.78],
+];
+/** Ancla de la bahía de info relativa a la torre abierta (unidades de mundo). */
+const INSPECT_BAY = { x: 2.35, y: 0.55, z: 0.15 } as const;
 
 /** Personas y estaciones: todas las piezas son cajas de una sola geometría compartida. */
 const PLAZA_Y = 0.06;
@@ -71,6 +82,19 @@ const FOCUS_BLEND = 0.3;
 /** Factor de acercamiento de la cámara cuando hay plaza de subagentes. */
 const SWARM_CLOSE = 0.52;
 
+/** Posición en pantalla de la bahía que abre una torre inspeccionada. */
+export interface InspectAnchor {
+  /** Píxeles desde la esquina del host. */
+  x: number;
+  y: number;
+  /** `true` mientras la torre está desarmada y enfocada. */
+  open: boolean;
+  /** Sesión de la torre abierta. */
+  id: string;
+  /** 0 = armada, 1 = totalmente abierta (para fundidos de UI). */
+  progress: number;
+}
+
 /** Controlador del paisaje que usa `effects.ts`. */
 export interface Scene {
   /** Actualiza las sesiones; reconstruye el árbol solo si cambió su conjunto. */
@@ -78,6 +102,11 @@ export interface Scene {
   setMood(mood: string): void;
   /** Fija los subagentes de la torre activa (casillas ya repartidas por `assignSlots`). */
   setSwarm(swarm: Assignment): void;
+  /**
+   * En modo Mundo: desarma la torre activa hacia la bahía de info/chat (`true`) o la rearma y vuelve a la vista general.
+   * @param open `true` para inspeccionar; `false` para overview.
+   */
+  setInspect(open: boolean): void;
   /** Restaura el ángulo y la distancia de la cámara del modo Mundo (no mueve el foco de sesión). */
   resetView(): void;
   /** Avanza la simulación `dt` segundos (reloj `t`) y dibuja un fotograma. */
@@ -96,6 +125,10 @@ export interface SceneHooks {
   mode?: 'panel' | 'world';
   /** Abre la sesión elegida en una torre o en la plaza de sus subagentes. */
   onSelectSession?(id: string): void;
+  /** Clic en el vacío del mundo: cierra la inspección y rearma. */
+  onClearFocus?(): void;
+  /** Cada fotograma con la bahía de la torre abierta (o `null` si no hay). */
+  onInspectAnchor?(anchor: InspectAnchor | null): void;
 }
 
 interface TowerView {
@@ -300,6 +333,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Órbita del modo Mundo: el usuario gira y acerca; al elegir un chat se enfoca la torre. */
   const orbit = { az: 0.55, el: 0.78, dist: 1, dragging: false, sx: 0, sy: 0, moved: false, pointerId: -1 };
   const ORBIT_DEFAULT = { az: 0.55, el: 0.78, dist: 1 };
+  /** Inspección: la torre activa se desarma y la cámara se acerca a su bahía de info. */
+  let inspect = false;
+  /** Progreso 0–1 del desarme (sigue a `inspect` con suavizado). */
+  let openProgress = 0;
   let size = { w: 320, h: 250 };
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
@@ -545,8 +582,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   /**
-   * Cámara del modo Mundo: vista general del proyecto o zoom a la torre/sesión activa, con órbita del usuario
-   * (arrastre = ángulo, rueda = distancia).
+   * Cámara del modo Mundo: vista general del proyecto o zoom a la torre abierta (inspección), con órbita del usuario.
    */
   function moveWorldCamera(dt: number): void {
     const az = orbit.az;
@@ -554,15 +590,15 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const zoom = Math.min(2.4, Math.max(0.42, orbit.dist));
     let target = v3(0, 0.7, (worldBounds.back + worldBounds.front) / 2);
     let dist: number;
-    if (activeTower) {
+    if (inspect && activeTower) {
       const { x, z } = activeTower.t;
-      target = v3(x + 0.25, 0.55, z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.45 : 0.2));
+      target = v3(x + INSPECT_BAY.x * 0.45, 0.7, z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.35 : INSPECT_BAY.z));
       if (swarm.newest >= 0) {
         const off = slotOffset(swarm.newest);
-        target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND);
+        target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND * 0.6);
       }
-      const close = swarmRows > 0 ? SWARM_CLOSE : 0.85;
-      dist = (CAM.dist * close + swarmRows * 0.35 + 1.2) * zoom;
+      const close = swarmRows > 0 ? SWARM_CLOSE : 0.78;
+      dist = (CAM.dist * close + swarmRows * 0.28 + 1.6) * zoom;
     } else {
       const { extent, back, front } = worldBounds;
       const halfDepth = (front - back) / 2;
@@ -587,19 +623,36 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     Object.assign(orbit, ORBIT_DEFAULT);
   }
 
+  /**
+   * Activa o apaga el desarme de la torre activa (solo mundo).
+   * @param open `true` abre la bahía de info; `false` rearma.
+   */
+  function setInspect(open: boolean): void {
+    if (!worldMode) return;
+    inspect = open;
+    host.dataset.inspect = String(open);
+  }
+
   function updateTowers(dt: number, t: number): void {
     const kh = 1 - Math.exp(-dt * 5);
-    const ke = 1 - Math.exp(-dt * 4);
+    const ke = 1 - Math.exp(-dt * (inspect ? 3.2 : 4));
+    openProgress = lerp(openProgress, inspect && activeTower ? 1 : 0, 1 - Math.exp(-dt * 3.4));
     for (const tw of towers) {
       const isActive = tw === activeTower;
       const broken = isActive && state.mood === 'error';
-      tw.h = lerp(tw.h, tw.t.h, kh);
+      const opening = worldMode && isActive && !broken && openProgress > 0.02;
+      tw.h = lerp(tw.h, tw.t.h * (opening ? 1.08 : 1), kh);
       const sh = tw.h / 3;
       tw.segs.forEach((s, i) => {
         const off = tw.seg[i];
-        const goal = broken ? ERROR_OFFSETS[i] : ERROR_OFFSETS[0];
+        const assembled = ERROR_OFFSETS[0];
+        const pose = broken ? ERROR_OFFSETS[i] : opening ? OPEN_OFFSETS[i] : assembled;
+        const goal = opening && !broken
+          ? [pose[0] * openProgress, pose[1] * openProgress, pose[2] * openProgress, pose[3] * openProgress]
+          : pose;
         for (let j = 0; j < 4; j += 1) off[j] = lerp(off[j], goal[j], ke);
-        s.scale.set(0.9, sh * 0.98, 0.9);
+        const flare = opening ? 0.9 + 0.12 * openProgress : 0.9;
+        s.scale.set(flare, sh * 0.98, flare);
         s.position.set(off[0], sh * (i + 0.5) + off[1], off[2]);
         s.rotation.z = off[3];
       });
@@ -607,11 +660,34 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       tw.cap.rotation.z = tw.seg[2][3];
       const pulse = state.mood === 'running' && tw.t.status === 'busy' ? 0.6 + 0.4 * Math.sin(t * 5 + tw.t.x) : isActive && !swarmLive ? breath(t, 0.82, 1) : 1;
       tw.capMat.color.setHex(broken ? MOOD_ACCENT.error : CAP[tw.t.status] ?? CAP.idle).multiplyScalar(pulse);
-      tw.bodyMat.color.setHex(broken ? BODY_ERROR : isActive ? BODY_ACTIVE : BODY);
+      const dim = worldMode && inspect && !isActive;
+      tw.bodyMat.color.setHex(broken ? BODY_ERROR : isActive ? BODY_ACTIVE : BODY).multiplyScalar(dim ? 0.45 : 1);
       tw.outline.visible = isActive && !broken;
-      tw.outline.scale.set(0.98, tw.h + 0.1, 0.98);
+      tw.outline.scale.set(0.98 + (opening ? 0.35 * openProgress : 0), tw.h + 0.1, 0.98 + (opening ? 0.2 * openProgress : 0));
       tw.outline.position.y = (tw.h + 0.1) / 2;
     }
+  }
+
+  /** Publica la ancla de la bahía abierta para que el DOM del mundo se pegue a la torre. */
+  function reportInspectAnchor(): void {
+    if (!hooks.onInspectAnchor) return;
+    if (!worldMode || !inspect || !activeTower || openProgress < 0.08) {
+      hooks.onInspectAnchor(null);
+      return;
+    }
+    const tw = activeTower;
+    tmp.set(tw.t.x + INSPECT_BAY.x * openProgress, tw.t.h * INSPECT_BAY.y + 0.4, tw.t.z + INSPECT_BAY.z).project(camera);
+    if (tmp.z >= 1) {
+      hooks.onInspectAnchor(null);
+      return;
+    }
+    hooks.onInspectAnchor({
+      x: (tmp.x * 0.5 + 0.5) * size.w,
+      y: (-tmp.y * 0.5 + 0.5) * size.h,
+      open: true,
+      id: tw.t.id,
+      progress: openProgress,
+    });
   }
 
   /** Brillo (0–1+) de la tapa de un bloque según su estado: pulso al trabajar, parpadeo al esperar o fallar. */
@@ -922,6 +998,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateSwarm(dt, t);
     updateEffects(dt, t);
     updateLabels();
+    reportInspectAnchor();
     renderer.render(scene, camera);
   }
 
@@ -969,9 +1046,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (button && id && labelLayer.contains(button)) hooks.onSelectSession?.(id);
   };
 
-  /** Elige la torre bajo el puntero (clic sin arrastre). */
+  /** Elige la torre bajo el puntero (clic sin arrastre); el vacío cierra la inspección. */
   function pickSessionAt(clientX: number, clientY: number): void {
-    if (!hooks.onSelectSession) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const point = new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2);
@@ -981,10 +1057,13 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const targets: ThreeNs.Object3D[] = towers.flatMap((tw) => [tw.slab, ...tw.segs, tw.cap]);
     if (activeTower && plaza.visible) targets.push(plaza, agentBodies, agentCaps);
     const hit = raycaster.intersectObjects(targets, false)[0];
-    if (!hit) return;
+    if (!hit) {
+      hooks.onClearFocus?.();
+      return;
+    }
     const owner = towers.find((tw) => tw.slab === hit.object || tw.group === hit.object.parent);
     const session = owner ?? (hit.object === plaza || hit.object === agentBodies || hit.object === agentCaps ? activeTower : null);
-    if (session) hooks.onSelectSession(session.t.id);
+    if (session) hooks.onSelectSession?.(session.t.id);
   }
 
   const onWheel = (e: WheelEvent): void => {
@@ -1034,5 +1113,5 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);
   resize();
-  return { setModel, setMood, setSwarm, resetView, frame, resize, dispose };
+  return { setModel, setMood, setSwarm, setInspect, resetView, frame, resize, dispose };
 }

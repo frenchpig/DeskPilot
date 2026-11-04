@@ -16,7 +16,7 @@
   import { allViews, navigate } from '../shell/registry.ts';
   import { projects } from '../shell/projects.svelte.ts';
   import type { FsnSession } from '../../themes/unix/layout.ts';
-  import type { Scene } from '../../themes/unix/scene.ts';
+  import type { InspectAnchor, Scene } from '../../themes/unix/scene.ts';
   import { assignSlots, dotsOf, EMPTY_ASSIGNMENT, type Assignment } from '../../themes/unix/swarm.ts';
   import './world.css';
 
@@ -65,14 +65,31 @@
   const sceneView = $derived(loading && !scene ? 'loading' : scene ? '3d' : 'flat');
   const activity = $derived(liveActivity(active?.id ?? null));
   const workingAgents = $derived(agents.filter((agent) => agent.done === null));
+  /** Torre abierta: desarme 3D + bahía de info/chat anclada. */
+  let towerOpen = $state(false);
+  let bay = $state.raw<InspectAnchor | null>(null);
 
-  /** Abre una sesión real, acerca la cámara a su torre y muestra el detalle (chat + panel). */
+  /** Abre una sesión: la torre se desarma y saca la bahía de info + chat. */
   function selectSession(id: string): void {
     if (!sessions.list.some((session) => session.id === id)) return;
     sessions.open(id);
+    towerOpen = true;
     prefs.worldChatOpen = true;
     prefs.worldPanelOpen = true;
+    scene?.setInspect(true);
     void navigate('chat');
+  }
+
+  /** Rearma la torre y vuelve a la vista general del proyecto (el chat se pliega al mundo). */
+  function closeInspect(): void {
+    towerOpen = false;
+    bay = null;
+    prefs.worldChatOpen = false;
+    prefs.worldPanelOpen = false;
+    scene?.setInspect(false);
+    document.documentElement.style.removeProperty('--world-bay-x');
+    document.documentElement.style.removeProperty('--world-bay-y');
+    document.documentElement.style.removeProperty('--world-bay-progress');
   }
 
   /** Restaura el ángulo y la distancia de la cámara del mundo. */
@@ -80,12 +97,29 @@
     scene?.resetView();
   }
 
+  /** Ancla la UI DOM a la bahía que abre la torre en el canvas. */
+  function onInspectAnchor(anchor: InspectAnchor | null): void {
+    bay = anchor;
+    const root = document.documentElement;
+    if (!anchor) {
+      root.style.removeProperty('--world-bay-x');
+      root.style.removeProperty('--world-bay-y');
+      root.style.removeProperty('--world-bay-progress');
+      return;
+    }
+    const rect = host?.getBoundingClientRect();
+    if (!rect) return;
+    root.style.setProperty('--world-bay-x', `${Math.round(rect.left + anchor.x)}px`);
+    root.style.setProperty('--world-bay-y', `${Math.round(rect.top + anchor.y)}px`);
+    root.style.setProperty('--world-bay-progress', anchor.progress.toFixed(3));
+  }
+
   /** Cambia al proyecto elegido; si tiene sesiones, abre la primera. */
   function selectProject(path: string): void {
     selectedPath = path;
     const first = sessions.list.find((session) => session.cwd === path && session.status !== 'ended');
     if (first) selectSession(first.id);
-    else if (settings.view === 'chat') prefs.worldChatOpen = false;
+    else closeInspect();
   }
 
   /** Abre el lanzador con el proyecto visible; sin proyecto abre el catálogo. */
@@ -130,6 +164,10 @@
     scene?.dispose();
     scene = null;
     loading = false;
+    bay = null;
+    document.documentElement.style.removeProperty('--world-bay-x');
+    document.documentElement.style.removeProperty('--world-bay-y');
+    document.documentElement.style.removeProperty('--world-bay-progress');
   }
 
   /** Carga Three y la escena solo mientras el modo Mundo tiene movimiento. */
@@ -143,9 +181,12 @@
       const created = module.createScene(THREE, host, {
         mode: 'world',
         onSelectSession: selectSession,
+        onClearFocus: closeInspect,
+        onInspectAnchor,
         onLost: () => { failed = true; disposeScene(); },
       });
       scene = created;
+      created.setInspect(towerOpen);
       resizeObserver = new ResizeObserver(() => created.resize());
       resizeObserver.observe(host);
       created.resize();
@@ -175,6 +216,12 @@
     const enabled = mounted && prefs.effective !== 'none' && !prefs.reducedMotion;
     if (enabled) void loadScene();
     else if (scene || loading) disposeScene();
+  });
+
+  $effect(() => {
+    const current = scene;
+    const open = towerOpen;
+    if (current) untrack(() => current.setInspect(open));
   });
 
   $effect(() => {
@@ -213,7 +260,7 @@
   });
 </script>
 
-<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood}>
+<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-tower-open={towerOpen}>
   <header class="world__header">
     <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>AGENT TEAM</span><strong>MUNDO</strong></div>
     <nav class="world__nav" aria-label="Vistas">
@@ -262,38 +309,53 @@
         </div>
       {/if}
     </div>
-    <aside class="world__mission" aria-live="polite" data-focused={active !== null}>
-      <span class="world__session-caption">Sesión enfocada</span>
+    <aside
+      class="world__mission"
+      aria-live="polite"
+      data-focused={towerOpen && active !== null}
+      data-open={towerOpen}
+      style:--bay-progress={towerOpen ? String(bay?.progress ?? 0) : '1'}
+    >
+      <span class="world__session-caption">{towerOpen ? 'Torre abierta' : 'Vista general'}</span>
       <strong>{active?.label ?? (project ? 'Sin sesión' : 'Sin proyecto')}</strong>
       <span class="world__phase" data-phase={phase}>{active ? (PHASE_NAMES[phase] ?? phase) : 'Elige o crea una conversación'}</span>
       {#if active && sessionPending(active.id, active.status) > 0}<span class="world__pending">Requiere tu atención</span>{/if}
-      {#if activity}
+      {#if towerOpen && activity}
         <div class="world__activity-pill"><ActivityPill {activity} /></div>
       {/if}
-      {#if workingAgents.length > 0}
+      {#if towerOpen && workingAgents.length > 0}
         <ul class="world__agent-list" aria-label="Qué hacen los subagentes">
           {#each workingAgents.slice(0, 5) as agent (agentKey(agent))}
             <li><SwarmAgent {agent} compact /></li>
           {/each}
         </ul>
         {#if workingAgents.length > 5}<span class="world__workers-more">+{workingAgents.length - 5} más</span>{/if}
-      {:else if agents.length > 0}
+      {:else if towerOpen && agents.length > 0}
         <div class="world__workers" aria-label="Subagentes de la sesión">
           {#each agents.slice(0, 4) as agent (agentKey(agent))}
             <span title={agent.lastTool || agent.summary || agent.label} data-done={agent.done !== null}>{agent.label}</span>
           {/each}
           {#if agents.length > 4}<span>+{agents.length - 4}</span>{/if}
         </div>
+      {:else if !towerOpen}
+        <p class="world__hint">Clic en una torre para desarmarla y ver qué hace el agente.</p>
+      {/if}
+      {#if towerOpen}
+        <button class="world__rearm" type="button" onclick={closeInspect}>Rearmar · ver mundo</button>
       {/if}
     </aside>
     <div class="world__cam" role="group" aria-label="Cámara del mundo">
-      <span class="world__cam-hint">Arrastra para girar · rueda para acercar</span>
+      <span class="world__cam-hint">Girar · zoom · clic vacío rearma</span>
       <button type="button" onclick={resetCamera} disabled={!scene} title="Restablecer ángulo">
         <ArrowsOutCardinal size={14} aria-hidden="true" /> Ángulo
       </button>
     </div>
-    <button class="world__chat-toggle" type="button" aria-expanded={chatVisible} onclick={() => { void navigate('chat'); prefs.worldChatOpen = !chatVisible; }}>
-      {chatVisible ? 'Ver mundo' : 'Abrir conversación'}
+    <button class="world__chat-toggle" type="button" aria-expanded={chatVisible} onclick={() => {
+      if (chatVisible) closeInspect();
+      else if (active) selectSession(active.id);
+      else { void navigate('chat'); prefs.worldChatOpen = true; }
+    }}>
+      {chatVisible ? 'Rearmar torre' : 'Abrir conversación'}
     </button>
   </div>
 

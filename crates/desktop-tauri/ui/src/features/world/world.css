@@ -6,6 +6,8 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    overflow-x: clip;
+    max-width: 100vw;
     color: #e9f1ff;
     background: #060b1c;
     font: 500 13px/1.4 var(--font-ui);
@@ -77,8 +79,23 @@
     position: absolute; z-index: 2; top: 22px; left: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
     max-width: min(360px, 34vw); max-height: min(52vh, 420px); padding: 12px 14px; overflow: auto;
     border: 1px solid #406494; background: #0c1a38cc; backdrop-filter: blur(6px); pointer-events: auto;
+    transition: border-color .25s ease, box-shadow .25s ease, opacity .2s ease;
+  }
+  .world__mission[data-open='true'] {
+    border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff66, 0 16px 40px #0008;
+    max-width: min(380px, 36vw);
+    opacity: max(0.2, var(--bay-progress, 1));
   }
   .world__mission[data-focused='true'] { border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff44; }
+  .world__hint { margin: 4px 0 0; color: #8faddc; font: 500 12px/1.35 var(--font-ui); }
+  .world__rearm {
+    align-self: start; margin-top: 6px; min-height: 28px; padding: 4px 10px;
+    border: 1px solid #4c69a1; color: #e9f1ff; background: #183362; font: 700 11px var(--font-mono);
+  }
+  .world__rearm:hover { background: #254a86; }
+  .world[data-tower-open='true'] .world__scene {
+    box-shadow: inset -28px 0 48px #65d6ff14;
+  }
   .world__session-caption { color: #a7bae1; font-size: 11px; }
   .world__mission strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
   .world__phase { color: #adc1e8; font: 600 11px var(--font-mono); text-transform: uppercase; }
@@ -157,9 +174,11 @@
 
 @media (max-width: 600px) {
   @layer components {
-    .world__header { flex-basis: 42px; }
+    .world__header { flex-basis: 42px; gap: 6px; overflow: hidden; }
+    .world__nav { display: none; }
     .world__brand span { display: none; }
     .world__brand strong { margin-left: 0; }
+    .world__header-actions { gap: 4px; }
     .world__header-actions button:first-child { padding: 5px 7px; font-size: 0; }
     .world__header-actions button:first-child::after { content: '⌘'; font-size: 14px; }
     .world__header-actions button:last-child { padding: 5px 7px; font-size: 11px; }
