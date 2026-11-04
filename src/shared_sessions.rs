@@ -33,6 +33,31 @@ const EPHEMERAL_PANELS: &[&str] = &["slash_commands"];
 /// y `past_rounds` de `panels.past_rounds` (`view_past_rounds`), que ya lo guarda.
 const EPHEMERAL_VIEW: &[&str] = &["chat", "slash_commands", "past_rounds"];
 
+/// Pausa mínima entre dos reanudaciones automáticas, para no lanzar decenas de procesos de golpe.
+const RESUME_SPACING: std::time::Duration = std::time::Duration::from_millis(300);
+/// Reanudaciones lanzadas que pueden estar arrancando a la vez (se cuentan hasta `RESUME_SETTLE`).
+const RESUME_MAX_CONCURRENT: usize = 4;
+/// Tiempo tras el que una sesión recién reanudada deja de contar como «arrancando».
+const RESUME_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+/// Intentos de reanudar una sesión antes de dejarla interrumpida con el motivo a la vista.
+const RESUME_MAX_ATTEMPTS: u32 = 3;
+/// Espera antes de reintentar una reanudación fallida.
+const RESUME_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+/// Mensaje que se entrega primero a una sesión reanudada cuyo turno se cortó con el reinicio.
+const RESUME_NOTICE: &str = "[Sistema] El servicio se reinició o se actualizó; tu turno anterior pudo cortarse. Continúa si quedó trabajo pendiente.";
+
+/// Reanudación automática pendiente de una sesión marcada con `resume_on_start`.
+struct AutoResume {
+    id: SessionId,
+    /// El turno estaba en curso al cerrar: se avisa a la sesión tras reanudarla.
+    notify: bool,
+    /// El aviso ya se encoló (no se repite en un reintento).
+    notified: bool,
+    attempts: u32,
+    /// No se intenta antes de este instante.
+    not_before: std::time::Instant,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
     #[serde(serialize_with = "serialize_snapshot")]
@@ -49,6 +74,9 @@ struct Saved {
     /// Ausente en archivos anteriores (= `false`); lo consume la reanudación automática.
     #[serde(default, skip_serializing_if = "is_false")]
     resume_on_start: bool,
+    /// Con `resume_on_start`: la sesión tenía un turno en curso al cerrar, que pudo cortarse.
+    #[serde(default, skip_serializing_if = "is_false")]
+    resume_turn_cut: bool,
     #[serde(default, skip_serializing)]
     transcript: Vec<ChatEntry>,
     #[serde(skip)]
@@ -62,6 +90,25 @@ struct Saved {
     /// Huella cacheada de `snapshot.panels`; `None` si hay que recalcularla (ver `invalidate_panels_rev`).
     #[serde(skip)]
     panels_rev: std::sync::Mutex<Option<String>>,
+}
+
+/// Consume las marcas `resume_on_start`: devuelve las reanudaciones por hacer y limpia las marcas.
+///
+/// Las marcas se escriben ya limpias en el primer `persist` de `open`, de modo que una caída
+/// posterior no reanuda sola (queda la recuperación explícita). Van primero las sesiones que tenían
+/// un turno en curso o mensajes en cola.
+fn take_resume_plan(saved: &mut BTreeMap<SessionId, Saved>) -> std::collections::VecDeque<AutoResume> {
+    let now = std::time::Instant::now();
+    let mut plan = Vec::new();
+    for (id, record) in saved.iter_mut().filter(|(_, record)| record.resume_on_start) {
+        let notify = std::mem::take(&mut record.resume_turn_cut);
+        record.resume_on_start = false;
+        if record.snapshot.summary.status == SessionStatus::Ended { continue; }
+        let urgent = notify || !record.queue.items.is_empty();
+        plan.push((!urgent, AutoResume { id: id.clone(), notify, notified: false, attempts: 0, not_before: now }));
+    }
+    plan.sort_by_key(|(later, _)| *later);
+    plan.into_iter().map(|(_, resume)| resume).collect()
 }
 
 /// Para `skip_serializing_if`: omite los booleanos en `false` y deja el archivo igual al anterior.
@@ -227,6 +274,12 @@ pub struct Sessions {
     /// Reinicio gracioso en curso: los mensajes nuevos se encolan, la cola no se entrega y no se
     /// crean ni recuperan sesiones.
     draining: bool,
+    /// Sesiones por reanudar tras un reinicio gracioso, en orden: primero las que tenían turno o cola.
+    resume_queue: std::collections::VecDeque<AutoResume>,
+    /// Reanudaciones ya lanzadas que aún cuentan para el límite simultáneo.
+    resuming: BTreeMap<SessionId, (std::time::Instant, AutoResume)>,
+    /// Instante a partir del cual puede lanzarse la siguiente reanudación.
+    next_resume: std::time::Instant,
 }
 
 /// Lectura de un panel en segundo plano: el texto de siempre y, si el panel lo ofrece, su estructura.
@@ -311,6 +364,7 @@ impl Sessions {
                 view["queued_asks"] = json!([]);
             }
         }
+        let resume_plan = take_resume_plan(&mut saved);
         let mut sessions = Self {
             directory: directory.into(), saved, deleted, live: BTreeMap::new(),
             receipts: Receipts::open(directory.join("session-commands.json"))?,
@@ -327,6 +381,9 @@ impl Sessions {
             last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
             draining: false,
+            resume_queue: resume_plan,
+            resuming: BTreeMap::new(),
+            next_resume: std::time::Instant::now(),
         };
         sessions.persist()?;
         Ok(sessions)
@@ -350,14 +407,91 @@ impl Sessions {
     /// @throws si falla el guardado.
     pub fn mark_resume_on_start(&mut self) -> Result<usize> {
         let mut marked = 0;
-        for id in self.live.keys() {
+        for (id, live) in &self.live {
             if let Some(saved) = self.saved.get_mut(id) {
                 saved.resume_on_start = true;
+                saved.resume_turn_cut = live.state.is_working() || live.state.pending.is_some() || live.state.pending_ask.is_some();
                 marked += 1;
             }
         }
         self.persist()?;
         Ok(marked)
+    }
+
+    /// Lanza, de forma escalonada, las reanudaciones pendientes tras un reinicio gracioso.
+    ///
+    /// Respeta `RESUME_SPACING` entre lanzamientos y `RESUME_MAX_CONCURRENT` reanudaciones arrancando a la
+    /// vez; `restart` aplica además el límite de sesiones activas. Una sesión que falla se reintenta
+    /// más tarde sin frenar a las demás.
+    ///
+    /// @returns `true` si lanzó alguna sesión.
+    /// @throws si falla al refrescar una sesión reanudada.
+    fn advance_auto_resume(&mut self) -> Result<bool> {
+        if self.draining || (self.resume_queue.is_empty() && self.resuming.is_empty()) { return Ok(false); }
+        let now = std::time::Instant::now();
+        self.resuming.retain(|_, (since, _)| now.duration_since(*since) < RESUME_SETTLE);
+        let mut launched = false;
+        while now >= self.next_resume && self.resuming.len() < RESUME_MAX_CONCURRENT {
+            let Some(index) = self.resume_queue.iter().position(|plan| plan.not_before <= now) else { break };
+            let Some(mut plan) = self.resume_queue.remove(index) else { break };
+            if self.live.contains_key(&plan.id) || !self.saved.contains_key(&plan.id) { continue; }
+            match self.restart(&plan.id) {
+                Ok(()) => {
+                    self.after_auto_resume(&mut plan)?;
+                    self.next_resume = now + RESUME_SPACING;
+                    self.resuming.insert(plan.id.clone(), (now, plan));
+                    launched = true;
+                }
+                Err(error) => self.resume_failed(plan, &error.message, now),
+            }
+        }
+        Ok(launched)
+    }
+
+    /// Prepara la cola de una sesión recién reanudada: aviso primero (si su turno se cortó) y cola despausada,
+    /// para que lo encolado durante el drenaje se entregue en orden en cuanto la sesión esté lista.
+    ///
+    /// @throws si falla al refrescar la sesión.
+    fn after_auto_resume(&mut self, plan: &mut AutoResume) -> Result<()> {
+        let saved = self.saved.get_mut(&plan.id).ok_or_else(not_found)?;
+        if plan.notify && !plan.notified {
+            saved.queue.items.push_front(crate::session_queue::Item {
+                id: format!("resume-notice-{}", plan.id.0), text: RESUME_NOTICE.into(), files: vec![], uncertain: false,
+            });
+            plan.notified = true;
+        }
+        saved.queue.paused = false;
+        self.refresh(&plan.id)?;
+        self.persist_pending = true;
+        Ok(())
+    }
+
+    /// Una reanudación falló: la reintenta tras `RESUME_RETRY_DELAY` o, agotados los intentos, deja la
+    /// sesión interrumpida (cola en pausa) con el motivo en su conversación.
+    fn resume_failed(&mut self, mut plan: AutoResume, reason: &str, now: std::time::Instant) {
+        plan.attempts += 1;
+        if plan.attempts < RESUME_MAX_ATTEMPTS {
+            plan.not_before = now + RESUME_RETRY_DELAY;
+            self.resume_queue.push_back(plan);
+            return;
+        }
+        let Some(saved) = self.saved.get_mut(&plan.id) else { return };
+        saved.queue.paused = true;
+        let position = saved.transcript.len();
+        let entry = ChatEntry {
+            sequence: position as u64 + 1,
+            item: crate::model::ChatItem::Error(format!("No se pudo reanudar la sesión tras el reinicio ({} intentos): {reason}", plan.attempts)),
+        };
+        saved.transcript.push(entry.clone());
+        saved.dirty_history.insert(position);
+        saved.revs.touch(position);
+        saved.snapshot.history.entries.push(entry);
+        saved.snapshot.panels["queue"] = saved.queue.view();
+        saved.invalidate_panels_rev();
+        saved.snapshot.summary.revision += 1;
+        self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
+        self.persist_pending = true;
+        self.persist_now = true;
     }
 
     /// Atiende lecturas sin efectos y comandos con reserva durable previa.
@@ -608,8 +742,8 @@ impl Sessions {
                 crate::task::Poll::Pending => {}
             }
         }
+        let mut dirty = self.advance_auto_resume()?;
         let ids: Vec<_> = self.live.keys().cloned().collect();
-        let mut dirty = false;
         let mut closed = false;
         for id in ids {
             let live = self.live.get_mut(&id).expect("sesión existente");
@@ -709,6 +843,9 @@ impl Sessions {
                 saved.snapshot.interactions.clear();
                 interrupt_saved_agents(saved);
                 self.journal.push(SessionEvent::Upsert(saved.snapshot.summary.clone()));
+                if let Some((_, plan)) = self.resuming.remove(&id) {
+                    self.resume_failed(plan, "el proceso terminó al reanudar", std::time::Instant::now());
+                }
             }
             if !exited && self.deliver_queued(&id)? { dirty = true; }
         }
@@ -869,7 +1006,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), resume_on_start: false, transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
+            }, config, resume, options, visible_after: 0, queue: Default::default(), resume_on_start: false, resume_turn_cut: false, transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -1996,11 +2133,119 @@ mod tests {
         assert!(!disk_has_resume_flag(&fixture), "el flag solo se escribe al cerrar el drenaje");
         assert_eq!(sessions.mark_resume_on_start().unwrap(), 2);
         drop(sessions);
+        assert!(disk_has_resume_flag(&fixture));
         let mut reopened = Sessions::open(&fixture.dir).unwrap();
-        assert!(reopened.saved[&id].resume_on_start && reopened.saved[&idle].resume_on_start);
-        assert_eq!(reopened.saved[&id].queue.items.len(), 1, "el mensaje encolado sobrevive al reinicio");
         assert!(!reopened.draining);
-        command(&mut reopened, "recover", Command::Restart { session: id.clone() }).unwrap();
+        assert_eq!(reopened.resume_queue.len(), 2, "ambas sesiones quedan por reanudar");
+        assert!(!reopened.saved[&id].resume_on_start, "el flag se consume");
+        assert!(!disk_has_resume_flag(&fixture), "y se limpia en disco: un crash posterior no reanuda solo");
+        assert_eq!(reopened.saved[&id].queue.items.len(), 1, "el mensaje encolado sobrevive al reinicio");
+        assert!(reopened.live.is_empty(), "open no lanza procesos");
+        until(&mut reopened, |s| s.live.len() == 2 && s.saved.values().all(|saved| saved.queue.items.is_empty()) && s.active_turns() == 0);
+        assert_eq!(user_texts(&reopened, &id), ["en curso", "durante el drenaje"], "la cola se entrega en orden y sin aviso: el turno había terminado");
+        assert_eq!(user_texts(&reopened, &idle), ["sesión en reposo"]);
+    }
+
+    fn user_texts(sessions: &Sessions, id: &SessionId) -> Vec<String> {
+        sessions.saved[id].transcript.iter().filter_map(|entry| match &entry.item {
+            crate::model::ChatItem::User(text) => Some(text.clone()), _ => None,
+        }).collect()
+    }
+
+    fn create_named(fixture: &Fixture, sessions: &mut Sessions, request: &str) -> SessionId {
+        let created = command(sessions, request, Command::Create {
+            agent: BackendKind::Codex, cwd: fixture.dir.to_string_lossy().into_owned(),
+            config: Some(fixture.config.clone()), resume: None, options: None,
+        }).unwrap();
+        serde_json::from_value(created["session"].clone()).unwrap()
+    }
+
+    #[test]
+    fn cut_turn_gets_the_notice_first_and_queued_work_follows_in_order() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        until(&mut sessions, |s| s.active_turns() == 0);
+        command(&mut sessions, "turn", Command::Send { session: id.clone(), text: "en curso".into(), attachments: vec![] }).unwrap();
+        sessions.begin_drain();
+        for (request, text) in [("q1", "uno"), ("q2", "dos")] {
+            command(&mut sessions, request, Command::Send { session: id.clone(), text: text.into(), attachments: vec![] }).unwrap();
+        }
+        sessions.tick().unwrap();
+        sessions.live.get_mut(&id).unwrap().state.busy = true;
+        sessions.mark_resume_on_start().unwrap();
+        drop(sessions);
+        let mut reopened = Sessions::open(&fixture.dir).unwrap();
+        until(&mut reopened, |s| s.live.contains_key(&id) && s.saved[&id].queue.items.is_empty() && s.active_turns() == 0);
+        assert_eq!(user_texts(&reopened, &id), ["en curso", RESUME_NOTICE, "uno", "dos"]);
+    }
+
+    #[test]
+    fn a_crash_without_the_flag_does_not_resume_by_itself() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        until(&mut sessions, |s| s.active_turns() == 0);
+        drop(sessions);
+        let mut reopened = Sessions::open(&fixture.dir).unwrap();
+        assert!(reopened.resume_queue.is_empty());
+        for _ in 0..5 { reopened.tick().unwrap(); }
+        assert!(reopened.live.is_empty());
+        assert_eq!(reopened.saved[&id].snapshot.summary.status, SessionStatus::Interrupted);
+        assert!(reopened.saved[&id].queue.paused);
+    }
+
+    #[test]
+    fn a_session_that_fails_to_resume_is_retried_and_does_not_block_the_rest() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let bad = fixture.create(&mut sessions, BackendKind::Codex);
+        let good = create_named(&fixture, &mut sessions, "create-good");
+        let broken = fixture.dir.join("roto.toml");
+        std::fs::write(&broken, format!("[codex]\nbin={:?}\n", fixture.dir.join("no-existe"))).unwrap();
+        sessions.saved.get_mut(&bad).unwrap().config = Some(broken.to_string_lossy().into_owned());
+        sessions.saved.get_mut(&bad).unwrap().queue.items.push_back(crate::session_queue::Item {
+            id: "pendiente".into(), text: "pendiente".into(), files: vec![], uncertain: false,
+        });
+        sessions.mark_resume_on_start().unwrap();
+        drop(sessions);
+        let mut reopened = Sessions::open(&fixture.dir).unwrap();
+        for _ in 0..RESUME_MAX_ATTEMPTS {
+            for plan in &mut reopened.resume_queue { plan.not_before = std::time::Instant::now(); }
+            reopened.next_resume = std::time::Instant::now();
+            reopened.tick().unwrap();
+            assert!(reopened.live.contains_key(&good), "la otra sesión se reanudó pese al fallo");
+        }
+        assert!(!reopened.live.contains_key(&bad));
+        assert!(reopened.resume_queue.is_empty(), "intentos agotados");
+        let saved = &reopened.saved[&bad];
+        assert_eq!(saved.snapshot.summary.status, SessionStatus::Interrupted);
+        assert!(saved.queue.paused && saved.queue.items.len() == 1, "la cola se conserva en pausa");
+        assert!(matches!(&saved.transcript.last().unwrap().item, crate::model::ChatItem::Error(text) if text.contains("No se pudo reanudar")));
+    }
+
+    #[test]
+    fn resumes_are_staggered_and_capped_by_the_concurrency_limit() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let total = RESUME_MAX_CONCURRENT + 2;
+        let ids: Vec<_> = (0..total).map(|n| create_named(&fixture, &mut sessions, &format!("create-{n}"))).collect();
+        sessions.mark_resume_on_start().unwrap();
+        drop(sessions);
+        let mut reopened = Sessions::open(&fixture.dir).unwrap();
+        reopened.tick().unwrap();
+        assert_eq!(reopened.live.len(), 1, "una por tick: se respeta el espaciado");
+        let started = std::time::Instant::now();
+        while started.elapsed() < RESUME_SPACING * (RESUME_MAX_CONCURRENT as u32 + 1) {
+            reopened.tick().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(started.elapsed() < RESUME_SETTLE, "la prueba no debe cruzar el tiempo de asentamiento");
+        assert_eq!(reopened.live.len(), RESUME_MAX_CONCURRENT, "tope de reanudaciones simultáneas");
+        assert_eq!(reopened.resume_queue.len(), 2);
+        reopened.resuming.clear();
+        until(&mut reopened, |s| s.live.len() == total);
+        assert!(ids.iter().all(|id| reopened.live.contains_key(id)));
     }
 
     #[test]
