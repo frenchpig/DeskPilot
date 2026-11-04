@@ -21,7 +21,10 @@
   const views = allViews();
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
-  const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
+  /** Lista para usar: con la sesión visible cargada o con su error persistente ya mostrado (no queda esperando para siempre). */
+  const ready = $derived(
+    connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId) || chat.errorOf(sessions.activeId) !== null),
+  );
   const world = $derived(prefs.interfaceMode === 'world');
   const showSide = $derived((world ? prefs.worldPanelOpen : settings.sideShown) && (current.side !== undefined || current.sideLoad !== undefined));
   const worldChatHidden = $derived(world && !prefs.worldChatOpen && current.id === 'chat');

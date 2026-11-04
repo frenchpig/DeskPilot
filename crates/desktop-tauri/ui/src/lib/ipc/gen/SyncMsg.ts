@@ -4,9 +4,10 @@ import type { DeltaMsg } from "./DeltaMsg";
 import type { MissionBoard } from "./MissionBoard";
 import type { PanelsMsg } from "./PanelsMsg";
 import type { ResyncMsg } from "./ResyncMsg";
+import type { SessionErrorMsg } from "./SessionErrorMsg";
 import type { SessionSummary } from "./SessionSummary";
 
 /**
  * Mensaje del único canal hacia Svelte.
  */
-export type SyncMsg = { "type": "status", "data": ConnectionStatus } | { "type": "sessions", "data": Array<SessionSummary> } | { "type": "delta", "data": DeltaMsg } | { "type": "panels", "data": PanelsMsg } | { "type": "missions", "data": MissionBoard } | { "type": "resync", "data": ResyncMsg };
+export type SyncMsg = { "type": "status", "data": ConnectionStatus } | { "type": "sessions", "data": Array<SessionSummary> } | { "type": "delta", "data": DeltaMsg } | { "type": "panels", "data": PanelsMsg } | { "type": "missions", "data": MissionBoard } | { "type": "resync", "data": ResyncMsg } | { "type": "session_error", "data": SessionErrorMsg };

@@ -38,6 +38,71 @@ export class ChatStore {
   onEvict: ((session: string) => void) | null = null;
   /** Sesiones con una carga de historia anterior en curso. */
   loadingOlder = $state.raw(new Set<string>());
+  /**
+   * Sesiones visibles a la espera de la respuesta del núcleo tras `show`: `refreshing` mientras corre el plazo,
+   * `slow` cuando venció sin respuesta. Se limpian al aplicar el primer snapshot o delta de la sesión.
+   */
+  private awaiting = $state.raw(new Map<string, 'refreshing' | 'slow'>());
+
+  /** Hay una petición de la sesión sin responder (aunque ya sea lenta). */
+  isAwaiting(session: string | null): boolean {
+    return session !== null && this.awaiting.has(session);
+  }
+
+  /** La espera de la sesión venció sin respuesta del servicio. */
+  isSlow(session: string | null): boolean {
+    return session !== null && this.awaiting.get(session) === 'slow';
+  }
+
+  /** Marca la sesión como a la espera de su primera respuesta tras mostrarla. */
+  beginRefresh(session: string): void {
+    this.awaiting = new Map(this.awaiting).set(session, 'refreshing');
+  }
+
+  /** La espera venció: el indicador pasa a «tardando» (no equivale a historial vacío). */
+  markSlow(session: string): void {
+    if (this.awaiting.get(session) !== 'refreshing') return;
+    this.awaiting = new Map(this.awaiting).set(session, 'slow');
+  }
+
+  /** Sesiones cuyo servicio las rechaza de forma persistente, con el motivo breve. */
+  private loadErrors = $state.raw(new Map<string, string>());
+
+  /** Motivo por el que no se pudo cargar la sesión, o `null` si no hay error vigente. */
+  errorOf(session: string | null): string | null {
+    return (session !== null && this.loadErrors.get(session)) || null;
+  }
+
+  /**
+   * Fija o limpia el error persistente de la sesión. Con error se acaba la espera: ya no es «cargando» ni «lento».
+   *
+   * @param session sesión afectada.
+   * @param message motivo, o `null` para limpiar.
+   */
+  setError(session: string, message: string | null): void {
+    if (message === null) {
+      if (!this.loadErrors.has(session)) return;
+      const next = new Map(this.loadErrors);
+      next.delete(session);
+      this.loadErrors = next;
+      return;
+    }
+    this.loadErrors = new Map(this.loadErrors).set(session, message);
+    this.endRefresh(session);
+  }
+
+  /** Quita todos los errores vigentes (al cambiar de sesión el núcleo vuelve a juzgar la nueva). */
+  clearErrors(): void {
+    if (this.loadErrors.size > 0) this.loadErrors = new Map();
+  }
+
+  /** Quita la espera de la sesión (llegó la respuesta o dejó de ser la visible). */
+  endRefresh(session: string | null): void {
+    if (session === null || !this.awaiting.has(session)) return;
+    const next = new Map(this.awaiting);
+    next.delete(session);
+    this.awaiting = next;
+  }
 
   /** La rebanada de una sesión (vacía si aún no se cargó). */
   slice(session: string | null): ChatSlice {
@@ -74,10 +139,15 @@ export class ChatStore {
   apply(session: string, d: SnapshotDelta, protect: string | null = null): ApplyResult {
     const prev = this.slices.get(session);
     const sameRun = !!prev && prev.historyInstance === d.history_instance && prev.historyEpoch === d.history_epoch;
-    if (sameRun && d.history_instance !== LEGACY_INSTANCE && d.history_rev < (prev as ChatSlice).historyRev) return 'stale';
+    const behind = sameRun && d.history_instance !== LEGACY_INSTANCE && d.history_rev < (prev as ChatSlice).historyRev;
+    // Al reanudar, un completo con revisión menor es la verdad del servicio (p. ej. la copia local va por delante): reemplaza.
+    const resumedFull = behind && !d.delta && this.awaiting.has(session);
+    if (behind && !resumedFull) return 'stale';
     // Un delta de otra época (p. ej. tras `/clear`) ya trae todo lo de la época nueva; sin copia local no hay base.
     if (d.delta && !prev) return 'orphan';
-    const base = sameRun ? (prev as ChatSlice) : undefined;
+    this.endRefresh(session);
+    this.setError(session, null);
+    const base =sameRun && !resumedFull ? (prev as ChatSlice) : undefined;
     const merged = base && (d.delta || keepsOlder(base, d)) ? this.combine(base, d) : undefined;
     const capped = capEntries(merged ? merged.entries : sortBySequence(d.history.entries));
     const nextBefore = capped.trimmedBefore ?? (merged ? merged.nextBefore : d.history.next_before);

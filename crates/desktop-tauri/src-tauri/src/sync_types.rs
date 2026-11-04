@@ -122,6 +122,14 @@ pub struct ResyncMsg {
     pub reason: String,
 }
 
+/// Estado de error persistente de la sesión visible: el servicio la rechaza una y otra vez.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SessionErrorMsg {
+    pub session: String,
+    /// Motivo breve; `None` indica que la sesión se recuperó y el error ya no aplica.
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct MissionSummary {
     pub id: String,
@@ -215,6 +223,8 @@ pub enum SyncMsg {
     Panels(PanelsMsg),
     Missions(MissionBoard),
     Resync(ResyncMsg),
+    /// La sesión visible falla de forma persistente (o se recuperó, con `message: None`).
+    SessionError(SessionErrorMsg),
 }
 
 #[cfg(test)]

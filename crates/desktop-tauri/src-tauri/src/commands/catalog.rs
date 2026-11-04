@@ -100,7 +100,7 @@ pub const COMMANDS: &[Sig] = &[
     plain("link_status", "", "ConnectionStatus"),
     plain("perf_dump", "", "PerfDump"),
     plain("bridge_wslpath", "{ path: string; to?: 'linux' | 'windows' | null }", "WslPathResult"),
-    plain("set_visible_session","{ session: string | null }", "void"),
+    plain("set_visible_session", "{ session: string | null; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }", "void"),
     plain("sync_select_mission", "{ mission: string | null }", "void"),
     plain("sync_set_paused", "{ paused: boolean }", "void"),
     plain("sync_kick", "", "void"),
