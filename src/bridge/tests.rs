@@ -390,12 +390,27 @@ fn la_instancia_del_servicio_decide_si_el_puente_esta_obsoleto() {
     serve_instance(dir.join("a.sock"), "uno");
     let transport: Arc<dyn Transport> = Arc::new(UnixTransport::new(dir.join("a.sock")));
     let same = vec![Watched::new(Arc::clone(&transport))];
-    assert_eq!(same[0].instance.as_deref(), Some("uno"));
+    assert_eq!(same[0].instance.lock().unwrap().as_deref(), Some("uno"));
     assert_eq!(stale_reason(&same), None, "sin cambios no hay motivo");
-    let old = vec![Watched { transport, instance: Some("anterior".into()) }];
+    let old = vec![Watched { transport, instance: Mutex::new(Some("anterior".into())) }];
     assert!(stale_reason(&old).is_some(), "otra instancia: se retira");
-    let down = vec![Watched { transport: Arc::new(UnixTransport::new(dir.join("nada.sock"))), instance: Some("x".into()) }];
+    let down = vec![Watched { transport: Arc::new(UnixTransport::new(dir.join("nada.sock"))), instance: Mutex::new(Some("x".into())) }];
     assert_eq!(stale_reason(&down), None, "un servicio caído no cuenta: lo levanta recover");
+}
+
+#[test]
+fn un_puente_que_arranco_con_el_servicio_caido_adopta_la_primera_instancia_y_detecta_el_cambio() {
+    let dir = temp_dir("instance-late");
+    let socket = dir.join("a.sock");
+    let watched = vec![Watched::new(Arc::new(UnixTransport::new(socket.clone())))];
+    assert!(watched[0].instance.lock().unwrap().is_none(), "arrancó sin servicio");
+    assert_eq!(stale_reason(&watched), None, "caído: no cuenta");
+    serve_instance(socket.clone(), "uno");
+    assert_eq!(stale_reason(&watched), None, "la primera instancia conocida se adopta");
+    assert_eq!(watched[0].instance.lock().unwrap().as_deref(), Some("uno"));
+    fs::remove_file(&socket).unwrap();
+    serve_instance(socket, "dos");
+    assert!(stale_reason(&watched).is_some(), "un cambio posterior retira el puente");
 }
 
 #[test]

@@ -396,17 +396,32 @@ fn run() -> Result<(), String> {
     result
 }
 
-/// Servicio vigilado por el puente junto con la `instance` que anunció al arrancar el puente.
+/// Servicio vigilado por el puente junto con la primera `instance` que se le conoció.
 struct Watched {
     transport: Arc<dyn Transport>,
-    instance: Option<String>,
+    /// `None` hasta que el servicio responde por primera vez; entonces se adopta y ya no se reemplaza.
+    instance: Mutex<Option<String>>,
 }
 
 impl Watched {
     /// Registra la instancia actual de `transport` (`None` si no responde o no la anuncia).
     fn new(transport: Arc<dyn Transport>) -> Self {
-        let instance = instance_of(transport.as_ref());
+        let instance = Mutex::new(instance_of(transport.as_ref()));
         Self { transport, instance }
+    }
+
+    /// Compara `now` con la instancia conocida, adoptándola si aún no había ninguna.
+    ///
+    /// @returns `true` si la instancia conocida es otra distinta de `now`.
+    fn changed(&self, now: &str) -> bool {
+        let mut known = self.instance.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match known.as_deref() {
+            Some(known) => known != now,
+            None => {
+                *known = Some(now.to_string());
+                false
+            }
+        }
     }
 }
 
@@ -418,7 +433,8 @@ fn instance_of(transport: &dyn Transport) -> Option<String> {
 
 /// Por qué este puente está obsoleto: su binario fue reemplazado o un servicio vigilado cambió de instancia.
 ///
-/// Un servicio que no responde no cuenta (puede estar reiniciándose y `recover` lo levantará).
+/// Un servicio que no responde no cuenta (puede estar reiniciándose y `recover` lo levantará). Si el puente
+/// arrancó con el servicio caído, adopta la primera instancia que anuncie y vigila los cambios posteriores.
 ///
 /// @returns el motivo, o `None` si el puente sigue vigente.
 fn stale_reason(watched: &[Watched]) -> Option<String> {
@@ -426,9 +442,8 @@ fn stale_reason(watched: &[Watched]) -> Option<String> {
         return Some("el binario del puente fue reemplazado".into());
     }
     watched.iter().find_map(|w| {
-        let known = w.instance.as_deref()?;
         let now = instance_of(w.transport.as_ref())?;
-        (now != known).then(|| "el servicio cambió de instancia".to_string())
+        w.changed(&now).then(|| "el servicio cambió de instancia".to_string())
     })
 }
 

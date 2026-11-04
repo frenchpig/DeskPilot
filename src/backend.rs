@@ -372,7 +372,7 @@ mod tests {
     fn live_turn(kind: BackendKind, bin: &str, mode: &str, sandbox: &str) -> TurnOutcome {
         let dir = std::env::temp_dir().join(format!("atc-live-{}-{}", kind.as_str(), std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { service_owned: false, managed_mission: None, bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { service_owned: false, session_id: None, managed_mission: None, bin: bin.into(), model: String::new(), permission_mode: mode.into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: sandbox.into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         run_turn(kind, &cfg, "Responde solo con la palabra: hola", Duration::from_secs(180)).expect("turno")
     }
 
@@ -395,7 +395,7 @@ mod tests {
     fn codex_aprobacion_de_verdad() {
         let dir = std::env::temp_dir().join(format!("atc-live-aprobacion-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("dir");
-        let cfg = HostConfig { service_owned: false, managed_mission: None, bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
+        let cfg = HostConfig { service_owned: false, session_id: None, managed_mission: None, bin: "codex".into(), model: String::new(), permission_mode: "untrusted".into(), resume: None, cwd: Some(dir.to_string_lossy().into_owned()), extra_args: Vec::new(), plugin_dirs: Vec::new(), system_prompt: String::new(), sandbox: "read-only".into(), collaboration_mode: "default".into(), reasoning_effort: String::new() };
         let (mut backend, rx) = spawn(BackendKind::Codex, &cfg).expect("arranca");
         backend.send_user("Ejecuta `ls -la` con tu herramienta de shell y dime cuántas entradas hay. Sé breve.", &[]).expect("envía");
         let (mut asked, mut done) = (false, None);

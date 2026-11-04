@@ -44,7 +44,7 @@ const RESUME_MAX_ATTEMPTS: u32 = 3;
 /// Espera antes de reintentar una reanudación fallida.
 const RESUME_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
 /// Mensaje que se entrega primero a una sesión reanudada cuyo turno se cortó con el reinicio.
-const RESUME_NOTICE: &str = "[Sistema] El servicio se reinició o se actualizó; tu turno anterior pudo cortarse. Continúa si quedó trabajo pendiente.";
+const RESUME_NOTICE: &str = "[Sistema] El servicio se reinició o se actualizó; tu turno anterior pudo cortarse. Continúa si quedó trabajo pendiente. No relances el reinicio del servicio salvo que el usuario lo pida.";
 
 /// Reanudación automática pendiente de una sesión marcada con `resume_on_start`.
 struct AutoResume {
@@ -274,6 +274,9 @@ pub struct Sessions {
     /// Reinicio gracioso en curso: los mensajes nuevos se encolan, la cola no se entrega y no se
     /// crean ni recuperan sesiones.
     draining: bool,
+    /// Sesión desde la que se pidió el reinicio (la CLI corre dentro de su agente): su propio turno no
+    /// retrasa el drenaje y, al cerrar, se reanuda sin dar su turno por cortado.
+    drain_caller: Option<SessionId>,
     /// Sesiones por reanudar tras un reinicio gracioso, en orden: primero las que tenían turno o cola.
     resume_queue: std::collections::VecDeque<AutoResume>,
     /// Reanudaciones ya lanzadas que aún cuentan para el límite simultáneo.
@@ -381,6 +384,7 @@ impl Sessions {
             last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
             draining: false,
+            drain_caller: None,
             resume_queue: resume_plan,
             resuming: BTreeMap::new(),
             next_resume: std::time::Instant::now(),
@@ -390,13 +394,22 @@ impl Sessions {
     }
 
     /// Entra en modo drenaje: lo nuevo se encola y los turnos en curso pueden terminar.
-    pub fn begin_drain(&mut self) {
+    ///
+    /// @param caller sesión cuyo agente lanzó el reinicio, si lo hizo; se excluye de la espera.
+    pub fn begin_drain(&mut self, caller: Option<SessionId>) {
         self.draining = true;
+        self.drain_caller = caller;
     }
 
-    /// Sesiones vivas con un turno en curso o una interacción esperando respuesta.
+    /// Sesión viva con trabajo en curso: turno principal, subagentes en segundo plano o una
+    /// interacción esperando respuesta.
+    fn is_active(live: &Live) -> bool {
+        live.state.is_working() || live.state.pending.is_some() || live.state.pending_ask.is_some()
+    }
+
+    /// Sesiones vivas con trabajo en curso que el drenaje debe esperar (sin la que pidió el reinicio).
     pub fn active_turns(&self) -> usize {
-        self.live.values().filter(|live| live.state.busy || live.state.pending.is_some() || live.state.pending_ask.is_some()).count()
+        self.live.iter().filter(|(id, live)| Some(*id) != self.drain_caller.as_ref() && Self::is_active(live)).count()
     }
 
     /// Marca con `resume_on_start` las sesiones vivas y escribe `sessions.json` de inmediato.
@@ -410,7 +423,8 @@ impl Sessions {
         for (id, live) in &self.live {
             if let Some(saved) = self.saved.get_mut(id) {
                 saved.resume_on_start = true;
-                saved.resume_turn_cut = live.state.is_working() || live.state.pending.is_some() || live.state.pending_ask.is_some();
+                // La sesión que pidió el reinicio no recibe el aviso: no debe inducirla a relanzarlo.
+                saved.resume_turn_cut = Some(id) != self.drain_caller.as_ref() && Self::is_active(live);
                 marked += 1;
             }
         }
@@ -988,7 +1002,7 @@ impl Sessions {
         }
         self.check_capacity(config.as_deref())?;
         let id = SessionId(crate::missions::id().map_err(unavailable)?);
-        let mut live = launch(agent, &cwd, config.as_deref(), resume.clone(), options.clone())?;
+        let mut live = launch(&id, agent, &cwd, config.as_deref(), resume.clone(), options.clone())?;
         live.state.context_window = self.usage.initial_window(agent, live.state.context_window);
         let summary = SessionSummary {
             id: id.clone(), label: agent.label().into(), project: Path::new(&cwd).file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -1020,7 +1034,7 @@ impl Sessions {
         let saved = &self.saved[id];
         self.check_capacity(saved.config.as_deref())?;
         let summary = &saved.snapshot.summary;
-        let mut live = launch(summary.agent, &summary.cwd, saved.config.as_deref(), saved.resume.clone(), saved.options.clone())?;
+        let mut live = launch(id, summary.agent, &summary.cwd, saved.config.as_deref(), saved.resume.clone(), saved.options.clone())?;
         live.state.context_window = self.usage.initial_window(summary.agent, live.state.context_window);
         let start = saved.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(saved.visible_after);
         live.state.chat = saved.transcript[start..].iter().map(|entry| entry.item.clone()).collect();
@@ -1428,7 +1442,10 @@ impl Drop for Sessions {
 }
 
 /// Lanza el adaptador existente con el perfil canónico de esta sesión.
-fn launch(agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Live> {
+///
+/// `session` se exporta al agente como `AGENT_TEAM_SESSION_ID` para que una CLI lanzada desde él sepa a
+/// qué sesión del servicio pertenece.
+fn launch(session: &SessionId, agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Live> {
     let cfg = Config::load(config.map(PathBuf::from)).map_err(invalid)?;
     let approve_mode = cfg.claude.approve_mode();
     let mut settings = options.unwrap_or_default().or(cfg.agent(agent));
@@ -1452,7 +1469,8 @@ fn launch(agent: BackendKind, cwd: &str, config: Option<&str>, resume: Option<St
         let bin = settings.bin.clone();
         crate::task::Task::spawn(move || crate::cursor::list_models(&bin).unwrap_or_default())
     });
-    let host_config = service_host_config(agent, cwd, resume, settings, &cfg)?;
+    let mut host_config = service_host_config(agent, cwd, resume, settings, &cfg)?;
+    host_config.session_id = Some(session.0.clone());
     let (host, events) = backend::spawn(agent, &host_config).map_err(unavailable)?;
     Ok(Live { state, host, events, history_base: 0, model_before: None, approve_mode, permission_modes, models_task })
 }
@@ -2118,7 +2136,7 @@ mod tests {
         until(&mut sessions, |s| s.active_turns() == 0);
         command(&mut sessions, "turn", Command::Send { session: id.clone(), text: "en curso".into(), attachments: vec![] }).unwrap();
         assert_eq!(sessions.active_turns(), 1);
-        sessions.begin_drain();
+        sessions.begin_drain(None);
         command(&mut sessions, "during-drain", Command::Send { session: id.clone(), text: "durante el drenaje".into(), attachments: vec![] }).unwrap();
         command(&mut sessions, "idle-during-drain", Command::Send { session: idle.clone(), text: "sesión en reposo".into(), attachments: vec![] }).unwrap();
         assert_eq!(sessions.saved[&id].queue.items.len(), 1, "lo nuevo se encola");
@@ -2167,7 +2185,7 @@ mod tests {
         let id = fixture.create(&mut sessions, BackendKind::Codex);
         until(&mut sessions, |s| s.active_turns() == 0);
         command(&mut sessions, "turn", Command::Send { session: id.clone(), text: "en curso".into(), attachments: vec![] }).unwrap();
-        sessions.begin_drain();
+        sessions.begin_drain(None);
         for (request, text) in [("q1", "uno"), ("q2", "dos")] {
             command(&mut sessions, request, Command::Send { session: id.clone(), text: text.into(), attachments: vec![] }).unwrap();
         }
@@ -2178,6 +2196,69 @@ mod tests {
         let mut reopened = Sessions::open(&fixture.dir).unwrap();
         until(&mut reopened, |s| s.live.contains_key(&id) && s.saved[&id].queue.items.is_empty() && s.active_turns() == 0);
         assert_eq!(user_texts(&reopened, &id), ["en curso", RESUME_NOTICE, "uno", "dos"]);
+    }
+
+    fn start_background_agent(sessions: &mut Sessions, id: &SessionId) {
+        sessions.live.get_mut(id).unwrap().state.apply(crate::event::Event::TaskStarted {
+            task_id: "t1".into(), tool_use_id: "u1".into(), description: "tarea de fondo".into(), agent_type: "general-purpose".into(),
+        });
+    }
+
+    #[test]
+    fn the_drain_waits_for_background_subagents_and_flags_their_turn_as_cut() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        until(&mut sessions, |s| s.active_turns() == 0);
+        start_background_agent(&mut sessions, &id);
+        assert!(!sessions.live[&id].state.busy, "el turno principal ya terminó");
+        assert_eq!(sessions.active_turns(), 1, "un subagente en segundo plano cuenta como trabajo activo");
+        sessions.mark_resume_on_start().unwrap();
+        assert!(sessions.saved[&id].resume_turn_cut, "y su turno se da por cortado al cerrar");
+    }
+
+    #[test]
+    fn the_session_that_asked_for_the_restart_is_not_waited_for_nor_told_its_turn_was_cut() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let caller = fixture.create(&mut sessions, BackendKind::Codex);
+        let other = create_named(&fixture, &mut sessions, "create-other");
+        until(&mut sessions, |s| s.active_turns() == 0);
+        for id in [&caller, &other] { sessions.live.get_mut(id).unwrap().state.busy = true; }
+        assert_eq!(sessions.active_turns(), 2);
+        sessions.begin_drain(Some(caller.clone()));
+        assert_eq!(sessions.active_turns(), 1, "su propio turno no retrasa el drenaje");
+        sessions.mark_resume_on_start().unwrap();
+        assert!(sessions.saved[&caller].resume_on_start && !sessions.saved[&caller].resume_turn_cut, "se reanuda sin aviso");
+        assert!(sessions.saved[&other].resume_on_start && sessions.saved[&other].resume_turn_cut);
+    }
+
+    #[test]
+    fn the_resume_notice_tells_the_agent_not_to_relaunch_the_restart() {
+        assert!(RESUME_NOTICE.contains("No relances el reinicio del servicio salvo que el usuario lo pida"));
+    }
+
+    #[test]
+    fn launched_agents_carry_their_session_id() {
+        let fixture = Fixture::new();
+        let script = fixture.dir.join("env-agent");
+        std::fs::write(&script, "#!/bin/sh\nprintf '%s' \"$AGENT_TEAM_SESSION_ID\" > env.txt\nsleep 2\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let config = fixture.dir.join("env.toml");
+        std::fs::write(&config, format!("[claude]\nbin={script:?}\n")).unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let created = command(&mut sessions, "create-env", Command::Create {
+            agent: BackendKind::Claude, cwd: fixture.dir.to_string_lossy().into_owned(),
+            config: Some(config.to_string_lossy().into_owned()), resume: None, options: None,
+        }).unwrap();
+        let id: SessionId = serde_json::from_value(created["session"].clone()).unwrap();
+        let out = fixture.dir.join("env.txt");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while std::fs::read_to_string(&out).map_or(true, |text| text.is_empty()) {
+            assert!(Instant::now() < deadline, "el agente no escribió su entorno");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), id.0);
     }
 
     #[test]

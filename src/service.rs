@@ -197,6 +197,23 @@ pub fn exe_replaced() -> bool {
     service_restart::exe_replaced()
 }
 
+/// Comando que ejecuta el servicio de `dir`.
+///
+/// El cliente que lo lanza puede ser el reinicio gracioso o un agente de otro servicio; el servicio
+/// no hereda sus marcas privadas (`AGENT_TEAM_RESTART_CHILD`, `AGENT_TEAM_SESSION_ID`), o las CLI que
+/// lancen sus agentes se confundirían con ese proceso.
+fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .args(["service", "run"])
+        .env("AGENT_TEAM_SERVICE_DIR", dir)
+        .env("PATH", service_path::service_path(home))
+        .env_remove(crate::host::ENV_RESTART_CHILD)
+        .env_remove(crate::host::ENV_SESSION_ID)
+        .current_dir(home);
+    command
+}
+
 /// Arranca el servicio que vive en `dir` si no responde; nunca lo detiene ni lo reinicia.
 fn ensure_at(dir: &std::path::Path) -> Result<()> {
     let call = |method: &str, params: Value| call_at(dir, method, params);
@@ -212,15 +229,8 @@ fn ensure_at(dir: &std::path::Path) -> Result<()> {
         .open(dir.join("service.log"))
         .map_err(|e| e.to_string())?;
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME no definido")?);
-    let mut command = Command::new(service_restart::service_binary()?);
-    command
-        .args(["service", "run"])
-        .env("AGENT_TEAM_SERVICE_DIR", dir)
-        .env("PATH", service_path::service_path(&home))
-        .current_dir(&home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log);
+    let mut command = service_command(service_restart::service_binary()?, dir, &home);
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
     service_restart::detach_session(&mut command);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     for _ in 0..60 {
@@ -392,7 +402,7 @@ fn serve() -> Result<()> {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
-    store.recover()?;
+    recover_missions(&mut store, service_restart::take_graceful(&dir))?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
@@ -406,6 +416,7 @@ fn serve() -> Result<()> {
     install_stop_handlers();
     let mut stop = false;
     let mut drain: Option<service_restart::Drain> = None;
+    let mut graceful_exit = false;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
@@ -463,6 +474,10 @@ fn serve() -> Result<()> {
             let busy = sessions.active_turns() + runtime.running_count();
             if active.finished(busy, Instant::now()) {
                 sessions.mark_resume_on_start().map_err(|e| e.to_string())?;
+                match service_restart::mark_graceful(&dir) {
+                    Ok(()) => graceful_exit = true,
+                    Err(error) => eprintln!("no se pudo marcar el reinicio ordenado; las misiones quedarán en pausa: {error}"),
+                }
                 stop = true;
             }
         }
@@ -498,7 +513,7 @@ fn serve() -> Result<()> {
         }
     }
     sessions.flush().map_err(|e| e.to_string())?;
-    store.recover()?;
+    recover_missions(&mut store, graceful_exit)?;
     drop(runtime);
     closing.store(true, Ordering::SeqCst);
     let _ = UnixStream::connect(&socket);
@@ -508,12 +523,23 @@ fn serve() -> Result<()> {
     Ok(())
 }
 
+/// Concilia las misiones al arrancar y al cerrar.
+///
+/// Tras un cierre ordenado (`graceful`, por drenaje) solo se pausan las misiones con tareas cortadas;
+/// el resto sigue sola. Tras un crash o `service stop` se pausan todas las no terminadas.
+///
+/// @throws si falla el guardado.
+fn recover_missions(store: &mut Store, graceful: bool) -> Result<()> {
+    if graceful { store.recover_graceful() } else { store.recover() }
+}
+
 /// Método `drain`: entra en modo drenaje (o acorta el plazo si ya lo estaba).
 ///
 /// Las sesiones encolan lo nuevo sin entregarlo y las misiones dejan de despachar; el bucle cierra el
-/// servicio cuando no queda trabajo en curso o vence el plazo.
+/// servicio cuando no queda trabajo en curso o vence el plazo. La sesión indicada en `caller_session`
+/// (la del agente que lanzó el reinicio) no cuenta para la espera.
 ///
-/// @param params `timeout_s` opcional (por defecto 60).
+/// @param params `timeout_s` opcional (por defecto 60) y `caller_session` opcional.
 /// @returns `{draining, busy, timeout_s}` con los turnos activos y el plazo restante.
 /// @throws si `timeout_s` es inválido.
 fn start_drain(params: &Value, drain: &mut Option<service_restart::Drain>, sessions: &mut Sessions, runtime: &mut Runtime) -> Result<Value> {
@@ -522,7 +548,7 @@ fn start_drain(params: &Value, drain: &mut Option<service_restart::Drain>, sessi
     match drain {
         Some(active) => active.shorten(now, timeout),
         None => {
-            sessions.begin_drain();
+            sessions.begin_drain(service_restart::drain_caller(params).map(agent_team_protocol::SessionId));
             runtime.begin_drain();
             *drain = Some(service_restart::Drain::start(now, timeout));
         }
@@ -994,6 +1020,15 @@ fn cli(args: &[String]) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::config::Config;
+
+    #[test]
+    fn the_service_never_inherits_the_restart_marker_nor_a_session_id() {
+        let command = service_command(PathBuf::from("/bin/true"), std::path::Path::new("/tmp/svc"), std::path::Path::new("/tmp"));
+        let removed = |key: &str| command.get_envs().any(|(k, v)| k == key && v.is_none());
+        assert!(removed(crate::host::ENV_RESTART_CHILD), "una CLI lanzada por un agente no debe creerse el hijo del reinicio");
+        assert!(removed(crate::host::ENV_SESSION_ID));
+        assert!(command.get_envs().any(|(k, v)| k == "AGENT_TEAM_SERVICE_DIR" && v == Some(std::ffi::OsStr::new("/tmp/svc"))));
+    }
 
     struct Fixture {
         dir: PathBuf,

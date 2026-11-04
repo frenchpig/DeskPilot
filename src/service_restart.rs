@@ -3,6 +3,7 @@
 //! El servicio vivo lleva el drenaje (`drain`); este módulo contiene lo que lo rodea: el plazo, la CLI
 //! que lo orquesta fuera del árbol del servicio y la resolución de la ruta desde la que se relanza.
 use super::{Result, TICK, call_at, directory, ensure_at};
+use crate::host::{ENV_RESTART_CHILD as ENV_CHILD, ENV_SESSION_ID};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -26,8 +27,11 @@ const POLL: Duration = Duration::from_millis(500);
 const TAIL_POLL: Duration = Duration::from_millis(200);
 /// Variable con la ruta del binario desde el que se lanza el servicio (anula la autodetección).
 pub(super) const ENV_BIN: &str = "AGENT_TEAM_SERVICE_BIN";
-/// Marca al proceso de reinicio ya separado de la sesión del cliente.
-const ENV_CHILD: &str = "AGENT_TEAM_RESTART_CHILD";
+/// Archivo (en el directorio del servicio) que deja un cierre por drenaje completado: el siguiente
+/// arranque lo consume y no pausa las misiones que no tenían tareas en marcha.
+const GRACEFUL_MARKER: &str = "graceful-restart";
+/// Longitud máxima aceptada para el id de la sesión que pide el reinicio.
+const MAX_SESSION_ID: usize = 128;
 /// Registro del reinicio, dentro del directorio del servicio.
 const LOG_FILE: &str = "restart.log";
 /// Prefijo de las líneas de progreso; la última línea del registro (sin prefijo) es el resultado.
@@ -76,6 +80,36 @@ pub(super) fn drain_timeout(params: &Value) -> Result<Duration> {
         return Err(format!("timeout_s supera el máximo de {} s", MAX_DRAIN_TIMEOUT.as_secs()));
     }
     Ok(timeout)
+}
+
+/// Id de sesión válido (no vacío, de longitud acotada) a partir de un valor de entorno o de parámetro.
+fn clean_session(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim).filter(|id| !id.is_empty() && id.len() <= MAX_SESSION_ID).map(String::from)
+}
+
+/// Sesión del servicio dentro de cuyo agente corre esta CLI (la inyecta el servicio en
+/// `AGENT_TEAM_SESSION_ID`); `None` si se lanzó desde una terminal ajena a sus agentes.
+fn caller_session() -> Option<String> {
+    clean_session(std::env::var(ENV_SESSION_ID).ok().as_deref())
+}
+
+/// Sesión que pidió el drenaje (`params.caller_session`), si la indicó con un id válido.
+pub(super) fn drain_caller(params: &Value) -> Option<String> {
+    clean_session(params.get("caller_session").and_then(Value::as_str))
+}
+
+/// Deja constancia de que el servicio se cierra por un drenaje completado.
+///
+/// @throws si no se puede escribir el archivo en `dir`.
+pub(super) fn mark_graceful(dir: &Path) -> Result<()> {
+    OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(dir.join(GRACEFUL_MARKER)).map(drop).map_err(|e| e.to_string())
+}
+
+/// Consume la constancia de `mark_graceful`.
+///
+/// @returns `true` si el cierre anterior fue un reinicio ordenado.
+pub(super) fn take_graceful(dir: &Path) -> bool {
+    fs::remove_file(dir.join(GRACEFUL_MARKER)).is_ok()
 }
 
 /// Ruta desde la que relanzar el servicio.
@@ -243,10 +277,15 @@ fn graceful_restart(dir: &Path, timeout: Duration) -> Result<Value> {
         return Err("el servicio en ejecución es anterior a drain_v1 y no puede drenar; usa `service stop` (cierra los agentes) y `service start`".into());
     }
     let old_pid = before["pid"].as_i64().ok_or("status sin pid")?;
+    let old_start = process_start(old_pid);
     progress(&format!("drenando el servicio {old_pid} (hasta {} s)", timeout.as_secs()));
-    let started = call_at(dir, "drain", json!({"timeout_s": timeout.as_secs()}))?;
+    let caller = caller_session();
+    if caller.is_some() {
+        progress("lanzado desde un agente del servicio: su turno no se espera");
+    }
+    let started = call_at(dir, "drain", json!({"timeout_s": timeout.as_secs(), "caller_session": caller}))?;
     progress(&format!("{} turno(s) activo(s); nuevos mensajes se encolan", started["busy"]));
-    wait_for_exit(dir, old_pid, timeout)?;
+    wait_for_exit(dir, old_pid, old_start, timeout)?;
     let binary = service_binary()?;
     progress(&format!("servicio anterior detenido; arrancando {}", binary.display()));
     ensure_at(dir)?;
@@ -258,13 +297,15 @@ fn graceful_restart(dir: &Path, timeout: Duration) -> Result<Value> {
     Ok(json!({"restarted": true, "old_pid": old_pid, "pid": after["pid"], "instance": after["instance"], "features": after["features"]}))
 }
 
-/// Espera a que el proceso `pid` termine, informando de los turnos que quedan.
+/// Espera a que el proceso `pid` (arrancado en el instante `start`) termine, informando de los turnos que quedan.
+///
+/// Si el pid se reutiliza por otro proceso (otro instante de arranque) se da por terminado el original.
 ///
 /// @throws si sigue vivo pasado el plazo del drenaje más el margen de salida.
-fn wait_for_exit(dir: &Path, pid: i64, timeout: Duration) -> Result<()> {
+fn wait_for_exit(dir: &Path, pid: i64, start: Option<u64>, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout + EXIT_SLACK;
     let mut last_busy = None;
-    while pid_alive(pid) {
+    while same_process_alive(pid, start) {
         if Instant::now() >= deadline {
             return Err(format!("el servicio {pid} no terminó a tiempo; sigue drenando (consulta `service status`)"));
         }
@@ -294,6 +335,22 @@ fn is_zombie(pid: i64) -> bool {
         .ok()
         .and_then(|stat| stat.rsplit_once(')').and_then(|(_, rest)| rest.trim_start().chars().next()))
         .is_some_and(|state| state == 'Z')
+}
+
+/// Instante de arranque (ticks desde el boot, campo 22 de `/proc/<pid>/stat`); distingue a un proceso de
+/// otro que reutilice su pid. `None` si no se puede leer.
+fn process_start(pid: i64) -> Option<u64> {
+    parse_start(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// Campo `starttime` de una línea de `/proc/<pid>/stat` (el nombre del proceso puede llevar espacios y paréntesis).
+fn parse_start(stat: &str) -> Option<u64> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// `true` si `pid` sigue vivo y es el proceso que arrancó en `start` (sin `start` solo se mira el pid).
+fn same_process_alive(pid: i64, start: Option<u64>) -> bool {
+    pid_alive(pid) && start.is_none_or(|start| process_start(pid).is_none_or(|now| now == start))
 }
 
 #[cfg(test)]
@@ -361,5 +418,43 @@ mod tests {
     fn dead_and_missing_pids_are_not_alive() {
         assert!(pid_alive(i64::from(std::process::id())));
         assert!(!pid_alive(i64::from(i32::MAX)));
+    }
+
+    #[test]
+    fn a_reused_pid_is_not_the_original_process() {
+        let me = i64::from(std::process::id());
+        let start = process_start(me).expect("starttime propio");
+        assert!(same_process_alive(me, Some(start)));
+        assert!(!same_process_alive(me, Some(start + 1)), "mismo pid con otro arranque: ya no es el original");
+        assert!(same_process_alive(me, None), "sin referencia solo se mira el pid");
+        assert!(!same_process_alive(i64::from(i32::MAX), Some(start)));
+    }
+
+    #[test]
+    fn starttime_is_read_even_when_the_process_name_has_spaces_and_parentheses() {
+        let stat = "42 (mi (raro) proceso) S 1 42 42 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 1000 100 18446744073709551615";
+        assert_eq!(parse_start(stat), Some(987_654));
+        assert_eq!(parse_start("basura"), None);
+    }
+
+    #[test]
+    fn the_caller_session_comes_only_from_a_valid_id() {
+        assert_eq!(drain_caller(&json!({"caller_session": " s-1 "})), Some("s-1".into()));
+        assert_eq!(drain_caller(&json!({"caller_session": ""})), None);
+        assert_eq!(drain_caller(&json!({"caller_session": null})), None);
+        assert_eq!(drain_caller(&json!({"caller_session": 7})), None);
+        assert_eq!(drain_caller(&json!({})), None);
+        assert_eq!(drain_caller(&json!({"caller_session": "x".repeat(MAX_SESSION_ID + 1)})), None);
+    }
+
+    #[test]
+    fn the_graceful_marker_is_consumed_once() {
+        let dir = std::env::temp_dir().join(format!("graceful-marker-{}", crate::missions::id().unwrap()));
+        fs::create_dir(&dir).unwrap();
+        assert!(!take_graceful(&dir), "sin marca: cierre no ordenado");
+        mark_graceful(&dir).unwrap();
+        assert!(take_graceful(&dir));
+        assert!(!take_graceful(&dir), "una caída posterior no hereda la marca");
+        fs::remove_dir_all(dir).unwrap();
     }
 }
