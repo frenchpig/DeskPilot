@@ -45,6 +45,10 @@ struct Saved {
     visible_after: usize,
     #[serde(default)]
     queue: crate::session_queue::Queue,
+    /// El servicio se cerró en un reinicio gracioso con esta sesión viva: al arrancar debe retomarse.
+    /// Ausente en archivos anteriores (= `false`); lo consume la reanudación automática.
+    #[serde(default, skip_serializing_if = "is_false")]
+    resume_on_start: bool,
     #[serde(default, skip_serializing)]
     transcript: Vec<ChatEntry>,
     #[serde(skip)]
@@ -58,6 +62,11 @@ struct Saved {
     /// Huella cacheada de `snapshot.panels`; `None` si hay que recalcularla (ver `invalidate_panels_rev`).
     #[serde(skip)]
     panels_rev: std::sync::Mutex<Option<String>>,
+}
+
+/// Para `skip_serializing_if`: omite los booleanos en `false` y deja el archivo igual al anterior.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Saved {
@@ -215,6 +224,9 @@ pub struct Sessions {
     last_persist: std::time::Instant,
     /// Equipos y misiones abiertas que publica el servicio; alimentan `panels.team`.
     team_views: Vec<TeamView>,
+    /// Reinicio gracioso en curso: los mensajes nuevos se encolan, la cola no se entrega y no se
+    /// crean ni recuperan sesiones.
+    draining: bool,
 }
 
 /// Lectura de un panel en segundo plano: el texto de siempre y, si el panel lo ofrece, su estructura.
@@ -314,9 +326,38 @@ impl Sessions {
             persist_now: false,
             last_persist: std::time::Instant::now(),
             team_views: Vec::new(),
+            draining: false,
         };
         sessions.persist()?;
         Ok(sessions)
+    }
+
+    /// Entra en modo drenaje: lo nuevo se encola y los turnos en curso pueden terminar.
+    pub fn begin_drain(&mut self) {
+        self.draining = true;
+    }
+
+    /// Sesiones vivas con un turno en curso o una interacción esperando respuesta.
+    pub fn active_turns(&self) -> usize {
+        self.live.values().filter(|live| live.state.busy || live.state.pending.is_some() || live.state.pending_ask.is_some()).count()
+    }
+
+    /// Marca con `resume_on_start` las sesiones vivas y escribe `sessions.json` de inmediato.
+    ///
+    /// Se llama justo antes del cierre del drenaje; la reanudación automática (al arrancar) las retoma.
+    ///
+    /// @returns cuántas sesiones quedaron marcadas.
+    /// @throws si falla el guardado.
+    pub fn mark_resume_on_start(&mut self) -> Result<usize> {
+        let mut marked = 0;
+        for id in self.live.keys() {
+            if let Some(saved) = self.saved.get_mut(id) {
+                saved.resume_on_start = true;
+                marked += 1;
+            }
+        }
+        self.persist()?;
+        Ok(marked)
     }
 
     /// Atiende lecturas sin efectos y comandos con reserva durable previa.
@@ -795,6 +836,7 @@ impl Sessions {
     }
 
     fn create(&mut self, agent: BackendKind, cwd: String, config: Option<String>, resume: Option<String>, options: Option<agent_team_core::agent::AgentCfg>) -> Result<Value> {
+        if self.draining { return Err(conflict("el servicio se está reiniciando; reintenta en unos segundos")); }
         let cwd = std::fs::canonicalize(cwd).map_err(invalid)?;
         if !cwd.is_dir() { return Err(invalid("cwd no es un directorio")); }
         let config = config.map(std::fs::canonicalize).transpose().map_err(invalid)?
@@ -827,7 +869,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
+            }, config, resume, options, visible_after: 0, queue: Default::default(), resume_on_start: false, transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -836,6 +878,7 @@ impl Sessions {
     }
 
     fn restart(&mut self, id: &SessionId) -> Result<()> {
+        if self.draining { return Err(conflict("el servicio se está reiniciando; reintenta en unos segundos")); }
         if self.live.contains_key(id) { return Err(conflict("interrumpe o finaliza la sesión antes de recuperarla")); }
         let saved = &self.saved[id];
         self.check_capacity(saved.config.as_deref())?;
@@ -920,7 +963,7 @@ impl Sessions {
                     return Err(invalid("los adjuntos superan 32 MiB en base64"));
                 }
                 let waiting = live.state.pending.is_some() || live.state.pending_ask.is_some();
-                if waiting || live.state.busy && !agent.accepts_while_busy() || !self.saved[id].queue.items.is_empty() {
+                if self.draining || waiting || live.state.busy && !agent.accepts_while_busy() || !self.saved[id].queue.items.is_empty() {
                     let bytes = text.len() + images.iter().map(|file| file.data.len()).sum::<usize>();
                     let retained = self.saved.values().map(|saved| saved.queue.bytes()).sum::<usize>();
                     if self.saved[id].queue.items.len() >= crate::session_queue::MAX_ITEMS
@@ -1167,7 +1210,7 @@ impl Sessions {
     fn deliver_queued(&mut self, id: &SessionId) -> Result<bool> {
         let Some(live) = self.live.get(id) else { return Ok(false) };
         let queue = &self.saved[id].queue;
-        if queue.paused || queue.items.is_empty() || live.state.busy
+        if self.draining || queue.paused || queue.items.is_empty() || live.state.busy
             || live.state.pending.is_some() || live.state.pending_ask.is_some() {
             return Ok(false);
         }
@@ -1922,6 +1965,63 @@ mod tests {
             crate::model::ChatItem::User(text) => Some(text.as_str()), _ => None,
         }).collect::<Vec<_>>();
         assert_eq!(users, ["primero", "segundo", "tercero"]);
+    }
+
+    #[test]
+    fn drain_queues_new_work_then_flags_live_sessions_for_resume_on_start() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Codex);
+        let created = command(&mut sessions, "create-idle", Command::Create {
+            agent: BackendKind::Codex, cwd: fixture.dir.to_string_lossy().into_owned(),
+            config: Some(fixture.config.clone()), resume: None, options: None,
+        }).unwrap();
+        let idle: SessionId = serde_json::from_value(created["session"].clone()).unwrap();
+        assert_ne!(idle, id);
+        until(&mut sessions, |s| s.active_turns() == 0);
+        command(&mut sessions, "turn", Command::Send { session: id.clone(), text: "en curso".into(), attachments: vec![] }).unwrap();
+        assert_eq!(sessions.active_turns(), 1);
+        sessions.begin_drain();
+        command(&mut sessions, "during-drain", Command::Send { session: id.clone(), text: "durante el drenaje".into(), attachments: vec![] }).unwrap();
+        command(&mut sessions, "idle-during-drain", Command::Send { session: idle.clone(), text: "sesión en reposo".into(), attachments: vec![] }).unwrap();
+        assert_eq!(sessions.saved[&id].queue.items.len(), 1, "lo nuevo se encola");
+        assert_eq!(sessions.saved[&idle].queue.items.len(), 1, "incluso en una sesión en reposo");
+        assert!(command(&mut sessions, "create-during-drain", Command::Create {
+            agent: BackendKind::Codex, cwd: fixture.dir.to_string_lossy().into_owned(),
+            config: Some(fixture.config.clone()), resume: None, options: None,
+        }).is_err(), "no se crean sesiones mientras drena");
+        until(&mut sessions, |s| s.active_turns() == 0);
+        for _ in 0..5 { sessions.tick().unwrap(); }
+        assert_eq!(sessions.saved[&id].queue.items.len(), 1, "la cola no se entrega durante el drenaje");
+        assert!(!disk_has_resume_flag(&fixture), "el flag solo se escribe al cerrar el drenaje");
+        assert_eq!(sessions.mark_resume_on_start().unwrap(), 2);
+        drop(sessions);
+        let mut reopened = Sessions::open(&fixture.dir).unwrap();
+        assert!(reopened.saved[&id].resume_on_start && reopened.saved[&idle].resume_on_start);
+        assert_eq!(reopened.saved[&id].queue.items.len(), 1, "el mensaje encolado sobrevive al reinicio");
+        assert!(!reopened.draining);
+        command(&mut reopened, "recover", Command::Restart { session: id.clone() }).unwrap();
+    }
+
+    #[test]
+    fn files_without_resume_on_start_load_as_false_and_flag_is_omitted_when_unset() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.mark_resume_on_start().unwrap();
+        assert!(disk_has_resume_flag(&fixture));
+        let mut value: Value = serde_json::from_slice(&disk(&fixture)).unwrap();
+        value["sessions"][&id.0].as_object_mut().unwrap().remove("resume_on_start");
+        std::fs::write(fixture.dir.join("sessions.json"), value.to_string()).unwrap();
+        drop(sessions);
+        let reopened = Sessions::open(&fixture.dir).unwrap();
+        assert!(!reopened.saved[&id].resume_on_start, "ausente = false");
+        assert!(!disk_has_resume_flag(&fixture), "en false no se serializa");
+    }
+
+    fn disk_has_resume_flag(fixture: &Fixture) -> bool {
+        let value: Value = serde_json::from_slice(&disk(fixture)).unwrap();
+        value["sessions"].as_object().unwrap().values().any(|session| session.get("resume_on_start").is_some())
     }
 
     #[test]

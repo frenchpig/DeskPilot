@@ -51,6 +51,8 @@ pub struct Runtime {
     cfg: Config,
     /// Sube con cada actividad en memoria (herramientas) que no pasa por la base.
     pub activity_seq: u64,
+    /// Reinicio gracioso en curso: no se despachan tareas nuevas, las que corren terminan.
+    draining: bool,
 }
 
 impl Runtime {
@@ -59,7 +61,18 @@ impl Runtime {
             running: BTreeMap::new(),
             cfg,
             activity_seq: 0,
+            draining: false,
         }
+    }
+
+    /// Detiene el despacho de tareas nuevas; las ya lanzadas siguen hasta terminar.
+    pub fn begin_drain(&mut self) {
+        self.draining = true;
+    }
+
+    /// Tareas con proceso en marcha en todas las misiones.
+    pub fn running_count(&self) -> usize {
+        self.running.len()
     }
 
     /// Herramientas recientes de cada tarea en marcha de una misión: `{task_id: [{at, label}]}`.
@@ -134,6 +147,9 @@ impl Runtime {
     /// Despacha tareas listas sin superar concurrencia ni compartir una carpeta en escritura.
     /// Los errores de arranque quedan en la tarea; los de persistencia se propagan al servicio.
     fn schedule(&mut self, store: &mut Store) -> Result<()> {
+        if self.draining {
+            return Ok(());
+        }
         let candidates: Vec<_> = store
             .data
             .missions

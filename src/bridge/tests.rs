@@ -350,6 +350,55 @@ fn ping_periodico() {
 }
 
 #[test]
+fn se_retira_solo_cuando_aparece_un_motivo() {
+    let dir = temp_dir("retire");
+    let service = FakeService::start(dir.join("service.sock"));
+    let stale = Arc::new(AtomicBool::new(false));
+    let (exited, exit_rx) = mpsc::channel();
+    let mut config = settings(&dir);
+    config.ping_interval = Duration::from_millis(40);
+    config.retire = Some(Retire {
+        reason: Box::new({
+            let stale = Arc::clone(&stale);
+            move || stale.load(Ordering::SeqCst).then(|| "servicio nuevo".to_string())
+        }),
+        exit: Box::new(move || exited.send(()).unwrap()),
+    });
+    let mut bridge = Harness::start(Arc::new(UnixTransport::new(service.socket.clone())), Box::new(|| Ok(())), config);
+    bridge.recv();
+    assert!(exit_rx.recv_timeout(Duration::from_millis(300)).is_err(), "vigente: no se retira");
+    stale.store(true, Ordering::SeqCst);
+    exit_rx.recv_timeout(Duration::from_secs(5)).expect("obsoleto: pide terminar");
+    bridge.close().unwrap();
+}
+
+/// Servicio mínimo cuyo `status` anuncia siempre la misma `instance`.
+fn serve_instance(socket: PathBuf, instance: &'static str) {
+    let listener = UnixListener::bind(socket).unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let _ = (&stream).write_all(format!("{{\"version\":1,\"result\":{{\"instance\":\"{instance}\"}}}}\n").as_bytes());
+        }
+    });
+}
+
+#[test]
+fn la_instancia_del_servicio_decide_si_el_puente_esta_obsoleto() {
+    let dir = temp_dir("instance");
+    serve_instance(dir.join("a.sock"), "uno");
+    let transport: Arc<dyn Transport> = Arc::new(UnixTransport::new(dir.join("a.sock")));
+    let same = vec![Watched::new(Arc::clone(&transport))];
+    assert_eq!(same[0].instance.as_deref(), Some("uno"));
+    assert_eq!(stale_reason(&same), None, "sin cambios no hay motivo");
+    let old = vec![Watched { transport, instance: Some("anterior".into()) }];
+    assert!(stale_reason(&old).is_some(), "otra instancia: se retira");
+    let down = vec![Watched { transport: Arc::new(UnixTransport::new(dir.join("nada.sock"))), instance: Some("x".into()) }];
+    assert_eq!(stale_reason(&down), None, "un servicio caído no cuenta: lo levanta recover");
+}
+
+#[test]
 fn put_file_por_el_puente_y_metodo_local_desconocido() {
     let dir = temp_dir("put");
     let service = FakeService::start(dir.join("service.sock"));

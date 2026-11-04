@@ -72,6 +72,17 @@ pub struct Settings {
     pub upload_ttl: Duration,
     pub drain_grace: Duration,
     pub companion: Option<Companion>,
+    /// Relevo del puente cuando el servicio o su propio binario fueron reemplazados.
+    pub retire: Option<Retire>,
+}
+
+/// Cuándo y cómo termina el puente para que el supervisor del cliente lo relance con el binario
+/// nuevo (y un `hello` con las capacidades del servicio nuevo).
+pub struct Retire {
+    /// Motivo para retirarse, o `None` mientras el puente siga vigente; se consulta en cada latido.
+    pub reason: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    /// Termina el proceso; en producción `exit(0)`. Se llama tras vaciar las respuestas en curso.
+    pub exit: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Settings {
@@ -84,6 +95,7 @@ impl Settings {
             upload_ttl: UPLOAD_TTL,
             drain_grace: DRAIN_GRACE,
             companion: None,
+            retire: None,
         }
     }
 }
@@ -112,6 +124,8 @@ struct OutboxState {
     closing: bool,
     /// El escritor murió: se descarta todo y nadie espera.
     dead: bool,
+    /// El escritor sacó una trama y aún la está escribiendo.
+    writing: bool,
 }
 
 impl Outbox {
@@ -159,6 +173,7 @@ impl Outbox {
         loop {
             if let Some(line) = state.lines.pop_front() {
                 state.bytes -= line.len();
+                state.writing = true;
                 self.changed.notify_all();
                 return Some(line);
             }
@@ -173,6 +188,23 @@ impl Outbox {
     fn close(&self) {
         self.lock().closing = true;
         self.changed.notify_all();
+    }
+
+    /// El escritor terminó de escribir (o descartar) la trama que sacó.
+    fn written(&self) {
+        self.lock().writing = false;
+        self.changed.notify_all();
+    }
+
+    /// Espera hasta `limit` a que no quede nada por escribir; `false` si venció el plazo.
+    fn wait_flushed(&self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        let mut state = self.lock();
+        while !state.dead && (!state.lines.is_empty() || state.writing) {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { return false };
+            state = self.changed.wait_timeout(state, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        true
     }
 
     /// El escritor no puede seguir: descarta lo pendiente y libera a quienes esperan.
@@ -245,9 +277,23 @@ struct Shared {
     wslpath_bin: PathBuf,
     outbox: Arc<Outbox>,
     inflight: Arc<Inflight>,
+    retire: Option<Retire>,
+    drain_grace: Duration,
 }
 
 impl Shared {
+    /// Si el puente debe retirarse, vacía las respuestas en curso y termina; devuelve `true` en ese caso.
+    fn retire_if_stale(&self) -> bool {
+        let Some(retire) = &self.retire else { return false };
+        let Some(reason) = (retire.reason)() else { return false };
+        log(&format!("{reason}; terminando para que el cliente lo relance"));
+        self.inflight.wait_idle(self.drain_grace);
+        self.outbox.close();
+        self.outbox.wait_flushed(self.drain_grace);
+        (retire.exit)();
+        true
+    }
+
     /// Encola una trama para el escritor, esperando espacio; si el escritor murió, se descarta.
     fn send(&self, frame: &BridgeFrame) {
         self.send_releasing(frame, || {});
@@ -338,10 +384,52 @@ fn run() -> Result<(), String> {
             Err(e) => log(&format!("no se pudo arrancar el servicio acompañante: {e}")),
         }
     }
+    let mut watched = vec![Watched::new(Arc::clone(&transport))];
+    watched.extend(settings.companion.iter().map(|c| Watched::new(Arc::clone(&c.transport))));
+    settings.retire = Some(Retire {
+        reason: Box::new(move || stale_reason(&watched)),
+        exit: Box::new(|| std::process::exit(0)),
+    });
     let recover: Recover = Box::new(|| service::ensure());
     let result = serve(io::stdin().lock(), io::stdout(), transport, recover, hello(features, started), settings);
     log("stdin cerrado; el servicio no se toca");
     result
+}
+
+/// Servicio vigilado por el puente junto con la `instance` que anunció al arrancar el puente.
+struct Watched {
+    transport: Arc<dyn Transport>,
+    instance: Option<String>,
+}
+
+impl Watched {
+    /// Registra la instancia actual de `transport` (`None` si no responde o no la anuncia).
+    fn new(transport: Arc<dyn Transport>) -> Self {
+        let instance = instance_of(transport.as_ref());
+        Self { transport, instance }
+    }
+}
+
+/// `instance` que anuncia el `status` del servicio.
+fn instance_of(transport: &dyn Transport) -> Option<String> {
+    let status = transport.call("status", json!({})).ok()?;
+    status.get("instance").and_then(Value::as_str).map(String::from)
+}
+
+/// Por qué este puente está obsoleto: su binario fue reemplazado o un servicio vigilado cambió de instancia.
+///
+/// Un servicio que no responde no cuenta (puede estar reiniciándose y `recover` lo levantará).
+///
+/// @returns el motivo, o `None` si el puente sigue vigente.
+fn stale_reason(watched: &[Watched]) -> Option<String> {
+    if service::exe_replaced() {
+        return Some("el binario del puente fue reemplazado".into());
+    }
+    watched.iter().find_map(|w| {
+        let known = w.instance.as_deref()?;
+        let now = instance_of(w.transport.as_ref())?;
+        (now != known).then(|| "el servicio cambió de instancia".to_string())
+    })
 }
 
 /// El servicio habitual no anuncia las sesiones compartidas, así que no puede alojar chats.
@@ -439,6 +527,8 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
         wslpath_bin: settings.wslpath_bin,
         outbox,
         inflight: Inflight::new(),
+        retire: settings.retire,
+        drain_grace: settings.drain_grace,
     });
     shared.send(&BridgeFrame::Hello(hello));
     let (stop_housekeeping, stop_signal) = mpsc::channel::<()>();
@@ -467,6 +557,7 @@ fn write_loop<W: Write>(mut output: W, outbox: &Outbox) {
             outbox.abandon();
             return;
         }
+        outbox.written();
     }
 }
 
@@ -476,6 +567,9 @@ fn housekeeping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         shared.send_best_effort(&BridgeFrame::Ping { ts });
         shared.uploads.sweep();
+        if shared.retire_if_stale() {
+            return;
+        }
     }
 }
 
