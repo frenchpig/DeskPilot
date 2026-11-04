@@ -29,6 +29,8 @@ export interface SwarmDot {
   label: string;
   kind: string;
   state: AgentState;
+  /** Acción en curso (edición, comando…); vacío si no hay. */
+  tool: string;
 }
 
 /** Reparto de subagentes en casillas. */
@@ -73,9 +75,11 @@ export function isLive(state: AgentState): boolean {
  */
 export function dotsOf(entries: readonly SwarmEntry[], mood: string, subs: number): SwarmDot[] {
   if (entries.length === 0) {
-    return Array.from({ length: Math.max(0, subs) }, (_, i) => ({ key: `anon-${i}`, label: `subagente ${i + 1}`, kind: 'agente', state: stateOf(null, mood) }));
+    return Array.from({ length: Math.max(0, subs) }, (_, i) => ({
+      key: `anon-${i}`, label: `subagente ${i + 1}`, kind: 'agente', state: stateOf(null, mood), tool: '',
+    }));
   }
-  return entries.map((e) => ({ key: e.key, label: e.label, kind: e.kind, state: stateOf(e.done, mood) }));
+  return entries.map((e) => ({ key: e.key, label: e.label, kind: e.kind, state: stateOf(e.done, mood), tool: e.tool }));
 }
 
 /**
@@ -139,7 +143,7 @@ export function plazaRows(a: Assignment): number {
  * @param a reparto.
  */
 export function assignmentSignature(a: Assignment): string {
-  return `${a.overflow}|${a.slots.map((d) => (d ? `${d.key}:${d.state}` : '-')).join(',')}`;
+  return `${a.overflow}|${a.slots.map((d) => (d ? `${d.key}:${d.state}:${d.tool}` : '-')).join(',')}`;
 }
 
 /**

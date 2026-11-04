@@ -78,6 +78,8 @@ export interface Scene {
   setMood(mood: string): void;
   /** Fija los subagentes de la torre activa (casillas ya repartidas por `assignSlots`). */
   setSwarm(swarm: Assignment): void;
+  /** Restaura el ángulo y la distancia de la cámara del modo Mundo (no mueve el foco de sesión). */
+  resetView(): void;
   /** Avanza la simulación `dt` segundos (reloj `t`) y dibuja un fotograma. */
   frame(dt: number, t: number): void;
   /** Ajusta canvas y cámara al tamaño actual del contenedor. */
@@ -123,6 +125,8 @@ interface AgentView {
   state: AgentState;
   kind: string;
   label: string;
+  /** Acción en curso (edición, comando…); vacío si no hay. */
+  tool: string;
   /** Altura actual de entrada o salida. */
   h: number;
   /** Reloj en que nació, para el destello. */
@@ -250,7 +254,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   plazaEdge.visible = false;
   dynamic.add(plaza, plazaEdge, links);
   const views: AgentView[] = Array.from({ length: SLOT_COUNT }, () => ({
-    present: false, key: '', state: 'working', kind: '', label: '', h: 0, born: 0, body: new THREE.Color(), cap: new THREE.Color(), sx: 0, sy: 0, onScreen: false, wx: 0, wy: 0, wz: 0,
+    present: false, key: '', state: 'working', kind: '', label: '', tool: '', h: 0, born: 0, body: new THREE.Color(), cap: new THREE.Color(), sx: 0, sy: 0, onScreen: false, wx: 0, wy: 0, wz: 0,
   }));
   const m4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
@@ -293,6 +297,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   const state = { mood: 'idle', shake: 0, okFor: 99 };
   const cam = { pos: v3(0, CAM.intro.height, CAM.intro.dist), look: v3(0, 0, 0), ready: false };
+  /** Órbita del modo Mundo: el usuario gira y acerca; al elegir un chat se enfoca la torre. */
+  const orbit = { az: 0.55, el: 0.78, dist: 1, dragging: false, sx: 0, sy: 0, moved: false, pointerId: -1 };
+  const ORBIT_DEFAULT = { az: 0.55, el: 0.78, dist: 1 };
   let size = { w: 320, h: 250 };
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
@@ -470,11 +477,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       v.present = !!dot;
       if (!dot) return;
       if (v.key !== dot.key) Object.assign(v, { key: dot.key, h: 0, born: clock });
-      Object.assign(v, { state: dot.state, kind: dot.kind, label: dot.label });
+      Object.assign(v, { state: dot.state, kind: dot.kind, label: dot.label, tool: dot.tool });
     });
     const more = views[MORE_SLOT];
     more.present = next.overflow > 0;
     more.label = `+${next.overflow}`;
+    more.tool = '';
     canvas.dataset.agents = String(shownCount(next));
     canvas.dataset.agentsMore = String(next.overflow);
     if (worldMode) updateWorldBounds();
@@ -536,24 +544,47 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     camera.updateMatrixWorld();
   }
 
-  /** Encuadra todas las torres visibles y la plaza activa según el aspecto actual del host. */
+  /**
+   * Cámara del modo Mundo: vista general del proyecto o zoom a la torre/sesión activa, con órbita del usuario
+   * (arrastre = ángulo, rueda = distancia).
+   */
   function moveWorldCamera(dt: number): void {
-    const { extent, back, front } = worldBounds;
-    const targetZ = (back + front) / 2;
-    const halfDepth = (front - back) / 2;
-    const tanV = Math.tan((camera.fov * Math.PI) / 360);
-    const horizontal = (extent + 1.5) / Math.max(0.1, tanV * camera.aspect);
-    const vertical = (halfDepth * 0.72 + 2.2) / tanV;
-    const distance = Math.max(10, horizontal, vertical) + halfDepth * 0.72;
-    const target = v3(0, 0.7, targetZ);
-    const want = v3(0, target.y + distance * 0.72, targetZ + distance * 0.7);
-    const follow = 1 - Math.exp(-dt * (cam.ready ? 2.2 : 1.4));
+    const az = orbit.az;
+    const el = Math.min(1.35, Math.max(0.28, orbit.el));
+    const zoom = Math.min(2.4, Math.max(0.42, orbit.dist));
+    let target = v3(0, 0.7, (worldBounds.back + worldBounds.front) / 2);
+    let dist: number;
+    if (activeTower) {
+      const { x, z } = activeTower.t;
+      target = v3(x + 0.25, 0.55, z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.45 : 0.2));
+      if (swarm.newest >= 0) {
+        const off = slotOffset(swarm.newest);
+        target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND);
+      }
+      const close = swarmRows > 0 ? SWARM_CLOSE : 0.85;
+      dist = (CAM.dist * close + swarmRows * 0.35 + 1.2) * zoom;
+    } else {
+      const { extent, back, front } = worldBounds;
+      const halfDepth = (front - back) / 2;
+      const tanV = Math.tan((camera.fov * Math.PI) / 360);
+      const horizontal = (extent + 1.5) / Math.max(0.1, tanV * camera.aspect);
+      const vertical = (halfDepth * 0.72 + 2.2) / tanV;
+      dist = (Math.max(10, horizontal, vertical) + halfDepth * 0.72) * zoom;
+    }
+    const height = Math.max(2.2, dist * el);
+    const want = v3(target.x + Math.sin(az) * dist, height, target.z + Math.cos(az) * dist);
+    const follow = 1 - Math.exp(-dt * (orbit.dragging ? 10 : cam.ready ? 2.2 : 1.4));
     cam.pos.lerp(want, follow);
-    cam.look.lerp(target, 1 - Math.exp(-dt * 3));
+    cam.look.lerp(target, 1 - Math.exp(-dt * (orbit.dragging ? 10 : 3)));
     if (!cam.ready && cam.pos.distanceTo(want) < 0.4) cam.ready = true;
     camera.position.copy(cam.pos);
     camera.lookAt(cam.look);
     camera.updateMatrixWorld();
+  }
+
+  /** Devuelve el ángulo y el zoom del modo Mundo a los valores iniciales. */
+  function resetView(): void {
+    Object.assign(orbit, ORBIT_DEFAULT);
   }
 
   function updateTowers(dt: number, t: number): void {
@@ -851,12 +882,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const v = activeTower && focus >= 0 ? views[focus] : null;
     agentTag.el.hidden = !v || !v.present;
     if (v?.present) {
-      const text = `${v.kind || 'agente'} · ${shorten(shortTitle(v.label).text, 26)}`;
+      const who = shorten(shortTitle(v.label).text, 18);
+      const action = v.tool ? shorten(shortTitle(v.tool).text, 28) : '';
+      const text = action ? `${who} · ${action}` : `${v.kind || 'agente'} · ${who}`;
       if (text !== agentTag.text) {
         agentTag.text = text;
         agentTag.el.textContent = text;
+        agentTag.el.title = v.tool || v.label;
       }
       agentTag.el.dataset.state = v.state;
+      agentTag.el.dataset.busy = String(!!v.tool && isLive(v.state));
       agentTag.anchor.set(v.wx, v.wy + 0.32, v.wz);
       anchorLabel(agentTag);
     }
@@ -895,9 +930,35 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     pointer.x = e.clientX - box.left;
     pointer.y = e.clientY - box.top;
     pointer.inside = true;
+    if (!worldMode || !orbit.dragging || e.pointerId !== orbit.pointerId) return;
+    const dx = e.clientX - orbit.sx;
+    const dy = e.clientY - orbit.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 3) orbit.moved = true;
+    orbit.az -= dx * 0.008;
+    orbit.el = Math.min(1.35, Math.max(0.28, orbit.el + dy * 0.004));
+    orbit.sx = e.clientX;
+    orbit.sy = e.clientY;
   };
   const onPointerLeave = (): void => {
     pointer.inside = false;
+  };
+  const onPointerDown = (e: PointerEvent): void => {
+    if (!worldMode || e.button !== 0 || e.target !== canvas) return;
+    orbit.dragging = true;
+    orbit.moved = false;
+    orbit.pointerId = e.pointerId;
+    orbit.sx = e.clientX;
+    orbit.sy = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  };
+  const endOrbitDrag = (e: PointerEvent): void => {
+    if (!orbit.dragging || e.pointerId !== orbit.pointerId) return;
+    const moved = orbit.moved;
+    orbit.dragging = false;
+    orbit.pointerId = -1;
+    try { canvas.releasePointerCapture(e.pointerId); } catch { /* ya liberado */ }
+    if (moved || !hooks.onSelectSession) return;
+    pickSessionAt(e.clientX, e.clientY);
   };
 
   /** El botón nativo entrega la misma selección con puntero, Enter o Espacio. */
@@ -908,12 +969,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (button && id && labelLayer.contains(button)) hooks.onSelectSession?.(id);
   };
 
-  /** Consulta las mallas solo al pulsar el lienzo; las instancias de agentes pertenecen a la torre activa. */
-  const onCanvasClick = (e: MouseEvent): void => {
-    if (!worldMode || !hooks.onSelectSession) return;
+  /** Elige la torre bajo el puntero (clic sin arrastre). */
+  function pickSessionAt(clientX: number, clientY: number): void {
+    if (!hooks.onSelectSession) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    const point = new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
+    const point = new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2);
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(point, camera);
     scene.updateMatrixWorld(true);
@@ -924,6 +985,13 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const owner = towers.find((tw) => tw.slab === hit.object || tw.group === hit.object.parent);
     const session = owner ?? (hit.object === plaza || hit.object === agentBodies || hit.object === agentCaps ? activeTower : null);
     if (session) hooks.onSelectSession(session.t.id);
+  }
+
+  const onWheel = (e: WheelEvent): void => {
+    if (!worldMode) return;
+    e.preventDefault();
+    const factor = Math.exp(Math.sign(e.deltaY) * 0.08);
+    orbit.dist = Math.min(2.4, Math.max(0.42, orbit.dist * factor));
   };
 
   const onLost = (e: Event): void => {
@@ -935,7 +1003,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onLost);
-    canvas.removeEventListener('click', onCanvasClick);
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointerup', endOrbitDrag);
+    canvas.removeEventListener('pointercancel', endOrbitDrag);
+    canvas.removeEventListener('wheel', onWheel);
     labelLayer.removeEventListener('click', onLabelClick);
     host.removeEventListener('pointermove', onPointerMove);
     host.removeEventListener('pointerleave', onPointerLeave);
@@ -952,12 +1023,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   canvas.addEventListener('webglcontextlost', onLost);
   if (worldMode) {
-    canvas.addEventListener('click', onCanvasClick);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', endOrbitDrag);
+    canvas.addEventListener('pointercancel', endOrbitDrag);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     labelLayer.addEventListener('click', onLabelClick);
+    canvas.style.cursor = 'grab';
   }
   host.addEventListener('pointermove', onPointerMove);
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);
   resize();
-  return { setModel, setMood, setSwarm, frame, resize, dispose };
+  return { setModel, setMood, setSwarm, resetView, frame, resize, dispose };
 }

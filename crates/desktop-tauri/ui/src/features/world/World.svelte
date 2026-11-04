@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import ArrowsOutCardinal from 'phosphor-svelte/lib/ArrowsOutCardinal';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Terminal from 'phosphor-svelte/lib/Terminal';
   import X from 'phosphor-svelte/lib/X';
   import { entriesOf } from '../../lib/theme/swarm-state.svelte.ts';
   import { panels, palette, prefs, rt, sessions, settings } from '../../lib/stores/index.ts';
+  import ActivityPill from '../chat/ActivityPill.svelte';
+  import { liveActivity } from '../chat/live-activity.ts';
   import { feed } from '../panels/feed.svelte.ts';
   import { agentKey } from '../panels/model.ts';
+  import SwarmAgent from '../panels/SwarmAgent.svelte';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { sessionPhase, sessionPending } from '../shell/phase.ts';
   import { allViews, navigate } from '../shell/registry.ts';
@@ -59,13 +63,21 @@
   })));
   const chatVisible = $derived(prefs.worldChatOpen || settings.view !== 'chat');
   const sceneView = $derived(loading && !scene ? 'loading' : scene ? '3d' : 'flat');
+  const activity = $derived(liveActivity(active?.id ?? null));
+  const workingAgents = $derived(agents.filter((agent) => agent.done === null));
 
-  /** Abre una sesión real y muestra su conversación existente. */
+  /** Abre una sesión real, acerca la cámara a su torre y muestra el detalle (chat + panel). */
   function selectSession(id: string): void {
     if (!sessions.list.some((session) => session.id === id)) return;
     sessions.open(id);
     prefs.worldChatOpen = true;
+    prefs.worldPanelOpen = true;
     void navigate('chat');
+  }
+
+  /** Restaura el ángulo y la distancia de la cámara del mundo. */
+  function resetCamera(): void {
+    scene?.resetView();
   }
 
   /** Cambia al proyecto elegido; si tiene sesiones, abre la primera. */
@@ -250,12 +262,22 @@
         </div>
       {/if}
     </div>
-    <div class="world__mission" aria-live="polite">
-      <span class="world__session-caption">Sesión actual</span>
+    <aside class="world__mission" aria-live="polite" data-focused={active !== null}>
+      <span class="world__session-caption">Sesión enfocada</span>
       <strong>{active?.label ?? (project ? 'Sin sesión' : 'Sin proyecto')}</strong>
       <span class="world__phase" data-phase={phase}>{active ? (PHASE_NAMES[phase] ?? phase) : 'Elige o crea una conversación'}</span>
       {#if active && sessionPending(active.id, active.status) > 0}<span class="world__pending">Requiere tu atención</span>{/if}
-      {#if agents.length > 0}
+      {#if activity}
+        <div class="world__activity-pill"><ActivityPill {activity} /></div>
+      {/if}
+      {#if workingAgents.length > 0}
+        <ul class="world__agent-list" aria-label="Qué hacen los subagentes">
+          {#each workingAgents.slice(0, 5) as agent (agentKey(agent))}
+            <li><SwarmAgent {agent} compact /></li>
+          {/each}
+        </ul>
+        {#if workingAgents.length > 5}<span class="world__workers-more">+{workingAgents.length - 5} más</span>{/if}
+      {:else if agents.length > 0}
         <div class="world__workers" aria-label="Subagentes de la sesión">
           {#each agents.slice(0, 4) as agent (agentKey(agent))}
             <span title={agent.lastTool || agent.summary || agent.label} data-done={agent.done !== null}>{agent.label}</span>
@@ -263,6 +285,12 @@
           {#if agents.length > 4}<span>+{agents.length - 4}</span>{/if}
         </div>
       {/if}
+    </aside>
+    <div class="world__cam" role="group" aria-label="Cámara del mundo">
+      <span class="world__cam-hint">Arrastra para girar · rueda para acercar</span>
+      <button type="button" onclick={resetCamera} disabled={!scene} title="Restablecer ángulo">
+        <ArrowsOutCardinal size={14} aria-hidden="true" /> Ángulo
+      </button>
     </div>
     <button class="world__chat-toggle" type="button" aria-expanded={chatVisible} onclick={() => { void navigate('chat'); prefs.worldChatOpen = !chatVisible; }}>
       {chatVisible ? 'Ver mundo' : 'Abrir conversación'}

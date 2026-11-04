@@ -73,18 +73,38 @@
   .world__scene .fsn__tag--proj, .world__scene .fsn__tag--root { color: #adcbff; border-style: dashed; }
   .world__scene[data-agents]:not([data-agents='0']) .fsn__tag--proj, .world__scene[data-agents]:not([data-agents='0']) .fsn__tag--root { visibility: hidden; }
 
-  .world__mission { position: absolute; z-index: 2; top: 22px; left: 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: min(320px, 30vw); padding: 12px 14px; border: 1px solid #406494; background: #0c1a38; pointer-events: none; }
+  .world__mission {
+    position: absolute; z-index: 2; top: 22px; left: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+    max-width: min(360px, 34vw); max-height: min(52vh, 420px); padding: 12px 14px; overflow: auto;
+    border: 1px solid #406494; background: #0c1a38cc; backdrop-filter: blur(6px); pointer-events: auto;
+  }
+  .world__mission[data-focused='true'] { border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff44; }
   .world__session-caption { color: #a7bae1; font-size: 11px; }
   .world__mission strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
   .world__phase { color: #adc1e8; font: 600 11px var(--font-mono); text-transform: uppercase; }
   .world__phase[data-phase='busy'] { color: #65d6ff; }
   .world__phase[data-phase='waiting'], .world__pending { color: #ffcb66; }
   .world__phase[data-phase='interrupted'] { color: #ff8998; }
+  .world__activity-pill .act { margin: 0; background: #102a49; border-color: #397baa; }
+  .world__agent-list { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+  .world__agent-list .sa { padding: 4px 6px; border: 1px solid #2f507f; background: #102a49; }
+  .world__workers-more { color: #8faddc; font: 600 10px var(--font-mono); }
   .world__workers { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
   .world__workers span { max-width: 130px; padding: 1px 5px; overflow: hidden; border: 1px solid #397baa; color: #bceeff; background: #102a49; text-overflow: ellipsis; white-space: nowrap; font: 600 10px var(--font-mono); }
   .world__workers span[data-done='true'] { border-color: #365078; color: #899dc6; }
+  .world__cam {
+    position: absolute; z-index: 3; left: 24px; bottom: 18px; display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border: 1px solid #355887; background: #0c1a38cc; color: #a7bae1; font: 600 11px var(--font-mono);
+  }
+  .world__cam-hint { opacity: .85; }
+  .world__cam button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 8px; border: 1px solid #4c69a1; color: #e9f1ff; background: #183362; }
+  .world__cam button:hover:not(:disabled) { background: #254a86; }
   .world__chat-toggle { position: absolute; z-index: 3; right: 24px; bottom: 18px; }
   .world__stage[data-chat='true'] .world__chat-toggle { right: calc(var(--world-chat-width) + 40px); }
+  .world__stage[data-chat='true'] .world__cam { left: 24px; }
+  .world__scene .fsn__canvas { cursor: grab; }
+  .world__scene .fsn__canvas:active { cursor: grabbing; }
+  .world__scene .fsn__tag--agent[data-busy='true'] { max-width: min(260px, 40vw); border-color: #65d6ff; color: #dff7ff; }
 
   .world__flat { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 84px 20px 24px; background: repeating-linear-gradient(0deg, transparent, transparent 34px, #183363 35px), repeating-linear-gradient(90deg, transparent, transparent 34px, #183363 35px), #07132d; }
   .world__flat-title { margin: 0; color: #dce9ff; text-align: center; font: 700 14px var(--font-mono); }
@@ -125,9 +145,10 @@
     .world__project-path { display: none; }
     .world__project-bar select { flex: 1; min-width: 110px; max-width: none; }
     .world__stage[data-chat='true'] .world__scene { right: 0; bottom: 55%; }
-    .world__mission { top: 10px; left: 12px; max-width: 44%; padding: 7px 9px; }
+    .world__mission { top: 10px; left: 12px; max-width: min(280px, 55%); max-height: 38%; padding: 7px 9px; }
     .world__mission strong { font-size: 12px; }
-    .world__workers { display: none; }
+    .world__cam { left: 12px; bottom: 10px; }
+    .world__cam-hint { display: none; }
     .world__stage[data-chat='true'] .world__chat-toggle { right: 12px; bottom: calc(55% + 10px); }
     .world__chat-toggle { right: 12px; bottom: 10px; }
     .world__dock { gap: 8px; padding: 0 12px; }

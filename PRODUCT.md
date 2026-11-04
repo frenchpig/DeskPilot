@@ -12,7 +12,7 @@ Interfaz de escritorio para conversar con agentes y gestionar sus sesiones por p
 
 ## Capabilities and Constraints
 
-El modo Mundo convierte el escenario Unix low-poly en navegación entre proyectos y chats. Utiliza las sesiones, mensajes, herramientas y permisos existentes; no simula actividad en uso real.
+El modo Mundo convierte el escenario Unix low-poly en navegación entre proyectos y chats. Utiliza las sesiones, mensajes, herramientas y permisos existentes; no simula actividad en uso real. Al elegir un chat acerca la cámara a su torre, muestra la actividad (edición, ejecución) y abre el panel de detalle; el ángulo se cambia arrastrando o con la rueda.
 
 La interfaz clásica se conserva como alternativa de menor coste. El modo Mundo es opcional, mantiene la conversación al alternar y debe liberar sus recursos gráficos al salir. Debe seguir permitiendo navegar si WebGL no está disponible o se reduce el movimiento.
 

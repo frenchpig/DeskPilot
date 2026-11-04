@@ -46,6 +46,10 @@ test('mundo: torres, proyectos, chat real, borrador y vuelta al modo ligero', as
   await expect(page.locator('.fsn')).toHaveCount(0);
   await page.locator('.world [data-session-id="s3"]').click();
   await expect(page.locator('.tab[data-active="true"]')).toContainText('revisión del servicio');
+  await expect(page.locator('.world__mission')).toHaveAttribute('data-focused', 'true');
+  await expect(page.locator('.world__mission strong')).toContainText('revisión del servicio');
+  await expect(page.getByRole('group', { name: 'Cámara del mundo' })).toBeVisible();
+  await expect(page.locator('.shell')).toHaveAttribute('data-side', 'true');
   const input = page.getByLabel('Mensaje para el agente');
   await input.fill('Borrador entre mundos');
   await page.getByRole('combobox', { name: 'Proyecto del mundo' }).selectOption({ label: 'primeros-pueblos' });
