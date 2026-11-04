@@ -1,21 +1,17 @@
-<script module lang="ts">
-  import type { ShipRun } from './ship.ts';
-  /** Cada sesión conserva su lanzamiento al cambiar de pestaña o vista. */
-  let runs = $state<Record<string, ShipRun>>({});
-</script>
-
 <script lang="ts">
   import RocketLaunch from 'phosphor-svelte/lib/RocketLaunch';
   import X from 'phosphor-svelte/lib/X';
   import { untrack } from 'svelte';
-  import { chat, connection, rt, sessions } from '../../lib/stores/index.ts';
+  import { chat, connection, prefs, rt, sessions } from '../../lib/stores/index.ts';
   import { advanceShip, shipPrompt } from './ship.ts';
+  import { shipRuns } from './ship-runs.svelte.ts';
 
   let { session, busy }: { session: string; busy: boolean } = $props();
   let shown = $state<string | null>(null);
-  const run = $derived(runs[session]);
+  const run = $derived(shipRuns.of(session));
   const pending = $derived(!!run && ['preparing', 'checking', 'deploying'].includes(run.phase));
   const unavailable = $derived(!connection.online || busy || !chat.has(session) || ['starting', 'ended', 'waiting'].includes(sessions.active?.status ?? 'ended'));
+  const inWorld = $derived(prefs.interfaceMode === 'world');
   const labels = {
     preparing: 'Preparando el lanzamiento', checking: 'Comprobando el despliegue',
     deploying: 'Motores encendidos', success: '¡Despliegue confirmado!',
@@ -29,13 +25,13 @@
     const online = connection.online;
     const status = sessions.active?.status;
     untrack(() => {
-      const current = runs[id];
+      const current = shipRuns.of(id);
       if (!current || !online) return;
       if (['preparing', 'checking', 'deploying'].includes(current.phase) && (status === 'interrupted' || status === 'ended')) {
-        runs[id] = { ...current, phase: 'failure', detail: 'El lanzamiento se interrumpió. Revisa la conversación antes de reintentar.' };
+        shipRuns.set(id, { ...current, phase: 'failure', detail: 'El lanzamiento se interrumpió. Revisa la conversación antes de reintentar.' });
         return;
       }
-      runs[id] = advanceShip(current, slice.entries, active || status === 'waiting');
+      shipRuns.set(id, advanceShip(current, slice.entries, active || status === 'waiting'));
     });
   });
 
@@ -48,13 +44,17 @@
     const target = session;
     const id = crypto.randomUUID();
     const entries = chat.slice(target).entries;
-    runs[target] = { id, after: entries.at(-1)?.sequence ?? 0, phase: 'preparing', detail: 'El agente preparará y verificará el despliegue del proyecto.', started: false };
+    shipRuns.set(target, { id, after: entries.at(-1)?.sequence ?? 0, phase: 'preparing', detail: 'El agente preparará y verificará el despliegue del proyecto.', started: false });
     shown = target;
     try {
       const ok = await rt().actions.run({ type: 'send', data: { session: target, text: shipPrompt(id), attachments: [] } });
-      if (!ok) runs[target] = { ...runs[target], phase: 'failure', detail: 'No se pudo enviar el encargo. Comprueba la conexión y vuelve a intentarlo.' };
+      if (!ok) {
+        const current = shipRuns.of(target);
+        if (current) shipRuns.set(target, { ...current, phase: 'failure', detail: 'No se pudo enviar el encargo. Comprueba la conexión y vuelve a intentarlo.' });
+      }
     } catch {
-      runs[target] = { ...runs[target], phase: 'failure', detail: 'Se perdió la conexión al enviar el encargo. Revisa la conversación antes de reintentar.' };
+      const current = shipRuns.of(target);
+      if (current) shipRuns.set(target, { ...current, phase: 'failure', detail: 'Se perdió la conexión al enviar el encargo. Revisa la conversación antes de reintentar.' });
     }
   }
 </script>
@@ -64,27 +64,31 @@
     <RocketLaunch size={16} aria-hidden="true" />{pending ? 'Lanzamiento en curso' : 'Ship it'}
   </button>
   {#if run && shown === session}
-    <section class="ship__panel" aria-label="Lanzamiento del despliegue" data-phase={run.phase} data-offline={!connection.online}>
+    <section class="ship__panel" aria-label="Lanzamiento del despliegue" data-phase={run.phase} data-offline={!connection.online} data-world={inWorld}>
       <div class="ship__heading">
         <strong role="status">{!connection.online && pending ? 'Esperando conexión' : labels[run.phase]}</strong>
         <button class="btn btn--icon" type="button" aria-label="Ocultar lanzamiento" onclick={() => shown = null}><X size={15} aria-hidden="true" /></button>
       </div>
-      <div class="ship__scene" aria-hidden="true">
-        <svg viewBox="0 0 320 160" fill="none">
-          <path class="ship__ground" d="M32 143H288 M112 147H208" />
-          <g class="ship__smoke">
-            <ellipse cx="140" cy="139" rx="19" ry="6" /><ellipse cx="180" cy="139" rx="19" ry="6" />
-          </g>
-          <g class="ship__rocket">
-            <path class="ship__flame" d="M151 112Q147 128 160 139Q173 128 169 112Z" />
-            <g class="ship__fin ship__fin--left"><path d="M147 82L132 105V118L148 110Z" /></g>
-            <g class="ship__fin ship__fin--right"><path d="M173 82L188 105V118L172 110Z" /></g>
-            <g class="ship__body"><path d="M160 40C145 55 143 83 149 111H171C177 83 175 55 160 40Z" /><circle cx="160" cy="77" r="7" /><path d="M148 98H172" /></g>
-            <g class="ship__nose"><path d="M160 40Q150 50 147 64H173Q170 50 160 40Z" /></g>
-          </g>
-          <g class="ship__burst"><path d="M160 81V61M179 90L195 77M182 112L204 118M161 121V143M140 113L120 126M138 91L120 79" /><circle cx="160" cy="102" r="21" /></g>
-        </svg>
-      </div>
+      {#if !inWorld}
+        <div class="ship__scene" aria-hidden="true">
+          <svg viewBox="0 0 320 160" fill="none">
+            <path class="ship__ground" d="M32 143H288 M112 147H208" />
+            <g class="ship__smoke">
+              <ellipse cx="140" cy="139" rx="19" ry="6" /><ellipse cx="180" cy="139" rx="19" ry="6" />
+            </g>
+            <g class="ship__rocket">
+              <path class="ship__flame" d="M151 112Q147 128 160 139Q173 128 169 112Z" />
+              <g class="ship__fin ship__fin--left"><path d="M147 82L132 105V118L148 110Z" /></g>
+              <g class="ship__fin ship__fin--right"><path d="M173 82L188 105V118L172 110Z" /></g>
+              <g class="ship__body"><path d="M160 40C145 55 143 83 149 111H171C177 83 175 55 160 40Z" /><circle cx="160" cy="77" r="7" /><path d="M148 98H172" /></g>
+              <g class="ship__nose"><path d="M160 40Q150 50 147 64H173Q170 50 160 40Z" /></g>
+            </g>
+            <g class="ship__burst"><path d="M160 81V61M179 90L195 77M182 112L204 118M161 121V143M140 113L120 126M138 91L120 79" /><circle cx="160" cy="102" r="21" /></g>
+          </svg>
+        </div>
+      {:else}
+        <p class="ship__foot">El cohete sale de la torre en el mundo 3D.</p>
+      {/if}
       <p class="ship__detail">{run.detail}</p>
       {#if pending}
         <p class="ship__foot">{!connection.online ? 'El seguimiento continuará al reconectar.' : 'El cohete despegará al confirmar el resultado.'}</p>

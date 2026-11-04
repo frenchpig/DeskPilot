@@ -17,6 +17,8 @@ export interface SwarmEntry {
   kind: string;
   /** `null` mientras trabaja; si no, cómo terminó (`completed`, `failed`, `killed`...). */
   done: string | null;
+  /** Última herramienta o acción visible («Edit path.rs», «Bash cargo test»…). */
+  tool: string;
 }
 
 /**
@@ -26,16 +28,22 @@ export interface SwarmEntry {
  * @returns una entrada por subagente, en el mismo orden.
  */
 export function entriesOf(agents: readonly SwarmAgent[]): SwarmEntry[] {
-  return agents.map((a) => ({ key: agentKey(a), label: a.label, kind: a.kind, done: a.done }));
+  return agents.map((a) => ({
+    key: agentKey(a),
+    label: a.label,
+    kind: a.kind,
+    done: a.done,
+    tool: a.lastTool || (a.streaming ? 'escribiendo…' : ''),
+  }));
 }
 
 /**
- * Huella de una lista: igual si y solo si no cambió ningún subagente ni su estado.
+ * Huella de una lista: igual si y solo si no cambió ningún subagente ni su estado ni su herramienta.
  *
  * @param list entradas a comparar.
  */
 export function signatureOfEntries(list: readonly SwarmEntry[]): string {
-  return list.map((e) => `${e.key}\u0001${e.label}\u0001${e.kind}\u0001${e.done ?? ''}`).join('\u0002');
+  return list.map((e) => `${e.key}\u0001${e.label}\u0001${e.kind}\u0001${e.done ?? ''}\u0001${e.tool}`).join('\u0002');
 }
 
 /**

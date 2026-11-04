@@ -4,7 +4,7 @@ import { swarmAgents, swarmWorking } from '../../mocks/fixtures.ts';
 import { parsePanelData } from '../../features/panels/model.ts';
 import { AGENT_COLS, EMPTY_ASSIGNMENT, MAX_AGENTS, MORE_SLOT, assignSlots, assignmentSignature, dotsOf, isLive, plazaRows, shownCount, slotOffset, stateOf, type SwarmDot } from './swarm.ts';
 
-const entry = (i: number, done: string | null = null): SwarmEntry => ({ key: `k${i}`, label: `agente ${i}`, kind: 'Test', done });
+const entry = (i: number, done: string | null = null, tool = ''): SwarmEntry => ({ key: `k${i}`, label: `agente ${i}`, kind: 'Test', done, tool });
 const entries = (n: number): SwarmEntry[] => Array.from({ length: n }, (_, i) => entry(i));
 
 describe('estado de un subagente', () => {
@@ -26,6 +26,11 @@ describe('dotsOf', () => {
   it('usa la lista de los paneles', () => {
     const dots = dotsOf([entry(1), entry(2, 'completed')], 'running', 9);
     expect(dots.map((d) => [d.key, d.state])).toEqual([['k1', 'working'], ['k2', 'done']]);
+  });
+
+  it('propaga la herramienta activa a los bloques', () => {
+    const dots = dotsOf([entry(1, null, 'Edit src/a.ts'), entry(2, null, 'Bash cargo test')], 'running', 0);
+    expect(dots.map((d) => d.tool)).toEqual(['Edit src/a.ts', 'Bash cargo test']);
   });
 
   it('sin lista pero con subagentes activos inventa uno anónimo por cada uno', () => {
@@ -115,10 +120,11 @@ describe('lista de los paneles', () => {
     expect(new Set(list.map((e) => e.key)).size).toBe(12);
   });
 
-  it('la huella cambia con el estado de un subagente y no con lo demás', () => {
+  it('la huella cambia con el estado o la herramienta de un subagente', () => {
     const a = entries(3);
     expect(signatureOfEntries(a)).toBe(signatureOfEntries(entries(3)));
     expect(signatureOfEntries(a)).not.toBe(signatureOfEntries([a[0], a[1], entry(2, 'failed')]));
+    expect(signatureOfEntries(a)).not.toBe(signatureOfEntries([a[0], a[1], entry(2, null, 'Bash ls')]));
     expect(signatureOfEntries([])).toBe('');
   });
 });

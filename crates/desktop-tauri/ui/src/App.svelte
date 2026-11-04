@@ -21,6 +21,7 @@
   const views = allViews();
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
+  /** Lista para usar: con la sesión visible cargada o con su error persistente ya mostrado (no queda esperando para siempre). */
   const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId) || chat.errorOf(sessions.activeId) !== null || chat.syncError(sessions.activeId) !== null));
   const world = $derived(prefs.interfaceMode === 'world');
   const showSide = $derived((world ? prefs.worldPanelOpen : settings.sideShown) && (current.side !== undefined || current.sideLoad !== undefined));
@@ -158,8 +159,16 @@
       position: absolute; inset: 110px 24px calc(var(--status-h) + 78px) auto; width: var(--world-chat-width); margin: 0;
       border: 1px solid var(--line-strong, var(--line)); border-radius: 6px; background: var(--surface-1);
       box-shadow: 0 12px 32px #0006; pointer-events: auto;
+      /* La bahía de la torre abierta “empuja” el chat: se siente parte del desarme, no un panel suelto. */
+      transform: translateX(calc((1 - var(--world-bay-progress, 1)) * 12px));
+      opacity: calc(0.45 + var(--world-bay-progress, 1) * 0.55);
+      border-color: color-mix(in srgb, var(--accent, #65d6ff) calc(var(--world-bay-progress, 1) * 55%), var(--line-strong, var(--line)));
+      transition: transform .2s ease, opacity .2s ease, border-color .2s ease;
     }
-    .shell[data-world='true'][data-chat-hidden='true'] .center { visibility: hidden; pointer-events: none; }
+    .shell[data-world='true'][data-chat-hidden='true'] .center {
+      visibility: hidden; pointer-events: none; width: 0; min-width: 0; padding: 0; border: 0; overflow: hidden;
+      transform: none; opacity: 0;
+    }
     .shell[data-world='true'] :global(.sbar) { position: absolute; inset: auto 0 0; pointer-events: auto; background: var(--surface-1); }
     .shell[data-world='true'] :global(.side) {
       position: absolute; inset: 110px 24px calc(var(--status-h) + 78px) auto; width: min(360px, 32vw); margin: 0;
