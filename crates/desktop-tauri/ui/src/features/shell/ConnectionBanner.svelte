@@ -5,7 +5,7 @@
 
   const banner = $derived(connection.banner);
   /** Sin conexión (o reconectando) siempre se ofrece «Reintentar»; con un servicio antiguo, «Comprobar de nuevo». */
-  const retry = $derived(connection.status.state === 'offline' || connection.status.state === 'reconnecting');
+  const retry = $derived(!connection.restartInProgress && (connection.status.state === 'offline' || connection.status.state === 'reconnecting'));
   let busy = $state(false);
 
   /** Reconecta con el servicio por si ya se actualizó mientras la app estaba abierta. */
@@ -22,7 +22,7 @@
 </script>
 
 {#if banner}
-  <div class="conn" data-tone={banner.tone} role="status">
+  <div class="conn" data-tone={banner.tone} data-service={connection.service.phase} role="status" aria-live="polite">
     <p class="conn__text">{banner.text}
       {#if retry}<button class="btn conn__retry" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Reintentar</button>{/if}
     </p>
@@ -42,6 +42,10 @@
     .conn[data-tone='warn'] { color: var(--warn); }
     .conn[data-tone='danger'] { color: var(--danger); }
     .conn[data-tone='info'] { color: var(--info); }
+    .conn:not([data-service='normal']) { animation: enter-fade var(--dur-base) var(--ease-enter); }
+    @media (prefers-reduced-motion: reduce) {
+      .conn:not([data-service='normal']) { animation: none; }
+    }
     .conn__text { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
     .conn__retry { height: 24px; padding-inline: var(--space-2); }
     .conn__more { color: var(--fg-muted); }

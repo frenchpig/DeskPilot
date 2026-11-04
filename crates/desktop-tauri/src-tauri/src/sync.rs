@@ -28,6 +28,7 @@ pub use crate::sync_types::*;
 
 use crate::error::{CallError, unwrap_envelope};
 use crate::perf::Perf;
+use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceWatch};
 use crate::transport::{FEATURE_BOARD_REV, FEATURE_SNAPSHOT_DELTA, FEATURE_WATCH_WAIT, LinkState, Supervisor};
 
 /// Destino de los mensajes; devuelve `false` cuando nadie escucha (la ventana se cerró).
@@ -51,6 +52,12 @@ pub struct Tuning {
     pub session_error_after: u32,
     /// Tope de la espera creciente entre reintentos de una sesión que falla de forma persistente.
     pub error_pause_max: Duration,
+    /// Cada cuánto se consulta `status` para seguir el reinicio gracioso (solo con `drain_v1`).
+    pub service_poll: Duration,
+    /// Plazo de la consulta de `status`.
+    pub service_timeout: Duration,
+    /// Cuánto se muestra «servicio actualizado» tras volver.
+    pub service_updated_ttl: Duration,
 }
 
 /// Fallos seguidos de la sesión visible que se consideran persistentes (1-2 son transitorios y no se muestran).
@@ -71,6 +78,9 @@ impl Default for Tuning {
             error_pause: Duration::from_millis(500),
             session_error_after: SESSION_ERROR_AFTER,
             error_pause_max: Duration::from_secs(8),
+            service_poll: Duration::from_secs(2),
+            service_timeout: Duration::from_secs(5),
+            service_updated_ttl: Duration::from_secs(8),
         }
     }
 }
@@ -665,6 +675,48 @@ async fn status_loop(ctx: Arc<Ctx>) {
     }
 }
 
+/// Traduce la respuesta de `status` a una observación; `None` si no trae instancia (no hay nada fiable que seguir).
+fn observe_status(value: &Value) -> Option<Observation> {
+    let instance = value["instance"].as_str()?.to_owned();
+    let busy = value["drain_busy"].as_u64().map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
+    Some(Observation::Status { instance, draining: value["draining"] == true, busy })
+}
+
+impl Ctx {
+    /// Sondea `status` si el enlace está conectado a un servicio con `drain_v1`.
+    ///
+    /// @returns la observación, o `None` si la consulta falló sin ser una caída (no cambia la fase).
+    async fn observe_service(&self) -> Option<Observation> {
+        let Some(conn) = self.link.connection().filter(|c| !c.is_closed()) else { return Some(Observation::Down) };
+        if !conn.info().has(FEATURE_DRAIN) {
+            return Some(Observation::NoDrain);
+        }
+        match self.link.call("status", json!({}), self.tuning.service_timeout).await {
+            Ok(value) => observe_status(&value),
+            Err(CallError::Unavailable { .. }) => Some(Observation::Down),
+            Err(_) => None,
+        }
+    }
+}
+
+/// Sigue el reinicio gracioso del servicio y avisa a la UI solo cuando la fase cambia.
+async fn service_loop(ctx: Arc<Ctx>) {
+    let mut watch = ServiceWatch::default();
+    let mut rx = ctx.link.state();
+    while ctx.alive() {
+        rx.borrow_and_update();
+        if let Some(observation) = ctx.observe_service().await
+            && let Some(notice) = watch.observe(observation, Instant::now(), ctx.tuning.service_updated_ttl)
+        {
+            ctx.emit(SyncMsg::Service(notice));
+        }
+        tokio::select! {
+            () = tokio::time::sleep(ctx.tuning.service_poll) => {}
+            changed = rx.changed() => if changed.is_err() { return },
+        }
+    }
+}
+
 /// Controles que la UI usa mientras corre la sincronización.
 pub struct SyncHub {
     running: Mutex<Vec<JoinHandle<()>>>,
@@ -719,7 +771,8 @@ impl SyncHub {
         running.push(runtime.spawn(status_loop(ctx.clone())));
         running.push(runtime.spawn(watch_loop(ctx.clone())));
         running.push(runtime.spawn(delta_loop(ctx.clone())));
-        running.push(runtime.spawn(board_loop(ctx)));
+        running.push(runtime.spawn(board_loop(ctx.clone())));
+        running.push(runtime.spawn(service_loop(ctx)));
     }
 
     /// Detiene las tareas; el enlace y el servicio no se tocan.

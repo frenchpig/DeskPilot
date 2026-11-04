@@ -638,6 +638,30 @@ describe('Actions', () => {
     expect(call).toHaveBeenCalledWith('session_command', expect.objectContaining({ command: expect.objectContaining({ type: 'send' }) }));
   });
 
+  it('el mensaje de servicio actualiza la fase del reinicio en el store', () => {
+    sync.handle({ type: 'service', data: { phase: 'draining', busy: 2 } });
+    expect(stores.connection.service).toEqual({ phase: 'draining', busy: 2 });
+    sync.handle({ type: 'service', data: { phase: 'normal', busy: null } });
+    expect(stores.connection.restartInProgress).toBe(false);
+  });
+
+  it('durante el drenaje el envío se acepta (queda en cola) y crear se rechaza con un aviso claro, no de error', async () => {
+    sync.handle({ type: 'service', data: { phase: 'draining', busy: 1 } });
+    expect(await actions.send('sigue')).toBe(true);
+    expect(actions.lastError).toBeNull();
+    const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'el servicio se está reiniciando; reintenta en unos segundos'));
+    expect(await actions.createSession('codex', '/w/x')).toBe(false);
+    expect(actions.lastError).toBe('El servicio se está reiniciando; reintenta en unos segundos.');
+    expect(palette.toast).toMatchObject({ tone: 'info', text: actions.lastError });
+    call.mockRestore();
+  });
+
+  it('un conflicto ajeno al reinicio sigue siendo un error persistente', async () => {
+    vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'límite de sesiones activas'));
+    expect(await actions.createSession('codex', '/w/x')).toBe(false);
+    expect(palette.toast).toMatchObject({ tone: 'danger', text: 'límite de sesiones activas' });
+  });
+
   it('interrumpir, reiniciar, compactar y crear sesión', async () => {
     expect(await actions.interrupt()).toBe(true);
     expect(lastCommand().type).toBe('interrupt');

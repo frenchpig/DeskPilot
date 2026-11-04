@@ -72,6 +72,7 @@ export class SyncController {
     const { connection, sessions, missions, panels, chat } = this.s;
     switch (msg.type) {
       case 'status': connection.set(msg.data); break;
+      case 'service': connection.setService(msg.data); break;
       case 'sessions': {
         const ids = new Set(msg.data.map((s) => s.id));
         for (const old of sessions.list) {

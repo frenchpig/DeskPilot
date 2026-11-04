@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 
 use super::*;
+use crate::service_notice::ServicePhase;
 use crate::transport::{BoxFuture, Connection, LinkInfo, SupervisorConfig, Transport};
 
 const SESSION: &str = "s1";
@@ -71,6 +72,10 @@ struct Fake {
     snapshot_delay: Mutex<Option<Duration>>,
     /// Mientras sea `Some`, `sessions_snapshot` responde este rechazo en vez de la sesión.
     snapshot_error: Mutex<Option<String>>,
+    /// `Some(n)`: el servicio drena con `n` turnos activos (lo anuncia `status`).
+    drain: Mutex<Option<u32>>,
+    /// El servicio no responde a `status` (se está reiniciando).
+    status_down: AtomicBool,
     features: Vec<String>,
 }
 
@@ -98,6 +103,8 @@ impl Fake {
             calls: Mutex::new(Vec::new()),
             snapshot_delay: Mutex::new(None),
             snapshot_error: Mutex::new(None),
+            drain: Mutex::new(None),
+            status_down: AtomicBool::new(false),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
         })
     }
@@ -165,7 +172,12 @@ impl Fake {
     async fn handle(&self, method: &str, params: Value) -> Result<Value, CallError> {
         self.calls.lock().unwrap().push((method.to_owned(), params.clone(), Instant::now()));
         match method {
-            "status" => Ok(json!({"instance": "x", "features": self.features})),
+            "status" if self.status_down.load(Ordering::Relaxed) => Err(CallError::unavailable("reiniciando")),
+            "status" => {
+                let busy = *self.drain.lock().unwrap();
+                let instance = self.model.lock().unwrap().instance.clone();
+                Ok(json!({"instance": instance, "features": self.features, "draining": busy.is_some(), "drain_busy": busy.unwrap_or(0)}))
+            }
             "sessions_watch" => self.watch(params).await,
             "sessions_snapshot" => {
                 let delay = *self.snapshot_delay.lock().unwrap();
@@ -815,4 +827,42 @@ async fn reintentar_corta_la_espera_y_avisa_de_nuevo_si_sigue_fallando() {
     h.hub.reset_follow();
     let ok = h.run(Duration::from_millis(100)).await;
     assert!(!deltas(&ok).is_empty(), "reintentar no espera al retroceso: {ok:?}");
+}
+
+fn service_phases(msgs: &[SyncMsg]) -> Vec<(ServicePhase, Option<u32>)> {
+    msgs.iter().filter_map(|m| if let SyncMsg::Service(n) = m { Some((n.phase, n.busy)) } else { None }).collect()
+}
+
+fn drain_features() -> Vec<&'static str> {
+    let mut features = all_features();
+    features.push("drain_v1");
+    features
+}
+
+#[tokio::test(start_paused = true)]
+async fn el_reinicio_gracioso_se_propaga_como_drenaje_reinicio_y_actualizado() {
+    let mut h = harness(&drain_features());
+    assert!(service_phases(&h.run(Duration::from_secs(5)).await).is_empty(), "en reposo no se avisa");
+    *h.fake.drain.lock().unwrap() = Some(2);
+    let draining = h.run(Duration::from_secs(3)).await;
+    assert_eq!(service_phases(&draining), [(ServicePhase::Draining, Some(2))]);
+    *h.fake.drain.lock().unwrap() = Some(1);
+    assert_eq!(service_phases(&h.run(Duration::from_secs(3)).await), [(ServicePhase::Draining, Some(1))]);
+    h.fake.status_down.store(true, Ordering::Relaxed);
+    assert_eq!(service_phases(&h.run(Duration::from_secs(3)).await), [(ServicePhase::Restarting, None)]);
+    h.fake.status_down.store(false, Ordering::Relaxed);
+    *h.fake.drain.lock().unwrap() = None;
+    h.fake.restart();
+    assert_eq!(service_phases(&h.run(Duration::from_secs(3)).await), [(ServicePhase::Updated, None)]);
+    assert_eq!(service_phases(&h.run(Duration::from_secs(10)).await), [(ServicePhase::Normal, None)], "el aviso se apaga solo");
+}
+
+#[tokio::test(start_paused = true)]
+async fn un_servicio_sin_drain_v1_no_se_sondea_ni_avisa() {
+    let mut h = harness(&all_features());
+    *h.fake.drain.lock().unwrap() = Some(3);
+    h.fake.restart();
+    let msgs = h.run(Duration::from_secs(20)).await;
+    assert!(service_phases(&msgs).is_empty(), "{msgs:?}");
+    assert!(h.fake.calls_of("status").is_empty(), "sin la característica no se sondea");
 }

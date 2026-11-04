@@ -349,6 +349,44 @@ describe('ConnectionStore', () => {
     expect(c.banner?.text).toMatch(/Sin conexión/);
   });
 
+  it('el reinicio gracioso recorre drenaje, reconexión y aviso final, y se apaga solo', () => {
+    const c = new ConnectionStore();
+    c.set(status({ features: ['shared_sessions_v1', 'snapshot_delta_v1', 'library_v1', 'models_v1', 'panel_data_v2', 'drain_v1'] }));
+    expect(c.banner).toBeNull();
+    c.setService({ phase: 'draining', busy: 3 });
+    expect(c.draining && c.restartInProgress).toBe(true);
+    expect(c.banner).toEqual({ tone: 'info', text: 'Reiniciando el servicio para actualizar… esperando 3 turnos' });
+    c.setService({ phase: 'draining', busy: 1 });
+    expect(c.banner?.text).toMatch(/esperando 1 turno$/);
+    c.setService({ phase: 'draining', busy: 0 });
+    expect(c.banner?.text).toBe('Reiniciando el servicio para actualizar…');
+    c.setService({ phase: 'restarting', busy: null });
+    c.set(status({ state: 'reconnecting', attempt: 1 }));
+    expect(c.banner).toMatchObject({ tone: 'warn', text: expect.stringContaining('se está reiniciando') });
+    expect(c.banner?.text).not.toMatch(/intento/);
+    c.set(status({}));
+    c.setService({ phase: 'updated', busy: null });
+    expect(c.banner).toEqual({ tone: 'info', text: 'Servicio actualizado; reanudando sesiones.' });
+    c.setService({ phase: 'normal', busy: null });
+    expect(c.banner).toBeNull();
+    expect(c.restartInProgress).toBe(false);
+  });
+
+  it('si el servicio nunca vuelve, manda el aviso de sin conexión sobre el de reinicio', () => {
+    const c = new ConnectionStore();
+    c.set(status({}));
+    c.setService({ phase: 'restarting', busy: null });
+    c.set(status({ state: 'offline', message: 'sin servicio' }));
+    expect(c.banner).toEqual({ tone: 'danger', text: 'sin servicio' });
+  });
+
+  it('un servicio sin drain_v1 no emite fase y no muestra nada de reinicio', () => {
+    const c = new ConnectionStore();
+    c.set(status({}));
+    expect(c.service).toEqual({ phase: 'normal', busy: null });
+    expect(c.draining || c.restartInProgress || c.banner !== null).toBe(false);
+  });
+
   it('un servicio sin snapshot_delta_v1 es modo degradado con aviso informativo', () => {
     const c = new ConnectionStore();
     c.set(status({ state: 'degraded', features: [] }));

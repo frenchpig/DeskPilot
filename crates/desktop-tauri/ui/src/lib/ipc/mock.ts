@@ -83,6 +83,10 @@ export class MockIpc implements IpcClient {
   private loopTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly seen = new Map<string, { ok: boolean }>();
   private instanceCounter = 0;
+  /** El servicio simulado drena (`simulateRestart`): rechaza crear y reabrir sesiones, como `drain_v1`. */
+  private draining = false;
+  /** Cada reinicio simulado (o `reset`) incrementa; uno anterior deja de avanzar. */
+  private restartGen = 0;
   private attachmentCounter = 0;
   /** Ajustes del servicio e instalación (revisión, riesgo, avance por sondeo), como `src/desktop_settings.rs`. */
   private service: StubService = createServiceStub(DEFAULT_STUB_SEED);
@@ -96,6 +100,8 @@ export class MockIpc implements IpcClient {
 
   /** Restaura el estado inicial (también lo usa la paleta: «Reiniciar la conversación de ejemplo»). */
   reset(): void {
+    this.restartGen += 1;
+    this.draining = false;
     this.stopStream();
     this.seen.clear();
     this.service = createServiceStub(DEFAULT_STUB_SEED);
@@ -169,6 +175,35 @@ export class MockIpc implements IpcClient {
     else recover();
   }
 
+  /**
+   * Simula un reinicio gracioso del servicio (`drain_v1`): drena turnos, cae el enlace, vuelve con otra instancia
+   * y avisa de que las sesiones se reanudan. Durante el drenaje los envíos se aceptan y crear o reabrir se rechaza.
+   *
+   * @param opts `busy` turnos iniciales; `stepMs` por turno terminado; `downMs` con el enlace caído; `updatedMs` que dura el aviso final.
+   * @returns promesa que se resuelve al apagarse el aviso (o al interrumpirlo otro reinicio o `reset`).
+   */
+  async simulateRestart(opts: { busy?: number; stepMs?: number; downMs?: number; updatedMs?: number } = {}): Promise<void> {
+    const { busy = 2, stepMs = 400, downMs = 600, updatedMs = 1500 } = opts;
+    const gen = ++this.restartGen;
+    const wait = (ms: number): Promise<boolean> => new Promise((resolve) => setTimeout(() => resolve(gen === this.restartGen), ms));
+    this.draining = true;
+    for (let left = busy; left >= 0; left--) {
+      this.emit({ type: 'service', data: { phase: 'draining', busy: left } });
+      if (left > 0 && !(await wait(stepMs))) return;
+    }
+    if (!(await wait(stepMs))) return;
+    this.emit({ type: 'service', data: { phase: 'restarting', busy: null } });
+    this.emit({ type: 'status', data: this.status('reconnecting', 1) });
+    if (!(await wait(downMs))) return;
+    this.instanceCounter += 1;
+    for (const d of this.data.values()) d.instance = `mock-${this.instanceCounter}`;
+    this.draining = false;
+    this.emit({ type: 'status', data: this.status('connected') });
+    this.resyncAll('el servicio se reinició');
+    this.emit({ type: 'service', data: { phase: 'updated', busy: null } });
+    if (await wait(updatedMs)) this.emit({ type: 'service', data: { phase: 'normal', busy: null } });
+  }
+
   /** Como el núcleo real: un resync por sesión y, para la visible, la copia completa que le sigue. */
   private resyncAll(reason: string): void {
     for (const session of this.data.keys()) this.emit({ type: 'resync', data: { session, reason } });
@@ -178,7 +213,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -339,6 +374,9 @@ export class MockIpc implements IpcClient {
   }
 
   private execute(command: SessionCommand): { ok: boolean } {
+    if (this.draining && (command.type === 'create' || command.type === 'restart')) {
+      throw new IpcError('conflict', 'el servicio se está reiniciando; reintenta en unos segundos');
+    }
     switch (command.type) {
       case 'send': {
         this.append(command.data.session, { User: command.data.text });

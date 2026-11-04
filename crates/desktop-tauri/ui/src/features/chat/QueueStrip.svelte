@@ -42,6 +42,7 @@
       {/if}
     </header>
     {#if error}<p role="alert">{error}</p>{/if}
+    {#if connection.draining}<p class="queue__hint">El servicio se está reiniciando: tus mensajes siguen en cola y se entregarán al volver.</p>{/if}
     {#if !editable}<p class="queue__hint">Actualiza el servicio de Agent Team para editar y reordenar la cola.</p>
     {:else if !queue.paused}<p class="queue__hint">Pausa la cola para editar o cambiar el orden antes del envío.</p>{/if}
     <ol class="queue__list">
