@@ -50,7 +50,9 @@ test('mundo: torres, proyectos, chat real, borrador y vuelta al modo ligero', as
   await expect(page.locator('.world__mission')).toHaveAttribute('data-open', 'true');
   await expect(page.locator('.world__mission strong')).toContainText('revisión del servicio');
   await expect(page.getByRole('group', { name: 'Cámara del mundo' })).toBeVisible();
-  await expect(page.locator('.shell')).toHaveAttribute('data-side', 'true');
+  await expect(page.locator('.shell')).toHaveAttribute('data-side', 'false');
+  await expect(page.getByLabel('Mensaje para el agente')).toBeVisible();
+  await expect(page.locator('.sbar')).not.toContainText('Contexto');
   await page.locator('.world__rearm').click();
   await expect(page.locator('.world')).toHaveAttribute('data-tower-open', 'false');
   await page.locator('.world__sessions').getByRole('button', { name: 'Abrir chat revisión del servicio', exact: true }).click();

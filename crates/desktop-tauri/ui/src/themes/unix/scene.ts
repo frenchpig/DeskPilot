@@ -11,8 +11,10 @@
  * solo existe en memoria mientras la piel está activa y el módulo se puede analizar sin él.
  */
 import type * as ThreeNs from 'three';
+import type { ShipPhase } from '../../features/chat/ship.ts';
 import { shortTitle } from '../../features/chat/swarm-summary.ts';
 import { buildLayout, heightOf, shorten, type FsnSession, type Layout, type Tower } from './layout.ts';
+import { createRocketFx, type RocketFx, type RocketPhase } from './rocket.ts';
 import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, EMPTY_ASSIGNMENT, MORE_SLOT, SLOT_COUNT, isLive, plazaRows, shownCount, slotOffset, type AgentState, type Assignment } from './swarm.ts';
 
 type Three = typeof ThreeNs;
@@ -107,6 +109,11 @@ export interface Scene {
    * @param open `true` para inspeccionar; `false` para overview.
    */
   setInspect(open: boolean): void;
+  /**
+   * Cohete Ship it en la torre de la sesión (modo Mundo).
+   * @param run fase y sesión, o `null` para ocultarlo.
+   */
+  setShip(run: { sessionId: string; phase: ShipPhase } | null): void;
   /** Restaura el ángulo y la distancia de la cámara del modo Mundo (no mueve el foco de sesión). */
   resetView(): void;
   /** Avanza la simulación `dt` segundos (reloj `t`) y dibuja un fotograma. */
@@ -222,6 +229,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const dynamic = new THREE.Group();
   world.add(treeGroup);
   scene.add(world, dynamic);
+  const rocket: RocketFx | null = worldMode ? createRocketFx(THREE, dynamic) : null;
+  /** Sesión cuyo cohete Ship it está en juego (solo mundo). */
+  let shipSession: string | null = null;
+  let shipPhase: RocketPhase = 'idle';
 
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), own(new THREE.MeshBasicMaterial({ color: 0x070d24 })));
   floor.rotation.x = -Math.PI / 2;
@@ -633,6 +644,34 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     host.dataset.inspect = String(open);
   }
 
+  /** @param run fase Ship it de una sesión, o `null`. */
+  function setShip(run: { sessionId: string; phase: ShipPhase } | null): void {
+    if (!worldMode || !rocket) return;
+    if (!run) {
+      shipSession = null;
+      shipPhase = 'idle';
+      rocket.set(null);
+      return;
+    }
+    shipSession = run.sessionId;
+    shipPhase = run.phase;
+  }
+
+  /** Ancla el cohete a la torre de la sesión en curso (o idle). */
+  function syncRocket(): void {
+    if (!rocket) return;
+    if (!shipSession || shipPhase === 'idle') {
+      rocket.set(null);
+      return;
+    }
+    const tw = towers.find((tower) => tower.t.id === shipSession) ?? (activeTower?.t.id === shipSession ? activeTower : null);
+    if (!tw) {
+      rocket.set(null);
+      return;
+    }
+    rocket.set({ phase: shipPhase, x: tw.t.x, y: tw.h + 0.15, z: tw.t.z });
+  }
+
   function updateTowers(dt: number, t: number): void {
     const kh = 1 - Math.exp(-dt * 5);
     const ke = 1 - Math.exp(-dt * (inspect ? 3.2 : 4));
@@ -668,14 +707,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     }
   }
 
-  /** Publica la ancla de la bahía abierta para que el DOM del mundo se pegue a la torre. */
+  /** Avisa el progreso del desarme para anclar la UI DOM a la bahía. */
   function reportInspectAnchor(): void {
+    const tw = activeTower;
     if (!hooks.onInspectAnchor) return;
-    if (!worldMode || !inspect || !activeTower || openProgress < 0.08) {
+    if (!worldMode || !inspect || !tw || openProgress < 0.08) {
       hooks.onInspectAnchor(null);
       return;
     }
-    const tw = activeTower;
     tmp.set(tw.t.x + INSPECT_BAY.x * openProgress, tw.t.h * INSPECT_BAY.y + 0.4, tw.t.z + INSPECT_BAY.z).project(camera);
     if (tmp.z >= 1) {
       hooks.onInspectAnchor(null);
@@ -999,6 +1038,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateEffects(dt, t);
     updateLabels();
     reportInspectAnchor();
+    syncRocket();
+    rocket?.frame(dt, t);
     renderer.render(scene, camera);
   }
 
@@ -1089,6 +1130,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     labelLayer.removeEventListener('click', onLabelClick);
     host.removeEventListener('pointermove', onPointerMove);
     host.removeEventListener('pointerleave', onPointerLeave);
+    rocket?.dispose();
     clearTree();
     if (activeLine) activeLine.geometry.dispose();
     scene.clear();
@@ -1113,5 +1155,5 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);
   resize();
-  return { setModel, setMood, setSwarm, setInspect, resetView, frame, resize, dispose };
+  return { setModel, setMood, setSwarm, setInspect, setShip, resetView, frame, resize, dispose };
 }

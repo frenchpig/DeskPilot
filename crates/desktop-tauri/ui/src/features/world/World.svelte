@@ -8,6 +8,7 @@
   import { panels, palette, prefs, rt, sessions, settings } from '../../lib/stores/index.ts';
   import ActivityPill from '../chat/ActivityPill.svelte';
   import { liveActivity } from '../chat/live-activity.ts';
+  import { shipRuns } from '../chat/ship-runs.svelte.ts';
   import { feed } from '../panels/feed.svelte.ts';
   import { agentKey } from '../panels/model.ts';
   import SwarmAgent from '../panels/SwarmAgent.svelte';
@@ -75,7 +76,7 @@
     sessions.open(id);
     towerOpen = true;
     prefs.worldChatOpen = true;
-    prefs.worldPanelOpen = true;
+    prefs.worldPanelOpen = false;
     scene?.setInspect(true);
     void navigate('chat');
   }
@@ -222,6 +223,16 @@
     const current = scene;
     const open = towerOpen;
     if (current) untrack(() => current.setInspect(open));
+  });
+
+  /** Cohete 3D en la torre de la sesión con Ship it en curso. */
+  $effect(() => {
+    const current = scene;
+    const id = active?.id ?? null;
+    const runs = shipRuns.bySession;
+    const phase = id ? runs[id]?.phase ?? null : null;
+    if (!current) return;
+    untrack(() => current.setShip(id && phase ? { sessionId: id, phase } : null));
   });
 
   $effect(() => {

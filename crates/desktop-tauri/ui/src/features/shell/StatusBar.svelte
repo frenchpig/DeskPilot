@@ -29,7 +29,7 @@
   <span class="sbar__item sbar__cwd">{sessions.active?.cwd ?? 'Sin sesión'}</span>
   <span class="sbar__item sbar__grow">
     {#if sessions.active}<span class="sbar__agent"><AgentMark agent={sessions.active.agent} size={11} />{agentLabel(sessions.active.agent)}</span>{#if meta?.model} · {meta.model}{/if}{/if}
-    {#if ctxPct !== null}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
+    {#if ctxPct !== null && prefs.interfaceMode !== 'world'}<span>Contexto <span class="num">{ctxPct}%</span></span>{/if}
   </span>
   {#if ticker}<span class="sbar__item sbar__ticker" aria-hidden="true">{ticker}</span>{/if}
   {#if prefs.interfaceMode === 'classic'}
