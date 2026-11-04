@@ -21,7 +21,10 @@
   const views = allViews();
   /** La vista vigente; un id desconocido cae en la primera registrada. */
   const current = $derived(findView(settings.view, views) ?? views[0]);
-  const ready = $derived(connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId)));
+  /** Lista para usar: con la sesión visible cargada o con su error persistente ya mostrado (no queda esperando para siempre). */
+  const ready = $derived(
+    connection.online && (sessions.activeId === null ? sessions.list.length === 0 : chat.has(sessions.activeId) || chat.errorOf(sessions.activeId) !== null),
+  );
   const showSide = $derived(settings.sideShown && (current.side !== undefined || current.sideLoad !== undefined));
   /** Sesiones que esperan a la persona: título de la ventana, aviso del sistema y destello de la barra de tareas. */
   const waiting = $derived(waitingSessions(sessions.list));

@@ -1,7 +1,7 @@
 import type { IpcClient } from '../ipc/client.ts';
 import type { SnapshotDelta, SyncMsg } from '../ipc/types.ts';
 import { toPanels } from '../ipc/panels.ts';
-import type { ChatStore } from './chat.svelte.ts';
+import { LEGACY_INSTANCE, type ChatStore } from './chat.svelte.ts';
 import type { ConnectionStore } from './connection.svelte.ts';
 import type { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import type { SessionsStore } from './sessions.svelte.ts';
@@ -9,7 +9,7 @@ import type { SessionsStore } from './sessions.svelte.ts';
 /** Espera inicial tras un fallo de `sync_reset_follow`; se duplica en cada fallo seguido hasta el máximo. */
 export const RESET_BACKOFF_MS = 1_000;
 export const RESET_BACKOFF_MAX_MS = 30_000;
-/** Si el núcleo no empuja la rebanada visible en este plazo, la UI deja el skeleton (sesión vacía o fallo). */
+/** Si el núcleo no empuja la rebanada visible en este plazo, la UI avisa de que tarda más de lo normal. */
 export const SHOW_WAIT_MS = 5_000;
 
 export interface SyncStores {
@@ -74,7 +74,11 @@ export class SyncController {
       case 'status': connection.set(msg.data); break;
       case 'sessions': {
         const ids = new Set(msg.data.map((s) => s.id));
-        for (const old of sessions.list) if (!ids.has(old.id)) chat.drop(old.id);
+        for (const old of sessions.list) {
+          if (ids.has(old.id)) continue;
+          chat.drop(old.id);
+          chat.endRefresh(old.id);
+        }
         sessions.set(msg.data);
         break;
       }
@@ -83,7 +87,27 @@ export class SyncController {
       case 'missions': missions.set(msg.data); break;
       // El núcleo emite el resync de una sesión junto con la copia completa que le sigue.
       case 'resync': if (msg.data.session !== null) chat.drop(msg.data.session); break;
+      // El núcleo reintenta con retroceso; mientras dura el error la carga no puede quedar «tardando» para siempre.
+      case 'session_error':
+        chat.setError(msg.data.session, msg.data.message);
+        if (msg.data.message !== null && msg.data.session === this.visible) this.clearWait();
+        break;
     }
+  }
+
+  /**
+   * Reintenta cargar la sesión visible tras un error persistente: limpia el error, vuelve al indicador de carga
+   * y pide al núcleo un seguimiento nuevo (re-ejecutar solo `set_visible_session` no cambia nada si la sesión ya es la visible).
+   *
+   * @param session sesión con error; se ignora si ya no es la visible.
+   */
+  async retry(session: string): Promise<void> {
+    if (session !== this.visible) return;
+    const { chat } = this.s;
+    chat.setError(session, null);
+    chat.beginRefresh(session);
+    this.armWait(session, this.showGen);
+    await this.resetFollow(session);
   }
 
   /**
@@ -95,14 +119,19 @@ export class SyncController {
    */
   async show(session: string | null): Promise<void> {
     const gen = ++this.showGen;
+    this.s.chat.endRefresh(this.visible);
+    this.s.chat.clearErrors();
     this.visible = session;
     this.resetting.clear();
     this.armWait(session, gen);
-    if (session) this.s.chat.touch(session);
+    if (session) {
+      this.s.chat.beginRefresh(session);
+      this.s.chat.touch(session);
+    }
     const run = async (): Promise<void> => {
       if (gen !== this.showGen) return;
       try {
-        await this.ipc.call('set_visible_session', { session: this.visible });
+        await this.ipc.call('set_visible_session', { session: this.visible, ...this.resumeParams(this.visible) });
       } catch (e) {
         this.onError(e as Error);
       }
@@ -112,6 +141,23 @@ export class SyncController {
     await next;
   }
 
+  /**
+   * Copia que la UI ya tiene de la sesión, para que el núcleo pida solo lo nuevo al cambiar de chat.
+   * Sin copia (o con una vacía o de un servicio sin delta) no manda nada y llega el historial completo; si el
+   * servicio no reconoce la instancia o la revisión, responde completo y `ChatStore.apply` reemplaza la copia.
+   *
+   * @param session sesión que pasa a ser visible, o `null`.
+   * @returns `after_rev`, `history_instance` y `panels_rev` disponibles, o `{}`.
+   */
+  private resumeParams(session: string | null): { after_rev?: number; history_instance?: string; panels_rev?: string } {
+    const { chat, panels } = this.s;
+    if (!session || !chat.has(session)) return {};
+    const { after_rev, history_instance } = chat.syncParams(session);
+    if (!history_instance || history_instance === LEGACY_INSTANCE) return {};
+    const panelsRev = panels.rev(session);
+    return { after_rev, history_instance, ...(panelsRev ? { panels_rev: panelsRev } : {}) };
+  }
+
   private clearWait(): void {
     if (this.waitTimer === null) return;
     clearTimeout(this.waitTimer);
@@ -119,7 +165,8 @@ export class SyncController {
   }
 
   /**
-   * Si en `SHOW_WAIT_MS` no hay rebanada, aplica un completo vacío para salir del skeleton.
+   * Si en `SHOW_WAIT_MS` el núcleo no respondió, marca la sesión como lenta: el chat sigue mostrando la carga
+   * («Tardando más de lo normal…») y no «Aún no hay mensajes», que solo corresponde a un historial vacío recibido.
    *
    * @param session sesión que se acaba de mostrar, o `null`.
    * @param gen generación de ese `show`.
@@ -129,21 +176,9 @@ export class SyncController {
     if (!session) return;
     this.waitTimer = setTimeout(() => {
       this.waitTimer = null;
-      if (gen !== this.showGen || this.visible !== session || this.s.chat.has(session)) return;
-      this.settleEmpty(session);
+      if (gen !== this.showGen || this.visible !== session) return;
+      this.s.chat.markSlow(session);
     }, SHOW_WAIT_MS);
-  }
-
-  /** Completo vacío: el chat muestra «Aún no hay mensajes» y el panel deja el skeleton. */
-  private settleEmpty(session: string): void {
-    const summary = this.s.sessions.list.find((s) => s.id === session);
-    if (!summary) return;
-    this.applySnapshot(session, {
-      delta: false, history_rev: 0, history_epoch: 0, history_instance: '', summary,
-      history: { entries: [], next_before: null }, interactions: [], model: '',
-      permission_mode: 'default', collaboration_mode: 'default', streaming: '', thinking: '',
-      panels_rev: '', panels: {},
-    });
   }
 
   /**
