@@ -1,6 +1,7 @@
 /**
- * Cohete low-poly del Ship it: sale de la torre activa, tiembla al preparar,
+ * Cohete low-poly del Ship it: sale del techo de la torre activa, tiembla al preparar,
  * despega en éxito o estalla en fallo (misma lógica de fases que el panel 2D).
+ * Escala pensada para leerse con la torre cerrada (sin desarme de inspección).
  */
 import type * as ThreeNs from 'three';
 import type { ShipPhase } from '../../features/chat/ship.ts';
@@ -23,6 +24,9 @@ const BODY = 0xe8f0ff;
 const ACCENT = 0x65d6ff;
 const FLAME = 0xffb020;
 const BURST = 0xff5a6e;
+const PAD = 0x2a4a8a;
+/** Escala global respecto a la primera versión (torre cerrada = menos altura visual). */
+const SCALE = 1.65;
 
 /**
  * Monta el cohete en el grafo de la escena.
@@ -45,28 +49,37 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
   const accentMat = own(new THREE.MeshLambertMaterial({ color: ACCENT }));
   const flameMat = own(new THREE.MeshBasicMaterial({ color: FLAME }));
   const burstMat = own(new THREE.MeshBasicMaterial({ color: BURST }));
+  const padMat = own(new THREE.MeshLambertMaterial({ color: PAD }));
 
-  const body = new THREE.Mesh(own(new THREE.CylinderGeometry(0.12, 0.16, 0.55, 6)), bodyMat);
-  body.position.y = 0.35;
-  const nose = new THREE.Mesh(own(new THREE.ConeGeometry(0.14, 0.28, 6)), accentMat);
-  nose.position.y = 0.76;
-  const finGeo = own(new THREE.BoxGeometry(0.06, 0.18, 0.22));
+  const pad = new THREE.Mesh(own(new THREE.CylinderGeometry(0.28, 0.32, 0.06, 8)), padMat);
+  pad.position.y = 0.03;
+
+  const body = new THREE.Mesh(own(new THREE.CylinderGeometry(0.14, 0.19, 0.62, 6)), bodyMat);
+  body.position.y = 0.42;
+  const nose = new THREE.Mesh(own(new THREE.ConeGeometry(0.16, 0.32, 6)), accentMat);
+  nose.position.y = 0.9;
+  const finGeo = own(new THREE.BoxGeometry(0.07, 0.22, 0.26));
   const finL = new THREE.Mesh(finGeo, accentMat);
-  finL.position.set(-0.16, 0.12, 0);
+  finL.position.set(-0.2, 0.16, 0);
   const finR = new THREE.Mesh(finGeo, accentMat);
-  finR.position.set(0.16, 0.12, 0);
-  const flame = new THREE.Mesh(own(new THREE.ConeGeometry(0.1, 0.28, 5)), flameMat);
+  finR.position.set(0.2, 0.16, 0);
+  const flame = new THREE.Mesh(own(new THREE.ConeGeometry(0.14, 0.42, 5)), flameMat);
   flame.rotation.x = Math.PI;
-  flame.position.y = -0.02;
+  flame.position.y = -0.06;
   flame.visible = false;
+  const trail = new THREE.Mesh(own(new THREE.ConeGeometry(0.08, 0.55, 5)), flameMat);
+  trail.rotation.x = Math.PI;
+  trail.position.y = -0.28;
+  trail.visible = false;
 
   const craft = new THREE.Group();
-  craft.add(body, nose, finL, finR, flame);
-  root.add(craft);
+  craft.add(body, nose, finL, finR, flame, trail);
+  craft.scale.setScalar(SCALE);
+  root.add(pad, craft);
 
   const sparks: ThreeNs.Mesh[] = [];
-  const sparkGeo = own(new THREE.BoxGeometry(0.08, 0.08, 0.08));
-  for (let i = 0; i < 10; i += 1) {
+  const sparkGeo = own(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+  for (let i = 0; i < 12; i += 1) {
     const spark = new THREE.Mesh(sparkGeo, burstMat);
     spark.visible = false;
     root.add(spark);
@@ -74,7 +87,7 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
   }
 
   let phase: RocketPhase = 'idle';
-  let pad = { x: 0, y: 0, z: 0 };
+  let padPos = { x: 0, y: 0, z: 0 };
   let age = 0;
   let lift = 0;
   let burstAge = -1;
@@ -89,10 +102,10 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
     burstAge = 0;
     for (let i = 0; i < sparks.length; i += 1) {
       const a = (i / sparks.length) * Math.PI * 2;
-      sparkVel[i] = { x: Math.cos(a) * (1.2 + (i % 3) * 0.35), y: 1.4 + (i % 4) * 0.4, z: Math.sin(a) * (1.2 + (i % 3) * 0.35) };
-      sparks[i].position.set(0, 0.4, 0);
+      sparkVel[i] = { x: Math.cos(a) * (1.4 + (i % 3) * 0.4), y: 1.6 + (i % 4) * 0.45, z: Math.sin(a) * (1.4 + (i % 3) * 0.4) };
+      sparks[i].position.set(0, 0.5 * SCALE, 0);
       sparks[i].visible = true;
-      sparks[i].scale.setScalar(1);
+      sparks[i].scale.setScalar(1.2);
     }
   }
 
@@ -108,9 +121,9 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
       }
       const phaseChanged = opts.phase !== phase;
       phase = opts.phase;
-      pad = { x: opts.x, y: opts.y, z: opts.z };
+      padPos = { x: opts.x, y: opts.y, z: opts.z };
       root.visible = true;
-      root.position.set(pad.x, pad.y, pad.z);
+      root.position.set(padPos.x, padPos.y, padPos.z);
       if (phaseChanged) {
         age = 0;
         if (phase === 'success') lift = 0;
@@ -132,13 +145,15 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
       const rumble = phase === 'checking' || phase === 'deploying';
       const hot = rumble || phase === 'success';
       flame.visible = hot;
+      trail.visible = hot && (phase === 'deploying' || phase === 'success');
       if (hot) {
-        const pulse = phase === 'deploying' || phase === 'success' ? 0.85 + 0.35 * Math.sin(t * 28) : 0.7 + 0.25 * Math.sin(t * 14);
+        const pulse = phase === 'deploying' || phase === 'success' ? 0.9 + 0.4 * Math.sin(t * 28) : 0.75 + 0.28 * Math.sin(t * 14);
         flame.scale.set(1, pulse, 1);
+        if (trail.visible) trail.scale.set(0.85, 0.9 + 0.5 * Math.sin(t * 22), 0.85);
       }
 
       if (rumble) {
-        const amp = phase === 'deploying' ? 0.035 : 0.018;
+        const amp = phase === 'deploying' ? 0.04 : 0.022;
         craft.position.set(Math.sin(t * 40) * amp, lift, Math.cos(t * 33) * amp * 0.6);
         craft.rotation.z = Math.sin(t * 22) * amp * 2;
       } else if (phase === 'preparing') {
@@ -163,7 +178,7 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
             spark.position.z += v.z * dt;
             v.y -= 4.5 * dt;
             const fade = Math.max(0, 1 - burstAge / 0.9);
-            spark.scale.setScalar(fade);
+            spark.scale.setScalar(fade * 1.2);
             spark.visible = fade > 0.05;
           }
           if (burstAge > 1.1) root.visible = false;
@@ -171,6 +186,7 @@ export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx
       } else {
         // unconfirmed: cohete en la torre, motores apagados
         flame.visible = false;
+        trail.visible = false;
         craft.position.set(0, 0, 0);
         craft.rotation.set(0, 0, 0);
       }
