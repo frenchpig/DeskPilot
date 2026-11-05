@@ -17,6 +17,7 @@ import { buildLayout, heightOf, shorten, type FsnSession, type Layout, type Towe
 import { createRocketFx, type RocketFx, type RocketPhase } from './rocket.ts';
 import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, EMPTY_ASSIGNMENT, MORE_SLOT, SLOT_COUNT, isLive, plazaRows, shownCount, slotOffset, type AgentState, type Assignment } from './swarm.ts';
 import { buildCrtDiskStack, buildCrtMainframe, createCrtGeos, layoutCrtMonitor, type CrtGeos } from '../crt/world-build.ts';
+import { buildTuiProjectFrame, buildTuiShell, createTuiGeos, dashedWireSegs, layoutTuiPanel, type TuiGeos } from '../tui/world-build.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -180,10 +181,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const v3 = (x: number, y: number, z: number): ThreeNs.Vector3 => new THREE.Vector3(x, y, z);
   const scene = new THREE.Scene();
   const crtForm = pal.form === 'crt';
-  scene.fog = new THREE.Fog(pal.clear, crtForm ? 10 : 15, crtForm ? 28 : 38);
+  const tuiForm = pal.form === 'tui';
+  const styled = crtForm || tuiForm;
+  scene.fog = new THREE.Fog(pal.clear, styled ? 10 : 15, styled ? 28 : 38);
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
-  scene.add(new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, crtForm ? 1.8 : 2.4));
-  const sun = new THREE.DirectionalLight(pal.sun, crtForm ? 2.2 : 3);
+  scene.add(new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, styled ? 1.8 : 2.4));
+  const sun = new THREE.DirectionalLight(pal.sun, styled ? 2.2 : 3);
   sun.position.set(-5, 9, 6);
   scene.add(sun);
 
@@ -207,7 +210,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), own(new THREE.MeshBasicMaterial({ color: pal.floor })));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
-  const gridDiv = crtForm ? 24 : 48;
+  const gridDiv = crtForm ? 24 : tuiForm ? 64 : 48;
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
@@ -217,39 +220,45 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     own(g.material as ThreeNs.Material);
     world.add(g);
   }
-  /** Scanlines de suelo solo CRT: franjas horizontales que “barren” el fósforo. */
-  if (crtForm) {
+  /** Scanlines CRT o celdas TUI en el suelo. */
+  if (crtForm || tuiForm) {
     const scanMat = own(new THREE.MeshBasicMaterial({
       color: pal.wire,
       transparent: true,
-      opacity: 0.07,
+      opacity: tuiForm ? 0.05 : 0.07,
       depthWrite: false,
     }));
-    for (let i = 0; i < 14; i += 1) {
-      const stripe = new THREE.Mesh(own(new THREE.PlaneGeometry(50, 0.08)), scanMat);
+    const stripeGeo = own(new THREE.PlaneGeometry(50, tuiForm ? 0.04 : 0.08));
+    const count = tuiForm ? 28 : 14;
+    const pitch = tuiForm ? 1.4 : 2.8;
+    for (let i = 0; i < count; i += 1) {
+      const stripe = new THREE.Mesh(stripeGeo, scanMat);
       stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(0, 0.02, -18 + i * 2.8);
+      stripe.position.set(0, 0.02, -18 + i * pitch);
       world.add(stripe);
     }
   }
 
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
   const edgeGeo = own(new THREE.EdgesGeometry(boxGeo));
-  const edgeMatSoft = own(new THREE.LineBasicMaterial({ color: pal.edgeSoft, transparent: true, opacity: crtForm ? 0.9 : 0.7 }));
+  const edgeMatSoft = own(new THREE.LineBasicMaterial({ color: pal.edgeSoft, transparent: true, opacity: styled ? 0.9 : 0.7 }));
   const edgeMatActive = own(new THREE.LineBasicMaterial({ color: pal.edgeActive }));
   const wireMat = own(new THREE.LineBasicMaterial({ color: pal.wire, transparent: true, opacity: 0.85 }));
   const pathMat = own(new THREE.LineBasicMaterial({ color: pal.path }));
   const packetMat = own(new THREE.MeshBasicMaterial({
     color: pal.packet,
-    transparent: crtForm,
-    opacity: crtForm ? 0.95 : 1,
-    blending: crtForm ? THREE.AdditiveBlending : THREE.NormalBlending,
-    depthWrite: !crtForm,
+    transparent: styled,
+    opacity: styled ? 0.95 : 1,
+    blending: styled ? THREE.AdditiveBlending : THREE.NormalBlending,
+    depthWrite: !styled,
   }));
   const crtGeos: CrtGeos | null = crtForm ? createCrtGeos(THREE, own) : null;
-  const packetGeo = crtForm && crtGeos
+  const tuiGeos: TuiGeos | null = tuiForm ? createTuiGeos(THREE, own) : null;
+  const packetGeo = (crtForm && crtGeos)
     ? crtGeos.cursor
-    : own(new THREE.SphereGeometry(0.1, 10, 8));
+    : (tuiForm && tuiGeos)
+      ? tuiGeos.cursor
+      : own(new THREE.SphereGeometry(0.1, 10, 8));
   const ringGeo = own(new THREE.RingGeometry(0.98, 1.06, 48));
   const beamGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 7, 20, 1, true));
   const beamMat = own(new THREE.MeshBasicMaterial({ color: pal.moodAccent.ok, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
@@ -397,14 +406,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   function buildTower(t: Tower): TowerView {
-    const base = slab(crtForm ? 1.35 : 1.5, 0.1, crtForm ? 1.1 : 1.5, t.x, t.z, pal.towerBase);
+    const base = slab(crtForm || tuiForm ? 1.35 : 1.5, 0.1, crtForm ? 1.1 : tuiForm ? 0.9 : 1.5, t.x, t.z, pal.towerBase);
     const bodyMat = own(new THREE.MeshLambertMaterial({ color: pal.body }), tree);
     const capMat = own(new THREE.MeshBasicMaterial({
       color: pal.cap.idle,
-      transparent: crtForm,
-      opacity: crtForm ? 0.95 : 1,
-      blending: crtForm ? THREE.AdditiveBlending : THREE.NormalBlending,
-      depthWrite: !crtForm,
+      transparent: styled,
+      opacity: styled ? 0.95 : 1,
+      blending: styled ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: !styled,
     }), tree);
     const group = new THREE.Group();
     group.position.set(t.x, 0.1, t.z);
@@ -412,7 +421,6 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     let cap: ThreeNs.Mesh;
     let outline: ThreeNs.LineSegments;
     if (crtForm && crtGeos) {
-      // Pedestal + chasis (cuerpo) + pantalla fósforo; LED arriba.
       segs = [
         new THREE.Mesh(crtGeos.stand, bodyMat),
         new THREE.Mesh(crtGeos.chassis, bodyMat),
@@ -421,6 +429,24 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       cap = new THREE.Mesh(crtGeos.led, capMat);
       outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
       for (const s of segs) group.add(s);
+      group.add(cap, outline);
+    } else if (tuiForm && tuiGeos) {
+      // Status + cuerpo + contenido; título encima (Block ratatui).
+      segs = [
+        new THREE.Mesh(tuiGeos.bar, bodyMat),
+        new THREE.Mesh(tuiGeos.panel, bodyMat),
+        new THREE.Mesh(tuiGeos.panel, capMat),
+      ];
+      cap = new THREE.Mesh(tuiGeos.bar, capMat);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      for (const s of segs) group.add(s);
+      // Filas de “texto” decorativas en el panel.
+      for (let i = 0; i < 4; i += 1) {
+        const row = new THREE.Mesh(tuiGeos.line, capMat);
+        row.scale.set(1.05, 0.04, 0.03);
+        row.position.set(0, 0.35 + i * 0.16, 0.12);
+        group.add(row);
+      }
       group.add(cap, outline);
     } else {
       segs = [0, 1, 2].map(() => {
@@ -452,15 +478,31 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         depthWrite: false,
       }), tree);
       buildCrtMainframe(THREE, treeGroup, crtGeos, rootBody, rootAccent, layout.root.x, layout.root.z);
+    } else if (tuiForm && tuiGeos) {
+      const rootBody = own(new THREE.MeshLambertMaterial({ color: pal.rootSlab }), tree);
+      const rootAccent = own(new THREE.MeshBasicMaterial({
+        color: pal.moodAccent.running,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }), tree);
+      const rootLine = own(new THREE.MeshBasicMaterial({ color: pal.path }), tree);
+      buildTuiShell(THREE, treeGroup, tuiGeos, rootBody, rootAccent, rootLine, layout.root.x, layout.root.z);
     } else {
       slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    addLabel(crtForm ? 'MAINFRAME' : '/', v3(layout.root.x, crtForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : '/';
+    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
       slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
       if (crtForm && crtGeos) {
         const diskMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
         buildCrtDiskStack(THREE, treeGroup, crtGeos.disk, diskMat, p.x, p.z - p.d * 0.15, 3);
+      } else if (tuiForm && tuiGeos) {
+        const frameBody = own(new THREE.MeshLambertMaterial({ color: pal.projectSlab }), tree);
+        const frameAccent = own(new THREE.MeshBasicMaterial({ color: pal.moodAccent.running }), tree);
+        buildTuiProjectFrame(THREE, treeGroup, tuiGeos, frameBody, frameAccent, p.x, p.z, p.w);
       }
       addLabel(shorten(p.name, 20), v3(p.x, 0.3, p.z - p.d / 2 - 0.15), 'fsn__tag--proj');
     }
@@ -468,16 +510,22 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     packets = [0, 1, 2, 3, 4, 5].map(() => {
       const m = new THREE.Mesh(packetGeo, packetMat);
       if (crtForm) m.scale.set(0.16, 0.22, 0.05);
+      else if (tuiForm) m.scale.set(0.12, 0.28, 0.06); // cursor █
       m.visible = false;
       dynamic.add(m);
       return m;
     });
     for (const p of layout.projects) {
       for (let i = 0; i < 3; i += 1) {
-        const mesh = new THREE.Mesh(crtForm && crtGeos ? crtGeos.floppy : boxGeo, fileMat);
+        const mesh = new THREE.Mesh(
+          crtForm && crtGeos ? crtGeos.floppy : tuiForm && tuiGeos ? tuiGeos.line : boxGeo,
+          fileMat,
+        );
         if (crtForm) {
           mesh.scale.set(0.28, 0.02, 0.28);
           mesh.rotation.x = -0.4;
+        } else if (tuiForm) {
+          mesh.scale.set(0.5, 0.05, 0.08); // fila de lista
         } else {
           mesh.scale.set(0.16, 0.05, 0.2);
         }
@@ -494,11 +542,15 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function buildWires(l: Layout): void {
     const seg: number[] = [];
-    const ribbon = crtForm ? [-0.06, 0, 0.06] : [0];
-    for (const w of l.wires) {
-      for (let i = 0; i < w.pts.length - 1; i += 1) {
-        for (const dx of ribbon) {
-          seg.push(w.pts[i][0] + dx, 0.04, w.pts[i][1], w.pts[i + 1][0] + dx, 0.04, w.pts[i + 1][1]);
+    if (tuiForm) {
+      for (const w of l.wires) seg.push(...dashedWireSegs(w.pts, 0.05));
+    } else {
+      const ribbon = crtForm ? [-0.06, 0, 0.06] : [0];
+      for (const w of l.wires) {
+        for (let i = 0; i < w.pts.length - 1; i += 1) {
+          for (const dx of ribbon) {
+            seg.push(w.pts[i][0] + dx, 0.04, w.pts[i][1], w.pts[i + 1][0] + dx, 0.04, w.pts[i + 1][1]);
+          }
         }
       }
     }
@@ -746,6 +798,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       });
       if (crtForm) {
         layoutCrtMonitor(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+      } else if (tuiForm) {
+        layoutTuiPanel(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
       } else {
         const sh = tw.h / 3;
         tw.segs.forEach((s, i) => {
@@ -761,12 +815,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         tw.outline.position.y = (tw.h + 0.1) / 2;
       }
       let pulse = 1;
-      if (working) pulse = 0.55 + 0.45 * Math.sin(t * (crtForm ? 7.5 : 5.5) + tw.t.x);
+      if (working) pulse = 0.55 + 0.45 * Math.sin(t * (styled ? 7.5 : 5.5) + tw.t.x);
       else if (tw.t.status === 'waiting') pulse = Math.sin(t * 4 + tw.t.x) > 0 ? 1 : 0.35;
       else if (isActive && !swarmLive) pulse = breath(t, 0.82, 1);
-      else pulse = breath(t + tw.t.x, crtForm ? 0.75 : 0.88, 1);
+      else pulse = breath(t + tw.t.x, styled ? 0.75 : 0.88, 1);
       tw.capMat.color.setHex(broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle).multiplyScalar(pulse);
-      if (crtForm) tw.capMat.opacity = 0.55 + 0.4 * pulse;
+      if (styled) tw.capMat.opacity = 0.55 + 0.4 * pulse;
       const dim = worldMode && focused && !isActive;
       tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
       tw.outline.visible = isActive && !broken;
@@ -983,7 +1037,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     for (let i = 0; i < lens.length; i += 1) {
       if (d <= lens[i] || i === lens.length - 1) {
         const f = lens[i] ? d / lens[i] : 0;
-        obj.position.set(lerp(path[i][0], path[i + 1][0], f), crtForm ? 0.18 : 0.12, lerp(path[i][1], path[i + 1][1], f));
+        obj.position.set(lerp(path[i][0], path[i + 1][0], f), styled ? 0.18 : 0.12, lerp(path[i][1], path[i + 1][1], f));
         return;
       }
       d -= lens[i];
@@ -1026,7 +1080,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         placeOnPath(p, path, (t * 0.35 + i / packets.length) % 1);
         if (crtForm) {
           p.rotation.z = Math.sin(t * 14 + i) * 0.15;
-          p.visible = Math.sin(t * 18 + i * 2) > -0.35; // cursor parpadeante
+          p.visible = Math.sin(t * 18 + i * 2) > -0.35;
+        } else if (tuiForm) {
+          // Cursor bloque: parpadeo mecánico a pasos.
+          p.visible = Math.floor(t * 4 + i) % 2 === 0 || Math.sin(t * 9 + i) > 0;
+          p.rotation.set(0, 0, 0);
         }
       }
     });
@@ -1040,6 +1098,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       if (crtForm) {
         fb.mesh.rotation.y = live ? t * 2.8 + fb.phase : fb.phase * 0.2;
         fb.mesh.rotation.x = -0.4 + (live ? Math.sin(t * 4 + fb.phase) * 0.15 : 0);
+      } else if (tuiForm) {
+        // Filas de lista que latean en busy (ancho de selección).
+        fb.mesh.scale.x = live ? 0.5 + 0.14 * Math.abs(Math.sin(t * 5 + fb.phase)) : 0.5;
       }
     }
   }

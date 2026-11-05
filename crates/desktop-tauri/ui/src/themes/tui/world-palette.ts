@@ -1,0 +1,65 @@
+/**
+ * Mundo TUI simulada: verde ratatui `#00ff9c` sobre negro de celda.
+ * Formas: paneles con título, split panes, cursores bloque (inspo asciicity / Metropolis).
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
+
+export const TUI_WORLD: WorldPalette = {
+  form: 'tui',
+  clear: 0x070b09,
+  hemiSky: 0x93bfa9,
+  hemiGround: 0x03100a,
+  sun: 0xd3efe2,
+  floor: 0x060a08,
+  gridMajor: 0x1f8f63,
+  gridMinor: 0x0b2a1e,
+  gridErrorMajor: 0xff5577,
+  gridErrorMinor: 0x4a1020,
+  edgeSoft: 0x1f8f63,
+  edgeActive: 0x00ff9c,
+  wire: 0x00ff9c,
+  path: 0x00d4ff,
+  packet: 0x00ff9c,
+  file: 0x74a58d,
+  plaza: 0x0a100d,
+  rootSlab: 0x0f1813,
+  projectSlab: 0x0a100d,
+  towerBase: 0x0a100d,
+  body: 0x16241d,
+  bodyActive: 0x1f8f63,
+  bodyError: 0xff5577,
+  cap: {
+    idle: 0x74a58d,
+    busy: 0x00ff9c,
+    waiting: 0xffb000,
+    ended: 0x00d4ff,
+    interrupted: 0xff5577,
+    starting: 0x93bfa9,
+  },
+  moodAccent: {
+    idle: 0x93bfa9,
+    running: 0x00ff9c,
+    waiting: 0xffb000,
+    ok: 0x00ff9c,
+    error: 0xff5577,
+  },
+  agentBody: {
+    working: 0x1f8f63,
+    waiting: 0x8a6010,
+    failed: 0x8a2030,
+    done: 0x0b2a1e,
+    stopped: 0x0f1813,
+  },
+  agentCap: {
+    working: 0x00ff9c,
+    waiting: 0xffb000,
+    failed: 0xff5577,
+    done: 0x00d4ff,
+    stopped: 0x74a58d,
+  },
+  moreBody: 0x1c5a43,
+  moreCap: 0xd3efe2,
+  desk: [0x0f1813, 0x16241d, 0x1c5a43, 0x0a100d],
+  skins: [0x00ff9c, 0x93bfa9, 0x74a58d, 0xd3efe2],
+  hairs: [0x0b2a1e, 0x03100a, 0x1c5a43, 0x0a100d],
+};
