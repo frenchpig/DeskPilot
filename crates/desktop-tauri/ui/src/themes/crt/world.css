@@ -1,0 +1,177 @@
+/* HUD Mundo CRT: fósforo ámbar, scanlines y glow (inspo VT100 / mainframe 80s). */
+@layer components {
+  :root[data-skin='crt'] .world {
+    color: #ffcc66;
+    background: #0d0900;
+    font: 500 13px/1.4 var(--font-mono);
+    text-shadow: 0 0 6px rgba(255, 176, 0, 0.35);
+  }
+
+  :root[data-skin='crt'] .world__scene::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.18) 0 1px,
+        transparent 1px 3px
+      ),
+      radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
+    mix-blend-mode: multiply;
+    opacity: 0.85;
+  }
+
+  :root[data-skin='crt'] .world button:focus-visible,
+  :root[data-skin='crt'] .world select:focus-visible,
+  :root[data-skin='crt'] .world .fsn__tag:focus-visible {
+    outline-color: #ffd24a;
+  }
+
+  :root[data-skin='crt'] .world__header {
+    border-bottom-color: #6b4c08;
+    background: #140e02;
+    box-shadow: inset 0 3px #a87400;
+  }
+  :root[data-skin='crt'] .world__brand svg { color: #ffb000; }
+  :root[data-skin='crt'] .world__brand span { letter-spacing: 0.14em; }
+  :root[data-skin='crt'] .world__brand strong {
+    color: #0d0900;
+    background: #ffb000;
+    box-shadow: 0 0 12px rgba(255, 176, 0, 0.75);
+    animation: crt-world-blink 1.8s steps(2, end) infinite;
+  }
+  @keyframes crt-world-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.72; }
+  }
+  :root[data-skin='crt'] .world__nav button { color: #c99b3b; }
+  :root[data-skin='crt'] .world__nav button:hover,
+  :root[data-skin='crt'] .world__nav button[aria-current='page'] {
+    color: #ffcc66;
+    background: #1d1504;
+  }
+  :root[data-skin='crt'] .world__nav button[aria-current='page'] { border-bottom-color: #ffb000; }
+
+  :root[data-skin='crt'] .world__header-actions button,
+  :root[data-skin='crt'] .world__project-bar button,
+  :root[data-skin='crt'] .world__chat-toggle,
+  :root[data-skin='crt'] .world__unfocus,
+  :root[data-skin='crt'] .world__cam button {
+    border-color: #a87400;
+    color: #ffcc66;
+    background: #1d1504;
+    box-shadow: inset 0 1px #6b4c08;
+  }
+  :root[data-skin='crt'] .world__header-actions button:hover,
+  :root[data-skin='crt'] .world__project-bar button:hover,
+  :root[data-skin='crt'] .world__chat-toggle:hover,
+  :root[data-skin='crt'] .world__unfocus:hover,
+  :root[data-skin='crt'] .world__cam button:hover:not(:disabled) {
+    background: #2a1e07;
+  }
+
+  :root[data-skin='crt'] .world__project-bar {
+    border-bottom-color: #6b4c08;
+    background: #0a0700;
+  }
+  :root[data-skin='crt'] .world__project-bar label { color: #ffb000; }
+  :root[data-skin='crt'] .world__project-bar select {
+    border-color: #a87400;
+    color: #ffcc66;
+    background: #140e02;
+  }
+  :root[data-skin='crt'] .world__project-path { color: #c99b3b; }
+  :root[data-skin='crt'] .world__primary {
+    border-color: #ffb000;
+    color: #0d0900;
+    background: #ffb000;
+  }
+
+  :root[data-skin='crt'] .world__mission {
+    border-color: #6b4c08;
+    background: #0c0900cc;
+  }
+  :root[data-skin='crt'] .world__mission[data-open='true'],
+  :root[data-skin='crt'] .world__mission[data-focused='true'] {
+    border-color: #ffb000;
+    box-shadow: 0 0 0 1px #ffb00066, 0 0 18px #ffb00033;
+  }
+  :root[data-skin='crt'] .world__session-caption,
+  :root[data-skin='crt'] .world__hint { color: #c99b3b; }
+  :root[data-skin='crt'] .world__phase { color: #d9a644; }
+  :root[data-skin='crt'] .world__phase[data-phase='busy'] { color: #ffb000; }
+  :root[data-skin='crt'] .world__phase[data-phase='waiting'],
+  :root[data-skin='crt'] .world__pending { color: #ffd24a; }
+  :root[data-skin='crt'] .world__phase[data-phase='interrupted'] { color: #ff6a45; }
+
+  :root[data-skin='crt'] .world[data-focused='true'] .world__scene {
+    box-shadow: inset -28px 0 48px #ffb00018;
+  }
+
+  :root[data-skin='crt'] .world__cam {
+    border-color: #6b4c08;
+    background: #0c0900cc;
+    color: #c99b3b;
+  }
+
+  :root[data-skin='crt'] .world__flat {
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255, 176, 0, 0.04) 3px),
+      #0d0900;
+  }
+  :root[data-skin='crt'] .world__flat-title { color: #ffcc66; }
+  :root[data-skin='crt'] .world__flat-grid button {
+    border-color: #a87400;
+    color: #ffcc66;
+    background: #140e02;
+  }
+  :root[data-skin='crt'] .world__flat-grid button:hover,
+  :root[data-skin='crt'] .world__flat-grid button.active {
+    border-color: #ffb000;
+    background: #1d1504;
+    box-shadow: 0 0 10px #ffb00044;
+  }
+  :root[data-skin='crt'] .world__flat-tower {
+    border-color: #ffb000;
+    background: linear-gradient(135deg, #ffcc66 0 30%, #ffb000 30% 70%, #a87400 70%);
+    box-shadow: 8px 5px #3a2800;
+  }
+
+  :root[data-skin='crt'] .world__dock {
+    border-top-color: #6b4c08;
+    background: #140e02;
+    box-shadow: inset 0 3px #1d1504;
+  }
+  :root[data-skin='crt'] .world__dock-heading strong { color: #ffcc66; }
+  :root[data-skin='crt'] .world__session {
+    border-color: #6b4c08;
+    background: #1d1504;
+  }
+  :root[data-skin='crt'] .world__session[data-active='true'] {
+    border-color: #ffb000;
+    background: #2a1e07;
+    box-shadow: inset 0 -3px #ffb000;
+  }
+  :root[data-skin='crt'] .world__session-open { color: #ffcc66; }
+  :root[data-skin='crt'] .world__session-open:hover,
+  :root[data-skin='crt'] .world__session-action:hover { background: #3a2800; }
+  :root[data-skin='crt'] .world__session-led { background: #c99b3b; }
+  :root[data-skin='crt'] .world__session[data-phase='busy'] .world__session-led { background: #ffb000; }
+  :root[data-skin='crt'] .world__session[data-phase='waiting'] .world__session-led { background: #ffd24a; }
+  :root[data-skin='crt'] .world__session[data-phase='interrupted'] .world__session-led { background: #ff6a45; }
+  :root[data-skin='crt'] .world__session-action { color: #d9a644; }
+  :root[data-skin='crt'] .world__dock-empty { color: #c99b3b; }
+
+  :root[data-skin='crt'] .world .fsn__tag {
+    border-color: #a87400;
+    color: #ffcc66;
+    background: #0c0900ee;
+  }
+  :root[data-skin='crt'] .world .fsn__tag--agent[data-busy='true'] {
+    border-color: #ffb000;
+    color: #ffe8b0;
+  }
+}

@@ -16,6 +16,8 @@ import { shortTitle } from '../../features/chat/swarm-summary.ts';
 import { buildLayout, heightOf, shorten, type FsnSession, type Layout, type Tower } from './layout.ts';
 import { createRocketFx, type RocketFx, type RocketPhase } from './rocket.ts';
 import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, EMPTY_ASSIGNMENT, MORE_SLOT, SLOT_COUNT, isLive, plazaRows, shownCount, slotOffset, type AgentState, type Assignment } from './swarm.ts';
+import { buildCrtDiskStack, buildCrtMainframe, createCrtGeos, layoutCrtMonitor, type CrtGeos } from '../crt/world-build.ts';
+import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
 
@@ -23,12 +25,6 @@ type Three = typeof ThreeNs;
 const breath = (t: number, lo: number, hi: number): number => lo + (hi - lo) * (0.5 + 0.5 * Math.sin(t * 0.9));
 
 const MAX_DPR = 1.5;
-const CLEAR = 0x060b1c;
-const BODY = 0x2a5fd6;
-const BODY_ACTIVE = 0x3f7bff;
-const BODY_ERROR = 0xd0344a;
-const CAP: Readonly<Record<string, number>> = { idle: 0x7f95d0, busy: 0x45d0ff, waiting: 0xffb020, ended: 0x55e08f, interrupted: 0xff5a5a, starting: 0x7f95d0 };
-const MOOD_ACCENT: Readonly<Record<string, number>> = { idle: 0x7fb2ff, running: 0x45d0ff, waiting: 0xffb020, ok: 0x55e08f, error: 0xff4d62 };
 const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', error: '×' };
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
@@ -39,12 +35,6 @@ const BUSY_GROW = 1.14;
 const PLAZA_Y = 0.06;
 const MORE_SIZE = 0.7;
 const WORKER_H = 0.85;
-const AGENT_BODY: Readonly<Record<AgentState, number>> = { working: 0x2a86c4, waiting: 0x9a6a14, failed: 0xa02a3c, done: 0x1a3868, stopped: 0x1c2a4a };
-const AGENT_CAP: Readonly<Record<AgentState, number>> = { working: 0x45d0ff, waiting: 0xffb020, failed: 0xff4d62, done: 0x55e08f, stopped: 0x7f95d0 };
-const MORE_BODY = 0x4a5fa8;
-const MORE_CAP = 0xe8f0ff;
-const SKIN = [0xf0b994, 0xc98962, 0x9b6549, 0xe0a77f] as const;
-const HAIR = [0x182c50, 0x38252d, 0x76533e, 0x1f2637] as const;
 /** Índices de piezas: torso, cabeza, pelo, brazos, manos, piernas y muebles del puesto. */
 const PART = { torso: 0, head: 1, hair: 2, leftArm: 3, rightArm: 4, leftHand: 5, rightHand: 6, leftLeg: 7, rightLeg: 8, desk: 9, deskLeft: 10, deskRight: 11, keyboard: 12, monitor: 13, chair: 14 } as const;
 /** [x, y, z, ancho, alto, fondo, tipo de color]. Coordenadas relativas al centro de una casilla. */
@@ -112,6 +102,8 @@ export interface SceneHooks {
   onSelectSession?(id: string): void;
   /** Clic en el vacío del mundo: quita el foco de cámara y pliega el chat. */
   onClearFocus?(): void;
+  /** Paleta de la piel activa (por defecto Unix). */
+  palette?: WorldPalette;
 }
 
 interface TowerView {
@@ -172,10 +164,11 @@ const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
  */
 export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks): Scene {
   const worldMode = hooks.mode === 'world';
+  const pal = hooks.palette ?? UNIX_WORLD;
   if (worldMode) host.dataset.world = 'true';
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(worldMode ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
-  renderer.setClearColor(CLEAR, 1);
+  renderer.setClearColor(pal.clear, 1);
   const canvas = renderer.domElement;
   canvas.className = 'fsn__canvas';
   canvas.setAttribute('aria-hidden', 'true');
@@ -186,10 +179,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   const v3 = (x: number, y: number, z: number): ThreeNs.Vector3 => new THREE.Vector3(x, y, z);
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(CLEAR, 15, 38);
+  const crtForm = pal.form === 'crt';
+  scene.fog = new THREE.Fog(pal.clear, crtForm ? 10 : 15, crtForm ? 28 : 38);
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
-  scene.add(new THREE.HemisphereLight(0xb9ccff, 0x0a1230, 2.4));
-  const sun = new THREE.DirectionalLight(0xffffff, 3);
+  scene.add(new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, crtForm ? 1.8 : 2.4));
+  const sun = new THREE.DirectionalLight(pal.sun, crtForm ? 2.2 : 3);
   sun.position.set(-5, 9, 6);
   scene.add(sun);
 
@@ -210,11 +204,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let shipSession: string | null = null;
   let shipPhase: RocketPhase = 'idle';
 
-  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), own(new THREE.MeshBasicMaterial({ color: 0x070d24 })));
+  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), own(new THREE.MeshBasicMaterial({ color: pal.floor })));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
-  const grid = new THREE.GridHelper(48, 48, 0x3a6ad0, 0x18337a);
-  const gridRed = new THREE.GridHelper(48, 48, 0xff5a6e, 0x6a1a2c);
+  const gridDiv = crtForm ? 24 : 48;
+  const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
+  const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
   world.add(floor);
   for (const g of [grid, gridRed]) {
@@ -222,20 +217,44 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     own(g.material as ThreeNs.Material);
     world.add(g);
   }
+  /** Scanlines de suelo solo CRT: franjas horizontales que “barren” el fósforo. */
+  if (crtForm) {
+    const scanMat = own(new THREE.MeshBasicMaterial({
+      color: pal.wire,
+      transparent: true,
+      opacity: 0.07,
+      depthWrite: false,
+    }));
+    for (let i = 0; i < 14; i += 1) {
+      const stripe = new THREE.Mesh(own(new THREE.PlaneGeometry(50, 0.08)), scanMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(0, 0.02, -18 + i * 2.8);
+      world.add(stripe);
+    }
+  }
 
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
   const edgeGeo = own(new THREE.EdgesGeometry(boxGeo));
-  const edgeMatSoft = own(new THREE.LineBasicMaterial({ color: 0x3f6ad0, transparent: true, opacity: 0.7 }));
-  const edgeMatActive = own(new THREE.LineBasicMaterial({ color: 0xffffff }));
-  const wireMat = own(new THREE.LineBasicMaterial({ color: 0x4f86ff, transparent: true, opacity: 0.85 }));
-  const pathMat = own(new THREE.LineBasicMaterial({ color: 0xaee8ff }));
-  const packetMat = own(new THREE.MeshBasicMaterial({ color: 0xe8fbff }));
-  const packetGeo = own(new THREE.SphereGeometry(0.1, 10, 8));
+  const edgeMatSoft = own(new THREE.LineBasicMaterial({ color: pal.edgeSoft, transparent: true, opacity: crtForm ? 0.9 : 0.7 }));
+  const edgeMatActive = own(new THREE.LineBasicMaterial({ color: pal.edgeActive }));
+  const wireMat = own(new THREE.LineBasicMaterial({ color: pal.wire, transparent: true, opacity: 0.85 }));
+  const pathMat = own(new THREE.LineBasicMaterial({ color: pal.path }));
+  const packetMat = own(new THREE.MeshBasicMaterial({
+    color: pal.packet,
+    transparent: crtForm,
+    opacity: crtForm ? 0.95 : 1,
+    blending: crtForm ? THREE.AdditiveBlending : THREE.NormalBlending,
+    depthWrite: !crtForm,
+  }));
+  const crtGeos: CrtGeos | null = crtForm ? createCrtGeos(THREE, own) : null;
+  const packetGeo = crtForm && crtGeos
+    ? crtGeos.cursor
+    : own(new THREE.SphereGeometry(0.1, 10, 8));
   const ringGeo = own(new THREE.RingGeometry(0.98, 1.06, 48));
   const beamGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 7, 20, 1, true));
-  const beamMat = own(new THREE.MeshBasicMaterial({ color: MOOD_ACCENT.ok, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-  const selMat = own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
-  const pulseMats = [0, 1].map(() => own(new THREE.MeshBasicMaterial({ color: MOOD_ACCENT.running, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })));
+  const beamMat = own(new THREE.MeshBasicMaterial({ color: pal.moodAccent.ok, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  const selMat = own(new THREE.MeshBasicMaterial({ color: pal.edgeActive, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+  const pulseMats = [0, 1].map(() => own(new THREE.MeshBasicMaterial({ color: pal.moodAccent.running, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })));
 
   let signature = '';
   let layout: Layout | null = null;
@@ -260,7 +279,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const agentBodies = instanced(boxGeo, own(new THREE.MeshLambertMaterial({ color: 0xffffff })), SLOT_COUNT * PART_COUNT);
   const agentCaps = instanced(boxGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })), SLOT_COUNT);
   const agentPackets = instanced(packetGeo, own(new THREE.MeshBasicMaterial({ color: 0xffffff })), SLOT_COUNT);
-  const plaza = new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color: 0x10224f })));
+  const plaza = new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color: pal.plaza })));
   const plazaEdge = new THREE.LineSegments(edgeGeo, edgeMatSoft);
   const linkGeo = own(new THREE.BufferGeometry());
   const linkPos = new THREE.Float32BufferAttribute(new Float32Array(SLOT_COUNT * 6), 3);
@@ -325,7 +344,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let size = { w: 320, h: 250 };
   /** Bloques-archivo sobre las losas de proyecto (vida FSN). */
   let fileBlocks: { mesh: ThreeNs.Mesh; phase: number; project: string }[] = [];
-  const fileMat = own(new THREE.MeshLambertMaterial({ color: 0x5a8dff }));
+  const fileMat = own(new THREE.MeshLambertMaterial({ color: pal.file }));
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
   let disposed = false;
@@ -378,20 +397,42 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   function buildTower(t: Tower): TowerView {
-    const base = slab(1.5, 0.1, 1.5, t.x, t.z, 0x14295e);
-    const bodyMat = own(new THREE.MeshLambertMaterial({ color: BODY }), tree);
-    const capMat = own(new THREE.MeshBasicMaterial({ color: CAP.idle }), tree);
+    const base = slab(crtForm ? 1.35 : 1.5, 0.1, crtForm ? 1.1 : 1.5, t.x, t.z, pal.towerBase);
+    const bodyMat = own(new THREE.MeshLambertMaterial({ color: pal.body }), tree);
+    const capMat = own(new THREE.MeshBasicMaterial({
+      color: pal.cap.idle,
+      transparent: crtForm,
+      opacity: crtForm ? 0.95 : 1,
+      blending: crtForm ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: !crtForm,
+    }), tree);
     const group = new THREE.Group();
     group.position.set(t.x, 0.1, t.z);
-    const segs = [0, 1, 2].map(() => {
-      const s = new THREE.Mesh(boxGeo, bodyMat);
-      group.add(s);
-      return s;
-    });
-    const cap = new THREE.Mesh(boxGeo, capMat);
-    cap.scale.set(0.98, 0.1, 0.98);
-    const outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
-    group.add(cap, outline);
+    let segs: ThreeNs.Mesh[];
+    let cap: ThreeNs.Mesh;
+    let outline: ThreeNs.LineSegments;
+    if (crtForm && crtGeos) {
+      // Pedestal + chasis (cuerpo) + pantalla fósforo; LED arriba.
+      segs = [
+        new THREE.Mesh(crtGeos.stand, bodyMat),
+        new THREE.Mesh(crtGeos.chassis, bodyMat),
+        new THREE.Mesh(crtGeos.screen, capMat),
+      ];
+      cap = new THREE.Mesh(crtGeos.led, capMat);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      for (const s of segs) group.add(s);
+      group.add(cap, outline);
+    } else {
+      segs = [0, 1, 2].map(() => {
+        const s = new THREE.Mesh(boxGeo, bodyMat);
+        group.add(s);
+        return s;
+      });
+      cap = new THREE.Mesh(boxGeo, capMat);
+      cap.scale.set(0.98, 0.1, 0.98);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      group.add(cap, outline);
+    }
     treeGroup.add(group);
     const tag = addLabel('', v3(t.x, 0, t.z + 0.95), 'fsn__tag--tower', t.id);
     return { t, slab: base, group, segs, cap, capMat, bodyMat, outline, tag, h: 0.1, seg: ERROR_OFFSETS.map(() => [0, 0, 0, 0]) };
@@ -401,23 +442,45 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   function buildTree(sessions: readonly FsnSession[]): void {
     clearTree();
     layout = buildLayout(sessions);
-    slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, 0x1d3a86);
-    addLabel('/', v3(layout.root.x, 0.5, layout.root.z), 'fsn__tag--root');
+    if (crtForm && crtGeos) {
+      const rootBody = own(new THREE.MeshLambertMaterial({ color: pal.rootSlab }), tree);
+      const rootAccent = own(new THREE.MeshBasicMaterial({
+        color: pal.moodAccent.running,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }), tree);
+      buildCrtMainframe(THREE, treeGroup, crtGeos, rootBody, rootAccent, layout.root.x, layout.root.z);
+    } else {
+      slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
+    }
+    addLabel(crtForm ? 'MAINFRAME' : '/', v3(layout.root.x, crtForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
-      slab(p.w, 0.12, p.d, p.x, p.z, 0x16316f);
+      slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
+      if (crtForm && crtGeos) {
+        const diskMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
+        buildCrtDiskStack(THREE, treeGroup, crtGeos.disk, diskMat, p.x, p.z - p.d * 0.15, 3);
+      }
       addLabel(shorten(p.name, 20), v3(p.x, 0.3, p.z - p.d / 2 - 0.15), 'fsn__tag--proj');
     }
     towers = layout.towers.map(buildTower);
     packets = [0, 1, 2, 3, 4, 5].map(() => {
       const m = new THREE.Mesh(packetGeo, packetMat);
+      if (crtForm) m.scale.set(0.16, 0.22, 0.05);
       m.visible = false;
       dynamic.add(m);
       return m;
     });
     for (const p of layout.projects) {
       for (let i = 0; i < 3; i += 1) {
-        const mesh = new THREE.Mesh(boxGeo, fileMat);
-        mesh.scale.set(0.16, 0.05, 0.2);
+        const mesh = new THREE.Mesh(crtForm && crtGeos ? crtGeos.floppy : boxGeo, fileMat);
+        if (crtForm) {
+          mesh.scale.set(0.28, 0.02, 0.28);
+          mesh.rotation.x = -0.4;
+        } else {
+          mesh.scale.set(0.16, 0.05, 0.2);
+        }
         const ox = (i - 1) * 0.28;
         mesh.position.set(p.x + ox, 0.14, p.z + 0.15);
         dynamic.add(mesh);
@@ -431,8 +494,13 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function buildWires(l: Layout): void {
     const seg: number[] = [];
+    const ribbon = crtForm ? [-0.06, 0, 0.06] : [0];
     for (const w of l.wires) {
-      for (let i = 0; i < w.pts.length - 1; i += 1) seg.push(w.pts[i][0], 0.04, w.pts[i][1], w.pts[i + 1][0], 0.04, w.pts[i + 1][1]);
+      for (let i = 0; i < w.pts.length - 1; i += 1) {
+        for (const dx of ribbon) {
+          seg.push(w.pts[i][0] + dx, 0.04, w.pts[i][1], w.pts[i + 1][0] + dx, 0.04, w.pts[i + 1][1]);
+        }
+      }
     }
     const g = own(new THREE.BufferGeometry(), tree);
     g.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
@@ -529,7 +597,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (mood === 'error' && state.mood !== 'error') state.shake = 1;
     if (mood === 'ok' && state.mood !== 'ok') state.okFor = 0;
     state.mood = mood;
-    const accent = MOOD_ACCENT[mood] ?? MOOD_ACCENT.idle;
+    const accent = pal.moodAccent[mood] ?? pal.moodAccent.idle;
     pulseMats.forEach((m) => m.color.setHex(accent));
     grid.visible = mood !== 'error';
     gridRed.visible = mood === 'error';
@@ -671,29 +739,37 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       const working = tw.t.status === 'busy' || tw.t.status === 'starting';
       const grow = working ? (isActive ? BUSY_GROW : 1.08) : 1;
       tw.h = lerp(tw.h, tw.t.h * grow, kh);
-      const sh = tw.h / 3;
-      tw.segs.forEach((s, i) => {
+      tw.segs.forEach((_s, i) => {
         const off = tw.seg[i];
         const pose = broken ? ERROR_OFFSETS[i] : ERROR_OFFSETS[0];
         for (let j = 0; j < 4; j += 1) off[j] = lerp(off[j], pose[j], ke);
-        s.scale.set(0.9, sh * 0.98, 0.9);
-        s.position.set(off[0], sh * (i + 0.5) + off[1], off[2]);
-        s.rotation.z = off[3];
       });
-      tw.cap.position.set(tw.seg[2][0], tw.h + 0.05 + tw.seg[2][1], tw.seg[2][2]);
-      tw.cap.rotation.z = tw.seg[2][3];
+      if (crtForm) {
+        layoutCrtMonitor(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+      } else {
+        const sh = tw.h / 3;
+        tw.segs.forEach((s, i) => {
+          const off = tw.seg[i];
+          s.scale.set(0.9, sh * 0.98, 0.9);
+          s.position.set(off[0], sh * (i + 0.5) + off[1], off[2]);
+          s.rotation.z = off[3];
+        });
+        tw.cap.position.set(tw.seg[2][0], tw.h + 0.05 + tw.seg[2][1], tw.seg[2][2]);
+        tw.cap.rotation.z = tw.seg[2][3];
+        const outlineBoost = focused && isActive ? 0.12 : 0;
+        tw.outline.scale.set(0.98 + outlineBoost, tw.h + 0.1, 0.98 + outlineBoost * 0.6);
+        tw.outline.position.y = (tw.h + 0.1) / 2;
+      }
       let pulse = 1;
-      if (working) pulse = 0.55 + 0.45 * Math.sin(t * 5.5 + tw.t.x);
+      if (working) pulse = 0.55 + 0.45 * Math.sin(t * (crtForm ? 7.5 : 5.5) + tw.t.x);
       else if (tw.t.status === 'waiting') pulse = Math.sin(t * 4 + tw.t.x) > 0 ? 1 : 0.35;
       else if (isActive && !swarmLive) pulse = breath(t, 0.82, 1);
-      else pulse = breath(t + tw.t.x, 0.88, 1); // idle: parpadeo mínimo
-      tw.capMat.color.setHex(broken ? MOOD_ACCENT.error : CAP[tw.t.status] ?? CAP.idle).multiplyScalar(pulse);
+      else pulse = breath(t + tw.t.x, crtForm ? 0.75 : 0.88, 1);
+      tw.capMat.color.setHex(broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle).multiplyScalar(pulse);
+      if (crtForm) tw.capMat.opacity = 0.55 + 0.4 * pulse;
       const dim = worldMode && focused && !isActive;
-      tw.bodyMat.color.setHex(broken ? BODY_ERROR : isActive ? BODY_ACTIVE : BODY).multiplyScalar(dim ? 0.5 : 1);
+      tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
       tw.outline.visible = isActive && !broken;
-      const outlineBoost = focused && isActive ? 0.12 : 0;
-      tw.outline.scale.set(0.98 + outlineBoost, tw.h + 0.1, 0.98 + outlineBoost * 0.6);
-      tw.outline.position.y = (tw.h + 0.1) / 2;
     }
   }
 
@@ -751,8 +827,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const phase = t * 10 + slot * 1.7;
     const pulse = typing ? Math.sin(phase) : 0;
     const breathe = typing ? 0.012 * Math.sin(t * 3.2 + slot * 1.3) : 0;
-    const skin = SKIN[slot % SKIN.length];
-    const hair = HAIR[slot % HAIR.length];
+    const skin = pal.skins[slot % pal.skins.length];
+    const hair = pal.hairs[slot % pal.hairs.length];
     for (let part = 0; part < PART_COUNT; part += 1) {
       const [px, py, pz, width, height, depth, role] = WORKER_PARTS[part];
       let dx = 0;
@@ -799,7 +875,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
           dz += 0.16;
         }
       }
-      const color = role === 0 ? v.body : tint.setHex(role === 1 ? skin : role === 2 ? hair : role === 3 ? 0x17264a : role === 4 ? 0x263961 : role === 5 ? 0x364b72 : 0x142441);
+      const color = role === 0 ? v.body : tint.setHex(role === 1 ? skin : role === 2 ? hair : role === 3 ? pal.desk[0] : role === 4 ? pal.desk[1] : role === 5 ? pal.desk[2] : pal.desk[3]);
       putPart(slot, part, x + px + dx, PLAZA_Y + (py + dy) * growth, z + pz + dz, width, height * growth, depth, color, pitch, roll);
     }
   }
@@ -848,9 +924,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       const x = tw.t.x + off.dx;
       const z = tw.t.z + off.dz;
       const h = Math.max(0.02, v.h);
-      v.body.lerp(tint.setHex(more ? MORE_BODY : AGENT_BODY[v.state]), dye);
+      v.body.lerp(tint.setHex(more ? pal.moreBody : pal.agentBody[v.state]), dye);
       const fade = v.present ? 1 : Math.min(1, v.h / 0.3);
-      tint.setHex(more ? MORE_CAP : AGENT_CAP[v.state]).multiplyScalar(capLevel(v, i, t) * fade);
+      tint.setHex(more ? pal.moreCap : pal.agentCap[v.state]).multiplyScalar(capLevel(v, i, t) * fade);
       v.cap.copy(tint).lerp(white, Math.max(0, 1 - (t - v.born) / SPAWN_FLASH) * 0.8);
       if (more) {
         m4.makeScale(0, 0, 0);
@@ -907,7 +983,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     for (let i = 0; i < lens.length; i += 1) {
       if (d <= lens[i] || i === lens.length - 1) {
         const f = lens[i] ? d / lens[i] : 0;
-        obj.position.set(lerp(path[i][0], path[i + 1][0], f), 0.12, lerp(path[i][1], path[i + 1][1], f));
+        obj.position.set(lerp(path[i][0], path[i + 1][0], f), crtForm ? 0.18 : 0.12, lerp(path[i][1], path[i + 1][1], f));
         return;
       }
       d -= lens[i];
@@ -920,8 +996,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     selRing.visible = !!tw;
     if (tw) {
       const busyActive = tw.t.status === 'busy' || tw.t.status === 'starting' || state.mood === 'running';
-      const accent = MOOD_ACCENT[state.mood] ?? MOOD_ACCENT.idle;
-      selMat.color.setHex(busyActive ? accent : 0xffffff);
+      const accent = pal.moodAccent[state.mood] ?? pal.moodAccent.idle;
+      selMat.color.setHex(busyActive ? accent : pal.edgeActive);
       selMat.opacity = swarmLive || busyActive || focused ? 0.95 : breath(t, 0.45, 0.95);
       for (const r of [selRing, ...pulses]) r.position.set(tw.t.x, 0.07, tw.t.z);
       selRing.scale.setScalar(0.92 + 0.04 * Math.sin(t * 2) + (focused ? 0.08 : 0));
@@ -946,7 +1022,13 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       const hostTower = busyTowers[i % busyTowers.length];
       const path = hostTower.t.path;
       p.visible = path.length > 1;
-      if (p.visible) placeOnPath(p, path, (t * 0.35 + i / packets.length) % 1);
+      if (p.visible) {
+        placeOnPath(p, path, (t * 0.35 + i / packets.length) % 1);
+        if (crtForm) {
+          p.rotation.z = Math.sin(t * 14 + i) * 0.15;
+          p.visible = Math.sin(t * 18 + i * 2) > -0.35; // cursor parpadeante
+        }
+      }
     });
 
     const busyProjects = new Set(busyTowers.map((tower) => tower.t.project));
@@ -955,6 +1037,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       const bob = live ? 0.1 + 0.07 * Math.sin(t * 3.2 + fb.phase) : 0.02 * Math.sin(t * 0.7 + fb.phase);
       fb.mesh.position.y = 0.14 + bob;
       fb.mesh.visible = true;
+      if (crtForm) {
+        fb.mesh.rotation.y = live ? t * 2.8 + fb.phase : fb.phase * 0.2;
+        fb.mesh.rotation.x = -0.4 + (live ? Math.sin(t * 4 + fb.phase) * 0.15 : 0);
+      }
     }
   }
 

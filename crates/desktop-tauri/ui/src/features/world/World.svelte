@@ -18,8 +18,10 @@
   import { projects } from '../shell/projects.svelte.ts';
   import type { FsnSession } from '../../themes/unix/layout.ts';
   import type { Scene } from '../../themes/unix/scene.ts';
+  import type { WorldPalette } from '../../themes/unix/world-palette.ts';
   import { assignSlots, dotsOf, EMPTY_ASSIGNMENT, type Assignment } from '../../themes/unix/swarm.ts';
   import './world.css';
+  import '../../themes/crt/world.css';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -29,7 +31,7 @@
     idle: 'En pausa', ended: 'Terminada', interrupted: 'Interrumpida',
   };
 
-  let host: HTMLDivElement;
+  let host = $state.raw<HTMLDivElement | null>(null);
   let scene = $state.raw<Scene | null>(null);
   let failed = $state(false);
   let loading = $state(false);
@@ -43,6 +45,8 @@
   let generation = 0;
   let assignment: Assignment = EMPTY_ASSIGNMENT;
   let assignmentSession: string | null = null;
+  /** Piel con la que se montó la escena actual (`null` si no hay). */
+  let sceneSkin: string | null = null;
 
   const projectItems = $derived.by(() => {
     const byPath = new Map<string, { path: string; name: string }>();
@@ -142,7 +146,14 @@
     resizeObserver = null;
     scene?.dispose();
     scene = null;
+    sceneSkin = null;
     loading = false;
+  }
+
+  /** Paleta 3D según la piel elegida. */
+  async function paletteFor(skin: string): Promise<WorldPalette> {
+    if (skin === 'crt') return (await import('../../themes/crt/world-palette.ts')).CRT_WORLD;
+    return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }
 
   /** Carga Three y la escena solo mientras el modo Mundo tiene movimiento. */
@@ -150,23 +161,31 @@
     if (!mounted || !host || scene || loading || failed) return;
     loading = true;
     const ticket = ++generation;
+    const skin = prefs.skin;
     try {
-      const [THREE, module] = await Promise.all([import('three'), import('../../themes/unix/scene.ts')]);
+      const [THREE, module, worldPalette] = await Promise.all([
+        import('three'),
+        import('../../themes/unix/scene.ts'),
+        paletteFor(skin),
+      ]);
       if (!mounted || ticket !== generation || prefs.effective === 'none' || prefs.reducedMotion) return;
       const created = module.createScene(THREE, host, {
         mode: 'world',
+        palette: worldPalette,
         onSelectSession: selectSession,
         onClearFocus: clearFocus,
         onLost: () => { failed = true; disposeScene(); },
       });
       scene = created;
+      sceneSkin = skin;
       created.setFocus(focused);
       resizeObserver = new ResizeObserver(() => created.resize());
       resizeObserver.observe(host);
       created.resize();
       created.frame(0, elapsed);
       syncFrames();
-    } catch {
+    } catch (error) {
+      console.error('Mundo: no se pudo montar la escena', error);
       failed = true;
       disposeScene();
     } finally {
@@ -186,10 +205,25 @@
     if (id && raw) untrack(() => feed.set(id, raw));
   });
 
+  /**
+   * Monta la escena al activar Mundo; solo la recrea si cambió la piel.
+   * Las escrituras van en microtask: un $effect que dispone/carga en el mismo
+   * flush dispara `effect_update_depth_exceeded` y deja el mundo en loading.
+   */
   $effect(() => {
-    const enabled = mounted && prefs.effective !== 'none' && !prefs.reducedMotion;
-    if (enabled) void loadScene();
-    else if (scene || loading) disposeScene();
+    const skin = prefs.skin;
+    const node = host;
+    const enabled = mounted && !!node && prefs.effective !== 'none' && !prefs.reducedMotion;
+    void Promise.resolve().then(() => {
+      if (!enabled) {
+        if (scene || loading) disposeScene();
+        return;
+      }
+      if (scene && sceneSkin === skin) return;
+      if (scene || loading) disposeScene();
+      failed = false;
+      void loadScene();
+    });
   });
 
   $effect(() => {
@@ -246,7 +280,7 @@
 
 <div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused}>
   <header class="world__header">
-    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>MUNDO</strong></div>
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : 'MUNDO'}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
       {#each views as view (view.id)}
         <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>
