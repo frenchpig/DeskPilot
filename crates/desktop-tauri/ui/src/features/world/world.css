@@ -84,16 +84,15 @@
   .world__mission[data-open='true'] {
     border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff66, 0 16px 40px #0008;
     max-width: min(380px, 36vw);
-    opacity: max(0.2, var(--bay-progress, 1));
   }
   .world__mission[data-focused='true'] { border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff44; }
   .world__hint { margin: 4px 0 0; color: #8faddc; font: 500 12px/1.35 var(--font-ui); }
-  .world__rearm {
+  .world__unfocus {
     align-self: start; margin-top: 6px; min-height: 28px; padding: 4px 10px;
     border: 1px solid #4c69a1; color: #e9f1ff; background: #183362; font: 700 11px var(--font-mono);
   }
-  .world__rearm:hover { background: #254a86; }
-  .world[data-tower-open='true'] .world__scene {
+  .world__unfocus:hover { background: #254a86; }
+  .world[data-focused='true'] .world__scene {
     box-shadow: inset -28px 0 48px #65d6ff14;
   }
   .world__session-caption { color: #a7bae1; font-size: 11px; }

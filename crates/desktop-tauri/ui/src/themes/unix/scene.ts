@@ -32,17 +32,8 @@ const MOOD_ACCENT: Readonly<Record<string, number>> = { idle: 0x7fb2ff, running:
 const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', error: '×' };
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
-/**
- * Desarme intencional en modo Mundo: la torre se abre hacia la derecha (bahía de info/chat), no es el fallo rojo.
- * Cada fila es `[dx, dy, dz, rotZ]` de un segmento de abajo hacia arriba.
- */
-const OPEN_OFFSETS: readonly (readonly number[])[] = [
-  [-0.22, 0.02, 0.12, 0.12],
-  [0.72, 0.28, 0.22, -0.42],
-  [1.45, 0.62, 0.08, -0.78],
-];
-/** Ancla de la bahía de info relativa a la torre abierta (unidades de mundo). */
-const INSPECT_BAY = { x: 2.35, y: 0.55, z: 0.15 } as const;
+/** Extra de altura cuando la torre está activa y trabajando (crece, no se desarma). */
+const BUSY_GROW = 1.14;
 
 /** Personas y estaciones: todas las piezas son cajas de una sola geometría compartida. */
 const PLAZA_Y = 0.06;
@@ -84,19 +75,6 @@ const FOCUS_BLEND = 0.3;
 /** Factor de acercamiento de la cámara cuando hay plaza de subagentes. */
 const SWARM_CLOSE = 0.52;
 
-/** Posición en pantalla de la bahía que abre una torre inspeccionada. */
-export interface InspectAnchor {
-  /** Píxeles desde la esquina del host. */
-  x: number;
-  y: number;
-  /** `true` mientras la torre está desarmada y enfocada. */
-  open: boolean;
-  /** Sesión de la torre abierta. */
-  id: string;
-  /** 0 = armada, 1 = totalmente abierta (para fundidos de UI). */
-  progress: number;
-}
-
 /** Controlador del paisaje que usa `effects.ts`. */
 export interface Scene {
   /** Actualiza las sesiones; reconstruye el árbol solo si cambió su conjunto. */
@@ -105,10 +83,10 @@ export interface Scene {
   /** Fija los subagentes de la torre activa (casillas ya repartidas por `assignSlots`). */
   setSwarm(swarm: Assignment): void;
   /**
-   * En modo Mundo: desarma la torre activa hacia la bahía de info/chat (`true`) o la rearma y vuelve a la vista general.
-   * @param open `true` para inspeccionar; `false` para overview.
+   * En modo Mundo: acerca la cámara a la torre activa (`true`) o vuelve a la vista general.
+   * La torre permanece intacta (estilo FSN); solo el fallo rojo la desarma.
    */
-  setInspect(open: boolean): void;
+  setFocus(open: boolean): void;
   /**
    * Cohete Ship it en la torre de la sesión (modo Mundo).
    * @param run fase y sesión, o `null` para ocultarlo.
@@ -132,10 +110,8 @@ export interface SceneHooks {
   mode?: 'panel' | 'world';
   /** Abre la sesión elegida en una torre o en la plaza de sus subagentes. */
   onSelectSession?(id: string): void;
-  /** Clic en el vacío del mundo: cierra la inspección y rearma. */
+  /** Clic en el vacío del mundo: quita el foco de cámara y pliega el chat. */
   onClearFocus?(): void;
-  /** Cada fotograma con la bahía de la torre abierta (o `null` si no hay). */
-  onInspectAnchor?(anchor: InspectAnchor | null): void;
 }
 
 interface TowerView {
@@ -344,11 +320,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Órbita del modo Mundo: el usuario gira y acerca; al elegir un chat se enfoca la torre. */
   const orbit = { az: 0.55, el: 0.78, dist: 1, dragging: false, sx: 0, sy: 0, moved: false, pointerId: -1 };
   const ORBIT_DEFAULT = { az: 0.55, el: 0.78, dist: 1 };
-  /** Inspección: la torre activa se desarma y la cámara se acerca a su bahía de info. */
-  let inspect = false;
-  /** Progreso 0–1 del desarme (sigue a `inspect` con suavizado). */
-  let openProgress = 0;
+  /** Foco de cámara en la torre activa (torre intacta). */
+  let focused = false;
   let size = { w: 320, h: 250 };
+  /** Bloques-archivo sobre las losas de proyecto (vida FSN). */
+  let fileBlocks: { mesh: ThreeNs.Mesh; phase: number; project: string }[] = [];
+  const fileMat = own(new THREE.MeshLambertMaterial({ color: 0x5a8dff }));
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
   let disposed = false;
@@ -362,6 +339,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     towers = [];
     packets.forEach((p) => dynamic.remove(p));
     packets = [];
+    fileBlocks.forEach((fb) => dynamic.remove(fb.mesh));
+    fileBlocks = [];
     labels.forEach((l) => l.el.remove());
     labels = [];
     mark = null;
@@ -429,12 +408,22 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       addLabel(shorten(p.name, 20), v3(p.x, 0.3, p.z - p.d / 2 - 0.15), 'fsn__tag--proj');
     }
     towers = layout.towers.map(buildTower);
-    packets = [0, 1, 2].map(() => {
+    packets = [0, 1, 2, 3, 4, 5].map(() => {
       const m = new THREE.Mesh(packetGeo, packetMat);
       m.visible = false;
       dynamic.add(m);
       return m;
     });
+    for (const p of layout.projects) {
+      for (let i = 0; i < 3; i += 1) {
+        const mesh = new THREE.Mesh(boxGeo, fileMat);
+        mesh.scale.set(0.16, 0.05, 0.2);
+        const ox = (i - 1) * 0.28;
+        mesh.position.set(p.x + ox, 0.14, p.z + 0.15);
+        dynamic.add(mesh);
+        fileBlocks.push({ mesh, phase: i * 1.7 + p.x, project: p.name });
+      }
+    }
     buildWires(layout);
     mark = addLabel('', v3(0, 0, 0), 'fsn__tag--mark');
     applyMark();
@@ -593,7 +582,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   /**
-   * Cámara del modo Mundo: vista general del proyecto o zoom a la torre abierta (inspección), con órbita del usuario.
+   * Cámara del modo Mundo: vista general del proyecto o zoom a la torre enfocada (intacta), con órbita del usuario.
    */
   function moveWorldCamera(dt: number): void {
     const az = orbit.az;
@@ -601,15 +590,15 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const zoom = Math.min(2.4, Math.max(0.42, orbit.dist));
     let target = v3(0, 0.7, (worldBounds.back + worldBounds.front) / 2);
     let dist: number;
-    if (inspect && activeTower) {
+    if (focused && activeTower) {
       const { x, z } = activeTower.t;
-      target = v3(x + INSPECT_BAY.x * 0.45, 0.7, z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.35 : INSPECT_BAY.z));
+      target = v3(x, Math.max(0.55, activeTower.h * 0.45), z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.25 : 0.2));
       if (swarm.newest >= 0) {
         const off = slotOffset(swarm.newest);
         target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND * 0.6);
       }
-      const close = swarmRows > 0 ? SWARM_CLOSE : 0.78;
-      dist = (CAM.dist * close + swarmRows * 0.28 + 1.6) * zoom;
+      const close = swarmRows > 0 ? SWARM_CLOSE : 0.72;
+      dist = (CAM.dist * close + swarmRows * 0.28 + 1.2) * zoom;
     } else {
       const { extent, back, front } = worldBounds;
       const halfDepth = (front - back) / 2;
@@ -635,13 +624,13 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   /**
-   * Activa o apaga el desarme de la torre activa (solo mundo).
-   * @param open `true` abre la bahía de info; `false` rearma.
+   * Acerca o aleja la cámara de la torre activa (solo mundo). Torre intacta.
+   * @param open `true` enfoca; `false` vista general.
    */
-  function setInspect(open: boolean): void {
+  function setFocus(open: boolean): void {
     if (!worldMode) return;
-    inspect = open;
-    host.dataset.inspect = String(open);
+    focused = open;
+    host.dataset.focus = String(open);
   }
 
   /** @param run fase Ship it de una sesión, o `null`. */
@@ -669,64 +658,43 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       rocket.set(null);
       return;
     }
-    rocket.set({ phase: shipPhase, x: tw.t.x, y: tw.h + 0.15, z: tw.t.z });
+    // Techo armado: pad del cohete sobre la tapa (torre intacta).
+    rocket.set({ phase: shipPhase, x: tw.t.x, y: tw.h + 0.12, z: tw.t.z });
   }
 
   function updateTowers(dt: number, t: number): void {
     const kh = 1 - Math.exp(-dt * 5);
-    const ke = 1 - Math.exp(-dt * (inspect ? 3.2 : 4));
-    openProgress = lerp(openProgress, inspect && activeTower ? 1 : 0, 1 - Math.exp(-dt * 3.4));
+    const ke = 1 - Math.exp(-dt * 4);
     for (const tw of towers) {
       const isActive = tw === activeTower;
       const broken = isActive && state.mood === 'error';
-      const opening = worldMode && isActive && !broken && openProgress > 0.02;
-      tw.h = lerp(tw.h, tw.t.h * (opening ? 1.08 : 1), kh);
+      const working = tw.t.status === 'busy' || tw.t.status === 'starting';
+      const grow = working ? (isActive ? BUSY_GROW : 1.08) : 1;
+      tw.h = lerp(tw.h, tw.t.h * grow, kh);
       const sh = tw.h / 3;
       tw.segs.forEach((s, i) => {
         const off = tw.seg[i];
-        const assembled = ERROR_OFFSETS[0];
-        const pose = broken ? ERROR_OFFSETS[i] : opening ? OPEN_OFFSETS[i] : assembled;
-        const goal = opening && !broken
-          ? [pose[0] * openProgress, pose[1] * openProgress, pose[2] * openProgress, pose[3] * openProgress]
-          : pose;
-        for (let j = 0; j < 4; j += 1) off[j] = lerp(off[j], goal[j], ke);
-        const flare = opening ? 0.9 + 0.12 * openProgress : 0.9;
-        s.scale.set(flare, sh * 0.98, flare);
+        const pose = broken ? ERROR_OFFSETS[i] : ERROR_OFFSETS[0];
+        for (let j = 0; j < 4; j += 1) off[j] = lerp(off[j], pose[j], ke);
+        s.scale.set(0.9, sh * 0.98, 0.9);
         s.position.set(off[0], sh * (i + 0.5) + off[1], off[2]);
         s.rotation.z = off[3];
       });
       tw.cap.position.set(tw.seg[2][0], tw.h + 0.05 + tw.seg[2][1], tw.seg[2][2]);
       tw.cap.rotation.z = tw.seg[2][3];
-      const pulse = state.mood === 'running' && tw.t.status === 'busy' ? 0.6 + 0.4 * Math.sin(t * 5 + tw.t.x) : isActive && !swarmLive ? breath(t, 0.82, 1) : 1;
+      let pulse = 1;
+      if (working) pulse = 0.55 + 0.45 * Math.sin(t * 5.5 + tw.t.x);
+      else if (tw.t.status === 'waiting') pulse = Math.sin(t * 4 + tw.t.x) > 0 ? 1 : 0.35;
+      else if (isActive && !swarmLive) pulse = breath(t, 0.82, 1);
+      else pulse = breath(t + tw.t.x, 0.88, 1); // idle: parpadeo mínimo
       tw.capMat.color.setHex(broken ? MOOD_ACCENT.error : CAP[tw.t.status] ?? CAP.idle).multiplyScalar(pulse);
-      const dim = worldMode && inspect && !isActive;
-      tw.bodyMat.color.setHex(broken ? BODY_ERROR : isActive ? BODY_ACTIVE : BODY).multiplyScalar(dim ? 0.45 : 1);
+      const dim = worldMode && focused && !isActive;
+      tw.bodyMat.color.setHex(broken ? BODY_ERROR : isActive ? BODY_ACTIVE : BODY).multiplyScalar(dim ? 0.5 : 1);
       tw.outline.visible = isActive && !broken;
-      tw.outline.scale.set(0.98 + (opening ? 0.35 * openProgress : 0), tw.h + 0.1, 0.98 + (opening ? 0.2 * openProgress : 0));
+      const outlineBoost = focused && isActive ? 0.12 : 0;
+      tw.outline.scale.set(0.98 + outlineBoost, tw.h + 0.1, 0.98 + outlineBoost * 0.6);
       tw.outline.position.y = (tw.h + 0.1) / 2;
     }
-  }
-
-  /** Avisa el progreso del desarme para anclar la UI DOM a la bahía. */
-  function reportInspectAnchor(): void {
-    const tw = activeTower;
-    if (!hooks.onInspectAnchor) return;
-    if (!worldMode || !inspect || !tw || openProgress < 0.08) {
-      hooks.onInspectAnchor(null);
-      return;
-    }
-    tmp.set(tw.t.x + INSPECT_BAY.x * openProgress, tw.t.h * INSPECT_BAY.y + 0.4, tw.t.z + INSPECT_BAY.z).project(camera);
-    if (tmp.z >= 1) {
-      hooks.onInspectAnchor(null);
-      return;
-    }
-    hooks.onInspectAnchor({
-      x: (tmp.x * 0.5 + 0.5) * size.w,
-      y: (-tmp.y * 0.5 + 0.5) * size.h,
-      open: true,
-      id: tw.t.id,
-      progress: openProgress,
-    });
   }
 
   /** Brillo (0–1+) de la tapa de un bloque según su estado: pulso al trabajar, parpadeo al esperar o fallar. */
@@ -930,45 +898,64 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   /** Coloca `obj` a la fracción `u` (0–1) de la longitud total del camino activo. */
-  function placeOnPath(obj: ThreeNs.Object3D, u: number): void {
+  /** Coloca un paquete a lo largo de un cable (path xz). */
+  function placeOnPath(obj: ThreeNs.Object3D, path: readonly [number, number][], u: number): void {
+    if (path.length < 2) return;
     const lens: number[] = [];
-    for (let i = 0; i < activePath.length - 1; i += 1) lens.push(Math.hypot(activePath[i + 1][0] - activePath[i][0], activePath[i + 1][1] - activePath[i][1]));
+    for (let i = 0; i < path.length - 1; i += 1) lens.push(Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]));
     let d = u * lens.reduce((a, b) => a + b, 0);
     for (let i = 0; i < lens.length; i += 1) {
       if (d <= lens[i] || i === lens.length - 1) {
         const f = lens[i] ? d / lens[i] : 0;
-        obj.position.set(lerp(activePath[i][0], activePath[i + 1][0], f), 0.12, lerp(activePath[i][1], activePath[i + 1][1], f));
+        obj.position.set(lerp(path[i][0], path[i + 1][0], f), 0.12, lerp(path[i][1], path[i + 1][1], f));
         return;
       }
       d -= lens[i];
     }
   }
 
-  /** Anillo de selección, pulsos de `running`, rayo de `ok` y paquetes que viajan por el cable. */
+  /** Anillo de selección, pulsos de busy, rayo de ok, paquetes en cables y bloques en la losa. */
   function updateEffects(dt: number, t: number): void {
     const tw = activeTower;
     selRing.visible = !!tw;
-    if (!tw) return;
-    const accent = MOOD_ACCENT[state.mood] ?? MOOD_ACCENT.idle;
-    selMat.color.setHex(state.mood === 'idle' ? 0xffffff : accent);
-    selMat.opacity = swarmLive || state.mood !== 'idle' ? 0.9 : breath(t, 0.45, 0.95);
-    for (const r of [selRing, ...pulses]) r.position.set(tw.t.x, 0.07, tw.t.z);
-    selRing.scale.setScalar(0.92 + 0.04 * Math.sin(t * 2));
-    pulses.forEach((p, i) => {
-      const live = state.mood === 'running' || (state.mood === 'ok' && state.okFor < 1.6 && i === 0);
-      const prog = state.mood === 'ok' ? state.okFor / 1.6 : (t * 0.8 + i * 0.5) % 1;
-      p.scale.setScalar(1 + prog * 1.9);
-      pulseMats[i].opacity = live ? 0.75 * (1 - prog) : 0;
-    });
+    if (tw) {
+      const busyActive = tw.t.status === 'busy' || tw.t.status === 'starting' || state.mood === 'running';
+      const accent = MOOD_ACCENT[state.mood] ?? MOOD_ACCENT.idle;
+      selMat.color.setHex(busyActive ? accent : 0xffffff);
+      selMat.opacity = swarmLive || busyActive || focused ? 0.95 : breath(t, 0.45, 0.95);
+      for (const r of [selRing, ...pulses]) r.position.set(tw.t.x, 0.07, tw.t.z);
+      selRing.scale.setScalar(0.92 + 0.04 * Math.sin(t * 2) + (focused ? 0.08 : 0));
+      pulses.forEach((p, i) => {
+        const live = busyActive || (state.mood === 'ok' && state.okFor < 1.6 && i === 0);
+        const prog = state.mood === 'ok' ? state.okFor / 1.6 : (t * 0.8 + i * 0.5) % 1;
+        p.scale.setScalar(1 + prog * 1.9);
+        pulseMats[i].opacity = live ? 0.75 * (1 - prog) : 0;
+      });
+      beam.visible = state.mood === 'ok';
+      beam.position.set(tw.t.x, 3.5, tw.t.z);
+      beamMat.opacity = 0.16 + 0.07 * Math.sin(t * 3);
+    }
     state.okFor += dt;
-    beam.visible = state.mood === 'ok';
-    beam.position.set(tw.t.x, 3.5, tw.t.z);
-    beamMat.opacity = 0.16 + 0.07 * Math.sin(t * 3);
-    const run = state.mood === 'running' && activePath.length > 1;
+
+    const busyTowers = towers.filter((tower) => tower.t.status === 'busy' || tower.t.status === 'starting');
     packets.forEach((p, i) => {
-      p.visible = run;
-      if (run) placeOnPath(p, (t * 0.32 + i / packets.length) % 1);
+      if (busyTowers.length === 0) {
+        p.visible = false;
+        return;
+      }
+      const hostTower = busyTowers[i % busyTowers.length];
+      const path = hostTower.t.path;
+      p.visible = path.length > 1;
+      if (p.visible) placeOnPath(p, path, (t * 0.35 + i / packets.length) % 1);
     });
+
+    const busyProjects = new Set(busyTowers.map((tower) => tower.t.project));
+    for (const fb of fileBlocks) {
+      const live = busyProjects.has(fb.project);
+      const bob = live ? 0.1 + 0.07 * Math.sin(t * 3.2 + fb.phase) : 0.02 * Math.sin(t * 0.7 + fb.phase);
+      fb.mesh.position.y = 0.14 + bob;
+      fb.mesh.visible = true;
+    }
   }
 
   function anchorLabel(l: Label): void {
@@ -1037,7 +1024,6 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateSwarm(dt, t);
     updateEffects(dt, t);
     updateLabels();
-    reportInspectAnchor();
     syncRocket();
     rocket?.frame(dt, t);
     renderer.render(scene, camera);
@@ -1155,5 +1141,5 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);
   resize();
-  return { setModel, setMood, setSwarm, setInspect, setShip, resetView, frame, resize, dispose };
+  return { setModel, setMood, setSwarm, setFocus, setShip, resetView, frame, resize, dispose };
 }
