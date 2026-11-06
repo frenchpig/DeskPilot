@@ -25,6 +25,7 @@
   import '../../themes/tui/world.css';
   import '../../themes/aero/world.css';
   import '../../themes/manivela/world.css';
+  import '../../themes/llama/world.css';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -159,6 +160,7 @@
     if (skin === 'tui') return (await import('../../themes/tui/world-palette.ts')).TUI_WORLD;
     if (skin === 'aero') return (await import('../../themes/aero/world-palette.ts')).AERO_WORLD;
     if (skin === 'manivela') return (await import('../../themes/manivela/world-palette.ts')).MANIVELA_WORLD;
+    if (skin === 'llama') return (await import('../../themes/llama/world-palette.ts')).LLAMA_WORLD;
     return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }
 
@@ -286,7 +288,7 @@
 
 <div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused}>
   <header class="world__header">
-    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : prefs.skin === 'tui' ? '┤ TUI ├' : prefs.skin === 'aero' ? 'AERO' : prefs.skin === 'manivela' ? 'CRANK' : 'MUNDO'}</strong></div>
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : prefs.skin === 'tui' ? '┤ TUI ├' : prefs.skin === 'aero' ? 'AERO' : prefs.skin === 'manivela' ? 'CRANK' : prefs.skin === 'llama' ? "LLAMA'99" : 'MUNDO'}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
       {#each views as view (view.id)}
         <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>
