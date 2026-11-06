@@ -23,6 +23,7 @@
   import './world.css';
   import '../../themes/crt/world.css';
   import '../../themes/tui/world.css';
+  import '../../themes/aero/world.css';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -155,6 +156,7 @@
   async function paletteFor(skin: string): Promise<WorldPalette> {
     if (skin === 'crt') return (await import('../../themes/crt/world-palette.ts')).CRT_WORLD;
     if (skin === 'tui') return (await import('../../themes/tui/world-palette.ts')).TUI_WORLD;
+    if (skin === 'aero') return (await import('../../themes/aero/world-palette.ts')).AERO_WORLD;
     return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }
 
@@ -282,7 +284,7 @@
 
 <div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused}>
   <header class="world__header">
-    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : prefs.skin === 'tui' ? '┤ TUI ├' : 'MUNDO'}</strong></div>
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : prefs.skin === 'tui' ? '┤ TUI ├' : prefs.skin === 'aero' ? 'AERO' : 'MUNDO'}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
       {#each views as view (view.id)}
         <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>

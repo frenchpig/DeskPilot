@@ -1,0 +1,65 @@
+/**
+ * Mundo Frutiger Aero: cielo, agua, cristal y verdor (Vista/Web 2.0 gloss).
+ * Inspo: Bliss + orbes acuáticos + burbujas flotantes.
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
+
+export const AERO_WORLD: WorldPalette = {
+  form: 'aero',
+  clear: 0x7ec8ef,
+  hemiSky: 0xffffff,
+  hemiGround: 0x6ec85a,
+  sun: 0xfff6d8,
+  floor: 0x62c04e,
+  gridMajor: 0xffffff,
+  gridMinor: 0xa4e38a,
+  gridErrorMajor: 0xff6b8a,
+  gridErrorMinor: 0xc04060,
+  edgeSoft: 0xffffff,
+  edgeActive: 0xffffff,
+  wire: 0x4fc3f0,
+  path: 0xffffff,
+  packet: 0xb4e9fb,
+  file: 0x62cdf3,
+  plaza: 0xe6f7ee,
+  rootSlab: 0xdcf0fb,
+  projectSlab: 0xc9e5f5,
+  towerBase: 0xffffff,
+  body: 0x7fdcf8,
+  bodyActive: 0x4fc3f0,
+  bodyError: 0xff6b8a,
+  cap: {
+    idle: 0xffffff,
+    busy: 0xb4e9fb,
+    waiting: 0xf7c35a,
+    ended: 0x78d06a,
+    interrupted: 0xff6b8a,
+    starting: 0xe6f7ee,
+  },
+  moodAccent: {
+    idle: 0x4fc3f0,
+    running: 0x2cb0e6,
+    waiting: 0xf7c35a,
+    ok: 0x78d06a,
+    error: 0xff6b8a,
+  },
+  agentBody: {
+    working: 0x62cdf3,
+    waiting: 0xe0a844,
+    failed: 0xe06070,
+    done: 0x78d06a,
+    stopped: 0xa9dcf5,
+  },
+  agentCap: {
+    working: 0xffffff,
+    waiting: 0xf7c35a,
+    failed: 0xff6b8a,
+    done: 0xa4e38a,
+    stopped: 0xe6f7ee,
+  },
+  moreBody: 0x4fc3f0,
+  moreCap: 0xffffff,
+  desk: [0xffffff, 0xdcf0fb, 0xc9e5f5, 0xa9dcf5],
+  skins: [0xffe0c8, 0xf0c8a0, 0xe8b090, 0xffd8b0],
+  hairs: [0x4a3020, 0x2a4060, 0x6a5040, 0x3a3850],
+};

@@ -4,7 +4,7 @@
 import type { AgentState } from './swarm.ts';
 
 /** Idioma de formas del paisaje (Unix FSN vs CRT fósforo). */
-export type WorldForm = 'fsn' | 'crt' | 'tui';
+export type WorldForm = 'fsn' | 'crt' | 'tui' | 'aero';
 
 /** Colores hex del mundo 3D y de la vida ambient (cables, losa, agentes). */
 export interface WorldPalette {

@@ -16,6 +16,18 @@ import { shortTitle } from '../../features/chat/swarm-summary.ts';
 import { buildLayout, heightOf, shorten, type FsnSession, type Layout, type Tower } from './layout.ts';
 import { createRocketFx, type RocketFx, type RocketPhase } from './rocket.ts';
 import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, EMPTY_ASSIGNMENT, MORE_SLOT, SLOT_COUNT, isLive, plazaRows, shownCount, slotOffset, type AgentState, type Assignment } from './swarm.ts';
+import {
+  aeroWireSegs,
+  buildAeroFlora,
+  buildAeroFountain,
+  buildAeroHills,
+  buildAeroPool,
+  buildAeroSky,
+  createAeroGeos,
+  layoutAeroOrb,
+  spawnAeroBubbles,
+  type AeroGeos,
+} from '../aero/world-build.ts';
 import { buildCrtDiskStack, buildCrtMainframe, createCrtGeos, layoutCrtMonitor, type CrtGeos } from '../crt/world-build.ts';
 import { buildTuiProjectFrame, buildTuiShell, createTuiGeos, dashedWireSegs, layoutTuiPanel, type TuiGeos } from '../tui/world-build.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
@@ -113,8 +125,8 @@ interface TowerView {
   group: ThreeNs.Group;
   segs: ThreeNs.Mesh[];
   cap: ThreeNs.Mesh;
-  capMat: ThreeNs.MeshBasicMaterial;
-  bodyMat: ThreeNs.MeshLambertMaterial;
+  capMat: ThreeNs.MeshBasicMaterial | ThreeNs.MeshPhongMaterial;
+  bodyMat: ThreeNs.MeshLambertMaterial | ThreeNs.MeshPhongMaterial;
   outline: ThreeNs.LineSegments;
   tag: Label;
   h: number;
@@ -182,13 +194,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const scene = new THREE.Scene();
   const crtForm = pal.form === 'crt';
   const tuiForm = pal.form === 'tui';
-  const styled = crtForm || tuiForm;
-  scene.fog = new THREE.Fog(pal.clear, styled ? 10 : 15, styled ? 28 : 38);
+  const aeroForm = pal.form === 'aero';
+  const styled = crtForm || tuiForm || aeroForm;
+  scene.fog = new THREE.Fog(pal.clear, aeroForm ? 18 : styled ? 10 : 15, aeroForm ? 48 : styled ? 28 : 38);
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
-  scene.add(new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, styled ? 1.8 : 2.4));
-  const sun = new THREE.DirectionalLight(pal.sun, styled ? 2.2 : 3);
-  sun.position.set(-5, 9, 6);
+  scene.add(new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, aeroForm ? 2.8 : styled ? 1.8 : 2.4));
+  const sun = new THREE.DirectionalLight(pal.sun, aeroForm ? 3.8 : styled ? 2.2 : 3);
+  sun.position.set(aeroForm ? 8 : -5, aeroForm ? 12 : 9, aeroForm ? -4 : 6);
   scene.add(sun);
+  if (aeroForm) {
+    const fill = new THREE.DirectionalLight(0xb8e8ff, 1.4);
+    fill.position.set(-6, 4, 8);
+    scene.add(fill);
+  }
 
   /** Recursos fijos (viven mientras viva el paisaje) y recursos del árbol actual (se liberan al reconstruirlo). */
   const fixed: { dispose(): void }[] = [];
@@ -207,13 +225,21 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let shipSession: string | null = null;
   let shipPhase: RocketPhase = 'idle';
 
-  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), own(new THREE.MeshBasicMaterial({ color: pal.floor })));
+  const floorMat = aeroForm
+    ? own(new THREE.MeshPhongMaterial({
+      color: pal.floor,
+      shininess: 28,
+      specular: 0xa8e090,
+    }))
+    : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
+  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
-  const gridDiv = crtForm ? 24 : tuiForm ? 64 : 48;
+  const gridDiv = crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : 48;
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
+  if (aeroForm) grid.visible = false; // césped limpio, sin rejilla dura
   world.add(floor);
   for (const g of [grid, gridRed]) {
     own(g.geometry);
@@ -254,11 +280,63 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }));
   const crtGeos: CrtGeos | null = crtForm ? createCrtGeos(THREE, own) : null;
   const tuiGeos: TuiGeos | null = tuiForm ? createTuiGeos(THREE, own) : null;
+  const aeroGeos: AeroGeos | null = aeroForm ? createAeroGeos(THREE, own) : null;
   const packetGeo = (crtForm && crtGeos)
     ? crtGeos.cursor
     : (tuiForm && tuiGeos)
       ? tuiGeos.cursor
-      : own(new THREE.SphereGeometry(0.1, 10, 8));
+      : (aeroForm && aeroGeos)
+        ? aeroGeos.bubble
+        : own(new THREE.SphereGeometry(0.1, 10, 8));
+  /** Burbujas ambient + nubes Frutiger (viven toda la escena). */
+  let aeroBubbles: { mesh: ThreeNs.Mesh; phase: number; speed: number; radius: number }[] = [];
+  let aeroClouds: ThreeNs.Mesh[] = [];
+  if (aeroForm && aeroGeos) {
+    const bubbleMat = own(new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.32,
+      shininess: 160,
+      specular: 0xffffff,
+      depthWrite: false,
+    }));
+    const hillMat = own(new THREE.MeshPhongMaterial({
+      color: 0x6ec85a,
+      shininess: 36,
+      specular: 0xc8f0a8,
+    }));
+    const sunMat = own(new THREE.MeshBasicMaterial({
+      color: 0xfff4c8,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    }));
+    const cloudMat = own(new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.78,
+      shininess: 55,
+      specular: 0xe8f6ff,
+      depthWrite: false,
+    }));
+    buildAeroHills(THREE, world, aeroGeos.hill, hillMat);
+    aeroClouds = buildAeroSky(THREE, world, aeroGeos.disc, aeroGeos.sphere, sunMat, cloudMat);
+    aeroBubbles = spawnAeroBubbles(THREE, dynamic, aeroGeos.bubble, bubbleMat, 22);
+    // Manchas de césped Bliss (claroscuro suave sobre el verde plano).
+    const patchMat = own(new THREE.MeshLambertMaterial({
+      color: 0x8ed872,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    }));
+    for (let i = 0; i < 10; i += 1) {
+      const patch = new THREE.Mesh(aeroGeos.disc, patchMat);
+      const s = 2.2 + (i % 4) * 1.1;
+      patch.scale.set(s, 1, s * 0.85);
+      patch.position.set((i % 5) * 4.5 - 9, 0.015, (i % 3) * 5.5 - 6);
+      world.add(patch);
+    }
+  }
   const ringGeo = own(new THREE.RingGeometry(0.98, 1.06, 48));
   const beamGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 7, 20, 1, true));
   const beamMat = own(new THREE.MeshBasicMaterial({ color: pal.moodAccent.ok, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
@@ -353,7 +431,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let size = { w: 320, h: 250 };
   /** Bloques-archivo sobre las losas de proyecto (vida FSN). */
   let fileBlocks: { mesh: ThreeNs.Mesh; phase: number; project: string }[] = [];
-  const fileMat = own(new THREE.MeshLambertMaterial({ color: pal.file }));
+  const fileMat = aeroForm
+    ? own(new THREE.MeshPhongMaterial({
+      color: pal.file,
+      transparent: true,
+      opacity: 0.45,
+      shininess: 120,
+      specular: 0xffffff,
+      depthWrite: false,
+    }))
+    : own(new THREE.MeshLambertMaterial({ color: pal.file }));
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
   let disposed = false;
@@ -406,15 +493,40 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   function buildTower(t: Tower): TowerView {
-    const base = slab(crtForm || tuiForm ? 1.35 : 1.5, 0.1, crtForm ? 1.1 : tuiForm ? 0.9 : 1.5, t.x, t.z, pal.towerBase);
-    const bodyMat = own(new THREE.MeshLambertMaterial({ color: pal.body }), tree);
-    const capMat = own(new THREE.MeshBasicMaterial({
-      color: pal.cap.idle,
-      transparent: styled,
-      opacity: styled ? 0.95 : 1,
-      blending: styled ? THREE.AdditiveBlending : THREE.NormalBlending,
-      depthWrite: !styled,
-    }), tree);
+    const base = slab(
+      aeroForm ? 1.2 : crtForm || tuiForm ? 1.35 : 1.5,
+      0.1,
+      aeroForm ? 1.2 : crtForm ? 1.1 : tuiForm ? 0.9 : 1.5,
+      t.x,
+      t.z,
+      pal.towerBase,
+    );
+    const bodyMat = aeroForm
+      ? own(new THREE.MeshPhongMaterial({
+        color: pal.body,
+        transparent: true,
+        opacity: 0.38,
+        shininess: 160,
+        specular: 0xffffff,
+        depthWrite: false,
+      }), tree)
+      : own(new THREE.MeshLambertMaterial({ color: pal.body }), tree);
+    const capMat = aeroForm
+      ? own(new THREE.MeshPhongMaterial({
+        color: pal.cap.idle,
+        transparent: true,
+        opacity: 0.72,
+        shininess: 200,
+        specular: 0xffffff,
+        depthWrite: false,
+      }), tree)
+      : own(new THREE.MeshBasicMaterial({
+        color: pal.cap.idle,
+        transparent: styled,
+        opacity: styled ? 0.95 : 1,
+        blending: styled ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: !styled,
+      }), tree);
     const group = new THREE.Group();
     group.position.set(t.x, 0.1, t.z);
     let segs: ThreeNs.Mesh[];
@@ -431,7 +543,6 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       for (const s of segs) group.add(s);
       group.add(cap, outline);
     } else if (tuiForm && tuiGeos) {
-      // Status + cuerpo + contenido; título encima (Block ratatui).
       segs = [
         new THREE.Mesh(tuiGeos.bar, bodyMat),
         new THREE.Mesh(tuiGeos.panel, bodyMat),
@@ -440,13 +551,42 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       cap = new THREE.Mesh(tuiGeos.bar, capMat);
       outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
       for (const s of segs) group.add(s);
-      // Filas de “texto” decorativas en el panel.
       for (let i = 0; i < 4; i += 1) {
         const row = new THREE.Mesh(tuiGeos.line, capMat);
         row.scale.set(1.05, 0.04, 0.03);
         row.position.set(0, 0.35 + i * 0.16, 0.12);
         group.add(row);
       }
+      group.add(cap, outline);
+    } else if (aeroForm && aeroGeos) {
+      const padMat = own(new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 110, specular: 0xc8f0ff }), tree);
+      const ringMat = own(new THREE.MeshPhongMaterial({
+        color: pal.wire,
+        transparent: true,
+        opacity: 0.62,
+        shininess: 150,
+        specular: 0xffffff,
+        depthWrite: false,
+      }), tree);
+      const shadeMat = own(new THREE.MeshBasicMaterial({
+        color: 0x1a4a30,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+      }), tree);
+      segs = [
+        new THREE.Mesh(aeroGeos.disc, padMat),
+        new THREE.Mesh(aeroGeos.sphere, bodyMat),
+        new THREE.Mesh(aeroGeos.torus, ringMat),
+      ];
+      cap = new THREE.Mesh(aeroGeos.bubble, capMat);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      outline.visible = false;
+      const shade = new THREE.Mesh(aeroGeos.disc, shadeMat);
+      shade.scale.set(1.35, 1, 1.35);
+      shade.position.y = 0.01;
+      group.add(shade);
+      for (const s of segs) group.add(s);
       group.add(cap, outline);
     } else {
       segs = [0, 1, 2].map(() => {
@@ -489,13 +629,52 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       }), tree);
       const rootLine = own(new THREE.MeshBasicMaterial({ color: pal.path }), tree);
       buildTuiShell(THREE, treeGroup, tuiGeos, rootBody, rootAccent, rootLine, layout.root.x, layout.root.z);
+    } else if (aeroForm && aeroGeos) {
+      const glassMat = own(new THREE.MeshPhongMaterial({
+        color: 0xb4e9fb,
+        transparent: true,
+        opacity: 0.35,
+        shininess: 140,
+        specular: 0xffffff,
+        depthWrite: false,
+      }), tree);
+      const waterMat = own(new THREE.MeshPhongMaterial({
+        color: 0x4fc3f0,
+        transparent: true,
+        opacity: 0.55,
+        shininess: 100,
+        specular: 0xffffff,
+        depthWrite: false,
+      }), tree);
+      const padMat = own(new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 80, specular: 0xa0e8ff }), tree);
+      buildAeroFountain(THREE, treeGroup, aeroGeos, glassMat, waterMat, padMat, layout.root.x, layout.root.z);
     } else {
       slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : '/';
-    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : '/';
+    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
-      slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
+      if (aeroForm && aeroGeos) {
+        const waterMat = own(new THREE.MeshPhongMaterial({
+          color: 0x62cdf3,
+          transparent: true,
+          opacity: 0.6,
+          shininess: 110,
+          specular: 0xffffff,
+          depthWrite: false,
+        }), tree);
+        const rimMat = own(new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 70 }), tree);
+        const lilyMat = own(new THREE.MeshPhongMaterial({ color: 0xa4e38a, shininess: 50 }), tree);
+        const bloomMat = own(new THREE.MeshPhongMaterial({
+          color: 0xff9ec4,
+          shininess: 90,
+          specular: 0xffffff,
+        }), tree);
+        buildAeroPool(THREE, treeGroup, aeroGeos, waterMat, rimMat, p.x, p.z, p.w);
+        buildAeroFlora(THREE, treeGroup, aeroGeos.disc, lilyMat, bloomMat, p.x, p.z, Math.max(0.85, p.w * 0.32));
+      } else {
+        slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
+      }
       if (crtForm && crtGeos) {
         const diskMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
         buildCrtDiskStack(THREE, treeGroup, crtGeos.disk, diskMat, p.x, p.z - p.d * 0.15, 3);
@@ -510,7 +689,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     packets = [0, 1, 2, 3, 4, 5].map(() => {
       const m = new THREE.Mesh(packetGeo, packetMat);
       if (crtForm) m.scale.set(0.16, 0.22, 0.05);
-      else if (tuiForm) m.scale.set(0.12, 0.28, 0.06); // cursor █
+      else if (tuiForm) m.scale.set(0.12, 0.28, 0.06);
+      else if (aeroForm) m.scale.setScalar(0.18);
       m.visible = false;
       dynamic.add(m);
       return m;
@@ -518,14 +698,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     for (const p of layout.projects) {
       for (let i = 0; i < 3; i += 1) {
         const mesh = new THREE.Mesh(
-          crtForm && crtGeos ? crtGeos.floppy : tuiForm && tuiGeos ? tuiGeos.line : boxGeo,
+          crtForm && crtGeos ? crtGeos.floppy
+            : tuiForm && tuiGeos ? tuiGeos.line
+              : aeroForm && aeroGeos ? aeroGeos.bubble
+                : boxGeo,
           fileMat,
         );
         if (crtForm) {
           mesh.scale.set(0.28, 0.02, 0.28);
           mesh.rotation.x = -0.4;
         } else if (tuiForm) {
-          mesh.scale.set(0.5, 0.05, 0.08); // fila de lista
+          mesh.scale.set(0.5, 0.05, 0.08);
+        } else if (aeroForm) {
+          mesh.scale.setScalar(0.12 + i * 0.03);
         } else {
           mesh.scale.set(0.16, 0.05, 0.2);
         }
@@ -544,6 +729,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const seg: number[] = [];
     if (tuiForm) {
       for (const w of l.wires) seg.push(...dashedWireSegs(w.pts, 0.05));
+    } else if (aeroForm) {
+      for (const w of l.wires) seg.push(...aeroWireSegs(w.pts, 0.65));
     } else {
       const ribbon = crtForm ? [-0.06, 0, 0.06] : [0];
       for (const w of l.wires) {
@@ -554,9 +741,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         }
       }
     }
+    const mat = aeroForm
+      ? own(new THREE.LineBasicMaterial({
+        color: pal.wire,
+        transparent: true,
+        opacity: 0.55,
+      }), tree)
+      : wireMat;
     const g = own(new THREE.BufferGeometry(), tree);
     g.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
-    treeGroup.add(new THREE.LineSegments(g, wireMat));
+    treeGroup.add(new THREE.LineSegments(g, mat));
   }
 
   /** Refleja el mood en la marca flotante («?», «✓», «×») sobre la torre activa. */
@@ -800,6 +994,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         layoutCrtMonitor(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
       } else if (tuiForm) {
         layoutTuiPanel(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+      } else if (aeroForm) {
+        layoutAeroOrb(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+        // Anillo de agua: gira en Y (layout fija X/Z); orbe latea si busy.
+        tw.segs[2].rotation.y = t * (working ? 1.8 : 0.45);
+        if (working) {
+          const throb = 1 + 0.06 * Math.sin(t * 5 + tw.t.x);
+          tw.segs[1].scale.multiplyScalar(throb);
+        }
       } else {
         const sh = tw.h / 3;
         tw.segs.forEach((s, i) => {
@@ -820,10 +1022,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       else if (isActive && !swarmLive) pulse = breath(t, 0.82, 1);
       else pulse = breath(t + tw.t.x, styled ? 0.75 : 0.88, 1);
       tw.capMat.color.setHex(broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle).multiplyScalar(pulse);
-      if (styled) tw.capMat.opacity = 0.55 + 0.4 * pulse;
+      if (crtForm || tuiForm) tw.capMat.opacity = 0.55 + 0.4 * pulse;
+      if (aeroForm) {
+        tw.capMat.opacity = 0.4 + 0.35 * pulse;
+        tw.bodyMat.opacity = broken ? 0.55 : isActive ? 0.5 : 0.38;
+      }
       const dim = worldMode && focused && !isActive;
       tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
-      tw.outline.visible = isActive && !broken;
+      tw.outline.visible = isActive && !broken && !aeroForm;
     }
   }
 
@@ -1082,11 +1288,23 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
           p.rotation.z = Math.sin(t * 14 + i) * 0.15;
           p.visible = Math.sin(t * 18 + i * 2) > -0.35;
         } else if (tuiForm) {
-          // Cursor bloque: parpadeo mecánico a pasos.
           p.visible = Math.floor(t * 4 + i) % 2 === 0 || Math.sin(t * 9 + i) > 0;
           p.rotation.set(0, 0, 0);
+        } else if (aeroForm) {
+          p.position.y += 0.08 + 0.06 * Math.sin(t * 3 + i);
+          p.scale.setScalar(0.14 + 0.06 * Math.abs(Math.sin(t * 2.5 + i)));
         }
       }
+    });
+
+    for (const b of aeroBubbles) {
+      b.mesh.position.y = 0.5 + ((t * b.speed + b.phase) % 4.5);
+      b.mesh.position.x += Math.sin(t * 0.4 + b.phase) * 0.002;
+      b.mesh.scale.setScalar(b.radius * 2 * (0.85 + 0.15 * Math.sin(t * 2 + b.phase)));
+    }
+    aeroClouds.forEach((c, i) => {
+      c.position.x += Math.sin(t * 0.08 + i) * 0.004;
+      c.position.y = 7.2 + i * 0.35 + 0.15 * Math.sin(t * 0.35 + i);
     });
 
     const busyProjects = new Set(busyTowers.map((tower) => tower.t.project));
@@ -1099,8 +1317,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         fb.mesh.rotation.y = live ? t * 2.8 + fb.phase : fb.phase * 0.2;
         fb.mesh.rotation.x = -0.4 + (live ? Math.sin(t * 4 + fb.phase) * 0.15 : 0);
       } else if (tuiForm) {
-        // Filas de lista que latean en busy (ancho de selección).
         fb.mesh.scale.x = live ? 0.5 + 0.14 * Math.abs(Math.sin(t * 5 + fb.phase)) : 0.5;
+      } else if (aeroForm) {
+        fb.mesh.position.y = 0.25 + bob * 1.4;
+        fb.mesh.scale.setScalar((0.1 + (fb.phase % 1) * 0.05) * (live ? 1.2 : 1));
       }
     }
   }

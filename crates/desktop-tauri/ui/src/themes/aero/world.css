@@ -1,0 +1,194 @@
+/* HUD Mundo Frutiger Aero: cristal, cielo, gel y verdor. */
+@layer components {
+  :root[data-skin='aero'] .world {
+    color: #082640;
+    background:
+      radial-gradient(ellipse 52% 34% at 84% -4%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 72%),
+      linear-gradient(180deg, #5bbcee 0%, #94d9f7 38%, #cdeefb 70%, #e6f7ee 100%);
+    font: 500 13px/1.4 'Segoe UI', 'Open Sans Variable', system-ui, sans-serif;
+    text-shadow: none;
+  }
+
+  :root[data-skin='aero'] .world__scene {
+    border-radius: 18px;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.85),
+      inset 0 0 28px rgba(255, 255, 255, 0.35),
+      0 18px 40px -16px rgba(8, 60, 110, 0.45);
+  }
+
+  :root[data-skin='aero'] .world button:focus-visible,
+  :root[data-skin='aero'] .world select:focus-visible,
+  :root[data-skin='aero'] .world .fsn__tag:focus-visible {
+    outline-color: #066496;
+  }
+
+  :root[data-skin='aero'] .world__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.92);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(210, 236, 250, 0.45) 55%, rgba(170, 214, 240, 0.38) 100%);
+    backdrop-filter: blur(14px) saturate(1.35);
+    -webkit-backdrop-filter: blur(14px) saturate(1.35);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(255, 255, 255, 0.4), 0 10px 24px -14px rgba(8, 60, 110, 0.45);
+    border-radius: 0 0 14px 14px;
+  }
+  :root[data-skin='aero'] .world__brand svg { color: #2cb0e6; }
+  :root[data-skin='aero'] .world__brand span {
+    color: #2d4f6b;
+    letter-spacing: 0.04em;
+    font-weight: 700;
+  }
+  :root[data-skin='aero'] .world__brand strong {
+    color: #04233a;
+    background: linear-gradient(180deg, #b4e9fb 0%, #62cdf3 49%, #2cb0e6 50%, #7fdcf8 100%);
+    border-radius: 999px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 10px rgba(6, 100, 150, 0.35);
+  }
+  :root[data-skin='aero'] .world__nav button {
+    color: #2d4f6b;
+    border-radius: 10px 10px 0 0;
+  }
+  :root[data-skin='aero'] .world__nav button:hover,
+  :root[data-skin='aero'] .world__nav button[aria-current='page'] {
+    color: #04233a;
+    background: rgba(255, 255, 255, 0.75);
+  }
+  :root[data-skin='aero'] .world__nav button[aria-current='page'] {
+    border-bottom-color: #4fc3f0;
+  }
+
+  :root[data-skin='aero'] .world__header-actions button,
+  :root[data-skin='aero'] .world__project-bar button,
+  :root[data-skin='aero'] .world__chat-toggle,
+  :root[data-skin='aero'] .world__unfocus,
+  :root[data-skin='aero'] .world__cam button {
+    border: 1px solid rgba(10, 80, 125, 0.45);
+    border-radius: 12px;
+    color: #082640;
+    background: linear-gradient(180deg, #ffffff 0%, #e6f4fc 49%, #c9e5f5 50%, #e4f4fc 100%);
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(8, 60, 100, 0.2);
+  }
+  :root[data-skin='aero'] .world__header-actions button:hover,
+  :root[data-skin='aero'] .world__project-bar button:hover,
+  :root[data-skin='aero'] .world__chat-toggle:hover,
+  :root[data-skin='aero'] .world__unfocus:hover,
+  :root[data-skin='aero'] .world__cam button:hover:not(:disabled) {
+    background: linear-gradient(180deg, #ffffff, #d0eefb);
+  }
+
+  :root[data-skin='aero'] .world__project-bar {
+    border-bottom: none;
+    background: transparent;
+  }
+  :root[data-skin='aero'] .world__project-bar label { color: #066496; font-weight: 700; }
+  :root[data-skin='aero'] .world__project-bar select {
+    border: 1px solid rgba(10, 80, 125, 0.4);
+    border-radius: 10px;
+    color: #082640;
+    background: rgba(255, 255, 255, 0.9);
+  }
+  :root[data-skin='aero'] .world__project-path { color: #44667f; }
+  :root[data-skin='aero'] .world__primary {
+    border-color: rgba(6, 100, 150, 0.75);
+    color: #04233a;
+    background: linear-gradient(180deg, #b4e9fb 0%, #62cdf3 49%, #2cb0e6 50%, #7fdcf8 100%);
+  }
+
+  :root[data-skin='aero'] .world__mission {
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(210, 236, 250, 0.5));
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    box-shadow:
+      0 0 0 1px rgba(10, 80, 125, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 16px 34px -16px rgba(8, 60, 110, 0.5);
+  }
+  :root[data-skin='aero'] .world__mission[data-open='true'],
+  :root[data-skin='aero'] .world__mission[data-focused='true'] {
+    border-color: #fff;
+    box-shadow: 0 0 0 1px rgba(79, 195, 240, 0.55), 0 18px 40px -14px rgba(8, 60, 110, 0.5);
+  }
+  :root[data-skin='aero'] .world__session-caption,
+  :root[data-skin='aero'] .world__hint { color: #44667f; }
+  :root[data-skin='aero'] .world__phase { color: #2d4f6b; }
+  :root[data-skin='aero'] .world__phase[data-phase='busy'] { color: #066496; }
+  :root[data-skin='aero'] .world__phase[data-phase='waiting'],
+  :root[data-skin='aero'] .world__pending { color: #86540a; }
+  :root[data-skin='aero'] .world__phase[data-phase='interrupted'] { color: #b0102c; }
+
+  :root[data-skin='aero'] .world[data-focused='true'] .world__scene {
+    box-shadow: inset -28px 0 48px rgba(79, 195, 240, 0.18);
+  }
+
+  :root[data-skin='aero'] .world__cam {
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.7);
+    color: #2d4f6b;
+    backdrop-filter: blur(8px);
+  }
+
+  :root[data-skin='aero'] .world__flat {
+    background: linear-gradient(180deg, #5bbcee, #e6f7ee);
+  }
+  :root[data-skin='aero'] .world__flat-title { color: #082640; }
+  :root[data-skin='aero'] .world__flat-grid button {
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: 14px;
+    color: #082640;
+    background: rgba(255, 255, 255, 0.8);
+    box-shadow: 0 8px 18px -10px rgba(8, 60, 110, 0.45);
+  }
+  :root[data-skin='aero'] .world__flat-tower {
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 25%, #fff 0 18%, #7fdcf8 45%, #2cb0e6 100%);
+    box-shadow: 6px 8px 0 rgba(8, 60, 110, 0.15);
+    transform: none;
+  }
+
+  :root[data-skin='aero'] .world__dock {
+    border-top: 1px solid rgba(255, 255, 255, 0.9);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(222, 243, 252, 0.9));
+    box-shadow: inset 0 1px 0 #fff;
+  }
+  :root[data-skin='aero'] .world__dock-heading strong { color: #066496; }
+  :root[data-skin='aero'] .world__session {
+    border: 1px solid rgba(10, 80, 125, 0.28);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.85);
+  }
+  :root[data-skin='aero'] .world__session[data-active='true'] {
+    border-color: #4fc3f0;
+    background: #e8f7fd;
+    box-shadow: inset 0 -3px #4fc3f0;
+  }
+  :root[data-skin='aero'] .world__session-open { color: #082640; }
+  :root[data-skin='aero'] .world__session-led {
+    background: #93bfa9;
+    border-radius: 50%;
+  }
+  :root[data-skin='aero'] .world__session[data-phase='busy'] .world__session-led { background: #2cb0e6; }
+  :root[data-skin='aero'] .world__session[data-phase='waiting'] .world__session-led { background: #f7c35a; }
+  :root[data-skin='aero'] .world__session[data-phase='interrupted'] .world__session-led { background: #ff6b8a; }
+  :root[data-skin='aero'] .world__session-action { color: #44667f; }
+  :root[data-skin='aero'] .world__dock-empty { color: #44667f; }
+
+  :root[data-skin='aero'] .world .fsn__tag {
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: 10px;
+    color: #082640;
+    background: rgba(255, 255, 255, 0.82);
+    box-shadow: 0 6px 14px -8px rgba(8, 60, 110, 0.45);
+  }
+  :root[data-skin='aero'] .world .fsn__tag--agent[data-busy='true'] {
+    border-color: #4fc3f0;
+    color: #066496;
+  }
+  :root[data-skin='aero'] .world .fsn__tag--root {
+    color: #066496;
+    font-weight: 700;
+  }
+}
