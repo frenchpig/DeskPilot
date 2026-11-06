@@ -40,7 +40,8 @@
     }
     body { background: var(--paper); color: var(--ink); }
     body::before { position: fixed; inset: 0; z-index: 0; pointer-events: none; -webkit-mask-image: var(--dither-12); mask-image: var(--dither-12); }
-    .shell { position: relative; z-index: 1; }
+    /* No forzar z-index en mundo: App ancla el chat absolute por encima del canvas. */
+    .shell:not([data-world='true']) { position: relative; z-index: 1; }
     ::selection { background: var(--ink); color: var(--paper); }
     * { scrollbar-width: thin; scrollbar-color: var(--ink) var(--paper); }
     .dlg::backdrop, .palette::backdrop { -webkit-mask-image: var(--dither-25); mask-image: var(--dither-25); }
