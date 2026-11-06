@@ -45,6 +45,14 @@ import {
   manivelaWireSegs,
   type ManivelaGeos,
 } from '../manivela/world-build.ts';
+import {
+  buildTurboIde,
+  buildTurboPanel,
+  createTurboGeos,
+  layoutTurboWindow,
+  turboWireSegs,
+  type TurboGeos,
+} from '../turbo/world-build.ts';
 import { buildTuiProjectFrame, buildTuiShell, createTuiGeos, dashedWireSegs, layoutTuiPanel, type TuiGeos } from '../tui/world-build.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
@@ -213,21 +221,22 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const aeroForm = pal.form === 'aero';
   const manivelaForm = pal.form === 'manivela';
   const llamaForm = pal.form === 'llama';
-  const styled = crtForm || tuiForm || aeroForm || manivelaForm || llamaForm;
+  const turboForm = pal.form === 'turbo';
+  const styled = crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm;
   scene.fog = new THREE.Fog(
     pal.clear,
-    aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : styled ? 10 : 15,
-    aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : styled ? 28 : 38,
+    aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
+    aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
   );
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
   scene.add(new THREE.HemisphereLight(
     pal.hemiSky,
     pal.hemiGround,
-    aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : styled ? 1.8 : 2.4,
+    aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
   ));
   const sun = new THREE.DirectionalLight(
     pal.sun,
-    aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : styled ? 2.2 : 3,
+    aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
   );
   sun.position.set(aeroForm ? 8 : -5, aeroForm ? 12 : 9, aeroForm ? -4 : 6);
   scene.add(sun);
@@ -238,6 +247,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
   if (manivelaForm) scene.add(new THREE.AmbientLight(pal.clear, 1.8));
   if (llamaForm) scene.add(new THREE.AmbientLight(0x1a3038, 1.1));
+  if (turboForm) scene.add(new THREE.AmbientLight(0x0000aa, 2.0));
 
   /** Recursos fijos (viven mientras viva el paisaje) y recursos del árbol actual (se liberan al reconstruirlo). */
   const fixed: { dispose(): void }[] = [];
@@ -266,7 +276,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
-  const gridDiv = crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : manivelaForm ? 32 : llamaForm ? 20 : 48;
+  const gridDiv = crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : manivelaForm ? 32 : llamaForm ? 20 : turboForm ? 40 : 48;
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
@@ -317,6 +327,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       }
     }
   }
+  /** Escritorio Turbo: puntos VGA cada 4 unidades. */
+  if (turboForm) {
+    const dotMat = own(new THREE.MeshBasicMaterial({ color: 0x5555aa }));
+    const dotGeo = own(new THREE.BoxGeometry(0.1, 0.02, 0.1));
+    for (let ix = -12; ix <= 12; ix += 1) {
+      for (let iz = -12; iz <= 12; iz += 1) {
+        if ((ix + iz) % 2 !== 0) continue;
+        const dot = new THREE.Mesh(dotGeo, dotMat);
+        dot.position.set(ix * 1.2, 0.01, iz * 1.2);
+        world.add(dot);
+      }
+    }
+  }
 
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
   const edgeGeo = own(new THREE.EdgesGeometry(boxGeo));
@@ -326,16 +349,17 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const pathMat = own(new THREE.LineBasicMaterial({ color: pal.path }));
   const packetMat = own(new THREE.MeshBasicMaterial({
     color: pal.packet,
-    transparent: styled && !manivelaForm,
-    opacity: manivelaForm ? 1 : styled ? 0.95 : 1,
-    blending: (styled && !manivelaForm) || llamaForm ? THREE.AdditiveBlending : THREE.NormalBlending,
-    depthWrite: !styled || manivelaForm,
+    transparent: styled && !manivelaForm && !turboForm,
+    opacity: manivelaForm || turboForm ? 1 : styled ? 0.95 : 1,
+    blending: (styled && !manivelaForm && !turboForm) || llamaForm ? THREE.AdditiveBlending : THREE.NormalBlending,
+    depthWrite: !styled || manivelaForm || turboForm,
   }));
   const crtGeos: CrtGeos | null = crtForm ? createCrtGeos(THREE, own) : null;
   const tuiGeos: TuiGeos | null = tuiForm ? createTuiGeos(THREE, own) : null;
   const aeroGeos: AeroGeos | null = aeroForm ? createAeroGeos(THREE, own) : null;
   const manivelaGeos: ManivelaGeos | null = manivelaForm ? createManivelaGeos(THREE, own) : null;
   const llamaGeos: LlamaGeos | null = llamaForm ? createLlamaGeos(THREE, own) : null;
+  const turboGeos: TurboGeos | null = turboForm ? createTurboGeos(THREE, own) : null;
   let manivelaRootCrank: ThreeNs.Mesh | null = null;
   let manivelaRootKnob: ThreeNs.Object3D | null = null;
   let llamaRootEqs: ThreeNs.Mesh[] = [];
@@ -349,7 +373,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
           ? manivelaGeos.pixel
           : (llamaForm && llamaGeos)
             ? llamaGeos.bar
-            : own(new THREE.SphereGeometry(0.1, 10, 8));
+            : (turboForm && turboGeos)
+              ? turboGeos.cursor
+              : own(new THREE.SphereGeometry(0.1, 10, 8));
   /** Burbujas ambient + nubes Frutiger (viven toda la escena). */
   let aeroBubbles: { mesh: ThreeNs.Mesh; phase: number; speed: number; radius: number }[] = [];
   let aeroClouds: ThreeNs.Mesh[] = [];
@@ -559,9 +585,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function buildTower(t: Tower): TowerView {
     const base = slab(
-      aeroForm || manivelaForm || llamaForm ? 1.2 : crtForm || tuiForm ? 1.35 : 1.5,
+      aeroForm || manivelaForm || llamaForm || turboForm ? 1.2 : crtForm || tuiForm ? 1.35 : 1.5,
       0.1,
-      manivelaForm ? 1.0 : llamaForm ? 0.95 : aeroForm ? 1.2 : crtForm ? 1.1 : tuiForm ? 0.9 : 1.5,
+      manivelaForm ? 1.0 : llamaForm || turboForm ? 0.95 : aeroForm ? 1.2 : crtForm ? 1.1 : tuiForm ? 0.9 : 1.5,
       t.x,
       t.z,
       pal.towerBase,
@@ -575,7 +601,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         specular: 0xffffff,
         depthWrite: false,
       }), tree)
-      : manivelaForm
+      : manivelaForm || turboForm
         ? own(new THREE.MeshBasicMaterial({ color: pal.body }), tree)
         : own(new THREE.MeshLambertMaterial({ color: pal.body }), tree);
     const capMat = aeroForm
@@ -589,10 +615,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       }), tree)
       : own(new THREE.MeshBasicMaterial({
         color: pal.cap.idle,
-        transparent: styled && !manivelaForm,
-        opacity: manivelaForm ? 1 : styled ? 0.95 : 1,
-        blending: (styled && !manivelaForm) || llamaForm ? THREE.AdditiveBlending : THREE.NormalBlending,
-        depthWrite: !styled || manivelaForm,
+        transparent: styled && !manivelaForm && !turboForm,
+        opacity: manivelaForm || turboForm ? 1 : styled ? 0.95 : 1,
+        blending: (styled && !manivelaForm && !turboForm) || llamaForm ? THREE.AdditiveBlending : THREE.NormalBlending,
+        depthWrite: !styled || manivelaForm || turboForm,
       }), tree);
     const group = new THREE.Group();
     group.position.set(t.x, 0.1, t.z);
@@ -688,6 +714,18 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         group.add(eq);
       }
       group.add(cap, outline);
+    } else if (turboForm && turboGeos) {
+      const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
+      const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
+      segs = [
+        new THREE.Mesh(turboGeos.shadow, shadowMat),
+        new THREE.Mesh(turboGeos.panel, bodyMat),
+        new THREE.Mesh(turboGeos.title, titleMat),
+      ];
+      cap = new THREE.Mesh(turboGeos.button, capMat);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      for (const s of segs) group.add(s);
+      group.add(cap, outline);
     } else {
       segs = [0, 1, 2].map(() => {
         const s = new THREE.Mesh(boxGeo, bodyMat);
@@ -769,11 +807,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       llamaRootEqs = buildLlamaPlayer(
         THREE, treeGroup, llamaGeos, metalMat, lcdMat, accentMat, layout.root.x, layout.root.z,
       );
+    } else if (turboForm && turboGeos) {
+      const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
+      const bodyMat = own(new THREE.MeshBasicMaterial({ color: pal.body }), tree);
+      const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
+      const accentMat = own(new THREE.MeshBasicMaterial({ color: pal.edgeSoft }), tree);
+      buildTurboIde(
+        THREE, treeGroup, turboGeos, shadowMat, bodyMat, titleMat, accentMat, layout.root.x, layout.root.z,
+      );
     } else {
       slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : '/';
-    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : '/';
+    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
       if (aeroForm && aeroGeos) {
         const waterMat = own(new THREE.MeshPhongMaterial({
@@ -801,6 +847,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const metalMat = own(new THREE.MeshLambertMaterial({ color: pal.projectSlab }), tree);
         const discMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
         buildLlamaTray(THREE, treeGroup, llamaGeos, metalMat, discMat, p.x, p.z, p.w);
+      } else if (turboForm && turboGeos) {
+        const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
+        const bodyMat = own(new THREE.MeshBasicMaterial({ color: pal.projectSlab }), tree);
+        const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
+        buildTurboPanel(THREE, treeGroup, turboGeos, shadowMat, bodyMat, titleMat, p.x, p.z, p.w);
       } else {
         slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
       }
@@ -822,6 +873,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       else if (aeroForm) m.scale.setScalar(0.18);
       else if (manivelaForm) m.scale.set(0.14, 0.14, 0.14);
       else if (llamaForm) m.scale.set(0.08, 0.22, 0.06);
+      else if (turboForm) m.scale.set(0.12, 0.22, 0.06);
       m.visible = false;
       dynamic.add(m);
       return m;
@@ -834,7 +886,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
               : aeroForm && aeroGeos ? aeroGeos.bubble
                 : manivelaForm && manivelaGeos ? manivelaGeos.cart
                   : llamaForm && llamaGeos ? llamaGeos.disc
-                    : boxGeo,
+                    : turboForm && turboGeos ? turboGeos.button
+                      : boxGeo,
           fileMat,
         );
         if (crtForm) {
@@ -849,6 +902,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         } else if (llamaForm) {
           mesh.scale.set(0.28, 1, 0.28);
           mesh.rotation.x = Math.PI / 2;
+        } else if (turboForm) {
+          mesh.scale.set(0.55, 0.08, 0.1);
         } else {
           mesh.scale.set(0.16, 0.05, 0.2);
         }
@@ -873,6 +928,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       for (const w of l.wires) seg.push(...manivelaWireSegs(w.pts, 0.28));
     } else if (llamaForm) {
       for (const w of l.wires) seg.push(...llamaWireSegs(w.pts));
+    } else if (turboForm) {
+      for (const w of l.wires) seg.push(...turboWireSegs(w.pts, 0.24));
     } else {
       const ribbon = crtForm ? [-0.06, 0, 0.06] : [0];
       for (const w of l.wires) {
@@ -1151,6 +1208,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       } else if (llamaForm) {
         const eq = working ? 0.45 + 0.55 * Math.abs(Math.sin(t * 9 + tw.t.x)) : 0.2 + 0.1 * Math.abs(Math.sin(t * 2 + tw.t.x));
         layoutLlamaDeck(tw.segs, tw.cap, tw.outline, tw.h, tw.seg, eq);
+      } else if (turboForm) {
+        layoutTurboWindow(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
       } else {
         const sh = tw.h / 3;
         tw.segs.forEach((s, i) => {
@@ -1170,12 +1229,17 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       else if (tw.t.status === 'waiting') pulse = Math.sin(t * 4 + tw.t.x) > 0 ? 1 : 0.35;
       else if (isActive && !swarmLive) pulse = breath(t, 0.82, 1);
       else pulse = breath(t + tw.t.x, styled ? 0.75 : 0.88, 1);
-      if (manivelaForm) {
-        // 1-bit: sin grises; inversión / parpadeo a steps.
+      if (manivelaForm || turboForm) {
+        // VGA / 1-bit: sin grises; parpadeo a steps.
         const blink = working ? Math.floor(t * 6 + tw.t.x) % 2 === 0 : true;
         const waitingBlink = tw.t.status === 'waiting' ? Math.floor(t * 3) % 2 === 0 : true;
-        tw.capMat.color.setHex(broken || (working && !blink) || !waitingBlink ? pal.plaza : pal.cap[tw.t.status] ?? pal.cap.idle);
-        tw.bodyMat.color.setHex(broken || isActive || working ? pal.bodyActive : pal.body);
+        tw.capMat.color.setHex(
+          broken ? pal.moodAccent.error
+            : (working && !blink) || !waitingBlink ? pal.plaza
+              : pal.cap[tw.t.status] ?? pal.cap.idle,
+        );
+        tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive || working ? pal.bodyActive : pal.body);
+        tw.outline.visible = isActive && !broken;
       } else {
         tw.capMat.color.setHex(broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle).multiplyScalar(pulse);
         if (crtForm || tuiForm || llamaForm) tw.capMat.opacity = 0.55 + 0.4 * pulse;
@@ -1185,8 +1249,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         }
         const dim = worldMode && focused && !isActive;
         tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
+        tw.outline.visible = isActive && !broken && !aeroForm;
       }
-      tw.outline.visible = isActive && !broken && !aeroForm;
     }
   }
 
@@ -1456,6 +1520,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         } else if (llamaForm) {
           p.scale.y = 0.16 + 0.2 * Math.abs(Math.sin(t * 10 + i));
           p.visible = Math.sin(t * 12 + i) > -0.2;
+        } else if (turboForm) {
+          p.visible = Math.floor(t * 4 + i) % 2 === 0;
+          p.rotation.set(0, 0, 0);
         }
       }
     });
@@ -1505,6 +1572,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       } else if (llamaForm) {
         fb.mesh.rotation.z = live ? t * 3.5 + fb.phase : fb.phase * 0.2;
         fb.mesh.position.y = 0.22 + bob;
+      } else if (turboForm) {
+        fb.mesh.scale.x = live ? 0.55 + 0.15 * (Math.floor(t * 5 + fb.phase) % 2) : 0.55;
+        fb.mesh.position.y = 0.18;
       }
     }
   }
