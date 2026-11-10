@@ -54,6 +54,7 @@ import {
   type TurboGeos,
 } from '../turbo/world-build.ts';
 import { buildTuiProjectFrame, buildTuiShell, createTuiGeos, dashedWireSegs, layoutTuiPanel, type TuiGeos } from '../tui/world-build.ts';
+import { createAmbient, type Ambient } from './world-ambient.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -340,6 +341,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       }
     }
   }
+
+  const ambient: Ambient | null = worldMode ? createAmbient(THREE, pal, world, own) : null;
+  const calmMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
   const edgeGeo = own(new THREE.EdgesGeometry(boxGeo));
@@ -1644,6 +1648,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateTowers(dt, t);
     updateSwarm(dt, t);
     updateEffects(dt, t);
+    ambient?.frame(dt, t, {
+      busy: towers.filter((tw) => tw.t.status === 'busy' || tw.t.status === 'starting').length,
+      error: state.mood === 'error',
+      calm: calmMotion,
+    });
     updateLabels();
     syncRocket();
     rocket?.frame(dt, t);
