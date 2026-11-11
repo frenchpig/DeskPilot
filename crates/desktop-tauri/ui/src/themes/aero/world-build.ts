@@ -17,11 +17,62 @@ export interface AeroGeos {
   taper: ThreeNs.BufferGeometry;
   /** Tubo de rayos catódicos que se ve a través del cristal. */
   tube: ThreeNs.BufferGeometry;
+  /** Plano unidad: capa de líneas de barrido sobre la pantalla. */
+  plane: ThreeNs.BufferGeometry;
+  /** Paralelogramo estrecho: reflejo diagonal del cristal de la pantalla. */
+  gloss: ThreeNs.BufferGeometry;
+  /** Botón/perilla del bisel. */
+  knob: ThreeNs.BufferGeometry;
+  /** Textura de líneas de barrido (1×4 px que se repite en vertical). */
+  scan: ThreeNs.DataTexture;
+}
+
+/** Materiales del monitor que se crean por torre (viven con el árbol, no con la escena). */
+export interface AeroMonitorMats {
+  /** Cristal oscuro tras la pantalla. */
+  bezel: ThreeNs.Material;
+  /** Plástico oscuro del tubo y las rejillas de ventilación. */
+  dark: ThreeNs.Material;
+  /** Cristal de la carcasa (se reutiliza para el culo). */
+  shell: ThreeNs.Material;
+  /** Perillas y botón de encendido. */
+  knob: ThreeNs.Material;
+  /** Líneas de barrido sobre la pantalla (usa `geos.scan`). */
+  scan: ThreeNs.Material;
+  /** Reflejo diagonal aditivo. */
+  gloss: ThreeNs.Material;
+}
+
+/** Textura 1×4 con una línea oscura de cada cuatro: se repite en vertical para simular el barrido del tubo. */
+function createScanTexture(THREE: Three): ThreeNs.DataTexture {
+  const data = new Uint8Array([0, 20, 40, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const tex = new THREE.DataTexture(data, 1, 4, THREE.RGBAFormat);
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 16);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Paralelogramo del reflejo (en coordenadas de la pantalla unidad, siempre dentro de ±0.5). */
+function createGlossShape(THREE: Three): ThreeNs.ShapeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.42, -0.46);
+  shape.lineTo(-0.27, -0.46);
+  shape.lineTo(0.1, 0.46);
+  shape.lineTo(-0.05, 0.46);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
 }
 
 /** Geometrías compartidas del paisaje Aero. */
 export function createAeroGeos(THREE: Three, own: <T extends { dispose(): void }>(o: T) => T): AeroGeos {
   return {
+    plane: own(new THREE.PlaneGeometry(1, 1)),
+    gloss: own(createGlossShape(THREE)),
+    knob: own(new THREE.CylinderGeometry(0.5, 0.5, 1, 14)),
+    scan: own(createScanTexture(THREE)),
     sphere: own(new THREE.SphereGeometry(0.5, 20, 16)),
     bubble: own(new THREE.SphereGeometry(0.5, 14, 12)),
     disc: own(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 24)),
@@ -33,34 +84,57 @@ export function createAeroGeos(THREE: Three, own: <T extends { dispose(): void }
 }
 
 /**
- * Hijos decorativos del monitor: bisel oscuro, culo troncopiramidal y tubo interior visible por transparencia.
- * Viven en el espacio local de la carcasa (caja unidad), así que escalan con ella.
+ * Detalles del monitor: bisel oscuro, culo troncopiramidal, tubo interior visible por transparencia,
+ * rejillas de ventilación, perillas con botón de encendido, líneas de barrido y reflejo en la pantalla.
+ * Los hijos de la carcasa viven en su espacio local (caja unidad) y escalan con ella; los de la pantalla, en el suyo.
  *
- * @param body carcasa a la que se anclan.
- * @param bezelMat cristal oscuro tras la pantalla.
- * @param tubeMat plástico oscuro del tubo.
- * @param shellMat cristal de la carcasa (se reutiliza para el culo).
+ * @param body carcasa a la que se anclan bisel, culo, tubo, rejillas y perillas.
+ * @param screen placa de pantalla a la que se anclan barrido y reflejo.
+ * @param mats materiales por torre.
  */
 export function decorateAeroMonitor(
   THREE: Three,
   geos: AeroGeos,
   body: ThreeNs.Mesh,
-  bezelMat: ThreeNs.Material,
-  tubeMat: ThreeNs.Material,
-  shellMat: ThreeNs.Material,
+  screen: ThreeNs.Mesh,
+  mats: AeroMonitorMats,
 ): void {
-  const bezel = new THREE.Mesh(geos.box, bezelMat);
+  const bezel = new THREE.Mesh(geos.box, mats.bezel);
   bezel.scale.set(0.86, 0.78, 0.02);
   bezel.position.set(0, 0.06, 0.5);
-  const rear = new THREE.Mesh(geos.taper, shellMat);
+  const rear = new THREE.Mesh(geos.taper, mats.shell);
   rear.rotation.x = -Math.PI / 2;
   rear.scale.set(1.15, 0.9, 0.9);
   rear.position.set(0, 0, -0.9);
-  const tube = new THREE.Mesh(geos.tube, tubeMat);
+  const tube = new THREE.Mesh(geos.tube, mats.dark);
   tube.rotation.x = -Math.PI / 2;
   tube.scale.set(1, 1.1, 1);
   tube.position.set(0, 0.04, -0.12);
   body.add(bezel, rear, tube);
+
+  // Rejillas de ventilación sobre la carcasa.
+  for (let i = 0; i < 6; i += 1) {
+    const slot = new THREE.Mesh(geos.box, mats.dark);
+    slot.scale.set(0.6, 0.012, 0.03);
+    slot.position.set(0, 0.502, -0.38 + i * 0.1);
+    body.add(slot);
+  }
+
+  // Franja de controles bajo la pantalla: dos perillas y el botón de encendido.
+  for (const [x, r] of [[-0.36, 0.045], [-0.24, 0.045], [0.36, 0.06]] as const) {
+    const knob = new THREE.Mesh(geos.knob, mats.knob);
+    knob.rotation.x = Math.PI / 2;
+    knob.scale.set(r, 0.03, r);
+    knob.position.set(x, -0.38, 0.51);
+    body.add(knob);
+  }
+
+  // Cristal de la pantalla: barrido del tubo y reflejo diagonal.
+  const scan = new THREE.Mesh(geos.plane, mats.scan);
+  scan.position.z = 0.6;
+  const gloss = new THREE.Mesh(geos.gloss, mats.gloss);
+  gloss.position.z = 0.7;
+  screen.add(scan, gloss);
 }
 
 /**

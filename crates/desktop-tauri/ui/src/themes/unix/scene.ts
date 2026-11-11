@@ -649,7 +649,20 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         shininess: 160,
         specular: 0xffffff,
       }), tree);
-      const tubeMat = own(new THREE.MeshPhongMaterial({ color: 0x2a5878, shininess: 40 }), tree);
+      const darkMat = own(new THREE.MeshPhongMaterial({ color: 0x2a5878, shininess: 40 }), tree);
+      const scanMat = own(new THREE.MeshBasicMaterial({
+        map: aeroGeos.scan,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      }), tree);
+      const glossMat = own(new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }), tree);
       const shadeMat = own(new THREE.MeshBasicMaterial({
         color: 0x1a4a30,
         transparent: true,
@@ -661,7 +674,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         new THREE.Mesh(aeroGeos.box, bodyMat),
         new THREE.Mesh(aeroGeos.box, capMat),
       ];
-      decorateAeroMonitor(THREE, aeroGeos, segs[1], bezelMat, tubeMat, bodyMat);
+      decorateAeroMonitor(THREE, aeroGeos, segs[1], segs[2], {
+        bezel: bezelMat, dark: darkMat, shell: bodyMat, knob: padMat, scan: scanMat, gloss: glossMat,
+      });
       // Pantallas orientadas hacia la cámara por defecto (azimut 0,55).
       group.rotation.y = 0.5;
       cap = new THREE.Mesh(aeroGeos.bubble, capMat);
