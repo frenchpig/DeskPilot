@@ -107,7 +107,7 @@ export function heightOf(s: Pick<FsnSession, 'status' | 'active'>): number {
  * @param sessions todas las sesiones.
  * @returns como mucho `MAX_TOWERS`; si la activa quedaba fuera, sustituye a la última.
  */
-function capSessions(sessions: readonly FsnSession[]): FsnSession[] {
+export function capSessions(sessions: readonly FsnSession[]): FsnSession[] {
   if (sessions.length <= MAX_TOWERS) return [...sessions];
   const head = sessions.slice(0, MAX_TOWERS);
   const active = sessions.find((s) => s.active);

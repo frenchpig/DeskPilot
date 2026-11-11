@@ -13,6 +13,7 @@
 import type * as ThreeNs from 'three';
 import type { ShipPhase } from '../../features/chat/ship.ts';
 import { shortTitle } from '../../features/chat/swarm-summary.ts';
+import { buildCityLayout } from '../consejo/city-layout.ts';
 import { buildLayout, heightOf, shorten, type FsnSession, type Layout, type Tower } from './layout.ts';
 import { createRocketFx, type RocketFx, type RocketPhase } from './rocket.ts';
 import { AGENT_COLS, AGENT_PITCH, AGENT_Z0, EMPTY_ASSIGNMENT, MORE_SLOT, SLOT_COUNT, isLive, plazaRows, shownCount, slotOffset, type AgentState, type Assignment } from './swarm.ts';
@@ -793,7 +794,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Construye pedestales, torres, cables y etiquetas a partir del trazado. */
   function buildTree(sessions: readonly FsnSession[]): void {
     clearTree();
-    layout = buildLayout(sessions);
+    layout = consejoForm ? buildCityLayout(sessions) : buildLayout(sessions);
     if (crtForm && crtGeos) {
       const rootBody = own(new THREE.MeshLambertMaterial({ color: pal.rootSlab }), tree);
       const rootAccent = own(new THREE.MeshBasicMaterial({
