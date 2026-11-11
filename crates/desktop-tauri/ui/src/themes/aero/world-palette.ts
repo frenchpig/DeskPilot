@@ -6,11 +6,11 @@ import type { WorldPalette } from '../unix/world-palette.ts';
 
 export const AERO_WORLD: WorldPalette = {
   form: 'aero',
-  clear: 0x7ec8ef,
+  clear: 0xcdeefb,
   hemiSky: 0xffffff,
-  hemiGround: 0x6ec85a,
+  hemiGround: 0x62e0d8,
   sun: 0xfff6d8,
-  floor: 0x62c04e,
+  floor: 0x62e0d8,
   gridMajor: 0xffffff,
   gridMinor: 0xa4e38a,
   gridErrorMajor: 0xff6b8a,

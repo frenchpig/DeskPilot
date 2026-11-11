@@ -1,5 +1,5 @@
 /**
- * Formas Frutiger Aero: orbes de cristal, burbujas, colinas, fuente y estanques.
+ * Formas Frutiger Aero: orbes de cristal, burbujas, nubes, fuente y estanques.
  * Sin PBR real: Phong + transparencia fingen el gloss de Vista/Aqua.
  */
 import type * as ThreeNs from 'three';
@@ -11,7 +11,6 @@ export interface AeroGeos {
   bubble: ThreeNs.BufferGeometry;
   disc: ThreeNs.BufferGeometry;
   torus: ThreeNs.BufferGeometry;
-  hill: ThreeNs.BufferGeometry;
 }
 
 /** Geometrías compartidas del paisaje Aero. */
@@ -21,7 +20,6 @@ export function createAeroGeos(THREE: Three, own: <T extends { dispose(): void }
     bubble: own(new THREE.SphereGeometry(0.5, 14, 12)),
     disc: own(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 24)),
     torus: own(new THREE.TorusGeometry(0.42, 0.05, 10, 24)),
-    hill: own(new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2)),
   };
 }
 
@@ -65,28 +63,6 @@ export function layoutAeroOrb(
   outline.visible = false;
   outline.scale.setScalar(bodyR * 2.2);
   outline.position.set(0, baseY + bodyR, 0);
-}
-
-/** Colinas verdes al fondo (media esfera). */
-export function buildAeroHills(
-  THREE: Three,
-  parent: ThreeNs.Object3D,
-  geo: ThreeNs.BufferGeometry,
-  mat: ThreeNs.Material,
-): void {
-  const spots: [number, number, number][] = [
-    [-14, -8, 7],
-    [16, -6, 9],
-    [-6, 12, 5.5],
-    [10, 14, 6.5],
-    [0, -14, 8],
-  ];
-  for (const [x, z, s] of spots) {
-    const hill = new THREE.Mesh(geo, mat);
-    hill.scale.set(s, s * 0.75, s);
-    hill.position.set(x, -0.02, z);
-    parent.add(hill);
-  }
 }
 
 /** Cúpula / fuente en la raíz. */
@@ -166,21 +142,13 @@ export function spawnAeroBubbles(
   return out;
 }
 
-/** Sol + nubes blandas al fondo (siluetas billboard-ish). */
+/** Nubes blandas al fondo (el sol y el degradado los pinta la cúpula de `world-sky.ts`). */
 export function buildAeroSky(
   THREE: Three,
   parent: ThreeNs.Object3D,
-  disc: ThreeNs.BufferGeometry,
   sphere: ThreeNs.BufferGeometry,
-  sunMat: ThreeNs.Material,
   cloudMat: ThreeNs.Material,
 ): ThreeNs.Mesh[] {
-  const sun = new THREE.Mesh(disc, sunMat);
-  sun.scale.set(3.2, 0.08, 3.2);
-  sun.position.set(10, 9.5, -14);
-  sun.rotation.x = -0.55;
-  parent.add(sun);
-
   const clouds: ThreeNs.Mesh[] = [];
   const spots: [number, number, number, number][] = [
     [-8, 7.5, -12, 2.8],

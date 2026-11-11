@@ -20,7 +20,6 @@ import {
   aeroWireSegs,
   buildAeroFlora,
   buildAeroFountain,
-  buildAeroHills,
   buildAeroPool,
   buildAeroSky,
   createAeroGeos,
@@ -28,6 +27,7 @@ import {
   spawnAeroBubbles,
   type AeroGeos,
 } from '../aero/world-build.ts';
+import { createAeroSky, type AeroSky } from '../aero/world-sky.ts';
 import { buildCrtDiskStack, buildCrtMainframe, createCrtGeos, layoutCrtMonitor, type CrtGeos } from '../crt/world-build.ts';
 import {
   buildLlamaPlayer,
@@ -347,6 +347,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
   const edgeGeo = own(new THREE.EdgesGeometry(boxGeo));
+  const aeroSlabGeo = aeroForm ? own(new THREE.CylinderGeometry(0.5, 0.5, 1, 40)) : boxGeo;
   const edgeMatSoft = own(new THREE.LineBasicMaterial({ color: pal.edgeSoft, transparent: true, opacity: styled ? 0.9 : 0.7 }));
   const edgeMatActive = own(new THREE.LineBasicMaterial({ color: pal.edgeActive }));
   const wireMat = own(new THREE.LineBasicMaterial({ color: pal.wire, transparent: true, opacity: 0.85 }));
@@ -383,6 +384,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Burbujas ambient + nubes Frutiger (viven toda la escena). */
   let aeroBubbles: { mesh: ThreeNs.Mesh; phase: number; speed: number; radius: number }[] = [];
   let aeroClouds: ThreeNs.Mesh[] = [];
+  let aeroSky: AeroSky | null = null;
   if (aeroForm && aeroGeos) {
     const bubbleMat = own(new THREE.MeshPhongMaterial({
       color: 0xffffff,
@@ -390,17 +392,6 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       opacity: 0.32,
       shininess: 160,
       specular: 0xffffff,
-      depthWrite: false,
-    }));
-    const hillMat = own(new THREE.MeshPhongMaterial({
-      color: 0x6ec85a,
-      shininess: 36,
-      specular: 0xc8f0a8,
-    }));
-    const sunMat = own(new THREE.MeshBasicMaterial({
-      color: 0xfff4c8,
-      transparent: true,
-      opacity: 0.95,
       depthWrite: false,
     }));
     const cloudMat = own(new THREE.MeshPhongMaterial({
@@ -411,23 +402,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       specular: 0xe8f6ff,
       depthWrite: false,
     }));
-    buildAeroHills(THREE, world, aeroGeos.hill, hillMat);
-    aeroClouds = buildAeroSky(THREE, world, aeroGeos.disc, aeroGeos.sphere, sunMat, cloudMat);
+    aeroClouds = buildAeroSky(THREE, world, aeroGeos.sphere, cloudMat);
     aeroBubbles = spawnAeroBubbles(THREE, dynamic, aeroGeos.bubble, bubbleMat, 22);
-    // Manchas de césped Bliss (claroscuro suave sobre el verde plano).
-    const patchMat = own(new THREE.MeshLambertMaterial({
-      color: 0x8ed872,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-    }));
-    for (let i = 0; i < 10; i += 1) {
-      const patch = new THREE.Mesh(aeroGeos.disc, patchMat);
-      const s = 2.2 + (i % 4) * 1.1;
-      patch.scale.set(s, 1, s * 0.85);
-      patch.position.set((i % 5) * 4.5 - 9, 0.015, (i % 3) * 5.5 - 6);
-      world.add(patch);
-    }
+    aeroSky = createAeroSky(THREE, scene, own, camera);
+    floor.visible = false;
   }
   const ringGeo = own(new THREE.RingGeometry(0.98, 1.06, 48));
   const beamGeo = own(new THREE.CylinderGeometry(0.42, 0.42, 7, 20, 1, true));
@@ -575,13 +553,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function slab(w: number, h: number, d: number, x: number, z: number, color: number): ThreeNs.Mesh {
     const group = new THREE.Group();
-    const m = new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color }), tree));
+    // Aero: islotes circulares de cristal en vez de losas con aristas.
+    const m = aeroForm
+      ? new THREE.Mesh(aeroSlabGeo, own(new THREE.MeshPhongMaterial({ color, shininess: 120, specular: 0xffffff, transparent: true, opacity: 0.86 }), tree))
+      : new THREE.Mesh(boxGeo, own(new THREE.MeshLambertMaterial({ color }), tree));
     m.scale.set(w, h, d);
     m.position.y = h / 2;
-    const e = new THREE.LineSegments(edgeGeo, edgeMatSoft);
-    e.scale.copy(m.scale);
-    e.position.copy(m.position);
-    group.add(m, e);
+    group.add(m);
+    if (!aeroForm) {
+      const e = new THREE.LineSegments(edgeGeo, edgeMatSoft);
+      e.scale.copy(m.scale);
+      e.position.copy(m.position);
+      group.add(e);
+    }
     group.position.set(x, 0, z);
     treeGroup.add(group);
     return m;
@@ -1048,8 +1032,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     state.mood = mood;
     const accent = pal.moodAccent[mood] ?? pal.moodAccent.idle;
     pulseMats.forEach((m) => m.color.setHex(accent));
-    grid.visible = mood !== 'error';
-    gridRed.visible = mood === 'error';
+    // Aero no usa rejilla: el fallo tiñe la laguna en vez de pintar líneas.
+    grid.visible = !aeroForm && mood !== 'error';
+    gridRed.visible = !aeroForm && mood === 'error';
     applyMark();
   }
 
@@ -1648,6 +1633,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateTowers(dt, t);
     updateSwarm(dt, t);
     updateEffects(dt, t);
+    aeroSky?.frame(dt, t, calmMotion, state.mood === 'error');
     ambient?.frame(dt, t, {
       busy: towers.filter((tw) => tw.t.status === 'busy' || tw.t.status === 'starting').length,
       error: state.mood === 'error',

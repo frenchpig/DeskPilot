@@ -80,7 +80,56 @@ function createMotes(
   };
 }
 
-const crt: Builder = (THREE, parent, own, pal) => {
+/**
+ * Banco de peces koi que planean sobre la laguna en órbitas elípticas distintas.
+ *
+ * @param count cantidad de peces.
+ * @returns `pose(t, speed)` coloca cada pez: avanza por su órbita, vira hacia donde nada y bate la cola.
+ */
+function createKoi(THREE: Three, parent: ThreeNs.Object3D, own: Own, count: number): { pose(t: number, speed: number): void } {
+  const bodyGeo = own(new THREE.SphereGeometry(0.5, 14, 10));
+  const tailGeo = own(new THREE.ConeGeometry(0.5, 1, 10));
+  const finGeo = own(new THREE.ConeGeometry(0.5, 1, 6));
+  const coats = [0xff8a3d, 0xffffff, 0xff5a4e, 0xffc24a].map((color) => own(new THREE.MeshPhongMaterial({
+    color, shininess: 90, specular: 0xffffff, transparent: true, opacity: 0.94,
+  })));
+  const fish = Array.from({ length: count }, (_, i) => {
+    const mat = coats[i % coats.length];
+    const root = new THREE.Group();
+    const body = new THREE.Mesh(bodyGeo, mat);
+    body.scale.set(0.9, 0.3, 0.34);
+    const tail = new THREE.Group();
+    tail.position.x = -0.42;
+    const tailMesh = new THREE.Mesh(tailGeo, mat);
+    tailMesh.rotation.z = Math.PI / 2;
+    tailMesh.scale.set(0.5, 0.45, 0.06);
+    tailMesh.position.x = -0.2;
+    tail.add(tailMesh);
+    const fin = new THREE.Mesh(finGeo, mat);
+    fin.scale.set(0.2, 0.2, 0.04);
+    fin.position.set(0.05, 0, 0.18);
+    fin.rotation.x = Math.PI / 2;
+    root.add(body, tail, fin);
+    root.scale.setScalar(0.95 + rand(i + 11) * 0.5);
+    parent.add(root);
+    return { root, tail, phase: i * 1.9, rx: 2.4 + rand(i) * 4.5, rz: 1.8 + rand(i + 5) * 3.6, cy: 0.9 + rand(i + 3) * 1.8, w: 0.14 + rand(i + 7) * 0.08 };
+  });
+  return {
+    pose(t, speed) {
+      for (const f of fish) {
+        const a = t * f.w * speed + f.phase;
+        const x = Math.cos(a) * f.rx;
+        const z = Math.sin(a) * f.rz;
+        f.root.position.set(x, f.cy + Math.sin(a * 2.3) * 0.35, z);
+        // Rumbo = tangente de la elipse (el pez mira hacia donde avanza).
+        f.root.rotation.y = Math.atan2(-Math.cos(a) * f.rz, -Math.sin(a) * f.rx);
+        f.tail.rotation.y = Math.sin(t * 7 * speed + f.phase) * 0.55;
+      }
+    },
+  };
+}
+
+const crt: Builder =(THREE, parent, own, pal) => {
   const sweepMat = own(new THREE.MeshBasicMaterial({
     color: pal.wire, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
@@ -151,8 +200,10 @@ const aero: Builder = (THREE, parent, own, pal) => {
     color: pal.packet, size: 0.1, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   const sparks = createMotes(THREE, parent, own, sparkMat, 50, [12, 6, 12]);
+  const koi = createKoi(THREE, parent, own, 7);
   return {
     frame(dt, t, ctx) {
+      koi.pose(ctx.calm ? 0 : t, ctx.calm ? 0 : 1 + drive(ctx));
       if (ctx.calm) return;
       shafts.forEach((s, i) => {
         s.rotation.z = 0.35 + 0.08 * Math.sin(t * 0.25 + i * 1.7);
