@@ -20,7 +20,7 @@ export interface City {
 const TINTS = [0xf1e6c8, 0xe9d3a6, 0xc9dbe8, 0xe4b8a0, 0xf5f1e6, 0xd2e0c4] as const;
 /** Alturas de las manzanas del fondo (tres clases, cada una con su textura de fachada). */
 const HEIGHTS = [1.4, 2.4, 3.6] as const;
-const AVENUES = [-8.6, 8.4] as const;
+const AVENUES = [-9.4, 14.5] as const;
 const LANE = 0.18;
 const WRAP = 24;
 const CARS = 10;
@@ -51,8 +51,8 @@ export function createCity(THREE: Three, parent: ThreeNs.Object3D, own: Own, geo
   const placed: [number, number][] = [];
   for (let i = 0; i < 44 && placed.length < 30; i += 1) {
     const a = rand(i + 1) * Math.PI * 2;
-    const rx = 13 + rand(i + 50) * 9;
-    const rz = 11.5 + rand(i + 90) * 6;
+    const rx = 17 + rand(i + 50) * 9;
+    const rz = 13 + rand(i + 90) * 6;
     const x = Math.cos(a) * rx;
     const z = Math.sin(a) * rz;
     if (Math.abs(z - AVENUES[0]) < 1.1 || Math.abs(z - AVENUES[1]) < 1.1) continue;
