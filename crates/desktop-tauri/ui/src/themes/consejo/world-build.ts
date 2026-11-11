@@ -43,30 +43,129 @@ export interface ConsejoMats {
   smoke: ThreeNs.MeshLambertMaterial;
 }
 
+/** Celdas de la fachada (2 columnas × 4 plantas) y píxeles por celda. */
+const FACADE_CELL = 16;
+
 /**
- * Crea la textura de fachada: pared clara con ventanas oscuras y algunas encendidas.
+ * Color de un píxel de una celda de fachada: muro con relieve, marco, cristal con reflejo en degradado y alféizar.
  *
- * @returns textura de 8×16 px que se repite, con filtro de vecino más cercano (píxel nítido).
+ * @param cx píxel x dentro de la celda.
+ * @param cy píxel y dentro de la celda.
+ * @param lit ventana encendida.
+ * @returns RGB 0–255.
+ */
+function facadePixel(cx: number, cy: number, lit: boolean): [number, number, number] {
+  const inWindow = cx >= 3 && cx <= 12 && cy >= 3 && cy <= 11;
+  if (!inWindow) {
+    const sill = cy === 12 || cy === 13 && cx >= 2 && cx <= 13;
+    const shade = sill ? 0.82 : 1 - (cy / FACADE_CELL) * 0.06;
+    return [250 * shade, 247 * shade, 238 * shade];
+  }
+  const edge = cx === 3 || cx === 12 || cy === 3 || cy === 11;
+  const mullion = cx === 7 || cx === 8 || cy === 7;
+  if (edge || mullion) return lit ? [120, 96, 56] : [58, 70, 96];
+  const k = (cy - 3) / 8;
+  if (lit) return [255 - k * 20, 232 - k * 40, 150 - k * 40];
+  const glint = cx + cy < 13 ? 26 : 0;
+  return [64 + glint - k * 18, 96 + glint - k * 22, 150 + glint - k * 26];
+}
+
+/**
+ * Crea la textura de fachada: muro claro con ventanas de marco, cristal reflectante y algunas luces encendidas.
+ *
+ * @returns textura de 32×64 px que se repite, con filtrado y mipmaps para que no parpadee de lejos.
  */
 function windowTexture(THREE: Three): ThreeNs.DataTexture {
-  const w = 8;
-  const h = 16;
+  const w = FACADE_CELL * 2;
+  const h = FACADE_CELL * 4;
   const data = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      const cx = x % 4;
-      const cy = y % 4;
-      const isWindow = (cx === 1 || cx === 2) && (cy === 1 || cy === 2);
-      const lit = isWindow && ((Math.floor(x / 4) * 3 + Math.floor(y / 4) * 5) % 7 === 0);
-      const rgb = isWindow ? (lit ? [255, 226, 142] : [66, 96, 146]) : [250, 248, 240];
+      const lit = (Math.floor(x / FACADE_CELL) * 3 + Math.floor(y / FACADE_CELL) * 5) % 7 === 0;
+      const rgb = facadePixel(x % FACADE_CELL, y % FACADE_CELL, lit);
       data.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
     }
   }
   const tex = new THREE.DataTexture(data, w, h);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Textura de césped: ruido suave de dos octavas para romper el verde plano (se multiplica por el color del suelo).
+ *
+ * @returns textura de 64×64 px repetible.
+ */
+export function createGrassTexture(THREE: Three): ThreeNs.DataTexture {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  const lattice = (x: number, y: number, s: number): number => {
+    const v = Math.sin(((x + s) % s) * 12.9898 + ((y + s) % s) * 78.233 + s) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  /** Ruido de valor con interpolación suave sobre una retícula de `s` celdas (repetible). */
+  const smooth = (x: number, y: number, s: number): number => {
+    const gx = (x / n) * s;
+    const gy = (y / n) * s;
+    const x0 = Math.floor(gx);
+    const y0 = Math.floor(gy);
+    const fx = gx - x0;
+    const fy = gy - y0;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const top = lattice(x0, y0, s) * (1 - sx) + lattice(x0 + 1, y0, s) * sx;
+    const bottom = lattice(x0, y0 + 1, s) * (1 - sx) + lattice(x0 + 1, y0 + 1, s) * sx;
+    return top * (1 - sy) + bottom * sy;
+  };
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const coarse = smooth(x, y, 4);
+      const fine = smooth(x, y, 16);
+      const v = 232 + coarse * 14 + fine * 9;
+      data.set([v, v, v, 255], (y * n + x) * 4);
+    }
+  }
+  const tex = new THREE.DataTexture(data, n, n);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.repeat.set(10, 10);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Fondo de cielo en degradado vertical, del cenit al horizonte (donde se funde con la niebla).
+ *
+ * @param top color del cenit (0xRRGGBB).
+ * @param horizon color del horizonte (0xRRGGBB).
+ * @returns textura de 2×128 px para `scene.background`.
+ */
+export function createSkyTexture(THREE: Three, top: number, horizon: number): ThreeNs.DataTexture {
+  const w = 2;
+  const h = 128;
+  const data = new Uint8Array(w * h * 4);
+  const ch = (c: number, s: number): number => (c >> s) & 255;
+  for (let y = 0; y < h; y += 1) {
+    const k = Math.pow(Math.max(0, (y / (h - 1) - 0.4) / 0.6), 0.85);
+    for (let x = 0; x < w; x += 1) {
+      data.set([0, 8, 16].map((s) => ch(horizon, 16 - s) * (1 - k) + ch(top, 16 - s) * k), (y * w + x) * 4);
+      data[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;

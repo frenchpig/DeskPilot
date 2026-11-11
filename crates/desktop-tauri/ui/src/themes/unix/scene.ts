@@ -54,6 +54,8 @@ import {
   createBuildingFx,
   createConsejoGeos,
   createConsejoMats,
+  createGrassTexture,
+  createSkyTexture,
   layoutConsejoBuilding,
   updateBuildingFx,
   waveFlag,
@@ -222,7 +224,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const pal = hooks.palette ?? UNIX_WORLD;
   if (worldMode) host.dataset.world = 'true';
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(worldMode ? 1 : Math.min(window.devicePixelRatio || 1, MAX_DPR));
+  const crisp = pal.form === 'consejo';
+  renderer.setPixelRatio(worldMode && !crisp ? 1 : Math.min(window.devicePixelRatio || 1, crisp ? 1.5 : MAX_DPR));
   renderer.setClearColor(pal.clear, 1);
   const canvas = renderer.domElement;
   canvas.className = 'fsn__canvas';
@@ -251,14 +254,28 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   scene.add(new THREE.HemisphereLight(
     pal.hemiSky,
     pal.hemiGround,
-    consejoForm ? 1.7 : aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
+    consejoForm ? 1.05 : aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
   ));
   const sun = new THREE.DirectionalLight(
     pal.sun,
-    consejoForm ? 2.6 : aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
+    consejoForm ? 3.6 : aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
   );
-  sun.position.set(aeroForm ? 8 : consejoForm ? 7 : -5, aeroForm ? 12 : consejoForm ? 11 : 9, aeroForm ? -4 : consejoForm ? 5 : 6);
+  sun.position.set(aeroForm ? 8 : consejoForm ? -10 : -5, aeroForm ? 12 : consejoForm ? 9 : 9, aeroForm ? -4 : consejoForm ? 1 : 6);
   scene.add(sun);
+  if (consejoForm) {
+    // Sombras suaves del sol, tonos de cine y cielo en degradado: lo que separa una maqueta plana de una ciudad con volumen.
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 50 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    sun.shadow.radius = 3;
+  }
   if (aeroForm) {
     const fill = new THREE.DirectionalLight(0xb8e8ff, 1.4);
     fill.position.set(-6, 4, 8);
@@ -275,6 +292,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     bag.push(o);
     return o;
   };
+  if (consejoForm) scene.background = own(createSkyTexture(THREE, 0x4f8fd0, pal.clear));
   const world = new THREE.Group();
   const treeGroup = new THREE.Group();
   const dynamic = new THREE.Group();
@@ -292,7 +310,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       specular: 0xa8e090,
     }))
     : consejoForm
-      ? own(new THREE.MeshLambertMaterial({ color: pal.floor }))
+      ? own(new THREE.MeshLambertMaterial({ color: pal.floor, map: own(createGrassTexture(THREE)) }))
       : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -310,6 +328,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       m.opacity = i === 0 ? 0.55 : 0.2;
     });
   }
+  floor.receiveShadow = true;
+  /** Hace que las mallas opacas de un grupo proyecten y reciban sombra (solo la ciudad del Consejo la activa). */
+  const enableShadows = (root: ThreeNs.Object3D): void => {
+    root.traverse((o) => {
+      const m = o as ThreeNs.Mesh;
+      if (!m.isMesh) return;
+      m.receiveShadow = true;
+      m.castShadow = !(m.material as ThreeNs.Material).transparent;
+    });
+  };
   world.add(floor);
   for (const g of [grid, gridRed]) {
     own(g.geometry);
@@ -388,6 +416,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const consejoGeos: ConsejoGeos | null = consejoForm ? createConsejoGeos(THREE, own) : null;
   const consejoMats: ConsejoMats | null = consejoForm && consejoGeos ? createConsejoMats(THREE, own) : null;
   const city: City | null = worldMode && consejoGeos && consejoMats ? createCity(THREE, world, own, consejoGeos, consejoMats) : null;
+  if (city) enableShadows(world);
   let consejoFlag: ThreeNs.Mesh | null = null;
   /** Grúa, llamas y humo de cada edificio, por sesión (se recrean con el árbol). */
   let consejoFx = new Map<string, BuildingFx>();
@@ -919,6 +948,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       addLabel(shorten(p.name, 20), v3(p.x, 0.3, p.z - p.d / 2 - 0.15), 'fsn__tag--proj');
     }
     towers = layout.towers.map(buildTower);
+    if (consejoForm) enableShadows(treeGroup);
     packets = [0, 1, 2, 3, 4, 5].map(() => {
       const m = new THREE.Mesh(packetGeo, packetMat);
       if (crtForm) m.scale.set(0.16, 0.22, 0.05);
