@@ -6,8 +6,9 @@
   import PoseGlyph from './PoseGlyph.svelte';
 
   /**
-   * «Pinza»: asistente de oficina original de la piel Frutiger Aero. Una pinza de papel de cristal aqua con asas cromadas
-   * a modo de orejas, ojos grandes y cejas expresivas, y una hoja asomando bajo la mordaza. En el tamaño `md` (pie del
+   * «Koi»: asistente original de la piel Frutiger Aero (id `clip` por compatibilidad con lo guardado). Un pez koi de
+   * cristal redondo, con mancha en la cabeza, aletas que hacen de orejas, cola que ondea, ojos grandes y cejas
+   * expresivas. En el tamaño `md` (pie del
    * árbol y Apariencia) lleva al lado una burbuja con una frase corta según el estado o la herramienta (`CLIP_LINES`); en
    * `sm` (cabecera del panel) y `xs` (chat, que ya rotula «Trabajando…») va sin burbuja, para no tapar contenido.
    * Se mueve solo con transform/opacity y solo con movimiento completo, con foco y con uso reciente.
@@ -36,11 +37,6 @@
         <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.35" />
         <stop offset="1" stop-color="#bff1ff" stop-opacity="0.9" />
       </linearGradient>
-      <linearGradient id="{uid}-chrome" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#ffffff" />
-        <stop offset="0.4" stop-color="#a9c9dc" />
-        <stop offset="1" stop-color="#4f7390" />
-      </linearGradient>
       <linearGradient id="{uid}-gloss" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#ffffff" stop-opacity="0.9" />
         <stop offset="1" stop-color="#ffffff" stop-opacity="0.05" />
@@ -53,18 +49,17 @@
       <g class="ca__pose">
         {#key mood}
           <g class="ca__pop">
-            <g class="ca__paper">
-              <rect x="17" y="64" width="38" height="16" rx="1.6" />
-              <path d="M23 73.5 H49 M23 77 H42" />
-            </g>
+            <g class="ca__tail"><path d="M36 66 C30 72 21 79 15 84 C23 83 30 81 36 79 C42 81 49 83 57 84 C51 79 42 72 36 66 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" /></g>
 
-            <g class="ca__ear ca__ear--l"><g class="ca__earw ca__earw--l"><ellipse cx="0" cy="0" rx="6.5" ry="12" transform="translate(17 13) rotate(-24)" stroke="url(#{uid}-chrome)" /></g></g>
-            <g class="ca__ear ca__ear--r"><g class="ca__earw ca__earw--r"><ellipse cx="0" cy="0" rx="6.5" ry="12" transform="translate(54 13) rotate(24)" stroke="url(#{uid}-chrome)" /></g></g>
+            <g class="ca__ear ca__ear--l"><g class="ca__earw ca__earw--l"><ellipse cx="0" cy="0" rx="5.6" ry="11" transform="translate(11 60) rotate(52)" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" /></g></g>
+            <g class="ca__ear ca__ear--r"><g class="ca__earw ca__earw--r"><ellipse cx="0" cy="0" rx="5.6" ry="11" transform="translate(61 60) rotate(-52)" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" /></g></g>
 
-            <path class="ca__body" d="M23 24 H49 L63 70 Q64.5 74 60 74 H12 Q7.5 74 9 70 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.6" stroke-linejoin="round" />
-            <path class="ca__lip" d="M11.4 62 H60.6 L63 70 Q64.5 74 60 74 H12 Q7.5 74 9 70 Z" />
-            <circle class="ca__pivot" cx="24.6" cy="26.5" r="2.4" fill="url(#{uid}-chrome)" />
-            <circle class="ca__pivot" cx="47.4" cy="26.5" r="2.4" fill="url(#{uid}-chrome)" />
+            <path class="ca__crest" d="M36 29 C33 22 30 17 26 14 C32 15 36 18 36 18 C36 18 40 15 46 14 C42 17 39 22 36 29 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" />
+            <path class="ca__body" d="M36 28 C54 28 63 42 63 53 C63 66 52 75 36 75 C20 75 9 66 9 53 C9 42 18 28 36 28 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.6" stroke-linejoin="round" />
+            <path class="ca__patch" d="M36 28.5 C44 28.5 51 32 54 38 C47 36 42 39 36 38 C30 39 25 36 18 38 C21 32 28 28.5 36 28.5 Z" />
+            <path class="ca__scales" d="M22 68 Q28 63 34 68 M34 68 Q40 63 46 68 M28 72 Q34 67 40 72" />
+            <ellipse class="ca__cheek" cx="19.5" cy="56" rx="4" ry="2.6" />
+            <ellipse class="ca__cheek" cx="52.5" cy="56" rx="4" ry="2.6" />
 
             <g class="ca__face" transform="translate(0 -5)">
               <path class="ca__brow ca__brow--l" d={face.brows[0]} />
@@ -94,8 +89,8 @@
               {:else}<path class="ca__mouth" d="M33 64 L39 64" />{/if}
             </g>
 
-            <path class="ca__gloss" d="M26 31 C23.5 40 20 50 17 59 C16.7 60.2 18.1 60.4 18.7 59.4 C22 52 26.5 44 30.5 35 C31.5 33 29 29.5 26 31 Z" fill="url(#{uid}-gloss)" />
-            <ellipse class="ca__gloss ca__gloss--dot" cx="53" cy="68" rx="2.6" ry="1.5" fill="#ffffff" />
+            <path class="ca__gloss" d="M20 42 C22 35 28 31 35 31 C29 33.5 25 38 23 45 C22 47 19.4 45 20 42 Z" fill="url(#{uid}-gloss)" />
+            <ellipse class="ca__gloss ca__gloss--dot" cx="50" cy="68" rx="2.6" ry="1.5" fill="#ffffff" />
           </g>
         {/key}
       </g>
@@ -104,7 +99,7 @@
         <g class="ca__q"><circle cx="36" cy="9" r="7.5" /><text x="36" y="13.6" text-anchor="middle">?</text></g>
       {/if}
       {#if holding && pose}
-        <g class="ca__tool"><circle cx="63" cy="50" r="10" /><g transform="translate(53.5 40.5) scale(0.95)"><PoseGlyph {pose} {run} /></g></g>
+        <g class="ca__tool"><circle cx="63" cy="22" r="10" /><g transform="translate(53.5 12.5) scale(0.95)"><PoseGlyph {pose} {run} /></g></g>
       {/if}
       {#if mood === 'ok'}
         <g class="ca__spark">
@@ -122,32 +117,32 @@
 
 <style>
   @layer components {
-    /* La burbuja va al lado de la pinza mientras haya sitio; en una celda estrecha pasa encima. Siempre dentro del flujo. */
+    /* La burbuja va al lado del koi mientras haya sitio; en una celda estrecha pasa encima. Siempre dentro del flujo. */
     .ca-cq { flex: none; user-select: none; }
     .ca-cq[data-size='md'] { width: 100%; min-width: 0; container-type: inline-size; }
     .ca-wrap { display: flex; align-items: flex-end; gap: 10px; }
 
     .ca {
-      --ca-top: #dcf7ff; --ca-mid: #5cc6f2; --ca-bottom: #1b86d4; --ca-lip: #0e5f9c;
+      --ca-top: #fff3e2; --ca-mid: #ffa14e; --ca-bottom: #e4531f; --ca-patch: #d92f2f;
       display: block; flex: none; overflow: visible;
     }
-    .ca[data-state='waiting'] { --ca-top: #e6f7ff; --ca-mid: #7fd0f0; --ca-bottom: #3d93d4; }
-    .ca[data-state='ok'] { --ca-top: #e6fff0; --ca-mid: #62dba6; --ca-bottom: #1b9c76; --ca-lip: #0b6e53; }
-    .ca[data-state='error'] { --ca-top: #fff0ec; --ca-mid: #ff9786; --ca-bottom: #d4402f; --ca-lip: #8f2418; }
-    .ca[data-state='killed'] { --ca-top: #eef3f6; --ca-mid: #b7c6d0; --ca-bottom: #7d92a0; --ca-lip: #51636f; }
+    .ca[data-state='waiting'] { --ca-top: #fff8e0; --ca-mid: #ffcb55; --ca-bottom: #e98d20; --ca-patch: #e0662a; }
+    .ca[data-state='ok'] { --ca-top: #e6fff0; --ca-mid: #62dba6; --ca-bottom: #1b9c76; --ca-patch: #f2b63d; }
+    .ca[data-state='error'] { --ca-top: #ffeef0; --ca-mid: #ff8793; --ca-bottom: #b8283d; --ca-patch: #7d1426; }
+    .ca[data-state='killed'] { --ca-top: #eef3f6; --ca-mid: #b7c6d0; --ca-bottom: #7d92a0; --ca-patch: #5d717e; }
 
     .ca * { transform-box: fill-box; transform-origin: center; }
     .ca__shadow { fill: rgba(8, 60, 100, 0.28); }
-    .ca__paper rect { fill: #ffffff; stroke: #b6d4e6; stroke-width: 0.8; }
-    .ca__paper path { fill: none; stroke: #a8c7da; stroke-width: 1; stroke-linecap: round; }
-    .ca__ear ellipse { fill: rgba(255, 255, 255, 0.28); stroke-width: 3; }
+    .ca__patch { fill: var(--ca-patch); opacity: 0.85; }
+    .ca__scales { fill: none; stroke: #ffffff; stroke-width: 1; stroke-linecap: round; opacity: 0.45; }
+    .ca__cheek { fill: #ff6f8f; opacity: 0.35; }
+    .ca .ca__tail { transform-origin: 50% 0%; }
     .ca .ca__ear--l, .ca .ca__earw--l { transform-origin: 85% 92%; }
     .ca .ca__ear--r, .ca .ca__earw--r { transform-origin: 15% 92%; }
     .ca[data-state='ok'] .ca__ear--l { transform: rotate(-16deg); }
     .ca[data-state='ok'] .ca__ear--r { transform: rotate(16deg); }
     .ca[data-state='error'] .ca__ear--l, .ca[data-state='killed'] .ca__ear--l { transform: rotate(26deg); }
     .ca[data-state='error'] .ca__ear--r, .ca[data-state='killed'] .ca__ear--r { transform: rotate(-26deg); }
-    .ca__lip { fill: var(--ca-lip); opacity: 0.45; }
     .ca__gloss--dot { opacity: 0.7; }
     .ca__sclera { fill: #ffffff; stroke: rgba(10, 42, 74, 0.35); stroke-width: 0.7; }
     .ca__pupil { fill: #0a2a4a; }
@@ -183,6 +178,8 @@
     .ca[data-run='true'] .ca__shadow { animation: ca-shadow 3.8s ease-in-out infinite; }
     .ca[data-run='true'][data-state='running'] .ca__shadow { animation-duration: 1.9s; }
     .ca[data-run='true'] .ca__pop { animation: ca-pop 0.7s var(--spring-bounce, cubic-bezier(0.34, 1.56, 0.64, 1)) both; }
+    .ca[data-run='true'] .ca__tail { animation: ca-tail 1.8s ease-in-out infinite; }
+    .ca[data-run='true'][data-state='running'] .ca__tail { animation-duration: 0.7s; }
     .ca[data-run='true'] .ca__eye { animation: ca-blink 4.6s ease-in-out infinite; }
     .ca[data-run='true'][data-state='idle'] .ca__earw--l { animation: ca-ear-l 4.6s ease-in-out infinite; }
     .ca[data-run='true'][data-state='idle'] .ca__earw--r { animation: ca-ear-r 4.6s ease-in-out 0.4s infinite; }
@@ -205,6 +202,7 @@
     @keyframes ca-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
     @keyframes ca-ear-l { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-7deg); } }
     @keyframes ca-ear-r { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(7deg); } }
+    @keyframes ca-tail { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
     @keyframes ca-tilt { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
     @keyframes ca-brow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.2px); } }
     @keyframes ca-pulse { 50% { opacity: 0.55; } }
@@ -213,7 +211,7 @@
     @keyframes ca-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2.2px); } 75% { transform: translateX(2.2px); } }
     @keyframes ca-bubble { 0% { transform: translateY(5px) scale(0.94); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
-    /* En una celda estrecha la burbuja pasa encima de la pinza, con la cola hacia abajo. */
+    /* En una celda estrecha la burbuja pasa encima del koi, con la cola hacia abajo. */
     @container (max-width: 188px) {
       .ca-wrap { flex-direction: column; align-items: center; gap: 8px; }
       .ca__bubble { order: -1; flex: none; width: 100%; margin-bottom: 0; }
@@ -224,7 +222,6 @@
     @media (prefers-reduced-transparency: reduce) {
       .ca__gloss { display: none; }
       .ca__shadow { fill: rgba(8, 60, 100, 0.5); }
-      .ca__ear ellipse { fill: none; }
     }
   }
 </style>

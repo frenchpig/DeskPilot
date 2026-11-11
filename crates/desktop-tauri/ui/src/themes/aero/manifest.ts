@@ -11,7 +11,7 @@ const aero: ThemeManifest = {
   mascot: 'drop',
   mascots: [
     { kind: 'monitor', name: 'Monitor CRT', load: () => import('../../features/shell/MonitorMascot.svelte') },
-    { kind: 'clip', name: 'Pinza asistente', narrates: true, load: () => import('../../features/shell/ClipMascot.svelte') },
+    { kind: 'clip', name: 'Koi asistente', narrates: true, load: () => import('../../features/shell/ClipMascot.svelte') },
     { kind: 'drop', name: 'Gota', load: () => import('../../features/shell/AeroMascot.svelte') },
   ],
   swatch: ['#a9dcf5', '#082640', '#4fc3f0'],
