@@ -47,6 +47,21 @@ import {
   type ManivelaGeos,
 } from '../manivela/world-build.ts';
 import {
+  buildCityHall,
+  buildPark,
+  buildRoads,
+  createBuildingFx,
+  createConsejoGeos,
+  createConsejoMats,
+  layoutConsejoBuilding,
+  updateBuildingFx,
+  waveFlag,
+  type BuildingFx,
+  type ConsejoGeos,
+  type ConsejoMats,
+} from '../consejo/world-build.ts';
+import { createCity, type City } from '../consejo/world-city.ts';
+import {
   buildTurboIde,
   buildTurboPanel,
   createTurboGeos,
@@ -224,23 +239,24 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const manivelaForm = pal.form === 'manivela';
   const llamaForm = pal.form === 'llama';
   const turboForm = pal.form === 'turbo';
+  const consejoForm = pal.form === 'consejo';
   const styled = crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm;
   scene.fog = new THREE.Fog(
     pal.clear,
-    aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
-    aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
+    consejoForm ? 26 : aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
+    consejoForm ? 70 : aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
   );
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
   scene.add(new THREE.HemisphereLight(
     pal.hemiSky,
     pal.hemiGround,
-    aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
+    consejoForm ? 1.7 : aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
   ));
   const sun = new THREE.DirectionalLight(
     pal.sun,
-    aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
+    consejoForm ? 2.6 : aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
   );
-  sun.position.set(aeroForm ? 8 : -5, aeroForm ? 12 : 9, aeroForm ? -4 : 6);
+  sun.position.set(aeroForm ? 8 : consejoForm ? 7 : -5, aeroForm ? 12 : consejoForm ? 11 : 9, aeroForm ? -4 : consejoForm ? 5 : 6);
   scene.add(sun);
   if (aeroForm) {
     const fill = new THREE.DirectionalLight(0xb8e8ff, 1.4);
@@ -274,7 +290,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       shininess: 28,
       specular: 0xa8e090,
     }))
-    : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
+    : consejoForm
+      ? own(new THREE.MeshLambertMaterial({ color: pal.floor }))
+      : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
@@ -282,7 +300,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
-  if (aeroForm) grid.visible = false; // césped limpio, sin rejilla dura
+  if (aeroForm || consejoForm) grid.visible = false; // césped limpio, sin rejilla dura
   if (manivelaForm) {
     // Rejilla gruesa 1-bit: solo mayor, sin soft.
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
@@ -366,6 +384,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const manivelaGeos: ManivelaGeos | null = manivelaForm ? createManivelaGeos(THREE, own) : null;
   const llamaGeos: LlamaGeos | null = llamaForm ? createLlamaGeos(THREE, own) : null;
   const turboGeos: TurboGeos | null = turboForm ? createTurboGeos(THREE, own) : null;
+  const consejoGeos: ConsejoGeos | null = consejoForm ? createConsejoGeos(THREE, own) : null;
+  const consejoMats: ConsejoMats | null = consejoForm && consejoGeos ? createConsejoMats(THREE, own) : null;
+  const city: City | null = worldMode && consejoGeos && consejoMats ? createCity(THREE, world, own, consejoGeos, consejoMats) : null;
+  let consejoFlag: ThreeNs.Mesh | null = null;
+  /** Grúa, llamas y humo de cada edificio, por sesión (se recrean con el árbol). */
+  let consejoFx = new Map<string, BuildingFx>();
   let manivelaRootCrank: ThreeNs.Mesh | null = null;
   let manivelaRootKnob: ThreeNs.Object3D | null = null;
   let llamaRootEqs: ThreeNs.Mesh[] = [];
@@ -535,6 +559,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     manivelaRootCrank = null;
     manivelaRootKnob = null;
     llamaRootEqs = [];
+    consejoFlag = null;
+    consejoFx = new Map();
   }
 
   function addLabel(text: string, anchor: ThreeNs.Vector3, cls: string, sessionId?: string): Label {
@@ -561,7 +587,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     m.scale.set(w, h, d);
     m.position.y = h / 2;
     group.add(m);
-    if (!aeroForm) {
+    if (!aeroForm && !consejoForm) {
       const e = new THREE.LineSegments(edgeGeo, edgeMatSoft);
       e.scale.copy(m.scale);
       e.position.copy(m.position);
@@ -574,9 +600,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
 
   function buildTower(t: Tower): TowerView {
     const base = slab(
-      aeroForm || manivelaForm || llamaForm || turboForm ? 1.2 : crtForm || tuiForm ? 1.35 : 1.5,
+      consejoForm ? 1.3 : aeroForm || manivelaForm || llamaForm || turboForm ? 1.2 : crtForm || tuiForm ? 1.35 : 1.5,
       0.1,
-      manivelaForm ? 1.0 : llamaForm || turboForm ? 0.95 : aeroForm ? 1.2 : crtForm ? 1.1 : tuiForm ? 0.9 : 1.5,
+      consejoForm ? 1.1 : manivelaForm ? 1.0 : llamaForm || turboForm ? 0.95 : aeroForm ? 1.2 : crtForm ? 1.1 : tuiForm ? 0.9 : 1.5,
       t.x,
       t.z,
       pal.towerBase,
@@ -721,6 +747,21 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         group.add(eq);
       }
       group.add(cap, outline);
+    } else if (consejoForm && consejoGeos && consejoMats) {
+      const facade = own(consejoGeos.windows.clone(), tree);
+      facade.needsUpdate = true;
+      (bodyMat as ThreeNs.MeshLambertMaterial).map = facade;
+      segs = [
+        new THREE.Mesh(consejoGeos.box, consejoMats.paving),
+        new THREE.Mesh(consejoGeos.box, bodyMat),
+        new THREE.Mesh(consejoGeos.box, consejoMats.stone),
+      ];
+      cap = new THREE.Mesh(consejoGeos.cyl, capMat);
+      outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
+      for (const s of segs) group.add(s);
+      const fx = createBuildingFx(THREE, consejoGeos, consejoMats);
+      group.add(cap, outline, fx.group);
+      consejoFx.set(t.id, fx);
     } else if (turboForm && turboGeos) {
       const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
       const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
@@ -814,6 +855,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       llamaRootEqs = buildLlamaPlayer(
         THREE, treeGroup, llamaGeos, metalMat, lcdMat, accentMat, layout.root.x, layout.root.z,
       );
+    } else if (consejoForm && consejoGeos && consejoMats) {
+      consejoFlag = buildCityHall(THREE, treeGroup, consejoGeos, consejoMats, layout.root.x, layout.root.z);
     } else if (turboForm && turboGeos) {
       const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
       const bodyMat = own(new THREE.MeshBasicMaterial({ color: pal.body }), tree);
@@ -825,8 +868,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     } else {
       slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : '/';
-    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : consejoForm ? 'AYUNTAMIENTO' : '/';
+    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : consejoForm ? 1.75 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
       if (aeroForm && aeroGeos) {
         const waterMat = own(new THREE.MeshPhongMaterial({
@@ -854,6 +897,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const metalMat = own(new THREE.MeshLambertMaterial({ color: pal.projectSlab }), tree);
         const discMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
         buildLlamaTray(THREE, treeGroup, llamaGeos, metalMat, discMat, p.x, p.z, p.w);
+      } else if (consejoForm && consejoGeos && consejoMats) {
+        buildPark(THREE, treeGroup, consejoGeos, consejoMats, p.x, p.z, p.w, p.d);
       } else if (turboForm && turboGeos) {
         const shadowMat = own(new THREE.MeshBasicMaterial({ color: 0x000000 }), tree);
         const bodyMat = own(new THREE.MeshBasicMaterial({ color: pal.projectSlab }), tree);
@@ -926,6 +971,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   }
 
   function buildWires(l: Layout): void {
+    if (consejoForm && consejoGeos && consejoMats) {
+      buildRoads(THREE, treeGroup, consejoGeos, consejoMats, l.wires);
+      return;
+    }
     const seg: number[] = [];
     if (tuiForm) {
       for (const w of l.wires) seg.push(...dashedWireSegs(w.pts, 0.05));
@@ -1052,8 +1101,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const accent = pal.moodAccent[mood] ?? pal.moodAccent.idle;
     pulseMats.forEach((m) => m.color.setHex(accent));
     // Aero no usa rejilla: el fallo tiñe la laguna en vez de pintar líneas.
-    grid.visible = !aeroForm && mood !== 'error';
-    gridRed.visible = !aeroForm && mood === 'error';
+    grid.visible = !aeroForm && !consejoForm && mood !== 'error';
+    gridRed.visible = !aeroForm && !consejoForm && mood === 'error';
     applyMark();
   }
 
@@ -1214,6 +1263,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         layoutLlamaDeck(tw.segs, tw.cap, tw.outline, tw.h, tw.seg, eq);
       } else if (turboForm) {
         layoutTurboWindow(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+      } else if (consejoForm) {
+        layoutConsejoBuilding(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+        const fx = consejoFx.get(tw.t.id);
+        if (fx) updateBuildingFx(fx, tw.h + 0.1, t, working, broken, tw.t.x * 0.7, calmMotion);
       } else {
         const sh = tw.h / 3;
         tw.segs.forEach((s, i) => {
@@ -1649,8 +1702,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     updateSwarm(dt, t);
     updateEffects(dt, t);
     aeroSky?.frame(dt, t, calmMotion, state.mood === 'error');
+    const busyCount = towers.filter((tw) => tw.t.status === 'busy' || tw.t.status === 'starting').length;
+    city?.frame(dt, t, calmMotion, busyCount, state.mood === 'error');
+    if (consejoFlag) waveFlag(consejoFlag, t, calmMotion);
     ambient?.frame(dt, t, {
-      busy: towers.filter((tw) => tw.t.status === 'busy' || tw.t.status === 'starting').length,
+      busy: busyCount,
       error: state.mood === 'error',
       calm: calmMotion,
     });

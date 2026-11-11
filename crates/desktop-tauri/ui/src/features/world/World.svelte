@@ -27,6 +27,7 @@
   import '../../themes/manivela/world.css';
   import '../../themes/llama/world.css';
   import '../../themes/turbo/world.css';
+  import '../../themes/consejo/world.css';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -162,6 +163,7 @@
     if (skin === 'aero') return (await import('../../themes/aero/world-palette.ts')).AERO_WORLD;
     if (skin === 'manivela') return (await import('../../themes/manivela/world-palette.ts')).MANIVELA_WORLD;
     if (skin === 'llama') return (await import('../../themes/llama/world-palette.ts')).LLAMA_WORLD;
+    if (skin === 'consejo') return (await import('../../themes/consejo/world-palette.ts')).CONSEJO_WORLD;
     if (skin === 'turbo') return (await import('../../themes/turbo/world-palette.ts')).TURBO_WORLD;
     return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }

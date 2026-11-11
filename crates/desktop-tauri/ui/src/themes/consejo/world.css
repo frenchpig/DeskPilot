@@ -1,0 +1,208 @@
+/* HUD del Mundo del Consejo: ventanas grises biseladas, barras de título marino y letra condensada, como un SimCity de 1993. */
+@layer components {
+  :root[data-skin='consejo'] .world {
+    --cn-bevel-hi: #ffffff;
+    --cn-bevel-lo: #3c4046;
+    color: #0a0d12;
+    background: #bec1c4;
+    font: 500 13.5px/1.35 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+    text-shadow: none;
+  }
+
+  :root[data-skin='consejo'] .world__scene {
+    border: 2px solid;
+    border-color: var(--cn-bevel-lo) var(--cn-bevel-hi) var(--cn-bevel-hi) var(--cn-bevel-lo);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  :root[data-skin='consejo'] .world button:focus-visible,
+  :root[data-skin='consejo'] .world select:focus-visible,
+  :root[data-skin='consejo'] .world .fsn__tag:focus-visible {
+    outline: 2px solid #152e74;
+    outline-offset: 1px;
+  }
+
+  :root[data-skin='consejo'] .world__header {
+    border-bottom: 2px solid var(--cn-bevel-lo);
+    background: #152e74;
+    color: #ffffff;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  :root[data-skin='consejo'] .world__brand svg { color: #f2b705; }
+  :root[data-skin='consejo'] .world__brand span {
+    color: #ffffff;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  :root[data-skin='consejo'] .world__brand strong {
+    color: #0a0d12;
+    background: #f2b705;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :root[data-skin='consejo'] .world__nav button {
+    color: #dfe6f7;
+    border-radius: 0;
+    font-weight: 600;
+  }
+  :root[data-skin='consejo'] .world__nav button:hover,
+  :root[data-skin='consejo'] .world__nav button[aria-current='page'] {
+    color: #0a0d12;
+    background: #bec1c4;
+  }
+  :root[data-skin='consejo'] .world__nav button[aria-current='page'] { border-bottom-color: #f2b705; }
+
+  :root[data-skin='consejo'] .world__header-actions button,
+  :root[data-skin='consejo'] .world__project-bar button,
+  :root[data-skin='consejo'] .world__chat-toggle,
+  :root[data-skin='consejo'] .world__unfocus,
+  :root[data-skin='consejo'] .world__cam button {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    color: #0a0d12;
+    background: #bec1c4;
+    box-shadow: none;
+    font-weight: 700;
+  }
+  :root[data-skin='consejo'] .world__header-actions button:hover,
+  :root[data-skin='consejo'] .world__project-bar button:hover,
+  :root[data-skin='consejo'] .world__chat-toggle:hover,
+  :root[data-skin='consejo'] .world__unfocus:hover,
+  :root[data-skin='consejo'] .world__cam button:hover:not(:disabled) { background: #dcdee0; }
+  :root[data-skin='consejo'] .world__header-actions button:active,
+  :root[data-skin='consejo'] .world__project-bar button:active,
+  :root[data-skin='consejo'] .world__cam button:active:not(:disabled) {
+    border-color: var(--cn-bevel-lo) var(--cn-bevel-hi) var(--cn-bevel-hi) var(--cn-bevel-lo);
+  }
+  :root[data-skin='consejo'] .world__primary {
+    color: #0a0d12 !important;
+    background: #f2b705 !important;
+    box-shadow: none !important;
+  }
+
+  :root[data-skin='consejo'] .world__project-bar {
+    border-bottom: 2px solid var(--cn-bevel-lo);
+    background: #bec1c4;
+  }
+  :root[data-skin='consejo'] .world__project-bar label { color: #152e74; font-weight: 700; text-transform: uppercase; }
+  :root[data-skin='consejo'] .world__project-bar select {
+    border: 2px solid;
+    border-color: var(--cn-bevel-lo) var(--cn-bevel-hi) var(--cn-bevel-hi) var(--cn-bevel-lo);
+    border-radius: 0;
+    color: #0a0d12;
+    background: #ffffff;
+  }
+  :root[data-skin='consejo'] .world__project-path { color: #34383e; }
+
+  /* Ventana de misión: gris biselada con la cabecera marina. */
+  :root[data-skin='consejo'] .world__mission {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    background: #bec1c4;
+    color: #0a0d12;
+    backdrop-filter: none;
+    box-shadow: 4px 4px 0 rgba(10, 13, 18, 0.35);
+  }
+  :root[data-skin='consejo'] .world__mission[data-open='true'],
+  :root[data-skin='consejo'] .world__mission[data-focused='true'] { outline: 2px solid #152e74; }
+  :root[data-skin='consejo'] .world__session-caption,
+  :root[data-skin='consejo'] .world__hint { color: #34383e; }
+  :root[data-skin='consejo'] .world__phase { color: #152e74; text-transform: uppercase; font-weight: 700; }
+  :root[data-skin='consejo'] .world__phase[data-phase='busy'] { color: #623100; }
+  :root[data-skin='consejo'] .world__phase[data-phase='waiting'],
+  :root[data-skin='consejo'] .world__pending { color: #10286e; }
+  :root[data-skin='consejo'] .world__phase[data-phase='interrupted'] { color: #8a0000; }
+
+  :root[data-skin='consejo'] .world__activity-pill .act { background: #f6edcf; border-color: #0a0d12; color: #0a0d12; }
+  :root[data-skin='consejo'] .world__agent-list .sa { border: 1px solid #0a0d12; background: #f6edcf; color: #0a0d12; }
+  :root[data-skin='consejo'] .world__workers-more { color: #34383e; }
+  :root[data-skin='consejo'] .world__workers span { border: 1px solid #0a0d12; color: #0a0d12; background: #f6edcf; }
+  :root[data-skin='consejo'] .world__workers span[data-done='true'] { border-color: #6b6f76; color: #6b6f76; }
+
+  :root[data-skin='consejo'] .world__cam {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    background: #bec1c4;
+    color: #0a0d12;
+    box-shadow: 3px 3px 0 rgba(10, 13, 18, 0.35);
+  }
+
+  :root[data-skin='consejo'] .world__flat { background: #8fc27f; }
+  :root[data-skin='consejo'] .world__flat-title { color: #0a0d12; }
+  :root[data-skin='consejo'] .world__flat-grid button,
+  :root[data-skin='consejo'] .world__flat-tower {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    background: #dcdee0;
+    color: #0a0d12;
+    box-shadow: none;
+    transform: none;
+  }
+
+  /* Dock de conversaciones: barra de tareas gris. */
+  :root[data-skin='consejo'] .world__dock {
+    border-top: 2px solid var(--cn-bevel-hi);
+    background: #bec1c4;
+    color: #0a0d12;
+    box-shadow: none;
+  }
+  :root[data-skin='consejo'] .world__dock-heading span,
+  :root[data-skin='consejo'] .world__dock-heading strong { color: #152e74; }
+  :root[data-skin='consejo'] .world__session {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    background: #dcdee0;
+    color: #0a0d12;
+    box-shadow: none;
+  }
+  :root[data-skin='consejo'] .world__session[data-active='true'] {
+    border-color: var(--cn-bevel-lo) var(--cn-bevel-hi) var(--cn-bevel-hi) var(--cn-bevel-lo);
+    background: #f6edcf;
+  }
+  :root[data-skin='consejo'] .world__session-open { color: #0a0d12; }
+  :root[data-skin='consejo'] .world__session-led { background: #9aa0a8; border-radius: 0; width: 8px; height: 8px; }
+  :root[data-skin='consejo'] .world__session[data-phase='busy'] .world__session-led { background: #f2b705; }
+  :root[data-skin='consejo'] .world__session[data-phase='waiting'] .world__session-led { background: #2f5fd0; }
+  :root[data-skin='consejo'] .world__session[data-phase='interrupted'] .world__session-led { background: #c0392b; }
+  :root[data-skin='consejo'] .world__session-action { color: #10286e; }
+  :root[data-skin='consejo'] .world__dock-empty { color: #34383e; }
+
+  /* Rótulos sobre los edificios: carteles de obra. */
+  :root[data-skin='consejo'] .world .fsn__tag {
+    border: 2px solid #0a0d12;
+    border-radius: 0;
+    color: #0a0d12;
+    background: #f6edcf;
+    box-shadow: 2px 2px 0 rgba(10, 13, 18, 0.4);
+    font: 700 12px 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  }
+  :root[data-skin='consejo'] .world .fsn__tag--agent[data-busy='true'],
+  :root[data-skin='consejo'] .world .fsn__tag--tower[data-active='true'] {
+    background: #f2b705;
+    border-color: #0a0d12;
+  }
+  :root[data-skin='consejo'] .world .fsn__tag--root {
+    background: #152e74;
+    border-color: #0a0d12;
+    color: #ffffff;
+    letter-spacing: 0.06em;
+  }
+
+  /* Chat flotante: ventana opaca, gris, anclada a la derecha. */
+  :root[data-skin='consejo'] .shell[data-world='true'] .center {
+    border: 2px solid;
+    border-color: var(--cn-bevel-hi) var(--cn-bevel-lo) var(--cn-bevel-lo) var(--cn-bevel-hi);
+    border-radius: 0;
+    background: #bec1c4;
+    box-shadow: 6px 6px 0 rgba(10, 13, 18, 0.35);
+    overflow: hidden;
+  }
+}

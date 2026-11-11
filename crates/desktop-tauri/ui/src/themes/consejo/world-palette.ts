@@ -1,0 +1,65 @@
+/**
+ * Mundo del Consejo: ciudad isométrica a lo SimCity de día. Césped, asfalto, edificios de hormigón y el ayuntamiento
+ * en la raíz; amarillo obra para lo que trabaja, azul marino institucional para lo que espera.
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
+
+export const CONSEJO_WORLD: WorldPalette = {
+  form: 'consejo',
+  clear: 0xb4dcf2,
+  hemiSky: 0xffffff,
+  hemiGround: 0x6f9a5c,
+  sun: 0xfff0cc,
+  floor: 0x69a35c,
+  gridMajor: 0x5b9450,
+  gridMinor: 0x5b9450,
+  gridErrorMajor: 0xc0392b,
+  gridErrorMinor: 0x8a2a20,
+  edgeSoft: 0x2a3a56,
+  edgeActive: 0x152e74,
+  wire: 0x3a3d42,
+  path: 0xf2b705,
+  packet: 0xf2b705,
+  file: 0xe9e4d2,
+  plaza: 0x8fc27f,
+  rootSlab: 0xe4dcc4,
+  projectSlab: 0x8fc27f,
+  towerBase: 0xb9b7ae,
+  body: 0xd9d2bf,
+  bodyActive: 0xf0e6c6,
+  bodyError: 0xb8453a,
+  cap: {
+    idle: 0x9aa0a8,
+    busy: 0xf2b705,
+    waiting: 0x2f5fd0,
+    ended: 0x3fa35a,
+    interrupted: 0xc0392b,
+    starting: 0xf2b705,
+  },
+  moodAccent: {
+    idle: 0x9aa0a8,
+    running: 0xf2b705,
+    waiting: 0x2f5fd0,
+    ok: 0x3fa35a,
+    error: 0xc0392b,
+  },
+  agentBody: {
+    working: 0xf2b705,
+    waiting: 0x2f5fd0,
+    failed: 0xc0392b,
+    done: 0x3fa35a,
+    stopped: 0x9aa0a8,
+  },
+  agentCap: {
+    working: 0xffd34d,
+    waiting: 0x7aa0ff,
+    failed: 0xff7a6b,
+    done: 0x7bd68f,
+    stopped: 0xc7ccd2,
+  },
+  moreBody: 0x9aa0a8,
+  moreCap: 0xf2b705,
+  desk: [0xb9b7ae, 0x8d9097, 0xf2b705, 0x152e74],
+  skins: [0xf0b994, 0xc98962, 0x9b6549, 0xe0a77f],
+  hairs: [0x2a1d14, 0x5a3a22, 0x111111, 0x8a6a3a],
+};
