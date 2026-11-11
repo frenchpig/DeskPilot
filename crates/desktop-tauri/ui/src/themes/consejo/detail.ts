@@ -32,7 +32,7 @@ const detail: ThemeDetail = {
     toolPrefix: { running: 'Orden de obra', ok: 'Obra entregada', error: 'Obra siniestrada' },
   },
   mascotTexts: {
-    'consejo-alcalde': 'El alcalde con banda: mira pasar el tráfico en reposo, maneja la excavadora al trabajar, espera junto a la puerta del despacho, corta la cinta al terminar y se lleva las manos a la cabeza ante el incendio.',
+    'consejo-alcalde': 'El alcalde con banda, de busto: chistera y mirada tranquila en reposo, casco de obra al trabajar, interrogación al esperar, confeti al terminar y manos a la cara con llamas ante el incendio.',
     'consejo-semaforo': 'Un semáforo de tres luces: en verde parpadea mientras trabaja, en ámbar espera tu voto, en rojo avisa del error y se apaga si las obras se paralizan.',
     'consejo-torre': 'Un rascacielos isométrico en obras: la grúa gira al trabajar, una bandera pide el voto del pleno, las ventanas se encienden al inaugurarlo y arde si el servicio cae.',
   },
