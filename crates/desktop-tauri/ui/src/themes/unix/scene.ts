@@ -74,6 +74,19 @@ import {
 } from '../turbo/world-build.ts';
 import { buildTuiProjectFrame, buildTuiShell, createTuiGeos, dashedWireSegs, layoutTuiPanel, type TuiGeos } from '../tui/world-build.ts';
 import { createAmbient, type Ambient } from './world-ambient.ts';
+import {
+  buildFsnRoot,
+  buildFsnWires,
+  createFsnAtmosphere,
+  createFsnKit,
+  createFsnTowerSkin,
+  decorateFsnDeck,
+  type FsnAtmosphere,
+  type FsnKit,
+  type FsnRoot,
+  type FsnTowerSkin,
+  type FsnWires,
+} from './world-fsn.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -87,6 +100,8 @@ const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist:
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
 /** Extra de altura cuando la torre está activa y trabajando (crece, no se desarma). */
 const BUSY_GROW = 1.14;
+/** Anchura de cada tramo de la torre Unix: escalonada hacia arriba. */
+const FSN_TIERS = [0.92, 0.8, 0.68] as const;
 
 /** Personas y estaciones: todas las piezas son cajas de una sola geometría compartida. */
 const PLAZA_Y = 0.06;
@@ -244,13 +259,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const llamaForm = pal.form === 'llama';
   const turboForm = pal.form === 'turbo';
   const consejoForm = pal.form === 'consejo';
+  const fsnForm = pal.form === 'fsn';
+  /** Ciudad de datos con cielo, horizonte y atmósfera: solo en el mundo completo de Unix. */
+  const fsnWorld = fsnForm && worldMode;
   const styled = crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm;
   scene.fog = new THREE.Fog(
     pal.clear,
-    consejoForm ? 26 : aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
-    consejoForm ? 70 : aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
+    fsnWorld ? 24 : consejoForm ? 26 : aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
+    fsnWorld ? 105 : consejoForm ? 70 : aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
   );
-  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, fsnWorld ? 180 : 80);
   scene.add(new THREE.HemisphereLight(
     pal.hemiSky,
     pal.hemiGround,
@@ -311,15 +329,17 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     }))
     : consejoForm
       ? own(new THREE.MeshLambertMaterial({ color: pal.floor, map: own(createGrassTexture(THREE)) }))
-      : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
-  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(60, 60)), floorMat);
+      : fsnWorld
+        ? own(new THREE.MeshLambertMaterial({ color: 0xffffff }))
+        : own(new THREE.MeshBasicMaterial({ color: pal.floor }));
+  const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(fsnWorld ? 220 : 60, fsnWorld ? 220 : 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
   const gridDiv = crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : manivelaForm ? 32 : llamaForm ? 20 : turboForm ? 40 : 48;
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
-  if (aeroForm || consejoForm) grid.visible = false; // césped limpio, sin rejilla dura
+  if (aeroForm || consejoForm || fsnWorld) grid.visible = false; // césped / cuadrícula de datos propia, sin rejilla dura
   if (manivelaForm) {
     // Rejilla gruesa 1-bit: solo mayor, sin soft.
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
@@ -417,6 +437,15 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const consejoMats: ConsejoMats | null = consejoForm && consejoGeos ? createConsejoMats(THREE, own) : null;
   const city: City | null = worldMode && consejoGeos && consejoMats ? createCity(THREE, world, own, consejoGeos, consejoMats) : null;
   if (city) enableShadows(world);
+  const fsnKit: FsnKit | null = fsnWorld ? createFsnKit(THREE, own) : null;
+  const fsnAtmo: FsnAtmosphere | null = fsnWorld && fsnKit
+    ? createFsnAtmosphere(THREE, scene, world, own, pal, floorMat as ThreeNs.MeshLambertMaterial)
+    : null;
+  /** Kernel, cables y pieles de torre del Mundo Unix (se recrean con el árbol). */
+  let fsnRoot: FsnRoot | null = null;
+  let fsnWires: FsnWires | null = null;
+  let fsnSkins = new Map<string, FsnTowerSkin>();
+  const fsnHalo = fsnWorld ? own(new THREE.MeshBasicMaterial({ color: pal.packet, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })) : null;
   let consejoFlag: ThreeNs.Mesh | null = null;
   /** Grúa, llamas y humo de cada edificio, por sesión (se recrean con el árbol). */
   let consejoFx = new Map<string, BuildingFx>();
@@ -591,6 +620,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     llamaRootEqs = [];
     consejoFlag = null;
     consejoFx = new Map();
+    fsnRoot = null;
+    fsnWires = null;
+    fsnSkins = new Map();
   }
 
   function addLabel(text: string, anchor: ThreeNs.Vector3, cls: string, sessionId?: string): Label {
@@ -811,9 +843,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         return s;
       });
       cap = new THREE.Mesh(boxGeo, capMat);
-      cap.scale.set(0.98, 0.1, 0.98);
+      cap.scale.set(fsnWorld ? 0.7 : 0.98, 0.1, fsnWorld ? 0.7 : 0.98);
       outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
       group.add(cap, outline);
+      if (fsnWorld && fsnKit) {
+        const skin = createFsnTowerSkin(THREE, fsnKit, (o) => own(o, tree), bodyMat as ThreeNs.MeshLambertMaterial);
+        group.add(skin.group);
+        fsnSkins.set(t.id, skin);
+      }
     }
     treeGroup.add(group);
     const tag = addLabel('', v3(t.x, 0, t.z + 0.95), 'fsn__tag--tower', t.id);
@@ -895,11 +932,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       buildTurboIde(
         THREE, treeGroup, turboGeos, shadowMat, bodyMat, titleMat, accentMat, layout.root.x, layout.root.z,
       );
+    } else if (fsnWorld && fsnKit) {
+      fsnRoot = buildFsnRoot(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, layout.root.x, layout.root.z);
+      fsnAtmo?.setCenter(layout.root.x, layout.root.z);
     } else {
       slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    const rootLabel = crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : consejoForm ? 'AYUNTAMIENTO' : '/';
-    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : consejoForm ? 1.75 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel =crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : consejoForm ? 'AYUNTAMIENTO' : '/';
+    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : consejoForm ? 1.75 : fsnWorld ? 2.3 : 0.5, layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
       if (aeroForm && aeroGeos) {
         const waterMat = own(new THREE.MeshPhongMaterial({
@@ -935,7 +975,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
         buildTurboPanel(THREE, treeGroup, turboGeos, shadowMat, bodyMat, titleMat, p.x, p.z, p.w);
       } else {
-        slab(p.w, 0.12, p.d, p.x, p.z, pal.projectSlab);
+        slab(p.w, 0.12, p.d, p.x, p.z, fsnWorld ? 0x0a1740 : pal.projectSlab);
+        if (fsnWorld && fsnKit) decorateFsnDeck(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, p.x, p.z, p.w, p.d, 0.12);
       }
       if (crtForm && crtGeos) {
         const diskMat = own(new THREE.MeshLambertMaterial({ color: pal.file }), tree);
@@ -957,6 +998,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       else if (manivelaForm) m.scale.set(0.14, 0.14, 0.14);
       else if (llamaForm) m.scale.set(0.08, 0.22, 0.06);
       else if (turboForm) m.scale.set(0.12, 0.22, 0.06);
+      else if (fsnHalo) {
+        const halo = new THREE.Mesh(packetGeo, fsnHalo);
+        halo.scale.setScalar(2.8);
+        m.add(halo);
+      }
       m.visible = false;
       dynamic.add(m);
       return m;
@@ -1004,6 +1050,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   function buildWires(l: Layout): void {
     if (consejoForm && consejoGeos && consejoMats) {
       buildRoads(THREE, treeGroup, consejoGeos, consejoMats, l.wires);
+      return;
+    }
+    if (fsnWorld && fsnKit) {
+      fsnWires = buildFsnWires(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, l.wires.map((w) => w.pts));
       return;
     }
     const seg: number[] = [];
@@ -1302,7 +1352,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const sh = tw.h / 3;
         tw.segs.forEach((s, i) => {
           const off = tw.seg[i];
-          s.scale.set(0.9, sh * 0.98, 0.9);
+          const girth = fsnWorld ? FSN_TIERS[i] : 0.9;
+          s.scale.set(girth, sh * 0.98, girth);
           s.position.set(off[0], sh * (i + 0.5) + off[1], off[2]);
           s.rotation.z = off[3];
         });
@@ -1338,6 +1389,18 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const dim = worldMode && focused && !isActive;
         tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
         tw.outline.visible = isActive && !broken && !aeroForm;
+        fsnSkins.get(tw.t.id)?.update({
+          h: tw.h,
+          dt,
+          t,
+          working,
+          waiting: tw.t.status === 'waiting',
+          broken,
+          active: isActive,
+          dim,
+          accent: broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle,
+          seed: tw.t.x * 1.7 + tw.t.z,
+        });
       }
     }
   }
@@ -1580,6 +1643,15 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       beam.position.set(tw.t.x, 3.5, tw.t.z);
       beamMat.opacity = 0.16 + 0.07 * Math.sin(t * 3);
     }
+    if (fsnAtmo) {
+      const lamp = fsnAtmo.light;
+      const target = tw ? 22 + (tw.t.status === 'busy' ? 8 * Math.sin(t * 6) : 0) : 0;
+      lamp.intensity = lerp(lamp.intensity, target, 1 - Math.exp(-dt * 4));
+      if (tw) {
+        lamp.position.set(tw.t.x, tw.h + 1.4, tw.t.z + 0.4);
+        lamp.color.setHex(pal.moodAccent[state.mood] ?? pal.moodAccent.idle);
+      }
+    }
     state.okFor += dt;
 
     const busyTowers = towers.filter((tower) => tower.t.status === 'busy' || tower.t.status === 'starting');
@@ -1736,6 +1808,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const busyCount = towers.filter((tw) => tw.t.status === 'busy' || tw.t.status === 'starting').length;
     city?.frame(dt, t, calmMotion, busyCount, state.mood === 'error');
     if (consejoFlag) waveFlag(consejoFlag, t, calmMotion);
+    const fsnCtx = { busy: busyCount, error: state.mood === 'error', calm: calmMotion };
+    fsnAtmo?.frame(dt, t, fsnCtx);
+    fsnRoot?.frame(t, busyCount, fsnCtx.error, calmMotion);
+    fsnWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
     ambient?.frame(dt, t, {
       busy: busyCount,
       error: state.mood === 'error',
