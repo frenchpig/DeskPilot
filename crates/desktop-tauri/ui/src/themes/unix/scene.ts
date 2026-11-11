@@ -23,7 +23,8 @@ import {
   buildAeroPool,
   buildAeroSky,
   createAeroGeos,
-  layoutAeroOrb,
+  decorateAeroMonitor,
+  layoutAeroMonitor,
   spawnAeroBubbles,
   type AeroGeos,
 } from '../aero/world-build.ts';
@@ -641,14 +642,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       group.add(cap, outline);
     } else if (aeroForm && aeroGeos) {
       const padMat = own(new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 110, specular: 0xc8f0ff }), tree);
-      const ringMat = own(new THREE.MeshPhongMaterial({
-        color: pal.wire,
+      const bezelMat = own(new THREE.MeshPhongMaterial({
+        color: 0x0b3a5c,
         transparent: true,
-        opacity: 0.62,
-        shininess: 150,
+        opacity: 0.9,
+        shininess: 160,
         specular: 0xffffff,
-        depthWrite: false,
       }), tree);
+      const tubeMat = own(new THREE.MeshPhongMaterial({ color: 0x2a5878, shininess: 40 }), tree);
       const shadeMat = own(new THREE.MeshBasicMaterial({
         color: 0x1a4a30,
         transparent: true,
@@ -657,9 +658,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       }), tree);
       segs = [
         new THREE.Mesh(aeroGeos.disc, padMat),
-        new THREE.Mesh(aeroGeos.sphere, bodyMat),
-        new THREE.Mesh(aeroGeos.torus, ringMat),
+        new THREE.Mesh(aeroGeos.box, bodyMat),
+        new THREE.Mesh(aeroGeos.box, capMat),
       ];
+      decorateAeroMonitor(THREE, aeroGeos, segs[1], bezelMat, tubeMat, bodyMat);
+      // Pantallas orientadas hacia la cámara por defecto (azimut 0,55).
+      group.rotation.y = 0.5;
       cap = new THREE.Mesh(aeroGeos.bubble, capMat);
       outline = new THREE.LineSegments(edgeGeo, edgeMatActive);
       outline.visible = false;
@@ -1183,13 +1187,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       } else if (tuiForm) {
         layoutTuiPanel(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
       } else if (aeroForm) {
-        layoutAeroOrb(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
-        // Anillo de agua: gira en Y (layout fija X/Z); orbe latea si busy.
-        tw.segs[2].rotation.y = t * (working ? 1.8 : 0.45);
-        if (working) {
-          const throb = 1 + 0.06 * Math.sin(t * 5 + tw.t.x);
-          tw.segs[1].scale.multiplyScalar(throb);
-        }
+        layoutAeroMonitor(tw.segs, tw.cap, tw.outline, tw.h, tw.seg);
+        // Al trabajar la pantalla tiembla como un refresco de tubo; en reposo queda fija.
+        if (working) tw.segs[2].scale.y *= 1 + 0.025 * Math.sin(t * 31 + tw.t.x);
       } else if (manivelaForm) {
         // Manivela a saltos (steps), nunca suave.
         const crank = working ? Math.floor(t * 5 + tw.t.x) * (Math.PI / 4) : Math.floor(t * 0.4) * (Math.PI / 8);
@@ -1233,8 +1233,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         tw.capMat.color.setHex(broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle).multiplyScalar(pulse);
         if (crtForm || tuiForm || llamaForm) tw.capMat.opacity = 0.55 + 0.4 * pulse;
         if (aeroForm) {
-          tw.capMat.opacity = 0.4 + 0.35 * pulse;
-          tw.bodyMat.opacity = broken ? 0.55 : isActive ? 0.5 : 0.38;
+          tw.capMat.opacity = 0.62 + 0.33 * pulse;
+          tw.bodyMat.opacity = broken ? 0.6 : isActive ? 0.55 : 0.45;
         }
         const dim = worldMode && focused && !isActive;
         tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);

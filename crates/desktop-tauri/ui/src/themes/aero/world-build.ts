@@ -11,6 +11,12 @@ export interface AeroGeos {
   bubble: ThreeNs.BufferGeometry;
   disc: ThreeNs.BufferGeometry;
   torus: ThreeNs.BufferGeometry;
+  /** Caja unidad: carcasa, bisel y pantalla del monitor. */
+  box: ThreeNs.BufferGeometry;
+  /** Tronco de pirámide que estrecha la parte trasera del monitor (el "culo" del CRT). */
+  taper: ThreeNs.BufferGeometry;
+  /** Tubo de rayos catódicos que se ve a través del cristal. */
+  tube: ThreeNs.BufferGeometry;
 }
 
 /** Geometrías compartidas del paisaje Aero. */
@@ -20,13 +26,52 @@ export function createAeroGeos(THREE: Three, own: <T extends { dispose(): void }
     bubble: own(new THREE.SphereGeometry(0.5, 14, 12)),
     disc: own(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 24)),
     torus: own(new THREE.TorusGeometry(0.42, 0.05, 10, 24)),
+    box: own(new THREE.BoxGeometry(1, 1, 1)),
+    taper: own(new THREE.CylinderGeometry(0.34, 0.7, 1, 4, 1, false, Math.PI / 4)),
+    tube: own(new THREE.CylinderGeometry(0.16, 0.34, 1, 14)),
   };
 }
 
 /**
- * Torre = gota / orbe apilado: base lisa, cuerpo de cristal, anillo de agua, highlight.
+ * Hijos decorativos del monitor: bisel oscuro, culo troncopiramidal y tubo interior visible por transparencia.
+ * Viven en el espacio local de la carcasa (caja unidad), así que escalan con ella.
+ *
+ * @param body carcasa a la que se anclan.
+ * @param bezelMat cristal oscuro tras la pantalla.
+ * @param tubeMat plástico oscuro del tubo.
+ * @param shellMat cristal de la carcasa (se reutiliza para el culo).
  */
-export function layoutAeroOrb(
+export function decorateAeroMonitor(
+  THREE: Three,
+  geos: AeroGeos,
+  body: ThreeNs.Mesh,
+  bezelMat: ThreeNs.Material,
+  tubeMat: ThreeNs.Material,
+  shellMat: ThreeNs.Material,
+): void {
+  const bezel = new THREE.Mesh(geos.box, bezelMat);
+  bezel.scale.set(0.86, 0.78, 0.02);
+  bezel.position.set(0, 0.06, 0.5);
+  const rear = new THREE.Mesh(geos.taper, shellMat);
+  rear.rotation.x = -Math.PI / 2;
+  rear.scale.set(1.15, 0.9, 0.9);
+  rear.position.set(0, 0, -0.9);
+  const tube = new THREE.Mesh(geos.tube, tubeMat);
+  tube.rotation.x = -Math.PI / 2;
+  tube.scale.set(1, 1.1, 1);
+  tube.position.set(0, 0.04, -0.12);
+  body.add(bezel, rear, tube);
+}
+
+/**
+ * Torre = monitor CRT traslúcido: pie de cristal, carcasa, pantalla que muestra el estado y LED.
+ *
+ * @param segs [pie, carcasa, pantalla].
+ * @param cap LED de encendido.
+ * @param h altura lógica de la torre; define el tamaño del monitor.
+ * @param off offsets por segmento [x,y,z,rotZ] (fallo).
+ */
+export function layoutAeroMonitor(
   segs: ThreeNs.Mesh[],
   cap: ThreeNs.Mesh,
   outline: ThreeNs.Object3D,
@@ -36,33 +81,36 @@ export function layoutAeroOrb(
   const o0 = off[0] ?? [0, 0, 0, 0];
   const o1 = off[1] ?? [0, 0, 0, 0];
   const o2 = off[2] ?? [0, 0, 0, 0];
-  const bodyR = Math.max(0.35, h * 0.38);
+  const s = Math.min(1.05, Math.max(0.8, h * 0.5));
   const baseY = 0.04;
+  const footH = 0.12 * s;
+  const bodyH = s * 0.95;
+  const bodyD = s * 0.95;
+  const bodyY = baseY + footH + bodyH / 2;
 
-  // Lily pad / pedestal
-  segs[0].scale.set(1.1, 1, 1.1);
+  // Pie: disco de cristal bajo la carcasa.
+  segs[0].scale.set(s * 0.9, 1, s * 0.8);
   segs[0].position.set(o0[0], baseY + o0[1], o0[2]);
   segs[0].rotation.set(0, 0, o0[3]);
 
-  // Orbe principal de cristal
-  segs[1].scale.setScalar(bodyR * 2);
-  segs[1].position.set(o1[0], baseY + bodyR + 0.05 + o1[1], o1[2]);
+  // Carcasa traslúcida (el culo se ancla como hijo y escala con ella).
+  segs[1].scale.set(s * 1.15, bodyH, bodyD);
+  segs[1].position.set(o1[0], bodyY + o1[1], o1[2]);
   segs[1].rotation.z = o1[3];
 
-  // Anillo / torus de agua alrededor
-  segs[2].scale.setScalar(bodyR * 1.35);
-  segs[2].position.set(o2[0], baseY + bodyR * 0.85 + o2[1], o2[2]);
-  segs[2].rotation.set(Math.PI / 2 + o2[3] * 0.2, 0, o2[3]);
+  // Pantalla: placa frontal que luce el color de estado.
+  segs[2].scale.set(s * 0.9, bodyH * 0.72, 0.02);
+  segs[2].position.set(o2[0], bodyY + bodyH * 0.06 + o2[1], bodyD / 2 + 0.015 + o2[2]);
+  segs[2].rotation.z = o2[3];
 
-  // Highlight / burbuja superior
-  const capR = bodyR * 0.35;
-  cap.scale.setScalar(capR * 2);
-  cap.position.set(bodyR * 0.25 + o2[0] * 0.2, baseY + bodyR * 1.55 + o2[1], -bodyR * 0.15);
+  // LED bajo la pantalla.
+  cap.scale.setScalar(0.07 * s + 0.03);
+  cap.position.set(s * 0.42 + o2[0] * 0.3, bodyY - bodyH * 0.4 + o2[1], bodyD / 2 + 0.03);
   cap.rotation.z = o2[3] * 0.3;
 
   outline.visible = false;
-  outline.scale.setScalar(bodyR * 2.2);
-  outline.position.set(0, baseY + bodyR, 0);
+  outline.scale.set(s * 1.2, bodyH, bodyD);
+  outline.position.set(0, bodyY, 0);
 }
 
 /** Cúpula / fuente en la raíz. */
