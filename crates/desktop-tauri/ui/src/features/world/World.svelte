@@ -67,7 +67,9 @@
   const phase = $derived(active ? sessionPhase(active.id, active.status) : 'idle');
   const mood = $derived(phase === 'busy' || phase === 'starting' ? 'running' : phase === 'waiting' ? 'waiting' : phase === 'interrupted' ? 'error' : phase === 'ended' ? 'ok' : 'idle');
   const agents = $derived(feed.entry(active?.id ?? null)?.data.agents ?? []);
-  const model = $derived<FsnSession[]>(ownSessions.map((session) => ({
+  /** Consejo dibuja la ciudad entera (todos los proyectos a la vez); el resto de pieles, solo el proyecto elegido. */
+  const shownSessions = $derived(prefs.skin === 'consejo' ? sessions.list.filter((session) => session.status !== 'ended') : ownSessions);
+  const model = $derived<FsnSession[]>(shownSessions.map((session) => ({
     id: session.id, project: session.project, label: session.label,
     status: sessionPhase(session.id, session.status), active: session.id === sessions.activeId,
     subs: session.active_agents,
@@ -81,7 +83,9 @@
 
   /** Abre una sesión: acerca la cámara a la torre y muestra el chat plano. */
   function selectSession(id: string): void {
-    if (!sessions.list.some((session) => session.id === id)) return;
+    const target = sessions.list.find((session) => session.id === id);
+    if (!target) return;
+    selectedPath = target.cwd;
     sessions.open(id);
     focused = true;
     prefs.worldChatOpen = true;
