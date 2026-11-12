@@ -145,6 +145,13 @@ exclude_skills = []                   # skills de ~/.claude/skills que no se com
 exclude_agents = ["codex", "cursor"]  # los agentes puente los sustituye el MCP agent-team
 mcp_command = ""                      # vacío = ~/.local/bin/agent-claude o este ejecutable
 
+# Skills sueltas de ECC (github.com/affaan-m/ecc): se clona `ref` en ~/.local/share/agent-team-claude/ecc/<ref>
+# y cada skill se enlaza en ~/.claude/skills y ~/.agents/skills. Sin reglas, agentes, comandos ni hooks de ECC.
+[sync.ecc]
+repo = "https://github.com/affaan-m/ecc"
+ref = "v2.2.3"                        # cambiarlo clona otra versión y reapunta los enlaces
+skills = []                           # vacío = desactivado; quitar una la retira
+
 [sync.codex_models]                   # modelo de Codex por familia de Claude al traducir agentes
 haiku = "gpt-6-luna"
 sonnet = "gpt-6-sol"
