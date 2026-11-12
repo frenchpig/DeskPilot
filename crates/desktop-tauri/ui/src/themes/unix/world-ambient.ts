@@ -87,32 +87,84 @@ function createMotes(
  * @returns `pose(t, speed)` coloca cada pez: avanza por su órbita, vira hacia donde nada y bate la cola.
  */
 function createKoi(THREE: Three, parent: ThreeNs.Object3D, own: Own, count: number): { pose(t: number, speed: number): void } {
-  const bodyGeo = own(new THREE.SphereGeometry(0.5, 14, 10));
-  const tailGeo = own(new THREE.ConeGeometry(0.5, 1, 10));
-  const finGeo = own(new THREE.ConeGeometry(0.5, 1, 6));
-  const coats = [0xff8a3d, 0xffffff, 0xff5a4e, 0xffc24a].map((color) => own(new THREE.MeshPhongMaterial({
-    color, shininess: 90, specular: 0xffffff, transparent: true, opacity: 0.94,
+  // Cuerpo ahusado (cabeza redonda, pedúnculo fino) con manchas por color de vértice: una malla por librea.
+  const coats: readonly (readonly [number, number, number])[] = [
+    [0xfff4ea, 0xff7a2e, 0xe03a2c], [0xfff4ea, 0xe8452f, 0xff9a3c], [0xffd9a0, 0xff6a2a, 0xfff4ea], [0xfff4ea, 0xff8f2a, 0x2a2a30],
+  ];
+  const col = new THREE.Color();
+  const bodies = coats.map(([base, p1, p2], c) => {
+    const geo = own(new THREE.SphereGeometry(0.5, 24, 16));
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    for (let v = 0; v < pos.count; v += 1) {
+      const x = pos.getX(v);
+      const u = x + 0.5;
+      const taper = Math.sqrt(Math.max(0, 1 - ((u - 0.62) / (u < 0.62 ? 0.62 : 0.38)) ** 2));
+      const k = 0.2 + 0.8 * taper;
+      const y = pos.getY(v);
+      const z = pos.getZ(v);
+      pos.setY(v, y * k * (y > 0 ? 1.05 : 0.85));
+      pos.setZ(v, z * k);
+      const n1 = Math.sin(x * 11 + c * 2.1) + Math.sin(z * 9 - x * 5 + c) * 0.8 + y * 3;
+      const n2 = Math.sin(x * 17 - c * 1.3) * Math.cos(z * 12 + c * 2) + y * 1.5;
+      col.setHex(n1 > 0.9 ? p1 : n2 > 0.55 ? p2 : base);
+      colors.set([col.r, col.g, col.b], v * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  });
+  const bodyMat = own(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 110, specular: 0xffffff }));
+  // Aletas planas y translúcidas: caudal de dos lóbulos, dorsal y pectoral.
+  const fan = (draw: (s: ThreeNs.Shape) => void): ThreeNs.ShapeGeometry => {
+    const shape = new THREE.Shape();
+    draw(shape);
+    return own(new THREE.ShapeGeometry(shape, 10));
+  };
+  const caudalGeo = fan((s) => {
+    s.moveTo(0, 0.025).bezierCurveTo(-0.14, 0.05, -0.3, 0.3, -0.52, 0.34).bezierCurveTo(-0.46, 0.14, -0.4, 0.04, -0.36, 0);
+    s.bezierCurveTo(-0.4, -0.04, -0.46, -0.16, -0.54, -0.3).bezierCurveTo(-0.3, -0.26, -0.14, -0.05, 0, -0.025).lineTo(0, 0.025);
+  });
+  const dorsalGeo = fan((s) => {
+    s.moveTo(0.12, 0).bezierCurveTo(0.08, 0.1, -0.02, 0.2, -0.16, 0.2).bezierCurveTo(-0.14, 0.1, -0.16, 0.04, -0.2, 0).lineTo(0.12, 0);
+  });
+  const pectoralGeo = fan((s) => {
+    s.moveTo(0, 0).bezierCurveTo(-0.04, -0.08, -0.14, -0.17, -0.26, -0.2).bezierCurveTo(-0.24, -0.1, -0.16, -0.02, -0.08, 0.02).lineTo(0, 0);
+  });
+  const finMats = coats.map(([, p1]) => own(new THREE.MeshPhongMaterial({
+    color: p1, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false, shininess: 60,
   })));
+  const eyeGeo = own(new THREE.SphereGeometry(0.5, 8, 6));
+  const eyeMat = own(new THREE.MeshBasicMaterial({ color: 0x10141c }));
   const fish = Array.from({ length: count }, (_, i) => {
-    const mat = coats[i % coats.length];
+    const c = i % coats.length;
     const root = new THREE.Group();
-    const body = new THREE.Mesh(bodyGeo, mat);
-    body.scale.set(0.9, 0.3, 0.34);
+    const body = new THREE.Mesh(bodies[c], bodyMat);
+    body.scale.set(0.95, 0.34, 0.38);
     const tail = new THREE.Group();
-    tail.position.x = -0.42;
-    const tailMesh = new THREE.Mesh(tailGeo, mat);
-    tailMesh.rotation.z = Math.PI / 2;
-    tailMesh.scale.set(0.5, 0.45, 0.06);
-    tailMesh.position.x = -0.2;
-    tail.add(tailMesh);
-    const fin = new THREE.Mesh(finGeo, mat);
-    fin.scale.set(0.2, 0.2, 0.04);
-    fin.position.set(0.05, 0, 0.18);
-    fin.rotation.x = Math.PI / 2;
-    root.add(body, tail, fin);
+    tail.position.x = -0.4;
+    const caudal = new THREE.Group();
+    caudal.position.x = -0.08;
+    caudal.add(new THREE.Mesh(caudalGeo, finMats[c]));
+    tail.add(caudal);
+    const dorsal = new THREE.Mesh(dorsalGeo, finMats[c]);
+    dorsal.position.set(-0.02, 0.1, 0);
+    root.add(body, tail, dorsal);
+    const flaps = [1, -1].map((side) => {
+      const flap = new THREE.Group();
+      flap.position.set(0.18, -0.05, side * 0.1);
+      const fin = new THREE.Mesh(pectoralGeo, finMats[c]);
+      fin.rotation.x = side * 1.15;
+      flap.add(fin);
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.scale.setScalar(0.05);
+      eye.position.set(0.3, 0.06, side * 0.105);
+      root.add(flap, eye);
+      return flap;
+    });
     root.scale.setScalar(0.95 + rand(i + 11) * 0.5);
     parent.add(root);
-    return { root, tail, phase: i * 1.9, rx: 2.4 + rand(i) * 4.5, rz: 1.8 + rand(i + 5) * 3.6, cy: 0.9 + rand(i + 3) * 1.8, w: 0.14 + rand(i + 7) * 0.08 };
+    return { root, tail, caudal, flaps, phase: i * 1.9, rx: 2.4 + rand(i) * 4.5, rz: 1.8 + rand(i + 5) * 3.6, cy: 0.9 + rand(i + 3) * 1.8, w: 0.14 + rand(i + 7) * 0.08 };
   });
   return {
     pose(t, speed) {
@@ -121,9 +173,14 @@ function createKoi(THREE: Three, parent: ThreeNs.Object3D, own: Own, count: numb
         const x = Math.cos(a) * f.rx;
         const z = Math.sin(a) * f.rz;
         f.root.position.set(x, f.cy + Math.sin(a * 2.3) * 0.35, z);
-        // Rumbo = tangente de la elipse (el pez mira hacia donde avanza).
+        // Rumbo = tangente de la elipse (el pez mira hacia donde avanza); la onda de la cola se propaga al aleteo caudal.
         f.root.rotation.y = Math.atan2(-Math.cos(a) * f.rz, -Math.sin(a) * f.rx);
-        f.tail.rotation.y = Math.sin(t * 7 * speed + f.phase) * 0.55;
+        f.root.rotation.z = Math.cos(a * 2.3) * 0.12;
+        const wave = t * 6 * speed + f.phase;
+        f.tail.rotation.y = Math.sin(wave) * 0.4;
+        f.caudal.rotation.y = Math.sin(wave - 1.3) * 0.55;
+        f.flaps[0].rotation.y = Math.sin(wave * 0.5) * 0.35;
+        f.flaps[1].rotation.y = -Math.sin(wave * 0.5) * 0.35;
       }
     },
   };
