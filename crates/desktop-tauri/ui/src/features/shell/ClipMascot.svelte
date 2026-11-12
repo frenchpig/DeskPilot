@@ -49,15 +49,22 @@
       <g class="ca__pose">
         {#key mood}
           <g class="ca__pop">
-            <g class="ca__tail"><path d="M36 66 C30 72 21 79 15 84 C23 83 30 81 36 79 C42 81 49 83 57 84 C51 79 42 72 36 66 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" /></g>
+            <g class="ca__tail">
+              <path class="ca__fin" d="M36 64 C27 70 14 74 6 84 C12 86 20 84 26 82 C28 85 32 86 36 82 C40 86 44 85 46 82 C52 84 60 86 66 84 C58 74 45 70 36 64 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" />
+              <path class="ca__rays" d="M36 68 L14 82 M36 69 L26 83 M36 69 L36 82 M36 69 L46 83 M36 68 L58 82" />
+            </g>
 
-            <g class="ca__ear ca__ear--l"><g class="ca__earw ca__earw--l"><ellipse cx="0" cy="0" rx="5.6" ry="11" transform="translate(11 60) rotate(52)" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" /></g></g>
-            <g class="ca__ear ca__ear--r"><g class="ca__earw ca__earw--r"><ellipse cx="0" cy="0" rx="5.6" ry="11" transform="translate(61 60) rotate(-52)" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" /></g></g>
+            <g class="ca__ear ca__ear--l"><g class="ca__earw ca__earw--l"><g class="ca__fin-at" transform="translate(12 58) rotate(-62)"><path class="ca__fin" d="M0 0 C-7 -3 -11 -12 -6 -22 C-1 -18 5 -11 4 -3 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" /><path class="ca__rays" d="M0 -1 L-5 -17 M1 -1 L-1 -16 M2 -1 L2 -12" /></g></g></g>
+            <g class="ca__ear ca__ear--r"><g class="ca__earw ca__earw--r"><g class="ca__fin-at" transform="translate(60 58) rotate(62)"><path class="ca__fin" d="M0 0 C7 -3 11 -12 6 -22 C1 -18 -5 -11 -4 -3 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" /><path class="ca__rays" d="M0 -1 L5 -17 M-1 -1 L1 -16 M-2 -1 L-2 -12" /></g></g></g>
 
-            <path class="ca__crest" d="M36 29 C33 22 30 17 26 14 C32 15 36 18 36 18 C36 18 40 15 46 14 C42 17 39 22 36 29 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" />
+            <path class="ca__crest" d="M36 29 C32 23 29 15 24 8 C31 10 35 14 36 18 C37 14 41 10 48 8 C43 15 40 23 36 29 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.2" stroke-linejoin="round" />
             <path class="ca__body" d="M36 28 C54 28 63 42 63 53 C63 66 52 75 36 75 C20 75 9 66 9 53 C9 42 18 28 36 28 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.6" stroke-linejoin="round" />
+            <path class="ca__blot" d="M50 55 C57 54 61 59 59 65 C56 70 49 69 47 64 C46 60 47 56 50 55 Z" />
+            <path class="ca__blot ca__blot--w" d="M13 52 C18 50 22 54 20 60 C18 64 12 63 11 58 C10 55 11 53 13 52 Z" />
             <path class="ca__patch" d="M36 28.5 C44 28.5 51 32 54 38 C47 36 42 39 36 38 C30 39 25 36 18 38 C21 32 28 28.5 36 28.5 Z" />
-            <path class="ca__scales" d="M22 68 Q28 63 34 68 M34 68 Q40 63 46 68 M28 72 Q34 67 40 72" />
+            <path class="ca__scales" d="M20 66 Q25 62 30 66 M30 66 Q35 62 40 66 M40 66 Q45 62 50 66 M25 71 Q30 67 35 71 M35 71 Q40 67 45 71 M16 59 Q20 55 24 59 M48 59 Q52 55 56 59" />
+            <path class="ca__gill" d="M13 56 C14 61 16 65 19 68 M59 56 C58 61 56 65 53 68" />
+            <path class="ca__barbel" d="M29 65 C24 64 20 67 21 72 M43 65 C48 64 52 67 51 72" />
             <ellipse class="ca__cheek" cx="19.5" cy="56" rx="4" ry="2.6" />
             <ellipse class="ca__cheek" cx="52.5" cy="56" rx="4" ry="2.6" />
 
@@ -132,8 +139,15 @@
     .ca[data-state='killed'] { --ca-top: #eef3f6; --ca-mid: #b7c6d0; --ca-bottom: #7d92a0; --ca-patch: #5d717e; }
 
     .ca * { transform-box: fill-box; transform-origin: center; }
+    .ca .ca__fin-at { transform-box: view-box; transform-origin: 0 0; }
     .ca__shadow { fill: rgba(8, 60, 100, 0.28); }
     .ca__patch { fill: var(--ca-patch); opacity: 0.85; }
+    .ca__blot { fill: var(--ca-patch); opacity: 0.55; }
+    .ca__blot--w { fill: #ffffff; opacity: 0.6; }
+    .ca__fin { opacity: 0.92; }
+    .ca__rays { fill: none; stroke: #ffffff; stroke-width: 0.8; stroke-linecap: round; opacity: 0.5; }
+    .ca__gill { fill: none; stroke: var(--ca-bottom); stroke-width: 1.2; stroke-linecap: round; opacity: 0.5; }
+    .ca__barbel { fill: none; stroke: var(--ca-bottom); stroke-width: 1.3; stroke-linecap: round; }
     .ca__scales { fill: none; stroke: #ffffff; stroke-width: 1; stroke-linecap: round; opacity: 0.45; }
     .ca__cheek { fill: #ff6f8f; opacity: 0.35; }
     .ca .ca__tail { transform-origin: 50% 0%; }
