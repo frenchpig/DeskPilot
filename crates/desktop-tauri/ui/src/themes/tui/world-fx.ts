@@ -6,7 +6,12 @@
  * Procedural, determinista y sin asignaciones por fotograma. Se crea una vez por escena a través de `unix/world-fx.ts`.
  */
 import type * as ThreeNs from 'three';
-import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import { tickTuiLive } from './world-live.ts';
+import { glyphTexture, hex, paint, rand, toTex } from './world-tex.ts';
+
+export { createTuiTowerSkin } from './world-tower.ts';
+export { createTuiWires } from './world-wires.ts';
 
 type Three = typeof ThreeNs;
 
@@ -21,36 +26,6 @@ const PROG_ROWS = 6;
 const PROG_CELLS = 20;
 const EQ_BARS = 28;
 const EQ_STEP = 0.4;
-
-/** Pseudoaleatorio determinista en [0,1). */
-function rand(i: number): number {
-  const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
-
-/** Lienzo 2D del tamaño dado. */
-function paint(w: number, h: number): { cv: HTMLCanvasElement; g: CanvasRenderingContext2D } {
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  const g = cv.getContext('2d');
-  if (!g) throw new Error('canvas 2d no disponible');
-  return { cv, g };
-}
-
-/** Convierte un lienzo en textura sRGB (sin filtrado suave, para que los píxeles queden nítidos), repetible si `repeat`. */
-function toTex(THREE: Three, cv: HTMLCanvasElement, repeat = false): ThreeNs.CanvasTexture {
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  if (repeat) {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-  }
-  return tex;
-}
 
 /** Cielo: negro verdoso con el horizonte tramado en bandas ░▒▓ cada vez más densas. */
 function skyTexture(THREE: Three, horizon: number): ThreeNs.CanvasTexture {
@@ -85,17 +60,6 @@ function floorTexture(THREE: Three, base: number): ThreeNs.CanvasTexture {
     }
   }
   return toTex(THREE, cv, true);
-}
-
-/** Sprite de un glifo monoespaciado en blanco sobre transparente (el color lo pone el material). */
-function glyphTexture(THREE: Three, ch: string): ThreeNs.CanvasTexture {
-  const { cv, g } = paint(32, 32);
-  g.fillStyle = '#fff';
-  g.font = 'bold 28px monospace';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(ch, 16, 17);
-  return toTex(THREE, cv);
 }
 
 /** Fachada de bloque-edificio: ventanas hechas de caracteres (# = | -) en filas. */
@@ -263,6 +227,7 @@ export function createTuiFx(args: WorldFxArgs): WorldFx {
       err += ((ctx.error ? 1 : 0) - err) * (1 - Math.exp(-dt * 4));
       for (const e of tinted) e.mat.color.copy(e.base).lerp(errCol, err);
       const busy = Math.min(1, ctx.busy / 3);
+      tickTuiLive(dt, t, ctx.calm, err, busy);
       const flow = t * (ctx.calm ? 0 : (ctx.error ? 0.15 : 1) * (1 + busy * 0.8));
       const tick = Math.floor(flow * 4);
 
@@ -314,22 +279,4 @@ export function createTuiFx(args: WorldFxArgs): WorldFx {
       });
     },
   };
-}
-
-/**
- * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
- *
- * @param _args grupo de la torre, materiales y paleta.
- */
-export function createTuiTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
-  return null;
-}
-
-/**
- * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
- *
- * @param _args grupo del árbol y caminos [x, z].
- */
-export function createTuiWires(_args: WiresArgs): WiresFx | null {
-  return null;
 }

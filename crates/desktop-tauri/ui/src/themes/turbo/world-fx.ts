@@ -6,11 +6,15 @@
  * por escena (modo Mundo) a través de `unix/world-fx.ts`.
  */
 import type * as ThreeNs from 'three';
-import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import { STEPS_PER_SEC, VGA, canvas, crisp, css, rand } from './world-pix.ts';
+import { tickLive } from './world-live.ts';
+
+export { createTurboTowerSkin } from './world-tower.ts';
+export { createTurboWires } from './world-wires.ts';
 
 type Three = typeof ThreeNs;
 
-const VGA = { blue: 0x0000aa, lblue: 0x5555ff, cyan: 0x00aaaa, lcyan: 0x55ffff, green: 0x00aa00, lgreen: 0x55ff55, red: 0xaa0000, lred: 0xff5555, yellow: 0xffff55, white: 0xffffff, black: 0x000000 };
 const WINDOWS = 6;
 const WIN_LINES = 9;
 const RAIN_COLS = 26;
@@ -20,36 +24,8 @@ const PROGRESS_CELLS = 24;
 const HEAP_BARS = 48;
 const HEAP_R = 34;
 const NOISE_CELLS = 56;
-const STEPS_PER_SEC = 8;
 const NOISE_COLORS = [VGA.lcyan, VGA.yellow, VGA.lblue, VGA.white, VGA.lgreen];
 const WIN_TITLES = ['RUN.PAS', 'COMPILE', 'DEBUG', 'WATCH', 'OUTPUT', 'HEAP'];
-
-/** Pseudoaleatorio determinista en [0,1). */
-function rand(i: number): number {
-  const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-/** Color numérico como cadena CSS. */
-function css(hex: number): string {
-  return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-/** Lienzo 2D de tamaño dado. */
-function canvas(w: number, h: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return { c, g: c.getContext('2d') as CanvasRenderingContext2D };
-}
-
-/** Textura de píxeles exactos: magnificación sin filtrar y color sRGB. */
-function crisp(THREE: Three, c: HTMLCanvasElement): ThreeNs.CanvasTexture {
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  return tex;
-}
 
 /**
  * ¿Pinta negro el píxel del cielo? Cuatro franjas de 16 filas con densidad 100 %, 75 %, 50 % y 25 % (tramado clásico).
@@ -236,6 +212,7 @@ export function createTurboFx({ THREE, scene, parent, own, floor }: WorldFxArgs)
 
   return {
     frame(dt, t, ctx) {
+      tickLive(t, ctx);
       if (ctx.error !== lastError) {
         lastError = ctx.error;
         paint(ctx.error);
@@ -299,22 +276,4 @@ export function createTurboFx({ THREE, scene, parent, own, floor }: WorldFxArgs)
       if (noise.instanceColor) noise.instanceColor.needsUpdate = true;
     },
   };
-}
-
-/**
- * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
- *
- * @param _args grupo de la torre, materiales y paleta.
- */
-export function createTurboTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
-  return null;
-}
-
-/**
- * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
- *
- * @param _args grupo del árbol y caminos [x, z].
- */
-export function createTurboWires(_args: WiresArgs): WiresFx | null {
-  return null;
 }

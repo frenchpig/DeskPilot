@@ -1,8 +1,10 @@
 /**
- * Formas del Mundo TUI: paneles estilo ratatui, shell dual-pane, filas de lista y cursores █.
- * Inspo: asciicity / Metropolis (skyline vivo) + cajas `Block::title` de ratatui.
+ * Formas del Mundo TUI: cada sesión es una ventana de terminal (pieles y animación en `world-tower.ts`), el shell
+ * raíz es un gestor de archivos a dos paneles y cada proyecto una ventana tmux (`world-shell.ts`). Este módulo
+ * conserva el contrato con la escena: geometrías compartidas, colocación por fotograma y trazado de cables.
  */
 import type * as ThreeNs from 'three';
+import { buildProject, buildShell, createTuiKit, type TuiKit } from './world-shell.ts';
 
 type Three = typeof ThreeNs;
 
@@ -12,9 +14,11 @@ export interface TuiGeos {
   line: ThreeNs.BufferGeometry;
   cursor: ThreeNs.BufferGeometry;
   cell: ThreeNs.BufferGeometry;
+  /** Texturas y materiales del shell y los marcos de proyecto. */
+  kit: TuiKit;
 }
 
-/** Geometrías compartidas del paisaje TUI. */
+/** Geometrías y recursos compartidos del paisaje TUI. */
 export function createTuiGeos(THREE: Three, own: <T extends { dispose(): void }>(o: T) => T): TuiGeos {
   return {
     panel: own(new THREE.BoxGeometry(1, 1, 1)),
@@ -22,6 +26,7 @@ export function createTuiGeos(THREE: Three, own: <T extends { dispose(): void }>
     line: own(new THREE.BoxGeometry(1, 1, 1)),
     cursor: own(new THREE.BoxGeometry(1, 1, 1)),
     cell: own(new THREE.BoxGeometry(1, 1, 1)),
+    kit: createTuiKit(THREE, own),
   };
 }
 
@@ -30,6 +35,9 @@ export function createTuiGeos(THREE: Three, own: <T extends { dispose(): void }>
  *
  * @param segs [status, cuerpo, contenido].
  * @param cap título (`┤ name ├`).
+ * @param outline contorno de selección.
+ * @param h altura del cuerpo.
+ * @param off desplazamientos de fallo por pieza [x, y, z, giro].
  */
 export function layoutTuiPanel(
   segs: ThreeNs.Mesh[],
@@ -72,7 +80,8 @@ export function layoutTuiPanel(
 }
 
 /**
- * Shell raíz: menú + dos paneles (estilo Midnight Commander).
+ * Shell raíz: gestor de archivos a dos paneles sobre un pedestal, con ventanas tmux laterales.
+ * Reinicia las animaciones registradas, así que debe llamarse antes que `buildTuiProjectFrame` en cada reconstrucción.
  */
 export function buildTuiShell(
   THREE: Three,
@@ -80,65 +89,30 @@ export function buildTuiShell(
   geos: TuiGeos,
   bodyMat: ThreeNs.Material,
   accentMat: ThreeNs.Material,
-  lineMat: ThreeNs.Material,
+  _lineMat: ThreeNs.Material,
   x: number,
   z: number,
 ): void {
-  const shell = new THREE.Mesh(geos.panel, bodyMat);
-  shell.scale.set(2.2, 1.7, 0.2);
-  shell.position.set(x, 0.95, z);
-  parent.add(shell);
-
-  const menu = new THREE.Mesh(geos.bar, accentMat);
-  menu.scale.set(2.15, 0.12, 0.06);
-  menu.position.set(x, 1.72, z + 0.12);
-  parent.add(menu);
-
-  for (const side of [-1, 1]) {
-    const pane = new THREE.Mesh(geos.panel, bodyMat);
-    pane.scale.set(0.95, 1.25, 0.08);
-    pane.position.set(x + side * 0.52, 0.85, z + 0.14);
-    parent.add(pane);
-    for (let i = 0; i < 6; i += 1) {
-      const row = new THREE.Mesh(geos.line, lineMat);
-      row.scale.set(0.8, 0.04, 0.03);
-      row.position.set(x + side * 0.52, 0.35 + i * 0.18, z + 0.2);
-      parent.add(row);
-    }
-  }
-
-  const status = new THREE.Mesh(geos.bar, accentMat);
-  status.scale.set(2.15, 0.1, 0.05);
-  status.position.set(x, 0.12, z + 0.12);
-  parent.add(status);
+  buildShell(THREE, parent, geos.kit, bodyMat, accentMat, x, z);
 }
 
-/**
- * Marco de proyecto: panel con “scrollbar” y filas.
- */
+/** Marco de proyecto: ventanas tmux con listado vivo y perímetro de caja sobre la losa. */
 export function buildTuiProjectFrame(
   THREE: Three,
   parent: ThreeNs.Object3D,
   geos: TuiGeos,
   bodyMat: ThreeNs.Material,
-  accentMat: ThreeNs.Material,
+  _accentMat: ThreeNs.Material,
   x: number,
   z: number,
   w: number,
 ): void {
-  const frame = new THREE.Mesh(geos.panel, bodyMat);
-  frame.scale.set(Math.max(1.2, w * 0.55), 0.55, 0.1);
-  frame.position.set(x, 0.4, z);
-  parent.add(frame);
-
-  const scroll = new THREE.Mesh(geos.bar, accentMat);
-  scroll.scale.set(0.06, 0.35, 0.04);
-  scroll.position.set(x + Math.max(0.5, w * 0.22), 0.4, z + 0.08);
-  parent.add(scroll);
+  buildProject(THREE, parent, geos.kit, bodyMat, x, z, w);
 }
 
 /**
- * Rellena un path con segmentos cortos (cable “discontinuo” de celdas).
+ * Rellena un path con segmentos cortos (cable “discontinuo” de celdas); es el trazado de reserva si la piel no
+ * ofrece cables propios.
  */
 export function dashedWireSegs(pts: readonly [number, number][], y: number, step = 0.28, gap = 0.1): number[] {
   const out: number[] = [];

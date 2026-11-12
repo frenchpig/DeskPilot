@@ -5,14 +5,13 @@
  * discretos. Mallas instanciadas, determinista y sin asignaciones por fotograma.
  */
 import type * as ThreeNs from 'three';
-import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import { gearGeometry, rand, TAU, type Own, type Three } from './world-bits.ts';
+import { tickManivelaRoot } from './world-build.ts';
 
-type Three = typeof ThreeNs;
-type Own = WorldFxArgs['own'];
 /** Animador parcial: `tick` es el paso discreto actual y `on` vale 0 en reposo (calm) y 1 en movimiento. */
 type Step = (tick: number, on: number, error: boolean) => void;
 
-const TAU = Math.PI * 2;
 const FPS = 3;
 const CLOUDS = 7;
 const BIRDS = 8;
@@ -29,12 +28,6 @@ const GEARS: readonly { x: number; y: number; z: number; teeth: number; r: numbe
   { x: -10 + 4.2 + 2.5, y: 5, z: -27, teeth: 11, r: 2.6, dir: -1, up: true },
   { x: 14, y: 6.5, z: -29, teeth: 14, r: 3.4, dir: 1, up: true },
 ];
-
-/** Pseudoaleatorio determinista en [0,1). */
-function rand(i: number): number {
-  const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
 
 /** Crea una malla instanciada sin recorte por frustum, registrada para liberarse con la escena. */
 function instanced(THREE: Three, root: ThreeNs.Object3D, own: Own, geo: ThreeNs.BufferGeometry, mat: ThreeNs.Material, n: number): ThreeNs.InstancedMesh {
@@ -54,24 +47,6 @@ function put(o: ThreeNs.Object3D, mesh: ThreeNs.InstancedMesh, i: number, x: num
   o.scale.set(sx, sy, sz);
   o.updateMatrix();
   mesh.setMatrixAt(i, o.matrix);
-}
-
-/** Geometría de engranaje de radio 1: dientes trapezoidales y agujero central. */
-function gearGeometry(THREE: Three, teeth: number): ThreeNs.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  const d = TAU / teeth;
-  const pts: readonly [number, number][] = [[0, 0.8], [0.15, 1], [0.45, 1], [0.6, 0.8]];
-  for (let i = 0; i < teeth; i += 1) {
-    pts.forEach(([f, r], k) => {
-      const a = (i + f) * d;
-      if (i === 0 && k === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    });
-  }
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, 0.3, 0, TAU, true);
-  shape.holes.push(hole);
-  return new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false });
 }
 
 /** Trama de píxeles de tinta (patrón ralo, transparente en el resto) que se desplaza a saltos. */
@@ -295,6 +270,9 @@ export function createManivelaFx(args: WorldFxArgs): WorldFx {
     createPips(THREE, root, own, ink),
     createConveyors(THREE, root, own, ink, paper),
     createPulses(THREE, root, own, ink),
+    (tick, on, error) => {
+      if (on) tickManivelaRoot(tick, error);
+    },
   ];
   let clock = 0;
   let last = -1;
@@ -311,20 +289,5 @@ export function createManivelaFx(args: WorldFxArgs): WorldFx {
   };
 }
 
-/**
- * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
- *
- * @param _args grupo de la torre, materiales y paleta.
- */
-export function createManivelaTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
-  return null;
-}
-
-/**
- * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
- *
- * @param _args grupo del árbol y caminos [x, z].
- */
-export function createManivelaWires(_args: WiresArgs): WiresFx | null {
-  return null;
-}
+export { createManivelaTowerSkin } from './world-toy.ts';
+export { createManivelaWires } from './world-wires.ts';

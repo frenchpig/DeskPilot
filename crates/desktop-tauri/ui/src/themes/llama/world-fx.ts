@@ -6,6 +6,10 @@
  */
 import type * as ThreeNs from 'three';
 import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import { createLlamaCables } from './world-cables.ts';
+import { tickLlamaPlayer } from './world-player.ts';
+import { createDeckSkin } from './world-tower.ts';
+import { AMBER, LCD_GREEN, WARN, canvas, css, llamaKit, motion, rand } from './world-tex.ts';
 
 type Three = typeof ThreeNs;
 type Tinted = ThreeNs.MeshBasicMaterial | ThreeNs.LineBasicMaterial | ThreeNs.PointsMaterial;
@@ -21,29 +25,6 @@ const PAD_RING = 15;
 const PAD_EDGE = 27;
 const SPARKS = 70;
 const SWEEP_PERIOD = 14;
-const LCD_GREEN = 0x5af87f;
-const AMBER = 0xfcc53f;
-const WARN = 0xff5a3c;
-
-/** Pseudoaleatorio determinista en [0,1). */
-function rand(i: number): number {
-  const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-/** Color numérico como cadena CSS. */
-function css(hex: number): string {
-  return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-/** Lienzo 2D de tamaño dado. */
-function canvas(w: number, h: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return { c, g: c.getContext('2d') as CanvasRenderingContext2D };
-}
-
 /** Cielo: degradado teal oscuro, estrellas tenues y resplandor ámbar bajo el horizonte. */
 function skyTexture(THREE: Three, clear: number): ThreeNs.CanvasTexture {
   const { c, g } = canvas(512, 256);
@@ -87,38 +68,6 @@ function floorTexture(THREE: Three): ThreeNs.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(15, 15);
-  return tex;
-}
-
-/** Vinilo: surcos concéntricos, destellos y etiqueta ámbar. */
-function discTexture(THREE: Three): ThreeNs.CanvasTexture {
-  const { c, g } = canvas(256, 256);
-  g.fillStyle = '#0b1215';
-  g.beginPath();
-  g.arc(128, 128, 126, 0, Math.PI * 2);
-  g.fill();
-  g.strokeStyle = 'rgba(90,248,127,0.16)';
-  for (let r = 46; r < 124; r += 5) {
-    g.beginPath();
-    g.arc(128, 128, r, 0, Math.PI * 2);
-    g.stroke();
-  }
-  g.fillStyle = 'rgba(200,255,220,0.13)';
-  g.beginPath();
-  g.moveTo(128, 128);
-  g.arc(128, 128, 124, -0.5, 0.05);
-  g.arc(128, 128, 124, Math.PI - 0.5, Math.PI + 0.05);
-  g.fill();
-  g.fillStyle = css(AMBER);
-  g.beginPath();
-  g.arc(128, 128, 38, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#0b1215';
-  g.beginPath();
-  g.arc(128, 128, 5, 0, Math.PI * 2);
-  g.fill();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -228,7 +177,7 @@ export function createLlamaFx({ THREE, scene, parent, own, pal, floor }: WorldFx
   const scopes = [makeScope(LCD_GREEN, 12.5, RING_R + 4), makeScope(AMBER, 14.5, RING_R + 5)];
 
   const discGeo = own(new THREE.CircleGeometry(2.8, 40));
-  const discMat = own(new THREE.MeshBasicMaterial({ map: own(discTexture(THREE)), side: THREE.DoubleSide, fog: false }));
+  const discMat = own(new THREE.MeshBasicMaterial({ map: llamaKit(THREE).disc, side: THREE.DoubleSide, fog: false }));
   const discs = Array.from({ length: DISCS }, (_, i) => {
     const holder = new THREE.Group();
     const a = (i / DISCS) * Math.PI * 2 + 0.4;
@@ -302,6 +251,10 @@ export function createLlamaFx({ THREE, scene, parent, own, pal, floor }: WorldFx
 
   return {
     frame(dt, _t, ctx) {
+      motion.calm = ctx.calm;
+      motion.error = ctx.error;
+      motion.busy = ctx.busy;
+      tickLlamaPlayer(dt, clock);
       if (ctx.error !== lastError) {
         lastError = ctx.error;
         tones.forEach(([m, ok, bad]) => m.color.setHex(ctx.error ? bad : ok));
@@ -343,19 +296,19 @@ export function createLlamaFx({ THREE, scene, parent, own, pal, floor }: WorldFx
 }
 
 /**
- * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
+ * Viste la torre de una sesión: biseles, LCD con espectro, botones, perillas, altavoces, plato y antena.
  *
- * @param _args grupo de la torre, materiales y paleta.
+ * @param args grupo de la torre, piezas, materiales y paleta.
  */
-export function createLlamaTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
-  return null;
+export function createLlamaTowerSkin(args: TowerSkinArgs): TowerSkin | null {
+  return createDeckSkin(args);
 }
 
 /**
- * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
+ * Cables de audio animados (cintas L/R con clavijas y notas que fluyen).
  *
- * @param _args grupo del árbol y caminos [x, z].
+ * @param args grupo del árbol y caminos [x, z].
  */
-export function createLlamaWires(_args: WiresArgs): WiresFx | null {
-  return null;
+export function createLlamaWires(args: WiresArgs): WiresFx | null {
+  return createLlamaCables(args);
 }
