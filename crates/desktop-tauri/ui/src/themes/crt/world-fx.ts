@@ -5,7 +5,7 @@
  * determinista y sin asignaciones por fotograma. Se crea una vez por escena a través de `unix/world-fx.ts`.
  */
 import type * as ThreeNs from 'three';
-import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
 
 type Three = typeof ThreeNs;
 
@@ -335,4 +335,22 @@ export function createCrtFx(args: WorldFxArgs): WorldFx {
       cursor.visible = ctx.calm || Math.floor(t * 1.6) % 2 === 0;
     },
   };
+}
+
+/**
+ * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
+ *
+ * @param _args grupo de la torre, materiales y paleta.
+ */
+export function createCrtTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
+  return null;
+}
+
+/**
+ * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
+ *
+ * @param _args grupo del árbol y caminos [x, z].
+ */
+export function createCrtWires(_args: WiresArgs): WiresFx | null {
+  return null;
 }

@@ -6,7 +6,7 @@
  * por escena (modo Mundo) a través de `unix/world-fx.ts`.
  */
 import type * as ThreeNs from 'three';
-import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
 
 type Three = typeof ThreeNs;
 
@@ -299,4 +299,22 @@ export function createTurboFx({ THREE, scene, parent, own, floor }: WorldFxArgs)
       if (noise.instanceColor) noise.instanceColor.needsUpdate = true;
     },
   };
+}
+
+/**
+ * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
+ *
+ * @param _args grupo de la torre, materiales y paleta.
+ */
+export function createTurboTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
+  return null;
+}
+
+/**
+ * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
+ *
+ * @param _args grupo del árbol y caminos [x, z].
+ */
+export function createTurboWires(_args: WiresArgs): WiresFx | null {
+  return null;
 }

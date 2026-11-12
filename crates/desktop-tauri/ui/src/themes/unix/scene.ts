@@ -84,11 +84,10 @@ import {
   type FsnAtmosphere,
   type FsnKit,
   type FsnRoot,
-  type FsnTowerSkin,
   type FsnWires,
 } from './world-fsn.ts';
 import { createFsnTraffic, type FsnTraffic } from './world-fsn-traffic.ts';
-import { createWorldFx, type WorldFx } from './world-fx.ts';
+import { createTowerSkin, createWires, createWorldFx, type TowerSkin, type WiresFx, type WorldFx } from './world-fx.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -448,7 +447,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Kernel, cables y pieles de torre del Mundo Unix (se recrean con el árbol). */
   let fsnRoot: FsnRoot | null = null;
   let fsnWires: FsnWires | null = null;
-  let fsnSkins = new Map<string, FsnTowerSkin>();
+  let fsnSkins = new Map<string, TowerSkin>();
+  /** Cables propios de la piel (CRT, TUI, Aero, Manivela, Llama, Turbo) si los define. */
+  let skinWires: WiresFx | null = null;
   const fsnHalo = fsnWorld ? own(new THREE.MeshBasicMaterial({ color: pal.packet, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })) : null;
   let consejoFlag: ThreeNs.Mesh | null = null;
   /** Grúa, llamas y humo de cada edificio, por sesión (se recrean con el árbol). */
@@ -626,6 +627,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     consejoFx = new Map();
     fsnRoot = null;
     fsnWires = null;
+    skinWires = null;
     fsnSkins = new Map();
   }
 
@@ -856,6 +858,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         fsnSkins.set(t.id, skin);
       }
     }
+    if (worldMode && !fsnForm && !consejoForm) {
+      const skin = createTowerSkin({ THREE, own: (o) => own(o, tree), pal, group, segs, cap, bodyMat, capMat });
+      if (skin) fsnSkins.set(t.id, skin);
+    }
     treeGroup.add(group);
     const tag = addLabel('', v3(t.x, 0, t.z + 0.95), 'fsn__tag--tower', t.id);
     return { t, slab: base, group, segs, cap, capMat, bodyMat, outline, tag, h: 0.1, seg: ERROR_OFFSETS.map(() => [0, 0, 0, 0]) };
@@ -1055,6 +1061,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (consejoForm && consejoGeos && consejoMats) {
       buildRoads(THREE, treeGroup, consejoGeos, consejoMats, l.wires);
       return;
+    }
+    if (worldMode && !fsnForm) {
+      skinWires = createWires({ THREE, own: (o) => own(o, tree), pal, group: treeGroup, paths: l.wires.map((w) => w.pts) });
+      if (skinWires) return;
     }
     if (fsnWorld && fsnKit) {
       fsnWires = buildFsnWires(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, l.wires.map((w) => w.pts));
@@ -1393,19 +1403,19 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const dim = worldMode && focused && !isActive;
         tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
         tw.outline.visible = isActive && !broken && !aeroForm;
-        fsnSkins.get(tw.t.id)?.update({
-          h: tw.h,
-          dt,
-          t,
-          working,
-          waiting: tw.t.status === 'waiting',
-          broken,
-          active: isActive,
-          dim,
-          accent: broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle,
-          seed: tw.t.x * 1.7 + tw.t.z,
-        });
       }
+      fsnSkins.get(tw.t.id)?.update({
+        h: tw.h,
+        dt,
+        t,
+        working,
+        waiting: tw.t.status === 'waiting',
+        broken,
+        active: isActive,
+        dim: worldMode && focused && !isActive,
+        accent: broken ? pal.moodAccent.error : pal.cap[tw.t.status] ?? pal.cap.idle,
+        seed: tw.t.x * 1.7 + tw.t.z,
+      });
     }
   }
 
@@ -1818,6 +1828,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     worldFx?.frame(dt, t, fsnCtx);
     fsnRoot?.frame(t, busyCount, fsnCtx.error, calmMotion);
     fsnWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
+    skinWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
     ambient?.frame(dt, t, {
       busy: busyCount,
       error: state.mood === 'error',

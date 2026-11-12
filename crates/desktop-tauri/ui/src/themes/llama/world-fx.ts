@@ -5,7 +5,7 @@
  * (modo Mundo) a través de `unix/world-fx.ts`. Todo procedural, instanciado y sin asignaciones por fotograma.
  */
 import type * as ThreeNs from 'three';
-import type { WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
+import type { TowerSkin, TowerSkinArgs, WiresFx, WiresArgs, WorldFx, WorldFxArgs } from '../unix/world-fx.ts';
 
 type Three = typeof ThreeNs;
 type Tinted = ThreeNs.MeshBasicMaterial | ThreeNs.LineBasicMaterial | ThreeNs.PointsMaterial;
@@ -340,4 +340,22 @@ export function createLlamaFx({ THREE, scene, parent, own, pal, floor }: WorldFx
       sparks.forEach((s) => s.step(dt * go, clock));
     },
   };
+}
+
+/**
+ * Viste la torre de una sesión (anima sus piezas y añade extras al grupo); `null` deja la torre como la monta `world-build`.
+ *
+ * @param _args grupo de la torre, materiales y paleta.
+ */
+export function createLlamaTowerSkin(_args: TowerSkinArgs): TowerSkin | null {
+  return null;
+}
+
+/**
+ * Dibuja los cables del trazado a la manera de la piel; `null` conserva las líneas por defecto de `world-build`.
+ *
+ * @param _args grupo del árbol y caminos [x, z].
+ */
+export function createLlamaWires(_args: WiresArgs): WiresFx | null {
+  return null;
 }
