@@ -87,6 +87,7 @@ import {
   type FsnTowerSkin,
   type FsnWires,
 } from './world-fsn.ts';
+import { createFsnTraffic, type FsnTraffic } from './world-fsn-traffic.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -441,6 +442,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const fsnAtmo: FsnAtmosphere | null = fsnWorld && fsnKit
     ? createFsnAtmosphere(THREE, scene, world, own, pal, floorMat as ThreeNs.MeshLambertMaterial)
     : null;
+  const fsnTraffic: FsnTraffic | null = fsnWorld ? createFsnTraffic(THREE, world, own, pal) : null;
   /** Kernel, cables y pieles de torre del Mundo Unix (se recrean con el árbol). */
   let fsnRoot: FsnRoot | null = null;
   let fsnWires: FsnWires | null = null;
@@ -1810,6 +1812,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (consejoFlag) waveFlag(consejoFlag, t, calmMotion);
     const fsnCtx = { busy: busyCount, error: state.mood === 'error', calm: calmMotion };
     fsnAtmo?.frame(dt, t, fsnCtx);
+    fsnTraffic?.frame(t, fsnCtx);
     fsnRoot?.frame(t, busyCount, fsnCtx.error, calmMotion);
     fsnWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
     ambient?.frame(dt, t, {
