@@ -9,6 +9,14 @@ import { createLlamaFx, createLlamaTowerSkin, createLlamaWires } from '../llama/
 import { createManivelaFx, createManivelaTowerSkin, createManivelaWires } from '../manivela/world-fx.ts';
 import { createTuiFx, createTuiTowerSkin, createTuiWires } from '../tui/world-fx.ts';
 import { createTurboFx, createTurboTowerSkin, createTurboWires } from '../turbo/world-fx.ts';
+import { createBitacoraDeck, createBitacoraFx, createBitacoraRoot, createBitacoraTowerSkin, createBitacoraWires } from '../bitacora/world-fx.ts';
+import { createExpedienteDeck, createExpedienteFx, createExpedienteRoot, createExpedienteTowerSkin, createExpedienteWires } from '../expediente/world-fx.ts';
+import { createGlassDeck, createGlassFx, createGlassRoot, createGlassTowerSkin, createGlassWires } from '../glass/world-fx.ts';
+import { createGolpeDeck, createGolpeFx, createGolpeRoot, createGolpeTowerSkin, createGolpeWires } from '../golpe/world-fx.ts';
+import { createGooDeck, createGooFx, createGooRoot, createGooTowerSkin, createGooWires } from '../goo/world-fx.ts';
+import { createGuruDeck, createGuruFx, createGuruRoot, createGuruTowerSkin, createGuruWires } from '../guru/world-fx.ts';
+import { createPestanaDeck, createPestanaFx, createPestanaRoot, createPestanaTowerSkin, createPestanaWires } from '../pestana/world-fx.ts';
+import { createVerbosDeck, createVerbosFx, createVerbosRoot, createVerbosTowerSkin, createVerbosWires } from '../verbos/world-fx.ts';
 import type { TowerPulse } from './world-fsn.ts';
 import type { WorldPalette } from './world-palette.ts';
 
@@ -52,6 +60,14 @@ const BUILDERS: Partial<Record<WorldPalette['form'], Builder>> = {
   manivela: createManivelaFx,
   llama: createLlamaFx,
   turbo: createTurboFx,
+  bitacora: createBitacoraFx,
+  expediente: createExpedienteFx,
+  glass: createGlassFx,
+  golpe: createGolpeFx,
+  goo: createGooFx,
+  guru: createGuruFx,
+  pestana: createPestanaFx,
+  verbos: createVerbosFx,
 };
 
 /** Crea la atmósfera de la piel o `null` si no tiene (FSN y Consejo van aparte). */
@@ -96,9 +112,34 @@ export interface WiresFx {
   frame(t: number, error: boolean, busy: number, calm: boolean): void;
 }
 
+/** Entradas del modelo de la raíz del árbol (centro del trazado en `x`, `z`). */
+export interface RootArgs {
+  THREE: typeof ThreeNs;
+  own: <T extends { dispose(): void }>(o: T) => T;
+  pal: WorldPalette;
+  group: ThreeNs.Group;
+  x: number;
+  z: number;
+}
+
+/** Entradas del decorado de la cubierta de un proyecto (centrada en `x`, `z`; huella `w` × `d`). */
+export interface DeckArgs extends RootArgs {
+  w: number;
+  d: number;
+}
+
+/** Decorado con animación propia por fotograma (raíz o cubierta). */
+export interface SkinAnimator {
+  frame(t: number, ctx: WorldFxCtx): void;
+}
+
 type SkinKit = {
   tower: (a: TowerSkinArgs) => TowerSkin | null;
   wires: (a: WiresArgs) => WiresFx | null;
+  /** Solo pieles sin ramas propias en `scene.ts`: reemplaza la losa de la raíz. */
+  root?: (a: RootArgs) => SkinAnimator | null;
+  /** Solo pieles sin ramas propias en `scene.ts`: reemplaza la losa de cada proyecto. */
+  deck?: (a: DeckArgs) => SkinAnimator | null;
 };
 
 const KITS: Partial<Record<WorldPalette['form'], SkinKit>> = {
@@ -108,11 +149,29 @@ const KITS: Partial<Record<WorldPalette['form'], SkinKit>> = {
   manivela: { tower: createManivelaTowerSkin, wires: createManivelaWires },
   llama: { tower: createLlamaTowerSkin, wires: createLlamaWires },
   turbo: { tower: createTurboTowerSkin, wires: createTurboWires },
+  bitacora: { tower: createBitacoraTowerSkin, wires: createBitacoraWires, root: createBitacoraRoot, deck: createBitacoraDeck },
+  expediente: { tower: createExpedienteTowerSkin, wires: createExpedienteWires, root: createExpedienteRoot, deck: createExpedienteDeck },
+  glass: { tower: createGlassTowerSkin, wires: createGlassWires, root: createGlassRoot, deck: createGlassDeck },
+  golpe: { tower: createGolpeTowerSkin, wires: createGolpeWires, root: createGolpeRoot, deck: createGolpeDeck },
+  goo: { tower: createGooTowerSkin, wires: createGooWires, root: createGooRoot, deck: createGooDeck },
+  guru: { tower: createGuruTowerSkin, wires: createGuruWires, root: createGuruRoot, deck: createGuruDeck },
+  pestana: { tower: createPestanaTowerSkin, wires: createPestanaWires, root: createPestanaRoot, deck: createPestanaDeck },
+  verbos: { tower: createVerbosTowerSkin, wires: createVerbosWires, root: createVerbosRoot, deck: createVerbosDeck },
 };
 
 /** Piel animada de una torre de la forma dada, o `null` si no la tiene. */
 export function createTowerSkin(args: TowerSkinArgs): TowerSkin | null {
   return KITS[args.pal.form]?.tower(args) ?? null;
+}
+
+/** Modelo propio de la raíz de la forma dada, o `null` si no lo define. */
+export function createSkinRoot(args: RootArgs): SkinAnimator | null {
+  return KITS[args.pal.form]?.root?.(args) ?? null;
+}
+
+/** Decorado propio de la cubierta de proyecto de la forma dada, o `null` si no lo define. */
+export function createSkinDeck(args: DeckArgs): SkinAnimator | null {
+  return KITS[args.pal.form]?.deck?.(args) ?? null;
 }
 
 /** Cables propios de la forma dada, o `null` para usar los de `world-build`. */

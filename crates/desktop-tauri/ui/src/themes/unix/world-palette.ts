@@ -4,7 +4,9 @@
 import type { AgentState } from './swarm.ts';
 
 /** Idioma de formas del paisaje (Unix FSN vs CRT fósforo). */
-export type WorldForm = 'fsn' | 'crt' | 'tui' | 'aero' | 'manivela' | 'llama' | 'turbo' | 'consejo';
+export type WorldForm =
+  | 'fsn' | 'crt' | 'tui' | 'aero' | 'manivela' | 'llama' | 'turbo' | 'consejo'
+  | 'bitacora' | 'expediente' | 'glass' | 'golpe' | 'goo' | 'guru' | 'pestana' | 'verbos';
 
 /** Colores hex del mundo 3D y de la vida ambient (cables, losa, agentes). */
 export interface WorldPalette {
@@ -43,6 +45,16 @@ export interface WorldPalette {
   desk: readonly [number, number, number, number];
   skins: readonly number[];
   hairs: readonly number[];
+  /** Rótulo de la raíz del árbol (por defecto «/»). Solo pieles con mundo propio. */
+  rootLabel?: string;
+  /** Altura del rótulo de la raíz (por defecto 1.85). */
+  rootLabelY?: number;
+  /** Niebla [cerca, lejos] (por defecto [15, 38]). */
+  fog?: readonly [number, number];
+  /** Intensidad de la luz hemisférica y del sol (por defecto 1.8 y 2.2). */
+  light?: { hemi: number; sun: number };
+  /** Cuadrícula del suelo: divisiones y visibilidad (por defecto 48 y visible). */
+  grid?: { divisions: number; visible: boolean };
 }
 
 /** Unix FSN: azules low-poly clásicos. */

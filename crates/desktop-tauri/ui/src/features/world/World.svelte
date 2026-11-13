@@ -169,6 +169,14 @@
     if (skin === 'llama') return (await import('../../themes/llama/world-palette.ts')).LLAMA_WORLD;
     if (skin === 'consejo') return (await import('../../themes/consejo/world-palette.ts')).CONSEJO_WORLD;
     if (skin === 'turbo') return (await import('../../themes/turbo/world-palette.ts')).TURBO_WORLD;
+    if (skin === 'bitacora') return (await import('../../themes/bitacora/world-palette.ts')).BITACORA_WORLD;
+    if (skin === 'expediente') return (await import('../../themes/expediente/world-palette.ts')).EXPEDIENTE_WORLD;
+    if (skin === 'glass') return (await import('../../themes/glass/world-palette.ts')).GLASS_WORLD;
+    if (skin === 'golpe') return (await import('../../themes/golpe/world-palette.ts')).GOLPE_WORLD;
+    if (skin === 'goo') return (await import('../../themes/goo/world-palette.ts')).GOO_WORLD;
+    if (skin === 'guru') return (await import('../../themes/guru/world-palette.ts')).GURU_WORLD;
+    if (skin === 'pestana') return (await import('../../themes/pestana/world-palette.ts')).PESTANA_WORLD;
+    if (skin === 'verbos') return (await import('../../themes/verbos/world-palette.ts')).VERBOS_WORLD;
     return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }
 

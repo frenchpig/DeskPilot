@@ -87,7 +87,10 @@ import {
   type FsnWires,
 } from './world-fsn.ts';
 import { createFsnTraffic, type FsnTraffic } from './world-fsn-traffic.ts';
-import { createTowerSkin, createWires, createWorldFx, type TowerSkin, type WiresFx, type WorldFx } from './world-fx.ts';
+import {
+  createSkinDeck, createSkinRoot, createTowerSkin, createWires, createWorldFx,
+  type SkinAnimator, type TowerSkin, type WiresFx, type WorldFx,
+} from './world-fx.ts';
 import { UNIX_WORLD, type WorldPalette } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
@@ -264,20 +267,22 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   /** Ciudad de datos con cielo, horizonte y atmósfera: solo en el mundo completo de Unix. */
   const fsnWorld = fsnForm && worldMode;
   const styled = crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm;
+  /** Pieles con mundo propio que no tienen ramas en esta escena: todo entra por los hooks de `world-fx.ts`. */
+  const customWorld = worldMode && !fsnForm && !consejoForm && !styled;
   scene.fog = new THREE.Fog(
     pal.clear,
-    fsnWorld ? 24 : consejoForm ? 26 : aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15,
-    fsnWorld ? 105 : consejoForm ? 70 : aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38,
+    pal.fog?.[0] ?? (fsnWorld ? 24 : consejoForm ? 26 : aeroForm ? 18 : manivelaForm ? 22 : llamaForm ? 14 : turboForm ? 16 : styled ? 10 : 15),
+    pal.fog?.[1] ?? (fsnWorld ? 105 : consejoForm ? 70 : aeroForm ? 48 : manivelaForm ? 55 : llamaForm ? 36 : turboForm ? 40 : styled ? 28 : 38),
   );
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, fsnWorld ? 180 : 80);
   scene.add(new THREE.HemisphereLight(
     pal.hemiSky,
     pal.hemiGround,
-    consejoForm ? 1.05 : aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4,
+    pal.light?.hemi ?? (consejoForm ? 1.05 : aeroForm ? 2.8 : manivelaForm ? 1.2 : llamaForm ? 1.6 : turboForm ? 1.4 : styled ? 1.8 : 2.4),
   ));
   const sun = new THREE.DirectionalLight(
     pal.sun,
-    consejoForm ? 3.6 : aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3,
+    pal.light?.sun ?? (consejoForm ? 3.6 : aeroForm ? 3.8 : manivelaForm ? 0.6 : llamaForm ? 2.4 : turboForm ? 1.2 : styled ? 2.2 : 3),
   );
   sun.position.set(aeroForm ? 8 : consejoForm ? -10 : -5, aeroForm ? 12 : consejoForm ? 9 : 9, aeroForm ? -4 : consejoForm ? 1 : 6);
   scene.add(sun);
@@ -336,11 +341,11 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const floor = new THREE.Mesh(own(new THREE.PlaneGeometry(fsnWorld ? 220 : 60, fsnWorld ? 220 : 60)), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.01;
-  const gridDiv = crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : manivelaForm ? 32 : llamaForm ? 20 : turboForm ? 40 : 48;
+  const gridDiv = pal.grid?.divisions ?? (crtForm ? 24 : tuiForm ? 64 : aeroForm ? 16 : manivelaForm ? 32 : llamaForm ? 20 : turboForm ? 40 : 48);
   const grid = new THREE.GridHelper(48, gridDiv, pal.gridMajor, pal.gridMinor);
   const gridRed = new THREE.GridHelper(48, gridDiv, pal.gridErrorMajor, pal.gridErrorMinor);
   gridRed.visible = false;
-  if (aeroForm || consejoForm || fsnWorld) grid.visible = false; // césped / cuadrícula de datos propia, sin rejilla dura
+  if (aeroForm || consejoForm || fsnWorld || pal.grid?.visible === false) grid.visible = false; // césped / cuadrícula de datos propia, sin rejilla dura
   if (manivelaForm) {
     // Rejilla gruesa 1-bit: solo mayor, sin soft.
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
@@ -450,6 +455,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let fsnSkins = new Map<string, TowerSkin>();
   /** Cables propios de la piel (CRT, TUI, Aero, Manivela, Llama, Turbo) si los define. */
   let skinWires: WiresFx | null = null;
+  /** Raíz y cubiertas de proyecto de las pieles sin ramas propias (se recrean con el árbol). */
+  let skinAnims: SkinAnimator[] = [];
   const fsnHalo = fsnWorld ? own(new THREE.MeshBasicMaterial({ color: pal.packet, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })) : null;
   let consejoFlag: ThreeNs.Mesh | null = null;
   /** Grúa, llamas y humo de cada edificio, por sesión (se recrean con el árbol). */
@@ -628,6 +635,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     fsnRoot = null;
     fsnWires = null;
     skinWires = null;
+    skinAnims = [];
     fsnSkins = new Map();
   }
 
@@ -946,11 +954,14 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       fsnRoot = buildFsnRoot(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, layout.root.x, layout.root.z);
       fsnAtmo?.setCenter(layout.root.x, layout.root.z);
     } else {
-      slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
+      const anim = customWorld ? createSkinRoot({ THREE, own: (o) => own(o, tree), pal, group: treeGroup, x: layout.root.x, z: layout.root.z }) : null;
+      if (anim) skinAnims.push(anim);
+      else slab(0.9, 0.12, 0.9, layout.root.x, layout.root.z, pal.rootSlab);
     }
-    const rootLabel =crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : consejoForm ? 'AYUNTAMIENTO' : '/';
-    addLabel(rootLabel, v3(layout.root.x, crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : consejoForm ? 1.75 : fsnWorld ? 2.3 : 0.5, layout.root.z), 'fsn__tag--root');
+    const rootLabel = pal.rootLabel ?? (crtForm ? 'MAINFRAME' : tuiForm ? '┤ SHELL ├' : aeroForm ? 'AQUA DOME' : manivelaForm ? 'PLAYDATE' : llamaForm ? 'WINAMP' : turboForm ? 'TURBO.PAS' : consejoForm ? 'AYUNTAMIENTO' : '/');
+    addLabel(rootLabel, v3(layout.root.x, pal.rootLabelY ?? (crtForm || tuiForm || aeroForm || manivelaForm || llamaForm || turboForm ? 1.85 : consejoForm ? 1.75 : fsnWorld ? 2.3 : 0.5), layout.root.z), 'fsn__tag--root');
     for (const p of layout.projects) {
+      let deckAnim: SkinAnimator | null = null;
       if (aeroForm && aeroGeos) {
         const waterMat = own(new THREE.MeshPhongMaterial({
           color: 0x62cdf3,
@@ -984,6 +995,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         const bodyMat = own(new THREE.MeshBasicMaterial({ color: pal.projectSlab }), tree);
         const titleMat = own(new THREE.MeshBasicMaterial({ color: pal.plaza }), tree);
         buildTurboPanel(THREE, treeGroup, turboGeos, shadowMat, bodyMat, titleMat, p.x, p.z, p.w);
+      } else if (customWorld && (deckAnim = createSkinDeck({ THREE, own: (o) => own(o, tree), pal, group: treeGroup, x: p.x, z: p.z, w: p.w, d: p.d }))) {
+        skinAnims.push(deckAnim);
       } else {
         slab(p.w, 0.12, p.d, p.x, p.z, fsnWorld ? 0x0a1740 : pal.projectSlab);
         if (fsnWorld && fsnKit) decorateFsnDeck(THREE, fsnKit, treeGroup, (o) => own(o, tree), pal, p.x, p.z, p.w, p.d, 0.12);
@@ -1829,6 +1842,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     fsnRoot?.frame(t, busyCount, fsnCtx.error, calmMotion);
     fsnWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
     skinWires?.frame(t, fsnCtx.error, busyCount, calmMotion);
+    for (const anim of skinAnims) anim.frame(t, fsnCtx);
     ambient?.frame(dt, t, {
       busy: busyCount,
       error: state.mood === 'error',
