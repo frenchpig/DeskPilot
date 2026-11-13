@@ -14,14 +14,16 @@
   :root[data-skin='aero'] .gauge[data-tone='warn'] { --gauge-color: #e29a0c; }
   :root[data-skin='aero'] .gauge[data-tone='danger'] { --gauge-color: #d63a52; }
 
-  /* Capas por encima del canvas de burbujas. */
-  :root[data-skin='aero'] .shell { position: relative; z-index: 1; }
+  /* Capas por encima del canvas de burbujas (no tocar world: el shell va absolute/z-index 2). */
+  :root[data-skin='aero'] .shell:not([data-world='true']) { position: relative; z-index: 1; }
 
   /*
    * Brillo especular del cristal: faja blanca con corte diagonal en la parte alta, detrás del contenido.
-   * Es un pseudoelemento estático (se pinta una vez); nada de esto se anima.
+   * No forzar position:relative en .center/.side del mundo: App.svelte los ancla absolute a la derecha.
    */
-  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform) { position: relative; isolation: isolate; }
+  :root[data-skin='aero'] :is(.pane, .dlg, .palette, .card, .qform) { isolation: isolate; }
+  :root[data-skin='aero'] :is(.dlg, .palette, .card, .qform) { position: relative; }
+  :root[data-skin='aero'] .shell:not([data-world='true']) .pane { position: relative; }
   :root[data-skin='aero'] :is(.dlg, .palette) { position: fixed; }
   /* El panel lateral conserva su desplazamiento vertical: `overflow: hidden` aquí lo dejaba sin scroll. */
   :root[data-skin='aero'] .pane { overflow: hidden; }
@@ -33,7 +35,38 @@
       linear-gradient(113deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.3) 36%, rgba(255, 255, 255, 0) 36.4%),
       linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
   }
-  :root[data-skin='aero'] .pane__title { background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(196, 230, 248, 0.38)); border-bottom-color: rgba(10, 80, 125, 0.28); }
+  :root[data-skin='aero'] .pane__title {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(196, 230, 248, 0.55) 48%, rgba(160, 210, 240, 0.42) 100%);
+    border-bottom-color: rgba(10, 80, 125, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  /* Chat flotante del Mundo: ventana Aero Glass (Win7) anclada a la derecha. */
+  :root[data-skin='aero'] .shell[data-world='true'] .center {
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    border-radius: 14px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(210, 236, 250, 0.48) 42%, rgba(190, 226, 245, 0.42) 100%);
+    backdrop-filter: blur(20px) saturate(1.45);
+    -webkit-backdrop-filter: blur(20px) saturate(1.45);
+    box-shadow:
+      0 0 0 1px rgba(10, 80, 125, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.35),
+      0 22px 48px -14px rgba(8, 60, 110, 0.55);
+  }
+  :root[data-skin='aero'] .shell[data-world='true'] .side {
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(210, 236, 250, 0.55));
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.32), 0 18px 40px -14px rgba(8, 60, 110, 0.5);
+  }
+  :root[data-skin='aero'] .shell[data-world='true'] .sbar {
+    border-top: 1px solid rgba(255, 255, 255, 0.9);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(210, 236, 250, 0.75));
+    box-shadow: inset 0 1px 0 #fff;
+  }
 
   /* Los botones rebotan al pasar el cursor con el muelle de la piel (solo transform). */
   :root[data-skin='aero'] .btn { transition: transform var(--dur-fast) var(--ease-move); }

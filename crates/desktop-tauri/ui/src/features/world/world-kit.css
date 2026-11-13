@@ -1,0 +1,83 @@
+/*
+ * Kit del HUD del Mundo para las pieles con mundo propio nuevo. `.world[data-wkit]` lee las variables `--w-*` que cada
+ * `themes/<piel>/world.css` define sobre `.world`; sin variables (pieles antiguas) estas reglas no se activan.
+ * Solo se transiciona color/borde/opacidad: nada de animar propiedades de layout.
+ */
+@layer components {
+  .world[data-wkit] { color: var(--w-fg); background: var(--w-bg); font: 500 13px/1.4 var(--w-font); }
+  .world[data-wkit] .world__brand, .world[data-wkit] .world__project-bar label, .world[data-wkit] .world__dock-heading,
+  .world[data-wkit] .world__phase, .world[data-wkit] .world__flat-title, .world[data-wkit] .world__workers span { font-family: var(--w-mono); }
+  .world[data-wkit] button:focus-visible, .world[data-wkit] select:focus-visible, .world[data-wkit] .fsn__tag:focus-visible { outline-color: var(--w-accent); }
+
+  .world[data-wkit] .world__header { border-bottom: var(--w-head-line); background: var(--w-head-bg); box-shadow: var(--w-head-shadow); }
+  .world[data-wkit] .world__brand svg { color: var(--w-accent); }
+  .world[data-wkit] .world__brand span { color: var(--w-fg); }
+  .world[data-wkit] .world__brand strong { color: var(--w-accent-ink); background: var(--w-accent); border-radius: var(--w-radius); font-family: var(--w-display, var(--w-mono)); }
+  .world[data-wkit] .world__nav button { color: var(--w-muted-hd, var(--w-fg)); border-radius: var(--w-radius) var(--w-radius) 0 0; }
+  .world[data-wkit] .world__nav button:hover, .world[data-wkit] .world__nav button[aria-current='page'] { color: var(--w-fg); background: var(--w-btn-hover); }
+  .world[data-wkit] .world__nav button[aria-current='page'] { border-bottom-color: var(--w-accent); }
+
+  .world[data-wkit] .world__header-actions button, .world[data-wkit] .world__project-bar button, .world[data-wkit] .world__chat-toggle,
+  .world[data-wkit] .world__cam button, .world[data-wkit] .world__unfocus {
+    color: var(--w-btn-fg); border: 1px solid var(--w-btn-line); border-radius: var(--w-radius); background: var(--w-btn-bg); box-shadow: var(--w-btn-shadow, none);
+  }
+  .world[data-wkit] .world__header-actions button:hover, .world[data-wkit] .world__project-bar button:hover, .world[data-wkit] .world__chat-toggle:hover,
+  .world[data-wkit] .world__cam button:hover:not(:disabled), .world[data-wkit] .world__unfocus:hover { background: var(--w-btn-hover); }
+  .world[data-wkit] .world__project-bar .world__primary, .world[data-wkit] .world__primary {
+    color: var(--w-accent-ink); background: var(--w-accent); border-color: var(--w-accent-line, var(--w-accent)); font-weight: 800;
+  }
+  .world[data-wkit] .world__project-bar .world__primary:hover, .world[data-wkit] .world__primary:hover { background: var(--w-accent-hover, var(--w-accent)); filter: brightness(1.1); }
+
+  .world[data-wkit] .world__project-bar { border-bottom: var(--w-bar-line); background: var(--w-bar-bg); }
+  .world[data-wkit] .world__project-bar label, .world[data-wkit] .world__dock-heading { color: var(--w-muted-hd, var(--w-fg)); }
+  .world[data-wkit] .world__project-bar select { color: var(--w-btn-fg); border: 1px solid var(--w-btn-line); border-radius: var(--w-radius); background: var(--w-btn-bg); }
+  .world[data-wkit] .world__project-path { color: var(--w-muted-hd, var(--w-fg)); opacity: .85; }
+
+  .world[data-wkit] .world__scene { background: var(--w-scene-bg); box-shadow: var(--w-scene-shadow, none); }
+  .world[data-wkit][data-focused='true'] .world__scene { box-shadow: var(--w-scene-focus, var(--w-scene-shadow, none)); }
+  .world[data-wkit] .world__scene .fsn__tag {
+    color: var(--w-tag-fg); border: var(--w-tag-border, 1px solid var(--w-tag-line)); border-radius: var(--w-radius); background: var(--w-tag-bg);
+    font-family: var(--w-tag-font, var(--w-mono)); box-shadow: var(--w-tag-shadow, none);
+  }
+  .world[data-wkit] .world__scene .fsn__tag--tower:hover, .world[data-wkit] .world__scene .fsn__tag--tower[data-active='true'] { border-color: var(--w-accent); background: var(--w-tag-hot); }
+  .world[data-wkit] .world__scene .fsn__tag--agent { color: var(--w-tag-fg); border-color: var(--w-busy); }
+  .world[data-wkit] .world__scene .fsn__tag--agent[data-state='waiting'] { border-color: var(--w-warn); }
+  .world[data-wkit] .world__scene .fsn__tag--agent[data-state='failed'] { border-color: var(--w-bad); }
+  .world[data-wkit] .world__scene .fsn__tag--agent[data-busy='true'] { color: var(--w-tag-fg); border-color: var(--w-busy); }
+  .world[data-wkit] .world__scene .fsn__tag--more { color: var(--w-tag-fg); border-color: var(--w-tag-line); }
+  .world[data-wkit] .world__scene .fsn__tag--proj, .world[data-wkit] .world__scene .fsn__tag--root { color: var(--w-tag-fg); border-style: dashed; }
+
+  .world[data-wkit] .world__mission { color: var(--w-panel-fg); border: var(--w-panel-border, 1px solid var(--w-panel-line)); border-radius: var(--w-radius); background: var(--w-panel-bg); box-shadow: var(--w-shadow); backdrop-filter: none; }
+  .world[data-wkit] .world__mission[data-open='true'], .world[data-wkit] .world__mission[data-focused='true'] { border-color: var(--w-accent); box-shadow: var(--w-shadow); }
+  .world[data-wkit] .world__session-caption, .world[data-wkit] .world__hint, .world[data-wkit] .world__workers-more { color: var(--w-panel-muted); }
+  .world[data-wkit] .world__phase { color: var(--w-panel-muted); }
+  .world[data-wkit] .world__phase[data-phase='busy'] { color: var(--w-p-busy); }
+  .world[data-wkit] .world__phase[data-phase='waiting'], .world[data-wkit] .world__pending { color: var(--w-p-warn); }
+  .world[data-wkit] .world__phase[data-phase='interrupted'] { color: var(--w-p-bad); }
+  .world[data-wkit] .world__activity-pill .act, .world[data-wkit] .world__agent-list .sa, .world[data-wkit] .world__workers span {
+    color: var(--w-panel-fg); border-color: var(--w-chip-line); background: var(--w-chip-bg); border-radius: var(--w-radius);
+  }
+  .world[data-wkit] .world__workers span[data-done='true'] { opacity: .65; }
+
+  .world[data-wkit] .world__cam { color: var(--w-panel-fg); border: var(--w-panel-border, 1px solid var(--w-panel-line)); border-radius: var(--w-radius); background: var(--w-panel-bg); }
+
+  .world[data-wkit] .world__dock { border-top: var(--w-dock-line); background: var(--w-dock-bg); box-shadow: var(--w-dock-shadow, none); }
+  .world[data-wkit] .world__dock-heading strong { color: var(--w-fg); font-family: var(--w-display, var(--w-mono)); }
+  .world[data-wkit] .world__sessions { scrollbar-color: var(--w-btn-line) transparent; }
+  .world[data-wkit] .world__session { border: 1px solid var(--w-btn-line); border-radius: var(--w-radius); background: var(--w-btn-bg); }
+  .world[data-wkit] .world__session[data-active='true'] { border-color: var(--w-accent); background: var(--w-btn-hover); box-shadow: inset 0 -3px var(--w-accent); }
+  .world[data-wkit] .world__session-open, .world[data-wkit] .world__session-action { color: var(--w-btn-fg); }
+  .world[data-wkit] .world__session-open:hover, .world[data-wkit] .world__session-action:hover { background: var(--w-btn-hover); }
+  .world[data-wkit] .world__session-led { background: var(--w-led-idle); }
+  .world[data-wkit] .world__session[data-phase='busy'] .world__session-led { background: var(--w-busy); }
+  .world[data-wkit] .world__session[data-phase='waiting'] .world__session-led { background: var(--w-warn); }
+  .world[data-wkit] .world__session[data-phase='interrupted'] .world__session-led { background: var(--w-bad); }
+  .world[data-wkit] .world__session-pending { color: var(--w-warn); }
+  .world[data-wkit] .world__dock-empty { color: var(--w-muted-hd, var(--w-fg)); }
+
+  .world[data-wkit] .world__flat { background: var(--w-scene-bg); }
+  .world[data-wkit] .world__flat-title { color: var(--w-fg); }
+  .world[data-wkit] .world__flat-grid button { color: var(--w-btn-fg); border: 1px solid var(--w-btn-line); border-radius: var(--w-radius); background: var(--w-btn-bg); }
+  .world[data-wkit] .world__flat-grid button:hover, .world[data-wkit] .world__flat-grid button.active { border-color: var(--w-accent); background: var(--w-btn-hover); }
+  .world[data-wkit] .world__flat-grid button small { color: var(--w-muted-hd, var(--w-fg)); }
+}

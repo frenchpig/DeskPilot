@@ -1,0 +1,200 @@
+/* HUD Mundo TUI simulada: celdas, box-drawing y verde ratatui. */
+@layer components {
+  :root[data-skin='tui'] .world {
+    color: #d3efe2;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 13px,
+        rgba(0, 255, 156, 0.035) 13px 14px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        transparent,
+        transparent 7px,
+        rgba(0, 255, 156, 0.025) 7px 8px
+      ),
+      #070b09;
+    font: 500 13px/1.35 var(--font-mono);
+  }
+
+  :root[data-skin='tui'] .world__scene::before {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    box-shadow: inset 0 0 0 2px #1f8f63, inset 0 0 40px rgba(0, 255, 156, 0.08);
+  }
+
+  :root[data-skin='tui'] .world button:focus-visible,
+  :root[data-skin='tui'] .world select:focus-visible,
+  :root[data-skin='tui'] .world .fsn__tag:focus-visible {
+    outline-color: #00ff9c;
+  }
+
+  :root[data-skin='tui'] .world__header {
+    border-bottom: 1px solid #1f8f63;
+    background: #0a100d;
+    box-shadow: none;
+  }
+  :root[data-skin='tui'] .world__brand svg { color: #00ff9c; }
+  :root[data-skin='tui'] .world__brand span {
+    letter-spacing: 0.06em;
+    color: #93bfa9;
+  }
+  :root[data-skin='tui'] .world__brand strong {
+    color: #03100a;
+    background: #00ff9c;
+    box-shadow: none;
+    font-weight: 800;
+  }
+  :root[data-skin='tui'] .world__nav button { color: #74a58d; border-radius: 0; }
+  :root[data-skin='tui'] .world__nav button:hover,
+  :root[data-skin='tui'] .world__nav button[aria-current='page'] {
+    color: #03100a;
+    background: #00ff9c;
+  }
+  :root[data-skin='tui'] .world__nav button[aria-current='page'] { border-bottom-color: #00ff9c; }
+
+  :root[data-skin='tui'] .world__header-actions button,
+  :root[data-skin='tui'] .world__project-bar button,
+  :root[data-skin='tui'] .world__chat-toggle,
+  :root[data-skin='tui'] .world__unfocus,
+  :root[data-skin='tui'] .world__cam button {
+    border: 1px solid #1f8f63;
+    border-radius: 0;
+    color: #d3efe2;
+    background: #0a100d;
+    box-shadow: none;
+  }
+  :root[data-skin='tui'] .world__header-actions button:hover,
+  :root[data-skin='tui'] .world__project-bar button:hover,
+  :root[data-skin='tui'] .world__chat-toggle:hover,
+  :root[data-skin='tui'] .world__unfocus:hover,
+  :root[data-skin='tui'] .world__cam button:hover:not(:disabled) {
+    background: #0b2a1e;
+    color: #00ff9c;
+  }
+
+  :root[data-skin='tui'] .world__project-bar {
+    border-bottom: 1px solid #1c5a43;
+    background: #070b09;
+  }
+  :root[data-skin='tui'] .world__project-bar label {
+    color: #00ff9c;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  :root[data-skin='tui'] .world__project-bar label::before { content: '┤ '; }
+  :root[data-skin='tui'] .world__project-bar label::after { content: ' ├'; }
+  :root[data-skin='tui'] .world__project-bar select {
+    border: 1px solid #1f8f63;
+    border-radius: 0;
+    color: #d3efe2;
+    background: #0a100d;
+  }
+  :root[data-skin='tui'] .world__project-path { color: #74a58d; }
+  :root[data-skin='tui'] .world__primary {
+    border-color: #00ff9c;
+    color: #03100a;
+    background: #00ff9c;
+  }
+
+  :root[data-skin='tui'] .world__mission {
+    border: 1px solid #1f8f63;
+    border-radius: 0;
+    background: #0a100dee;
+    backdrop-filter: none;
+  }
+  :root[data-skin='tui'] .world__mission[data-open='true'],
+  :root[data-skin='tui'] .world__mission[data-focused='true'] {
+    border-color: #00ff9c;
+    box-shadow: 0 0 0 1px #00ff9c55;
+  }
+  :root[data-skin='tui'] .world__session-caption,
+  :root[data-skin='tui'] .world__hint { color: #74a58d; }
+  :root[data-skin='tui'] .world__phase { color: #93bfa9; }
+  :root[data-skin='tui'] .world__phase[data-phase='busy'] { color: #00ff9c; }
+  :root[data-skin='tui'] .world__phase[data-phase='waiting'],
+  :root[data-skin='tui'] .world__pending { color: #ffb000; }
+  :root[data-skin='tui'] .world__phase[data-phase='interrupted'] { color: #ff5577; }
+
+  :root[data-skin='tui'] .world[data-focused='true'] .world__scene {
+    box-shadow: inset -24px 0 40px #00ff9c14;
+  }
+
+  :root[data-skin='tui'] .world__cam {
+    border: 1px solid #1c5a43;
+    border-radius: 0;
+    background: #0a100dee;
+    color: #74a58d;
+  }
+
+  :root[data-skin='tui'] .world__flat {
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 14px, #0b2a1e 15px),
+      #070b09;
+  }
+  :root[data-skin='tui'] .world__flat-title { color: #00ff9c; }
+  :root[data-skin='tui'] .world__flat-grid button {
+    border: 1px solid #1f8f63;
+    border-radius: 0;
+    color: #d3efe2;
+    background: #0a100d;
+  }
+  :root[data-skin='tui'] .world__flat-grid button:hover,
+  :root[data-skin='tui'] .world__flat-grid button.active {
+    border-color: #00ff9c;
+    background: #0b2a1e;
+    color: #00ff9c;
+  }
+  :root[data-skin='tui'] .world__flat-tower {
+    border: 1px solid #00ff9c;
+    background: linear-gradient(#0b2a1e 0 18%, #00ff9c 18% 22%, #16241d 22% 88%, #1f8f63 88%);
+    box-shadow: 6px 4px #03100a;
+    transform: none;
+  }
+
+  :root[data-skin='tui'] .world__dock {
+    border-top: 1px solid #1f8f63;
+    background: #0a100d;
+    box-shadow: none;
+  }
+  :root[data-skin='tui'] .world__dock-heading strong { color: #00ff9c; }
+  :root[data-skin='tui'] .world__session {
+    border: 1px solid #1c5a43;
+    border-radius: 0;
+    background: #0f1813;
+  }
+  :root[data-skin='tui'] .world__session[data-active='true'] {
+    border-color: #00ff9c;
+    background: #0b2a1e;
+    box-shadow: inset 0 -3px #00ff9c;
+  }
+  :root[data-skin='tui'] .world__session-open { color: #d3efe2; }
+  :root[data-skin='tui'] .world__session-open:hover,
+  :root[data-skin='tui'] .world__session-action:hover { background: #16241d; }
+  :root[data-skin='tui'] .world__session-led { background: #74a58d; border-radius: 0; }
+  :root[data-skin='tui'] .world__session[data-phase='busy'] .world__session-led { background: #00ff9c; }
+  :root[data-skin='tui'] .world__session[data-phase='waiting'] .world__session-led { background: #ffb000; }
+  :root[data-skin='tui'] .world__session[data-phase='interrupted'] .world__session-led { background: #ff5577; }
+  :root[data-skin='tui'] .world__session-action { color: #93bfa9; }
+  :root[data-skin='tui'] .world__dock-empty { color: #74a58d; }
+
+  :root[data-skin='tui'] .world .fsn__tag {
+    border: 1px solid #1f8f63;
+    border-radius: 0;
+    color: #d3efe2;
+    background: #0a100dee;
+    font-family: var(--font-mono);
+  }
+  :root[data-skin='tui'] .world .fsn__tag--agent[data-busy='true'] {
+    border-color: #00ff9c;
+    color: #00ff9c;
+  }
+  :root[data-skin='tui'] .world .fsn__tag--root {
+    color: #00ff9c;
+  }
+}

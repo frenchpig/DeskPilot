@@ -1,0 +1,20 @@
+/* HUD Mundo Glass (Neo Wiwo): lienzo beige, azul de firma y lima como acción. */
+@layer components {
+  :root[data-skin='glass'] .world {
+    --w-bg: #f4f3ee; --w-fg: #292929; --w-font: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, sans-serif; --w-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+    --w-head-bg: #fffffc; --w-head-line: 1px solid #292929; --w-head-shadow: 0 6px 0 -3px #4242ff;
+    --w-bar-bg: #f8fad7; --w-bar-line: 1px solid #292929;
+    --w-accent: #3bff00; --w-accent-ink: #0d2a00; --w-accent-line: #1c7a38; --w-busy: #4242ff; --w-warn: #8a4f0a; --w-bad: #b3261e; --w-led-idle: #8a8c80;
+    --w-btn-bg: #fffffc; --w-btn-line: #292929; --w-btn-fg: #292929; --w-btn-hover: #e9e9ff; --w-btn-shadow: 2px 2px 0 #292929; --w-muted-hd: #4f504a;
+    --w-panel-bg: #fffffc; --w-panel-line: #292929; --w-panel-border: 1px solid #292929; --w-panel-fg: #292929; --w-panel-muted: #4f504a;
+    --w-p-busy: #2525c8; --w-p-warn: #8a4f0a; --w-p-bad: #b3261e; --w-chip-bg: #f8fad7; --w-chip-line: #292929;
+    --w-tag-bg: #fffffc; --w-tag-line: #4242ff; --w-tag-fg: #292929; --w-tag-hot: #e9e9ff; --w-tag-shadow: 2px 2px 0 #4242ff;
+    --w-radius: 10px; --w-shadow: 4px 4px 0 #4242ff;
+    --w-scene-bg: radial-gradient(ellipse at 50% 100%, #eceef0, #f4f3ee 70%);
+    --w-dock-bg: #fffffc; --w-dock-line: 1px solid #292929;
+  }
+  :root[data-skin='glass'] .world__brand strong { color: #fffffc; background: #4242ff; }
+  :root[data-skin='glass'] .world__brand svg { color: #4242ff; }
+  :root[data-skin='glass'] .world__nav button[aria-current='page'] { border-bottom-color: #4242ff; }
+  :root[data-skin='glass'] .world[data-wkit] button:focus-visible { outline-color: #4242ff; }
+}

@@ -1,0 +1,21 @@
+/* HUD Mundo Bitácora: noche estelar, brasa y notas de papel de campamento. */
+@layer components {
+  :root[data-skin='bitacora'] .world {
+    --w-bg: #080717; --w-fg: #f6eed8; --w-font: 'Courier Prime', 'Courier New', monospace; --w-mono: 'Space Mono', ui-monospace, monospace;
+    --w-head-bg: #111125; --w-head-line: 2px dashed #ff9d36; --w-head-shadow: inset 0 -3px 0 #1c1c34;
+    --w-bar-bg: #0e0d1e; --w-bar-line: 1px dashed #4a4466;
+    --w-accent: #ff9d36; --w-accent-ink: #2c1204; --w-busy: #65d2d2; --w-warn: #faca4b; --w-bad: #ff8179; --w-led-idle: #aea48c;
+    --w-btn-bg: #1c1c34; --w-btn-line: #8a7a52; --w-btn-fg: #f6eed8; --w-btn-hover: #292b46; --w-muted-hd: #ccc3af;
+    --w-panel-bg: #efe5c8; --w-panel-line: #8a6a3a; --w-panel-border: 1px solid #8a6a3a; --w-panel-fg: #3a2a14; --w-panel-muted: #6a5535;
+    --w-p-busy: #0e6e6e; --w-p-warn: #8a5a00; --w-p-bad: #a32a22; --w-chip-bg: #e2d5b0; --w-chip-line: #a58a55;
+    --w-tag-bg: #efe5c8; --w-tag-line: #8a6a3a; --w-tag-border: 1px dashed #8a6a3a; --w-tag-fg: #3a2a14; --w-tag-hot: #ffd48a; --w-tag-shadow: 2px 2px 0 #0008;
+    --w-radius: 2px; --w-shadow: 3px 3px 0 #0009;
+    --w-scene-bg: radial-gradient(ellipse at 50% 85%, #1c1c34, #080717 70%);
+    --w-dock-bg: #111125; --w-dock-line: 2px dashed #ff9d36;
+  }
+  :root[data-skin='bitacora'] .world__brand strong { letter-spacing: .14em; }
+  :root[data-skin='bitacora'] .world__mission::before {
+    content: ''; position: absolute; top: -7px; left: 50%; width: 54px; height: 14px; margin-left: -27px; background: #ff9d3699; border: 1px solid #ff9d36;
+  }
+  :root[data-skin='bitacora'] .world__mission { padding-top: 16px; }
+}

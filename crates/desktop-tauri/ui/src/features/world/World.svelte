@@ -18,8 +18,26 @@
   import { projects } from '../shell/projects.svelte.ts';
   import type { FsnSession } from '../../themes/unix/layout.ts';
   import type { Scene } from '../../themes/unix/scene.ts';
+  import type { WorldPalette } from '../../themes/unix/world-palette.ts';
   import { assignSlots, dotsOf, EMPTY_ASSIGNMENT, type Assignment } from '../../themes/unix/swarm.ts';
   import './world.css';
+  import '../../themes/crt/world.css';
+  import '../../themes/tui/world.css';
+  import '../../themes/aero/world.css';
+  import '../../themes/manivela/world.css';
+  import '../../themes/llama/world.css';
+  import '../../themes/turbo/world.css';
+  import '../../themes/consejo/world.css';
+  import './world-kit.css';
+  import '../../themes/bitacora/world.css';
+  import '../../themes/expediente/world.css';
+  import '../../themes/glass/world.css';
+  import '../../themes/golpe/world.css';
+  import '../../themes/goo/world.css';
+  import '../../themes/guru/world.css';
+  import '../../themes/pestana/world.css';
+  import '../../themes/verbos/world.css';
+  import { hasWorldKit, worldVocab } from './world-vocab.ts';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -29,7 +47,7 @@
     idle: 'En pausa', ended: 'Terminada', interrupted: 'Interrumpida',
   };
 
-  let host: HTMLDivElement;
+  let host = $state.raw<HTMLDivElement | null>(null);
   let scene = $state.raw<Scene | null>(null);
   let failed = $state(false);
   let loading = $state(false);
@@ -43,6 +61,10 @@
   let generation = 0;
   let assignment: Assignment = EMPTY_ASSIGNMENT;
   let assignmentSession: string | null = null;
+  /** Piel con la que se montó la escena actual (`null` si no hay). */
+  let sceneSkin: string | null = null;
+
+  const vocab = $derived(worldVocab(prefs.skin));
 
   const projectItems = $derived.by(() => {
     const byPath = new Map<string, { path: string; name: string }>();
@@ -57,7 +79,9 @@
   const phase = $derived(active ? sessionPhase(active.id, active.status) : 'idle');
   const mood = $derived(phase === 'busy' || phase === 'starting' ? 'running' : phase === 'waiting' ? 'waiting' : phase === 'interrupted' ? 'error' : phase === 'ended' ? 'ok' : 'idle');
   const agents = $derived(feed.entry(active?.id ?? null)?.data.agents ?? []);
-  const model = $derived<FsnSession[]>(ownSessions.map((session) => ({
+  /** Consejo dibuja la ciudad entera (todos los proyectos a la vez); el resto de pieles, solo el proyecto elegido. */
+  const shownSessions = $derived(prefs.skin === 'consejo' ? sessions.list.filter((session) => session.status !== 'ended') : ownSessions);
+  const model = $derived<FsnSession[]>(shownSessions.map((session) => ({
     id: session.id, project: session.project, label: session.label,
     status: sessionPhase(session.id, session.status), active: session.id === sessions.activeId,
     subs: session.active_agents,
@@ -71,7 +95,9 @@
 
   /** Abre una sesión: acerca la cámara a la torre y muestra el chat plano. */
   function selectSession(id: string): void {
-    if (!sessions.list.some((session) => session.id === id)) return;
+    const target = sessions.list.find((session) => session.id === id);
+    if (!target) return;
+    selectedPath = target.cwd;
     sessions.open(id);
     focused = true;
     prefs.worldChatOpen = true;
@@ -142,7 +168,28 @@
     resizeObserver = null;
     scene?.dispose();
     scene = null;
+    sceneSkin = null;
     loading = false;
+  }
+
+  /** Paleta 3D según la piel elegida. */
+  async function paletteFor(skin: string): Promise<WorldPalette> {
+    if (skin === 'crt') return (await import('../../themes/crt/world-palette.ts')).CRT_WORLD;
+    if (skin === 'tui') return (await import('../../themes/tui/world-palette.ts')).TUI_WORLD;
+    if (skin === 'aero') return (await import('../../themes/aero/world-palette.ts')).AERO_WORLD;
+    if (skin === 'manivela') return (await import('../../themes/manivela/world-palette.ts')).MANIVELA_WORLD;
+    if (skin === 'llama') return (await import('../../themes/llama/world-palette.ts')).LLAMA_WORLD;
+    if (skin === 'consejo') return (await import('../../themes/consejo/world-palette.ts')).CONSEJO_WORLD;
+    if (skin === 'turbo') return (await import('../../themes/turbo/world-palette.ts')).TURBO_WORLD;
+    if (skin === 'bitacora') return (await import('../../themes/bitacora/world-palette.ts')).BITACORA_WORLD;
+    if (skin === 'expediente') return (await import('../../themes/expediente/world-palette.ts')).EXPEDIENTE_WORLD;
+    if (skin === 'glass') return (await import('../../themes/glass/world-palette.ts')).GLASS_WORLD;
+    if (skin === 'golpe') return (await import('../../themes/golpe/world-palette.ts')).GOLPE_WORLD;
+    if (skin === 'goo') return (await import('../../themes/goo/world-palette.ts')).GOO_WORLD;
+    if (skin === 'guru') return (await import('../../themes/guru/world-palette.ts')).GURU_WORLD;
+    if (skin === 'pestana') return (await import('../../themes/pestana/world-palette.ts')).PESTANA_WORLD;
+    if (skin === 'verbos') return (await import('../../themes/verbos/world-palette.ts')).VERBOS_WORLD;
+    return (await import('../../themes/unix/world-palette.ts')).UNIX_WORLD;
   }
 
   /** Carga Three y la escena solo mientras el modo Mundo tiene movimiento. */
@@ -150,23 +197,31 @@
     if (!mounted || !host || scene || loading || failed) return;
     loading = true;
     const ticket = ++generation;
+    const skin = prefs.skin;
     try {
-      const [THREE, module] = await Promise.all([import('three'), import('../../themes/unix/scene.ts')]);
+      const [THREE, module, worldPalette] = await Promise.all([
+        import('three'),
+        import('../../themes/unix/scene.ts'),
+        paletteFor(skin),
+      ]);
       if (!mounted || ticket !== generation || prefs.effective === 'none' || prefs.reducedMotion) return;
       const created = module.createScene(THREE, host, {
         mode: 'world',
+        palette: worldPalette,
         onSelectSession: selectSession,
         onClearFocus: clearFocus,
         onLost: () => { failed = true; disposeScene(); },
       });
       scene = created;
+      sceneSkin = skin;
       created.setFocus(focused);
       resizeObserver = new ResizeObserver(() => created.resize());
       resizeObserver.observe(host);
       created.resize();
       created.frame(0, elapsed);
       syncFrames();
-    } catch {
+    } catch (error) {
+      console.error('Mundo: no se pudo montar la escena', error);
       failed = true;
       disposeScene();
     } finally {
@@ -186,10 +241,25 @@
     if (id && raw) untrack(() => feed.set(id, raw));
   });
 
+  /**
+   * Monta la escena al activar Mundo; solo la recrea si cambió la piel.
+   * Las escrituras van en microtask: un $effect que dispone/carga en el mismo
+   * flush dispara `effect_update_depth_exceeded` y deja el mundo en loading.
+   */
   $effect(() => {
-    const enabled = mounted && prefs.effective !== 'none' && !prefs.reducedMotion;
-    if (enabled) void loadScene();
-    else if (scene || loading) disposeScene();
+    const skin = prefs.skin;
+    const node = host;
+    const enabled = mounted && !!node && prefs.effective !== 'none' && !prefs.reducedMotion;
+    void Promise.resolve().then(() => {
+      if (!enabled) {
+        if (scene || loading) disposeScene();
+        return;
+      }
+      if (scene && sceneSkin === skin) return;
+      if (scene || loading) disposeScene();
+      failed = false;
+      void loadScene();
+    });
   });
 
   $effect(() => {
@@ -244,9 +314,9 @@
   });
 </script>
 
-<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused}>
+<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
   <header class="world__header">
-    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>MUNDO</strong></div>
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{vocab.brand}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
       {#each views as view (view.id)}
         <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>
@@ -259,7 +329,7 @@
   </header>
 
   <div class="world__project-bar">
-    <label for="world-project">PROYECTO</label>
+    <label for="world-project">{vocab.project}</label>
     <select id="world-project" aria-label="Proyecto del mundo" value={projectPath} onchange={(event) => selectProject(event.currentTarget.value)}>
       {#if projectItems.length === 0}<option value="">Sin proyectos</option>{/if}
       {#each projectItems as item (item.path)}<option value={item.path}>{item.name}</option>{/each}
@@ -299,7 +369,7 @@
       data-focused={focused && active !== null}
       data-open={focused}
     >
-      <span class="world__session-caption">{focused ? 'Torre enfocada' : 'Vista general'}</span>
+      <span class="world__session-caption">{focused ? vocab.focused : vocab.overview}</span>
       <strong>{active?.label ?? (project ? 'Sin sesión' : 'Sin proyecto')}</strong>
       <span class="world__phase" data-phase={phase}>{active ? (PHASE_NAMES[phase] ?? phase) : 'Elige o crea una conversación'}</span>
       {#if active && sessionPending(active.id, active.status) > 0}<span class="world__pending">Requiere tu atención</span>{/if}
@@ -343,7 +413,7 @@
   </div>
 
   <footer class="world__dock">
-    <div class="world__dock-heading"><span>CONVERSACIONES</span><strong>{ownSessions.length}</strong></div>
+    <div class="world__dock-heading"><span>{vocab.sessions}</span><strong>{ownSessions.length}</strong></div>
     <div class="world__sessions" aria-label="Todos los chats del proyecto">
       {#each ownSessions as session (session.id)}
         <div class="world__session" data-active={session.id === sessions.activeId} data-phase={sessionPhase(session.id, session.status)}>

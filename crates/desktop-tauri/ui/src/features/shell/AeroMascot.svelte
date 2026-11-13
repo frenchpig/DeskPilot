@@ -58,6 +58,12 @@
           <path class="am__body" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#{uid}-body)" stroke="url(#{uid}-rim)" stroke-width="1.6" />
           <path class="am__glow" d="M36 6 C36 6 12 36 12 54 A24 24 0 0 0 60 54 C60 36 36 6 36 6 Z" fill="url(#{uid}-glow)" />
 
+          <path class="am__core" d="M36 20 C36 20 22 40 22 52 A14 14 0 0 0 50 52 C50 40 36 20 36 20 Z" fill="url(#{uid}-glow)" />
+          <path class="am__caustic" d="M20 62 Q28 70 36 66 Q44 62 52 69" />
+          <circle class="am__bub" cx="20" cy="58" r="1.6" /><circle class="am__bub" cx="53" cy="48" r="1.2" /><circle class="am__bub" cx="49" cy="72" r="1" />
+          <g class="am__sprout"><path d="M36 6 C36 3 36 1 36.5 -2" /><path class="am__leaf" d="M36.5 -1 C40 -7 47 -6 48 -2 C44 1 39 1 36.5 -1 Z" /><path class="am__leaf" d="M36 1 C32 -4 26 -3 25 0 C28 3 33 3 36 1 Z" /></g>
+          <ellipse class="am__cheek" cx="22.5" cy="60.5" rx="3.6" ry="2.3" /><ellipse class="am__cheek" cx="49.5" cy="60.5" rx="3.6" ry="2.3" />
+
           <g class="am__face" style="transform: translateY({face.eyes === 'up' ? -2 : 0}px)">
             <g class="am__eyes">
               {#each [28, 44] as x (x)}
@@ -119,6 +125,15 @@
     .am__mouth { fill: none; stroke: #0a2a4a; stroke-width: 1.9; stroke-linecap: round; }
     .am__mouth--fill { fill: #0a2a4a; stroke-width: 1; stroke-linejoin: round; }
     .am__gloss--dot { opacity: 0.7; }
+    .am__caustic { fill: none; stroke: #ffffff; stroke-width: 1.1; stroke-linecap: round; opacity: 0.5; }
+    .am__bub { fill: rgba(255, 255, 255, 0.35); stroke: #ffffff; stroke-width: 0.6; }
+    .am__cheek { fill: #ff8fb0; opacity: 0.4; }
+    .am__sprout path:first-child { fill: none; stroke: #2e9e5b; stroke-width: 1.6; stroke-linecap: round; }
+    .am__leaf { fill: #6fdc8c; stroke: #2e9e5b; stroke-width: 0.8; stroke-linejoin: round; }
+    .am[data-state='error'] .am__sprout, .am[data-state='killed'] .am__sprout { transform: rotate(18deg); }
+    .am[data-state='error'] .am__leaf, .am[data-state='killed'] .am__leaf { fill: #c9b26a; stroke: #8a6f2a; }
+    .am .am__sprout { transform-origin: 50% 100%; }
+    .am[data-run='true'] .am__sprout { animation: am-sway 3.2s ease-in-out infinite; }
     .am__q circle { fill: #fff3b0; stroke: #ffffff; stroke-width: 1.2; }
     .am__q text { font: 700 13px var(--font-sans, sans-serif); fill: #a35a00; }
     .am__drop { fill: #ffffff; stroke: #8fdcf7; stroke-width: 0.8; opacity: 0; }
@@ -141,6 +156,7 @@
     .am[data-run='true'][data-state='ok'] .am__drop--b { animation: am-splash-left 1s ease-out 0.05s both; }
     .am[data-run='true'][data-state='ok'] .am__drop--c { animation: am-splash-right 1s ease-out 0.05s both; }
 
+    @keyframes am-sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
     @keyframes am-float { 50% { transform: translateY(-3px); } }
     @keyframes am-shadow { 50% { transform: scaleX(0.86); opacity: 0.7; } }
     @keyframes am-pop { 0% { transform: scale(0.82, 1.14); } 60% { transform: scale(1.06, 0.94); } 100% { transform: scale(1); } }

@@ -1,0 +1,247 @@
+/* HUD Mundo Turbo Azul: Turbo Vision — marco doble, sombra dura, VGA. */
+@layer components {
+  :root[data-skin='turbo'] .world {
+    color: #ffffff;
+    background:
+      conic-gradient(#5555aa 25%, transparent 0) 0 0 / 4px 4px,
+      #0000aa;
+    font: 500 14px/1.35 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, monospace;
+    text-shadow: none;
+    -webkit-font-smoothing: none;
+  }
+
+  :root[data-skin='turbo'] .world__scene {
+    border-radius: 0;
+    border: 3px double #aaaaaa;
+    box-shadow: 8px 8px 0 0 #000000;
+  }
+
+  :root[data-skin='turbo'] .world button:focus-visible,
+  :root[data-skin='turbo'] .world select:focus-visible,
+  :root[data-skin='turbo'] .world .fsn__tag:focus-visible {
+    outline: 2px solid #55ffff;
+    outline-offset: 0;
+  }
+
+  :root[data-skin='turbo'] .world__header {
+    border-bottom: 0;
+    background: #aaaaaa;
+    color: #000000;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  :root[data-skin='turbo'] .world__brand svg { color: #000000; }
+  :root[data-skin='turbo'] .world__brand span {
+    color: #000000;
+    letter-spacing: 0;
+    text-transform: none;
+    font-weight: 700;
+  }
+  :root[data-skin='turbo'] .world__brand strong {
+    color: #ffffff;
+    background: #0000aa;
+    border-radius: 0;
+    box-shadow: none;
+    animation: turbo-world-blink 1.2s steps(2, end) infinite;
+  }
+  @keyframes turbo-world-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+  :root[data-skin='turbo'] .world__nav button {
+    color: #000000;
+    border-radius: 0;
+    font-weight: 700;
+  }
+  :root[data-skin='turbo'] .world__nav button:hover,
+  :root[data-skin='turbo'] .world__nav button[aria-current='page'] {
+    color: #ffffff;
+    background: #0000aa;
+  }
+  :root[data-skin='turbo'] .world__nav button[aria-current='page'] {
+    border-bottom-color: #55ffff;
+  }
+  :root[data-skin='turbo'] .world__header-actions button {
+    border: 0;
+    border-radius: 0;
+    color: #000000;
+    background: #00aa00;
+    box-shadow: 3px 3px 0 0 #000000;
+    font-weight: 700;
+  }
+  :root[data-skin='turbo'] .world__header-actions button:hover {
+    background: #55ff55;
+  }
+
+  :root[data-skin='turbo'] .world__project-bar {
+    border-bottom: 3px double #aaaaaa;
+    background: #000070;
+  }
+  :root[data-skin='turbo'] .world__project-bar label {
+    color: #55ffff;
+    font-weight: 700;
+  }
+  :root[data-skin='turbo'] .world__project-bar select {
+    border: 3px double #55ffff;
+    border-radius: 0;
+    color: #ffffff;
+    background: #000070;
+  }
+  :root[data-skin='turbo'] .world__project-path { color: #8cf0f0; }
+  :root[data-skin='turbo'] .world__project-bar button,
+  :root[data-skin='turbo'] .world__chat-toggle,
+  :root[data-skin='turbo'] .world__unfocus,
+  :root[data-skin='turbo'] .world__cam button {
+    border: 0;
+    border-radius: 0;
+    color: #000000;
+    background: #00aa00;
+    box-shadow: 3px 3px 0 0 #000000;
+    font-weight: 700;
+  }
+  :root[data-skin='turbo'] .world__project-bar button:hover,
+  :root[data-skin='turbo'] .world__chat-toggle:hover,
+  :root[data-skin='turbo'] .world__unfocus:hover,
+  :root[data-skin='turbo'] .world__cam button:hover:not(:disabled) {
+    background: #55ff55;
+  }
+  :root[data-skin='turbo'] .world__primary {
+    color: #000000 !important;
+    background: #55ff55 !important;
+    box-shadow: 3px 3px 0 0 #000000 !important;
+  }
+
+  :root[data-skin='turbo'] .world__mission {
+    border: 3px double #aaaaaa;
+    border-radius: 0;
+    background: #000070;
+    backdrop-filter: none;
+    box-shadow: 8px 8px 0 0 #000000;
+  }
+  :root[data-skin='turbo'] .world__mission[data-open='true'],
+  :root[data-skin='turbo'] .world__mission[data-focused='true'] {
+    border-color: #ffffff;
+    box-shadow: 8px 8px 0 0 #000000, 0 0 0 1px #55ffff;
+  }
+  :root[data-skin='turbo'] .world__session-caption,
+  :root[data-skin='turbo'] .world__hint { color: #8cf0f0; }
+  :root[data-skin='turbo'] .world__phase { color: #55ffff; text-transform: uppercase; }
+  :root[data-skin='turbo'] .world__phase[data-phase='busy'] { color: #55ff55; }
+  :root[data-skin='turbo'] .world__phase[data-phase='waiting'],
+  :root[data-skin='turbo'] .world__pending { color: #ffff55; }
+  :root[data-skin='turbo'] .world__phase[data-phase='interrupted'] { color: #ff8f8f; }
+
+  :root[data-skin='turbo'] .world[data-focused='true'] .world__scene {
+    border-color: #ffffff;
+    box-shadow: 8px 8px 0 0 #000000, inset -16px 0 0 #1818c0;
+  }
+
+  :root[data-skin='turbo'] .world__cam {
+    border: 3px double #aaaaaa;
+    border-radius: 0;
+    background: #000070;
+    color: #ffffff;
+    box-shadow: 6px 6px 0 0 #000000;
+  }
+
+  :root[data-skin='turbo'] .world__flat {
+    background:
+      conic-gradient(#5555aa 25%, transparent 0) 0 0 / 4px 4px,
+      #0000aa;
+  }
+  :root[data-skin='turbo'] .world__flat-title { color: #55ffff; }
+  :root[data-skin='turbo'] .world__flat-grid button {
+    border: 3px double #aaaaaa;
+    border-radius: 0;
+    color: #ffffff;
+    background: #000070;
+    box-shadow: 6px 6px 0 0 #000000;
+  }
+  :root[data-skin='turbo'] .world__flat-tower {
+    border: 3px double #ffffff;
+    border-radius: 0;
+    background: #0000aa;
+    box-shadow: 4px 4px 0 #000000;
+    transform: none;
+  }
+
+  :root[data-skin='turbo'] .world__dock {
+    border-top: 0;
+    background: #aaaaaa;
+    color: #000000;
+    box-shadow: none;
+  }
+  :root[data-skin='turbo'] .world__dock-heading span,
+  :root[data-skin='turbo'] .world__dock-heading strong { color: #000000; }
+  :root[data-skin='turbo'] .world__session {
+    border: 0;
+    border-radius: 0;
+    background: #0000aa;
+    color: #ffffff;
+    box-shadow: 3px 3px 0 0 #000000;
+  }
+  :root[data-skin='turbo'] .world__session[data-active='true'] {
+    background: #000070;
+    outline: 2px solid #ffffff;
+    box-shadow: 3px 3px 0 0 #000000;
+  }
+  :root[data-skin='turbo'] .world__session-open { color: #ffffff; }
+  :root[data-skin='turbo'] .world__session-led {
+    background: #55ffff;
+    border-radius: 0;
+    width: 8px;
+    height: 8px;
+  }
+  :root[data-skin='turbo'] .world__session[data-phase='busy'] .world__session-led { background: #55ff55; }
+  :root[data-skin='turbo'] .world__session[data-phase='waiting'] .world__session-led { background: #ffff55; }
+  :root[data-skin='turbo'] .world__session[data-phase='interrupted'] .world__session-led { background: #ff8f8f; }
+  :root[data-skin='turbo'] .world__session-action { color: #55ffff; }
+  :root[data-skin='turbo'] .world__dock-empty { color: #000000; }
+
+  :root[data-skin='turbo'] .world .fsn__tag {
+    border: 3px double #aaaaaa;
+    border-radius: 0;
+    color: #ffffff;
+    background: #000070;
+    box-shadow: 4px 4px 0 0 #000000;
+    font: 700 12px 'IBM Plex Mono', ui-monospace, monospace;
+  }
+  :root[data-skin='turbo'] .world .fsn__tag--agent[data-busy='true'],
+  :root[data-skin='turbo'] .world .fsn__tag--tower[data-active='true'] {
+    border-color: #ffffff;
+    color: #55ffff;
+  }
+  :root[data-skin='turbo'] .world .fsn__tag--root {
+    border-color: #ffffff;
+    color: #ffff55;
+    font-weight: 800;
+  }
+
+  /* Chat flotante: diálogo modal Turbo Vision (opaco, sin velo, anclado a la derecha). */
+  :root[data-skin='turbo'] .shell[data-world='true'] .center {
+    border: 3px double #ffffff;
+    border-radius: 0;
+    background: #0000aa;
+    box-shadow: 8px 8px 0 0 #000000;
+    overflow: hidden;
+  }
+  :root[data-skin='turbo'] .shell[data-world='true'] .center::before,
+  :root[data-skin='turbo'] .shell[data-world='true'] .center::after {
+    display: none; /* parches [■]/Sesión no caben en el flotante */
+  }
+  :root[data-skin='turbo'] .shell[data-world='true'] .sbar {
+    background: #aaaaaa;
+    color: #000000;
+    border: 0;
+  }
+  /* Chat: opaco y legible (la tarjeta de permiso ya es gris VGA en skin.css). */
+  :root[data-skin='turbo'] .shell[data-world='true'] .center .card {
+    background: #aaaaaa;
+    color: #000000;
+  }
+  :root[data-skin='turbo'] .shell[data-world='true'] .center .composer__box {
+    background: #000070;
+    border: 3px double #55ffff;
+    color: #ffffff;
+  }
+}

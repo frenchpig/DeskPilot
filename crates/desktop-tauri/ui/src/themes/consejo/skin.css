@@ -151,6 +151,11 @@
     .abar__title { font: 400 26px/1.05 var(--font-headline); text-transform: uppercase; letter-spacing: 0.01em; color: var(--cn-ink); }
     .abar__cwd { font: 400 12px/1.3 var(--font-mono); color: var(--fg-muted); }
     .abar__sep { background: var(--cn-ink); opacity: 0.4; }
+    /* El estado va como subtítulo bajo el nombre, en una sola línea, y nunca parte el texto en palabras sueltas. */
+    .abar__line { flex-direction: column; align-items: flex-start; gap: 2px; }
+    .abar__line .status__mood { white-space: nowrap; font: italic 13px/1.2 var(--font-paper); color: var(--fg-muted); }
+    .abar__id { flex-basis: 300px; }
+    .abar__title { max-width: 100%; }
     .abar::after {
       content: ''; position: absolute; top: calc(100% + 14px); right: 18px; z-index: 5; width: 84px; height: 172px; pointer-events: none;
       background-color: var(--cn-gray-2);

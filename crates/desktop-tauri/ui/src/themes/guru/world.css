@@ -1,0 +1,32 @@
+/* HUD Mundo Gurú: Workbench 1.3, cuatro colores, bordes de píxel y barra de título. */
+@layer components {
+  :root[data-skin='guru'] .world {
+    --w-bg: #0055aa; --w-fg: #ffffff; --w-font: 'VT323', 'Topaz', 'Courier New', monospace; --w-mono: 'VT323', 'Courier New', monospace;
+    --w-head-bg: #ffffff; --w-head-line: 2px solid #000; --w-head-shadow: none;
+    --w-bar-bg: #0055aa; --w-bar-line: 2px solid #fff;
+    --w-accent: #ff8800; --w-accent-ink: #000; --w-accent-line: #fff; --w-busy: #ff8800; --w-warn: #ff8800; --w-bad: #ff0000; --w-led-idle: #fff;
+    --w-btn-bg: #000; --w-btn-line: #fff; --w-btn-fg: #fff; --w-btn-hover: #ff8800; --w-muted-hd: #fff;
+    --w-panel-bg: #000; --w-panel-line: #fff; --w-panel-border: 2px solid #fff; --w-panel-fg: #fff; --w-panel-muted: #fff;
+    --w-p-busy: #ff8800; --w-p-warn: #ff8800; --w-p-bad: #ff0000; --w-chip-bg: #0055aa; --w-chip-line: #fff;
+    --w-tag-bg: #000; --w-tag-line: #fff; --w-tag-fg: #fff; --w-tag-hot: #ff8800; --w-tag-shadow: 2px 2px 0 #000;
+    --w-radius: 0; --w-shadow: 4px 4px 0 #000;
+    --w-scene-bg: #000;
+    --w-scene-shadow: inset 0 0 0 2px #fff;
+    --w-dock-bg: #ffffff; --w-dock-line: 2px solid #000;
+    font-size: 17px;
+  }
+  :root[data-skin='guru'] .world[data-wkit] { font-size: 17px; }
+  :root[data-skin='guru'] .world__brand, :root[data-skin='guru'] .world__brand strong, :root[data-skin='guru'] .world__session-caption, :root[data-skin='guru'] .world__phase,
+  :root[data-skin='guru'] .world__hint, :root[data-skin='guru'] .world__project-bar label, :root[data-skin='guru'] .world__dock-heading, :root[data-skin='guru'] .world__project-path,
+  :root[data-skin='guru'] .world__cam, :root[data-skin='guru'] .world__cam button, :root[data-skin='guru'] .world__scene .fsn__tag { font-size: 16px; }
+  /* Barra de título blanca: texto negro. */
+  :root[data-skin='guru'] .world__brand span, :root[data-skin='guru'] .world__nav button, :root[data-skin='guru'] .world__dock-heading,
+  :root[data-skin='guru'] .world__dock-heading strong { color: #000; }
+  :root[data-skin='guru'] .world__nav button:hover, :root[data-skin='guru'] .world__nav button[aria-current='page'] { color: #fff; background: #000; }
+  :root[data-skin='guru'] .world__brand svg { color: #000; }
+  :root[data-skin='guru'] .world__brand strong { background: #000; color: #fff; }
+  :root[data-skin='guru'] .world__dock .world__session { background: #0055aa; }
+  :root[data-skin='guru'] .world__dock-empty { color: #000; }
+  :root[data-skin='guru'] .world__scene .fsn__tag { text-transform: uppercase; }
+  :root[data-skin='guru'] .world__session[data-active='true'] { background: #000; }
+}

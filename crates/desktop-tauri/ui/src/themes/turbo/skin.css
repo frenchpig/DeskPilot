@@ -25,29 +25,33 @@
     body { -webkit-font-smoothing: none; font-smooth: never; }
 
     /* ---------- Escritorio, barra de menú (arriba) y barra de teclas F (abajo) ---------- */
-    .shell {
+    /* No tocar layout del shell en Mundo: App ancla el chat absolute. */
+    .shell:not([data-world='true']) {
       padding: 0 var(--shell-pad);
       row-gap: var(--gap);
       grid-template-rows: var(--menu-h) minmax(0, 1fr) var(--status-h);
       grid-template-areas: 'menu menu' 'tree center' 'status status';
       background: conic-gradient(var(--tb-dots) 25%, transparent 0) 0 0 / 4px 4px, var(--tb-blue);
     }
-    .shell[data-tree='false'] { grid-template-areas: 'menu' 'center' 'status'; }
-    .shell[data-side='true'] { grid-template-areas: 'menu menu menu' 'tree center side' 'status status status'; }
-    .shell[data-side='true'][data-tree='false'] { grid-template-areas: 'menu menu' 'center side' 'status status'; }
-    .shell::before,
-    .shell::after {
+    .shell:not([data-world='true'])[data-tree='false'] { grid-template-areas: 'menu' 'center' 'status'; }
+    .shell:not([data-world='true'])[data-side='true'] { grid-template-areas: 'menu menu menu' 'tree center side' 'status status status'; }
+    .shell:not([data-world='true'])[data-side='true'][data-tree='false'] { grid-template-areas: 'menu menu' 'center side' 'status status'; }
+    .shell:not([data-world='true'])::before,
+    .shell:not([data-world='true'])::after {
       grid-area: menu; margin: 0 calc(-1 * var(--shell-pad)); padding: 0 var(--shell-pad);
       display: flex; align-items: center; white-space: pre; font-size: var(--fs-2); line-height: 1; pointer-events: none;
     }
-    .shell::before {
+    .shell:not([data-world='true'])::before {
       content: ' ≡  Archivo  Editar  Ejecutar  Agentes ' / '';
       color: var(--tb-black); background-color: var(--tb-gray);
       background-origin: content-box; background-repeat: no-repeat;
     }
-    .shell::after { content: '    A        E        j         g' / ''; color: var(--tb-hot); background: none; }
-    &[data-mood='running'] .shell::before {
+    .shell:not([data-world='true'])::after { content: '    A        E        j         g' / ''; color: var(--tb-hot); background: none; }
+    &[data-mood='running'] .shell:not([data-world='true'])::before {
       background-image: linear-gradient(90deg, transparent calc(20 * 1ch), var(--tb-green) 0 calc(30 * 1ch), transparent 0);
+    }
+    .shell[data-world='true'] {
+      background: transparent;
     }
 
     .sbar {
@@ -368,14 +372,21 @@
     /* ---------- Apariencia: la opción elegida se marca con marco doble cian ---------- */
     :is(.skin, .motion, .size, .figure):has(input:checked) { border: 3px double var(--tb-cyan-hi); }
 
-    /* Atenuación del fondo mientras se espera una respuesta: punteado del 25 % sobre el escritorio y los paneles; el chat, el árbol, el panel lateral y las barras de menú y de teclas (todas con fondo sólido y texto legible) quedan por encima, sin velo; solo se atenúan los huecos del escritorio. */
-    &[data-mood='waiting'] body::after {
+    /*
+     * Atenuación del escritorio en waiting (punteado 25 %). Solo en modo clásico:
+     * en Mundo App ancla `.center` absolute a la derecha — `position:relative` lo rompe
+     * (mismo fallo que Aero) y el velo fixed deja el chat ilegible.
+     */
+    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) body::after {
       content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none;
       background: conic-gradient(var(--tb-black) 25%, transparent 0) 0 0 / 4px 4px;
     }
-    &[data-mood='waiting'] :is(.center, .tree, .side, .sbar) { position: relative; z-index: 11; }
-    &[data-mood='waiting'] .shell::before,
-    &[data-mood='waiting'] .shell::after { z-index: 11; }
+    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) :is(.center, .tree, .side, .sbar) {
+      position: relative; z-index: 11;
+    }
+    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) .shell::before,
+    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) .shell::after { z-index: 11; }
+    &[data-mood='waiting'] .shell[data-world='true'] :is(.center, .side, .sbar) { z-index: 12; }
 
     /* ---------- Movimiento (solo transform y opacity): barra giratoria del DOS y odómetro de líneas ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {

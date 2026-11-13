@@ -1,0 +1,242 @@
+/* HUD Mundo Llama: Winamp '99 — metal, LCD verde, EQ y playlist. */
+@layer components {
+  :root[data-skin='llama'] .world {
+    color: #5af87f;
+    background:
+      radial-gradient(80% 60% at 12% -8%, rgba(58, 96, 104, 0.55), transparent 62%),
+      linear-gradient(180deg, #023e40, #012428);
+    font: 600 14px/1.35 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+    text-shadow: 0 0 6px rgba(90, 248, 127, 0.35);
+  }
+
+  :root[data-skin='llama'] .world__scene {
+    border-radius: 4px;
+    box-shadow:
+      inset 1px 1px 0 rgba(180, 190, 200, 0.35),
+      inset -1px -1px 0 #101419,
+      0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  :root[data-skin='llama'] .world__scene::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px);
+    opacity: 0.35;
+    mix-blend-mode: multiply;
+  }
+
+  :root[data-skin='llama'] .world button:focus-visible,
+  :root[data-skin='llama'] .world select:focus-visible,
+  :root[data-skin='llama'] .world .fsn__tag:focus-visible {
+    outline-color: #5af87f;
+  }
+
+  :root[data-skin='llama'] .world__header {
+    border-bottom: 1px solid #101419;
+    background:
+      repeating-linear-gradient(0deg, rgba(180, 190, 200, 0.35) 0 1px, rgba(16, 20, 25, 0.5) 1px 2px, transparent 2px 4px),
+      #23272c;
+    box-shadow: inset 1px 1px 0 rgba(180, 190, 200, 0.3), inset -1px -1px 0 #101419;
+    border-radius: 0;
+  }
+  :root[data-skin='llama'] .world__brand svg { color: #5af87f; filter: drop-shadow(0 0 4px #5af87f); }
+  :root[data-skin='llama'] .world__brand span {
+    color: #5af87f;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-shadow: 0 0 6px rgba(90, 248, 127, 0.45);
+  }
+  :root[data-skin='llama'] .world__brand strong {
+    color: #071b0c;
+    background: #5af87f;
+    border-radius: 2px;
+    box-shadow: 0 0 10px rgba(90, 248, 127, 0.55);
+    animation: llama-world-blink 1.4s steps(2, end) infinite;
+  }
+  @keyframes llama-world-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+  :root[data-skin='llama'] .world__nav button {
+    color: #c9ced4;
+    border-radius: 3px 3px 0 0;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  :root[data-skin='llama'] .world__nav button:hover,
+  :root[data-skin='llama'] .world__nav button[aria-current='page'] {
+    color: #5af87f;
+    background: #101419;
+    text-shadow: 0 0 6px rgba(90, 248, 127, 0.4);
+  }
+  :root[data-skin='llama'] .world__nav button[aria-current='page'] {
+    border-bottom-color: #5af87f;
+  }
+
+  :root[data-skin='llama'] .world__header-actions button,
+  :root[data-skin='llama'] .world__project-bar button,
+  :root[data-skin='llama'] .world__chat-toggle,
+  :root[data-skin='llama'] .world__unfocus,
+  :root[data-skin='llama'] .world__cam button {
+    border: 1px solid #101419;
+    border-radius: 3px;
+    color: #e7ecf2;
+    background: linear-gradient(180deg, #4a5058, #23272c);
+    box-shadow: inset 1px 1px 0 rgba(180, 190, 200, 0.35), inset -1px -1px 0 #101419;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 700;
+  }
+  :root[data-skin='llama'] .world__header-actions button:hover,
+  :root[data-skin='llama'] .world__project-bar button:hover,
+  :root[data-skin='llama'] .world__chat-toggle:hover,
+  :root[data-skin='llama'] .world__unfocus:hover,
+  :root[data-skin='llama'] .world__cam button:hover:not(:disabled) {
+    background: #101419;
+    color: #5af87f;
+  }
+
+  :root[data-skin='llama'] .world__project-bar {
+    border-bottom: 1px solid #101419;
+    background: #1a2228;
+  }
+  :root[data-skin='llama'] .world__project-bar label {
+    color: #fcc53f;
+    letter-spacing: 0.1em;
+  }
+  :root[data-skin='llama'] .world__project-bar select {
+    border: 1px solid #101419;
+    border-radius: 2px;
+    color: #5af87f;
+    background: #020f06;
+    box-shadow: inset 1px 1px 0 #000, inset -1px -1px 0 #81878d;
+    font-family: 'VT323', ui-monospace, monospace;
+  }
+  :root[data-skin='llama'] .world__project-path { color: #64cf80; font-family: 'VT323', ui-monospace, monospace; }
+  :root[data-skin='llama'] .world__primary {
+    border-color: #5af87f;
+    color: #071b0c;
+    background: #5af87f;
+    box-shadow: 0 0 10px rgba(90, 248, 127, 0.45);
+  }
+
+  :root[data-skin='llama'] .world__mission {
+    border: 1px solid #101419;
+    border-radius: 2px;
+    background: #020f06ee;
+    backdrop-filter: none;
+    box-shadow: inset 1px 1px 0 #000, inset -1px -1px 0 #81878d, 0 8px 20px rgba(0, 0, 0, 0.45);
+    font-family: 'VT323', ui-monospace, monospace;
+  }
+  :root[data-skin='llama'] .world__mission[data-open='true'],
+  :root[data-skin='llama'] .world__mission[data-focused='true'] {
+    border-color: #5af87f;
+    box-shadow: inset 1px 1px 0 #000, 0 0 0 1px #5af87f66, 0 0 16px rgba(90, 248, 127, 0.25);
+  }
+  :root[data-skin='llama'] .world__session-caption,
+  :root[data-skin='llama'] .world__hint { color: #64cf80; }
+  :root[data-skin='llama'] .world__phase { color: #5af87f; letter-spacing: 0.08em; }
+  :root[data-skin='llama'] .world__phase[data-phase='busy'] { color: #5af87f; text-shadow: 0 0 6px #5af87f; }
+  :root[data-skin='llama'] .world__phase[data-phase='waiting'],
+  :root[data-skin='llama'] .world__pending { color: #fcc53f; }
+  :root[data-skin='llama'] .world__phase[data-phase='interrupted'] { color: #ff8a67; }
+
+  :root[data-skin='llama'] .world[data-focused='true'] .world__scene {
+    box-shadow: inset -24px 0 40px rgba(90, 248, 127, 0.08), inset 1px 1px 0 rgba(180, 190, 200, 0.25);
+  }
+
+  :root[data-skin='llama'] .world__cam {
+    border: 1px solid #101419;
+    border-radius: 3px;
+    background: #23272ccc;
+    color: #c9ced4;
+    box-shadow: inset 1px 1px 0 rgba(180, 190, 200, 0.25);
+  }
+
+  :root[data-skin='llama'] .world__flat {
+    background:
+      repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.25) 0 1px, transparent 1px 3px),
+      #020f06;
+  }
+  :root[data-skin='llama'] .world__flat-title { color: #5af87f; font-family: 'VT323', ui-monospace, monospace; }
+  :root[data-skin='llama'] .world__flat-grid button {
+    border: 1px solid #101419;
+    border-radius: 3px;
+    color: #5af87f;
+    background: #23272c;
+    box-shadow: inset 1px 1px 0 rgba(180, 190, 200, 0.25);
+  }
+  :root[data-skin='llama'] .world__flat-tower {
+    border: 1px solid #5af87f;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #4a5058, #23272c);
+    box-shadow: 0 0 8px rgba(90, 248, 127, 0.35);
+    transform: none;
+  }
+
+  :root[data-skin='llama'] .world__dock {
+    border-top: 1px solid #101419;
+    background:
+      repeating-linear-gradient(0deg, rgba(180, 190, 200, 0.2) 0 1px, transparent 2px 4px),
+      #1a2228;
+    box-shadow: inset 0 1px 0 rgba(180, 190, 200, 0.2);
+  }
+  :root[data-skin='llama'] .world__dock-heading strong { color: #5af87f; text-shadow: 0 0 6px #5af87f; }
+  :root[data-skin='llama'] .world__session {
+    border: 1px solid #101419;
+    border-radius: 2px;
+    background: #020f06;
+    box-shadow: inset 1px 1px 0 #000;
+  }
+  :root[data-skin='llama'] .world__session[data-active='true'] {
+    border-color: #5af87f;
+    background: #0f3f9c;
+    box-shadow: 0 0 0 1px #5af87f44;
+  }
+  :root[data-skin='llama'] .world__session-open { color: #5af87f; font-family: 'VT323', ui-monospace, monospace; }
+  :root[data-skin='llama'] .world__session[data-active='true'] .world__session-open { color: #e7ecf2; }
+  :root[data-skin='llama'] .world__session-led {
+    background: #64cf80;
+    border-radius: 0;
+    box-shadow: 0 0 6px #5af87f;
+  }
+  :root[data-skin='llama'] .world__session[data-phase='busy'] .world__session-led { background: #5af87f; }
+  :root[data-skin='llama'] .world__session[data-phase='waiting'] .world__session-led { background: #fcc53f; }
+  :root[data-skin='llama'] .world__session[data-phase='interrupted'] .world__session-led { background: #ff8a67; }
+  :root[data-skin='llama'] .world__session-action { color: #64cf80; }
+  :root[data-skin='llama'] .world__dock-empty { color: #64cf80; font-family: 'VT323', ui-monospace, monospace; }
+
+  :root[data-skin='llama'] .world .fsn__tag {
+    border: 1px solid #101419;
+    border-radius: 2px;
+    color: #5af87f;
+    background: #020f06;
+    box-shadow: inset 1px 1px 0 #000, 0 0 6px rgba(90, 248, 127, 0.2);
+    font: 500 13px 'VT323', ui-monospace, monospace;
+  }
+  :root[data-skin='llama'] .world .fsn__tag--agent[data-busy='true'],
+  :root[data-skin='llama'] .world .fsn__tag--tower[data-active='true'] {
+    border-color: #5af87f;
+    color: #dfffee;
+    text-shadow: 0 0 6px #5af87f;
+  }
+  :root[data-skin='llama'] .world .fsn__tag--root {
+    color: #fcc53f;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  :root[data-skin='llama'] .shell[data-world='true'] .center {
+    border: 1px solid #101419;
+    border-radius: 4px;
+    background:
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 3px),
+      linear-gradient(180deg, #4a5058 0%, #31363c 14%, #31363c 86%, #23272c 100%);
+    box-shadow: inset 1px 1px 0 rgba(180, 190, 200, 0.4), inset -1px -1px 0 #101419, 0 12px 28px rgba(0, 0, 0, 0.5);
+  }
+}

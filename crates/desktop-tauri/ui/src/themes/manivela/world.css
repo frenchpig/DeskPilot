@@ -1,0 +1,249 @@
+/* HUD Mundo Manivela: Playdate 1-bit, tramado, chaflán duro, steps. */
+@layer components {
+  :root[data-skin='manivela'] .world {
+    --ink: #15140e;
+    --paper: #f0e4ab;
+    color: var(--ink);
+    background: var(--paper);
+    font: 700 14px/1.35 'Pixelify Sans Variable', 'Silkscreen', ui-monospace, monospace;
+    text-shadow: none;
+    image-rendering: pixelated;
+    -webkit-font-smoothing: none;
+  }
+
+  :root[data-skin='manivela'] .world__scene {
+    border-radius: 0;
+    box-shadow: 4px 4px 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 -2px 0 0 var(--ink), 2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__scene::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    opacity: 0.12;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpath fill='%2315140e' d='M0 0h2v2H0zM4 4h2v2H4z'/%3E%3C/svg%3E");
+    background-size: 8px 8px;
+    image-rendering: pixelated;
+  }
+
+  :root[data-skin='manivela'] .world button:focus-visible,
+  :root[data-skin='manivela'] .world select:focus-visible,
+  :root[data-skin='manivela'] .world .fsn__tag:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  :root[data-skin='manivela'] .world__header {
+    border-bottom: 2px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: none;
+    border-radius: 0;
+  }
+  :root[data-skin='manivela'] .world__brand svg { color: var(--paper); }
+  :root[data-skin='manivela'] .world__brand span {
+    color: var(--paper);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  :root[data-skin='manivela'] .world__brand strong {
+    color: var(--ink);
+    background: var(--paper);
+    border-radius: 0;
+    box-shadow: 2px 2px 0 0 var(--paper);
+    animation: manivela-world-blink 1.2s steps(2, end) infinite;
+  }
+  @keyframes manivela-world-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+  :root[data-skin='manivela'] .world__nav button {
+    color: var(--paper);
+    border-radius: 0;
+    border-bottom-width: 3px;
+  }
+  :root[data-skin='manivela'] .world__nav button:hover,
+  :root[data-skin='manivela'] .world__nav button[aria-current='page'] {
+    color: var(--ink);
+    background: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__nav button[aria-current='page'] {
+    border-bottom-color: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__header-actions button {
+    border: 0;
+    border-radius: 0;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: 2px 0 0 0 var(--paper), -2px 0 0 0 var(--paper), 0 2px 0 0 var(--paper), 0 -2px 0 0 var(--paper);
+  }
+
+  :root[data-skin='manivela'] .world__project-bar {
+    border-bottom: 2px solid var(--ink);
+    background: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__project-bar label {
+    color: var(--ink);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+  :root[data-skin='manivela'] .world__project-bar select {
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__project-path { color: var(--ink); }
+  :root[data-skin='manivela'] .world__project-bar button,
+  :root[data-skin='manivela'] .world__chat-toggle,
+  :root[data-skin='manivela'] .world__unfocus,
+  :root[data-skin='manivela'] .world__cam button {
+    border: 0;
+    border-radius: 0;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__project-bar button:hover,
+  :root[data-skin='manivela'] .world__chat-toggle:hover,
+  :root[data-skin='manivela'] .world__unfocus:hover,
+  :root[data-skin='manivela'] .world__cam button:hover:not(:disabled),
+  :root[data-skin='manivela'] .world__header-actions button:hover {
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__primary {
+    color: var(--paper) !important;
+    background: var(--ink) !important;
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink) !important;
+  }
+
+  :root[data-skin='manivela'] .world__mission {
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    backdrop-filter: none;
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink), 4px 4px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__mission[data-open='true'],
+  :root[data-skin='manivela'] .world__mission[data-focused='true'] {
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink), 6px 6px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__mission[data-focused='true'] .world__session-caption,
+  :root[data-skin='manivela'] .world__mission[data-focused='true'] .world__phase,
+  :root[data-skin='manivela'] .world__mission[data-focused='true'] .world__hint {
+    color: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__session-caption,
+  :root[data-skin='manivela'] .world__hint { color: var(--ink); }
+  :root[data-skin='manivela'] .world__phase { color: var(--ink); text-transform: uppercase; letter-spacing: 0.06em; }
+  :root[data-skin='manivela'] .world__phase[data-phase='busy']::before { content: '» '; }
+  :root[data-skin='manivela'] .world__phase[data-phase='waiting']::before { content: 'zZ '; }
+  :root[data-skin='manivela'] .world__pending { color: var(--ink); font-weight: 800; }
+
+  :root[data-skin='manivela'] .world[data-focused='true'] .world__scene {
+    box-shadow: inset -12px 0 0 var(--ink), 4px 4px 0 0 var(--ink);
+  }
+
+  :root[data-skin='manivela'] .world__cam {
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+  }
+
+  :root[data-skin='manivela'] .world__flat {
+    background:
+      repeating-linear-gradient(0deg, transparent, transparent 7px, var(--ink) 7px 8px),
+      repeating-linear-gradient(90deg, transparent, transparent 7px, var(--ink) 7px 8px),
+      var(--paper);
+    background-size: 8px 8px, 8px 8px, auto;
+    opacity: 1;
+  }
+  :root[data-skin='manivela'] .world__flat-title { color: var(--ink); }
+  :root[data-skin='manivela'] .world__flat-grid button {
+    border: 0;
+    border-radius: 0;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__flat-tower {
+    border: 2px solid var(--ink);
+    border-radius: 0;
+    background: var(--paper);
+    box-shadow: 4px 4px 0 var(--ink);
+    transform: none;
+  }
+  :root[data-skin='manivela'] .world__flat-tower[data-status='busy'] {
+    background: var(--ink);
+  }
+
+  :root[data-skin='manivela'] .world__dock {
+    border-top: 2px solid var(--ink);
+    background: var(--paper);
+    box-shadow: none;
+  }
+  :root[data-skin='manivela'] .world__dock-heading strong { color: var(--ink); }
+  :root[data-skin='manivela'] .world__session {
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__session[data-active='true'] {
+    background: var(--ink);
+    color: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink), 4px 4px 0 0 var(--ink);
+  }
+  :root[data-skin='manivela'] .world__session[data-active='true'] .world__session-open,
+  :root[data-skin='manivela'] .world__session[data-active='true'] .world__session-action {
+    color: var(--paper);
+  }
+  :root[data-skin='manivela'] .world__session-open { color: var(--ink); }
+  :root[data-skin='manivela'] .world__session-led {
+    background: var(--ink);
+    border-radius: 0;
+    width: 8px;
+    height: 8px;
+  }
+  :root[data-skin='manivela'] .world__session[data-phase='busy'] .world__session-led {
+    animation: manivela-world-blink 0.6s steps(2, end) infinite;
+  }
+  :root[data-skin='manivela'] .world__session-action { color: var(--ink); }
+  :root[data-skin='manivela'] .world__dock-empty { color: var(--ink); }
+
+  :root[data-skin='manivela'] .world .fsn__tag {
+    border: 0;
+    border-radius: 0;
+    color: var(--ink);
+    background: var(--paper);
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink);
+    font: 700 11px 'Pixelify Sans Variable', 'Silkscreen', ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  :root[data-skin='manivela'] .world .fsn__tag--agent[data-busy='true'],
+  :root[data-skin='manivela'] .world .fsn__tag--tower[data-active='true'] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  :root[data-skin='manivela'] .world .fsn__tag--root {
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 800;
+  }
+
+  /* Chat flotante: cartucho/ventana 1-bit. */
+  :root[data-skin='manivela'] .shell[data-world='true'] .center {
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    backdrop-filter: none;
+    box-shadow: 2px 0 0 0 var(--ink), -2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink), 0 -2px 0 0 var(--ink), 6px 6px 0 0 var(--ink);
+  }
+}
