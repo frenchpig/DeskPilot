@@ -1,0 +1,23 @@
+/* HUD Mundo Golpe de Teatro: rojo, negro y blanco; cortes diagonales y rótulos de cartel. */
+@layer components {
+  :root[data-skin='golpe'] .world {
+    --w-bg: #090707; --w-fg: #f9f8f5; --w-font: 'Archivo Variable', 'Archivo', system-ui, sans-serif; --w-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+    --w-display: 'Anton', Impact, 'Arial Narrow Bold', sans-serif;
+    --w-head-bg: linear-gradient(105deg, #090707 0 70%, #dd0011 70% 72%, #090707 72%); --w-head-line: 3px solid #dd0011; --w-head-shadow: none;
+    --w-bar-bg: #141110; --w-bar-line: 1px solid #5a2220;
+    --w-accent: #dd0011; --w-accent-ink: #f9f8f5; --w-accent-line: #ff6a65; --w-busy: #f9db38; --w-warn: #f9db38; --w-bad: #ff6a65; --w-led-idle: #acaba7;
+    --w-btn-bg: #231e1e; --w-btn-line: #f9f8f5; --w-btn-fg: #f9f8f5; --w-btn-hover: #dd0011; --w-muted-hd: #cccac7;
+    --w-panel-bg: #f9f8f5; --w-panel-line: #dd0011; --w-panel-border: 3px solid #dd0011; --w-panel-fg: #090707; --w-panel-muted: #4a4646;
+    --w-p-busy: #a90000; --w-p-warn: #6b5600; --w-p-bad: #a90000; --w-chip-bg: #dfdeda; --w-chip-line: #090707;
+    --w-tag-bg: #f9f8f5; --w-tag-line: #090707; --w-tag-fg: #090707; --w-tag-hot: #f9db38; --w-tag-shadow: 3px 3px 0 #dd0011;
+    --w-radius: 0; --w-shadow: 6px 6px 0 #dd0011;
+    --w-scene-bg: linear-gradient(115deg, #090707 0 55%, #22110f 55% 100%);
+    --w-dock-bg: #141110; --w-dock-line: 3px solid #dd0011;
+  }
+  :root[data-skin='golpe'] .world__brand strong { font-family: var(--w-display); font-size: 15px; letter-spacing: .12em; transform: skewX(-12deg); padding: 1px 10px; }
+  :root[data-skin='golpe'] .world__header-actions button, :root[data-skin='golpe'] .world__project-bar button, :root[data-skin='golpe'] .world__chat-toggle {
+    text-transform: uppercase; letter-spacing: .06em; font-weight: 800;
+  }
+  :root[data-skin='golpe'] .world__mission strong, :root[data-skin='golpe'] .world__dock-heading strong { font-family: var(--w-display); font-weight: 400; letter-spacing: .04em; }
+  :root[data-skin='golpe'] .world__mission { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%); }
+}

@@ -28,6 +28,16 @@
   import '../../themes/llama/world.css';
   import '../../themes/turbo/world.css';
   import '../../themes/consejo/world.css';
+  import './world-kit.css';
+  import '../../themes/bitacora/world.css';
+  import '../../themes/expediente/world.css';
+  import '../../themes/glass/world.css';
+  import '../../themes/golpe/world.css';
+  import '../../themes/goo/world.css';
+  import '../../themes/guru/world.css';
+  import '../../themes/pestana/world.css';
+  import '../../themes/verbos/world.css';
+  import { hasWorldKit, worldVocab } from './world-vocab.ts';
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
@@ -53,6 +63,8 @@
   let assignmentSession: string | null = null;
   /** Piel con la que se montó la escena actual (`null` si no hay). */
   let sceneSkin: string | null = null;
+
+  const vocab = $derived(worldVocab(prefs.skin));
 
   const projectItems = $derived.by(() => {
     const byPath = new Map<string, { path: string; name: string }>();
@@ -302,9 +314,9 @@
   });
 </script>
 
-<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused}>
+<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
   <header class="world__header">
-    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{prefs.skin === 'crt' ? 'CRT-NET' : prefs.skin === 'tui' ? '┤ TUI ├' : prefs.skin === 'aero' ? 'AERO' : prefs.skin === 'manivela' ? 'CRANK' : prefs.skin === 'llama' ? "LLAMA'99" : prefs.skin === 'turbo' ? 'TURBO' : 'MUNDO'}</strong></div>
+    <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{vocab.brand}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
       {#each views as view (view.id)}
         <button type="button" aria-current={settings.view === view.id ? 'page' : undefined} onclick={() => { prefs.worldChatOpen = true; void navigate(view.id); }}>{view.title}</button>
@@ -317,7 +329,7 @@
   </header>
 
   <div class="world__project-bar">
-    <label for="world-project">PROYECTO</label>
+    <label for="world-project">{vocab.project}</label>
     <select id="world-project" aria-label="Proyecto del mundo" value={projectPath} onchange={(event) => selectProject(event.currentTarget.value)}>
       {#if projectItems.length === 0}<option value="">Sin proyectos</option>{/if}
       {#each projectItems as item (item.path)}<option value={item.path}>{item.name}</option>{/each}
@@ -357,7 +369,7 @@
       data-focused={focused && active !== null}
       data-open={focused}
     >
-      <span class="world__session-caption">{focused ? 'Torre enfocada' : 'Vista general'}</span>
+      <span class="world__session-caption">{focused ? vocab.focused : vocab.overview}</span>
       <strong>{active?.label ?? (project ? 'Sin sesión' : 'Sin proyecto')}</strong>
       <span class="world__phase" data-phase={phase}>{active ? (PHASE_NAMES[phase] ?? phase) : 'Elige o crea una conversación'}</span>
       {#if active && sessionPending(active.id, active.status) > 0}<span class="world__pending">Requiere tu atención</span>{/if}
@@ -401,7 +413,7 @@
   </div>
 
   <footer class="world__dock">
-    <div class="world__dock-heading"><span>CONVERSACIONES</span><strong>{ownSessions.length}</strong></div>
+    <div class="world__dock-heading"><span>{vocab.sessions}</span><strong>{ownSessions.length}</strong></div>
     <div class="world__sessions" aria-label="Todos los chats del proyecto">
       {#each ownSessions as session (session.id)}
         <div class="world__session" data-active={session.id === sessions.activeId} data-phase={sessionPhase(session.id, session.status)}>

@@ -1,0 +1,20 @@
+/* HUD Mundo Expediente: despacho noir, carpeta de caso en papel y sello de tinta. */
+@layer components {
+  :root[data-skin='expediente'] .world {
+    --w-bg: #08131c; --w-fg: #efe4c6; --w-font: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif; --w-mono: 'Courier Prime', 'Courier New', monospace;
+    --w-display: 'Playfair Display Variable', 'Bodoni 72', Georgia, serif;
+    --w-head-bg: #0f1d29; --w-head-line: 1px solid #d9a441; --w-head-shadow: inset 0 -4px 0 #15283a;
+    --w-bar-bg: #0b1823; --w-bar-line: 1px solid #243a4d;
+    --w-accent: #d9a441; --w-accent-ink: #2a1a05; --w-accent-line: #f0c36a; --w-busy: #5fc3c9; --w-warn: #f2b84a; --w-bad: #ef6a58; --w-led-idle: #8d96a0;
+    --w-btn-bg: #15283a; --w-btn-line: #4b6580; --w-btn-fg: #efe4c6; --w-btn-hover: #1f3a52; --w-muted-hd: #b9ad92;
+    --w-panel-bg: #e8dcbc; --w-panel-line: #6b4f24; --w-panel-border: 1px solid #6b4f24; --w-panel-fg: #2a1d10; --w-panel-muted: #6b5a3c;
+    --w-p-busy: #0c6a72; --w-p-warn: #8a5a08; --w-p-bad: #a32b1a; --w-chip-bg: #d9c99f; --w-chip-line: #9b8250;
+    --w-tag-bg: #e8dcbc; --w-tag-line: #6b4f24; --w-tag-fg: #2a1d10; --w-tag-hot: #f2d79a; --w-tag-font: 'Courier Prime', 'Courier New', monospace; --w-tag-shadow: 2px 2px 0 #0007;
+    --w-radius: 1px; --w-shadow: 4px 4px 0 #000a;
+    --w-scene-bg: radial-gradient(ellipse at 40% 20%, #14293a, #08131c 70%);
+    --w-dock-bg: #0f1d29; --w-dock-line: 1px solid #d9a441;
+  }
+  :root[data-skin='expediente'] .world__brand strong { border: 2px solid #8f2d1f; color: #e0614c; background: transparent; letter-spacing: .18em; transform: rotate(-3deg); }
+  :root[data-skin='expediente'] .world__mission { border-top-width: 14px; border-top-color: #c9a45a; }
+  :root[data-skin='expediente'] .world__mission strong { font-family: var(--w-display); }
+}
