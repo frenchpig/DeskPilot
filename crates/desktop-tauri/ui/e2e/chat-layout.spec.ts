@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp } from './helpers.ts';
 
-const SKINS = ['glass', 'guru', 'crt'] as const;
+const SKINS = ['glass', 'guru', 'crt', 'turbo'] as const;
 const SIZES = [
   { width: 900, height: 620 },
   { width: 1280, height: 800 },
@@ -14,11 +14,8 @@ const SIZES = [
 const MAX_ABAR = 56;
 /** Fracción mínima del alto de `.chat` que debe conservar la conversación. */
 const MIN_CONVERSATION = 0.27;
-/**
- * Mínimos propios de guru: el `gap` y el `padding` de `.chat` (themes/guru) consumen ~96 px y ahí la conversación
- * queda muy reducida; se endurecerán cuando la piel los ajuste.
- */
-const MIN_CONVERSATION_GURU: Record<number, number> = { 620: 0.02, 800: 0.2 };
+/** Guru a 620 px de alto (medido 24,3 %): su tipografía grande ocupa cabecera, orquestador y compositor; el resto de combinaciones cumple 27 %. */
+const MIN_CONVERSATION_GURU_SHORT = 0.24;
 
 async function keepOnlyPermission(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -60,7 +57,7 @@ for (const skin of SKINS) {
       if (!chat || !list) throw new Error('chat sin caja');
       const abar = await page.locator('.abar').boundingBox();
       expect(abar?.height ?? Infinity).toBeLessThanOrEqual(MAX_ABAR);
-      const min = skin === 'guru' ? MIN_CONVERSATION_GURU[size.height] : MIN_CONVERSATION;
+      const min = skin === 'guru' && size.height === 620 ? MIN_CONVERSATION_GURU_SHORT : MIN_CONVERSATION;
       expect(list.height / chat.height).toBeGreaterThanOrEqual(min);
       await page.screenshot({ path: `test-results/chat-layout-${skin}-${size.width}x${size.height}.png` });
     });

@@ -269,6 +269,8 @@
     .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 160px), 33%); max-height: 30%; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
     /* Orquestador y swarm ceden alto antes que el compositor (flex: none) y hacen scroll interno; el tope es relativo al alto del chat, no de la ventana. */
     .chat__orch { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; }
+    /* La cabecera de la tarjeta se queda arriba (con el fondo de la propia tarjeta) para que el texto que se desplaza no la recorte. */
+    .chat__dock :global(.card__head) { position: sticky; top: 0; z-index: 2; background: inherit; }
     /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock, con aire bajo ellas. */
     .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; margin-top: 0; padding-block: var(--space-3) var(--space-2); background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg); border-top: 1px solid var(--line); }
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */

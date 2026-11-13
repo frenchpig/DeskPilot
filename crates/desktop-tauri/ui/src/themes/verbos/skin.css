@@ -158,7 +158,9 @@
     .card { padding: var(--space-3) var(--space-4); background: #000; border: 2px solid var(--v-magenta); border-radius: 0; box-shadow: 4px 4px 0 #000; }
     .card__title { margin-bottom: 4px; font-size: var(--fs-4); font-weight: 400; color: var(--v-yellow); text-shadow: var(--outline); }
     :is(.card__cmd, .card__code) { padding: 2px 8px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: var(--v-night); border-radius: 0; border-left: 4px solid var(--v-cyan); }
-    .card__actions { flex-direction: column; align-items: flex-start; gap: 0; }
+    /* Dos columnas de verbos: la lista vertical de cinco no cabe en el dock de una ventana baja junto a la cabecera fija. */
+    .card__actions { display: grid; grid-template-columns: repeat(2, max-content); justify-content: start; justify-items: start; gap: 0 var(--space-6); }
+    .card__actions > :not(.btn) { grid-column: 1 / -1; }
     .card__actions .btn { justify-content: flex-start; min-height: 30px; padding: 0 2px; border: 0; background: transparent; color: var(--v-cyan); font-size: var(--fs-3); font-weight: 400; }
     .card__actions .btn::before { content: '» ' / ''; color: var(--v-magenta); }
     .card__actions .btn:hover, .card__actions .btn:focus-visible { color: var(--v-white); background: transparent; border: 0; }

@@ -6,6 +6,9 @@ import { PREFS_KEY, prefs } from './stores/prefs.svelte.ts';
 import { observeVisible, visible } from './dom/visible.ts';
 import { isNearBottom, prependedCount } from './virtual/anchor.ts';
 
+/** Margen para que la carga perezosa de una piel termine con todos los workers de vitest en paralelo (1 s no basta en CI cargada). */
+const SKIN_SWAP_TIMEOUT_MS = 10000;
+
 describe('anchor', () => {
   const keys = (list: (string | number)[]) => (i: number) => list[i];
 
@@ -175,12 +178,12 @@ describe('prefs', () => {
     const stop = prefs.init('?skin=crt&motion=subtle');
     expect(document.documentElement.dataset.skin).toBe('crt');
     expect(document.documentElement.dataset.motion).toBe('subtle');
-    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).not.toBeNull(), { timeout: 10000 });
+    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).not.toBeNull(), { timeout: SKIN_SWAP_TIMEOUT_MS });
     expect(document.querySelector('.fx-crt-flicker')?.getAttribute('data-on')).toBe('false');
     prefs.setMotion('none');
     expect(localStorage.getItem(PREFS_KEY)).toBeNull();
     prefs.setSkin('tui');
-    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).toBeNull(), { timeout: 10000 });
+    await vi.waitFor(() => expect(document.querySelector('.fx-crt-scan')).toBeNull(), { timeout: SKIN_SWAP_TIMEOUT_MS });
     expect(document.documentElement.style.colorScheme).toBe('dark');
     stop();
   }, 20000);

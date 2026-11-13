@@ -53,7 +53,8 @@
     content: ''; flex: none; align-self: center; margin: 0 6px 0 auto; width: 12px; height: 10px; border: 2px solid var(--ami-black); background: var(--ami-white);
     box-shadow: -6px -5px 0 0 var(--ami-white), -6px -5px 0 2px var(--ami-black);
   }
-  :root[data-skin='guru'] .tabs::after { margin-left: 0; }
+  /* El cuadro de atrás del icono (sombra de -6px) se dibuja a la izquierda: se reserva ese hueco para que no pise los botones de la tira. */
+  :root[data-skin='guru'] .tabs::after { margin-left: 8px; }
 
   /* ---------- Árbol: cajón azul con discos ---------- */
   :root[data-skin='guru'] .tree__brand-name { font: 24px/1 var(--font-ui); color: var(--ami-black); }
@@ -173,7 +174,7 @@
   :root[data-skin='guru'] .abar__sep { background: var(--ami-white); }
   /* `.chat` es el contenedor de toda la vista (cabecera, lista, dock y composer): el relleno va solo en la lista. */
   :root[data-skin='guru'] .chat .vwrap { padding: var(--space-3) var(--space-5) 0; }
-  :root[data-skin='guru'] .chat__dock { border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .chat__dock { --chat-dock-min: 120px; border-top: 2px solid var(--ami-white); }
   :root[data-skin='guru'] .msg__text { font-size: 22px; line-height: 1.15; }
   :root[data-skin='guru'] .msg__text code { color: var(--ami-orange); font-family: var(--font-mono); }
   :root[data-skin='guru'] .msg__head { font-size: 18px; font-weight: 400; }

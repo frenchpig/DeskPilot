@@ -81,7 +81,7 @@ async function serious(page: Page, include?: string) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-const BOXES_FULL = ['header', 'said', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log'];
+const BOXES_FULL = ['header', 'swarm', 'said', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log'];
 
 for (const skin of SKINS) {
   test.describe(`piel ${skin}`, () => {
@@ -225,7 +225,8 @@ test.describe('comportamiento', () => {
     await expect(page.locator('[data-box="said"] .box__name')).toContainText('Última respuesta');
     await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'plain');
     await expect(page.locator('.side [data-box]').first()).toHaveAttribute('data-box', 'header');
-    await expect(page.locator('.side [data-box]').nth(1)).toHaveAttribute('data-box', 'said');
+    await expect(page.locator('.side [data-box]').nth(1)).toHaveAttribute('data-box', 'swarm');
+    await expect(page.locator('.side [data-box]').nth(2)).toHaveAttribute('data-box', 'said');
   });
 
   test('los medidores del encabezado informan valor, umbrales y ritmo', async ({ page }) => {

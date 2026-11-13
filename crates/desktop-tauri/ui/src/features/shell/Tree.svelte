@@ -164,13 +164,15 @@
   @layer components {
     .tree { grid-area: tree; overflow: hidden; }
     .tree__brand { flex: none; display: flex; align-items: center; min-height: var(--tabs-h); padding: 0 var(--space-4); font-weight: 700; font-size: var(--fs-2); letter-spacing: var(--label-tracking); color: var(--brand-fg, var(--accent-text)); border-bottom: 1px solid var(--line); text-shadow: var(--glow, none); white-space: nowrap; }
-    .tree__nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: grid; align-content: start; gap: 2px; padding: var(--space-2); border-bottom: 1px solid var(--line); }
+    .tree__nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding: var(--space-2); border-bottom: 1px solid var(--line); }
     .navbtn, .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
     .navbtn { font-size: var(--fs-2); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .navbtn[aria-current='page'], .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tree__tools { flex: none; padding: var(--space-2); border-bottom: 1px solid var(--line); }
     .tree__tool { width: 100%; justify-content: flex-start; }
-    .tree__scroll { flex: 1 1 13rem; min-height: 13rem; overflow-y: auto; padding: var(--space-2); }
+    .tree__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+    /* Con sesiones, la lista conserva un mínimo (≈3 filas) antes de que el menú de vistas ceda; sin sesiones no reserva altura y el menú se ve entero. */
+    .tree__scroll:has(.sess-item) { flex-basis: 13rem; min-height: 13rem; }
     .tree__empty { padding: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
     .proj + .proj { margin-top: var(--space-3); }
     .proj__bar { display: flex; align-items: center; gap: 2px; }

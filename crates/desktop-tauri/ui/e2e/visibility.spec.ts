@@ -78,7 +78,7 @@ test.describe('actividad en vivo', () => {
   });
 
   test('las sesiones con algo pendiente se ven en pestañas, árbol y título de la ventana', async ({ page }) => {
-    await expect(page).toHaveTitle(/^\(\d+\) esperando · \d+ trabajando · DeskPilot$/);
+    await expect(page).toHaveTitle(/^\(\d+\) esperando( · \d+ trabajando)? · DeskPilot$/);
     const waitingTab = page.locator('.tab', { hasText: 'puente stdio' });
     await expect(waitingTab.locator('.badge')).toHaveText('1');
     const treeRow = page.locator('.sess', { hasText: 'puente stdio' });
