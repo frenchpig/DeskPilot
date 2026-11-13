@@ -5,7 +5,7 @@
   import Terminal from 'phosphor-svelte/lib/Terminal';
   import X from 'phosphor-svelte/lib/X';
   import { entriesOf } from '../../lib/theme/swarm-state.svelte.ts';
-  import { panels, palette, prefs, rt, sessions, settings } from '../../lib/stores/index.ts';
+  import { panels, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
   import ActivityPill from '../chat/ActivityPill.svelte';
   import { liveActivity } from '../chat/live-activity.ts';
   import { shipRuns } from '../chat/ship-runs.svelte.ts';
@@ -15,7 +15,6 @@
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { sessionPhase, sessionPending } from '../shell/phase.ts';
   import { allViews, navigate } from '../shell/registry.ts';
-  import { projects } from '../shell/projects.svelte.ts';
   import type { FsnSession } from '../../themes/unix/layout.ts';
   import type { Scene } from '../../themes/unix/scene.ts';
   import type { WorldPalette } from '../../themes/unix/world-palette.ts';
@@ -66,13 +65,10 @@
 
   const vocab = $derived(worldVocab(prefs.skin));
 
-  const projectItems = $derived.by(() => {
-    const byPath = new Map<string, { path: string; name: string }>();
-    for (const project of projects.sorted) byPath.set(project.path, { path: project.path, name: project.name });
-    for (const project of sessions.projects) if (!byPath.has(project.path)) byPath.set(project.path, { path: project.path, name: project.name });
-    return [...byPath.values()];
-  });
-  const projectPath = $derived(selectedPath || sessions.active?.cwd || projectItems[0]?.path || '');
+  /** Solo proyectos con sesiones activas: el catálogo completo vive en «Gestionar proyectos». */
+  const projectItems = $derived(sessions.projects.map((project) => ({ path: project.path, name: project.name })));
+  /** Una ruta elegida cuyo proyecto ya no tiene sesiones activas cede a la sesión activa o al primero. */
+  const projectPath = $derived([selectedPath, sessions.active?.cwd].find((path) => path && projectItems.some((item) => item.path === path)) ?? projectItems[0]?.path ?? '');
   const project = $derived(projectItems.find((item) => item.path === projectPath));
   const ownSessions = $derived(sessions.list.filter((session) => session.cwd === projectPath && session.status !== 'ended'));
   const active = $derived(ownSessions.find((session) => session.id === sessions.activeId) ?? null);
@@ -303,7 +299,6 @@
 
   onMount(() => {
     mounted = true;
-    if (!projects.loaded) void projects.load(rt().ipc);
     const onVisibility = (): void => { visible = !document.hidden; syncFrames(); };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
@@ -331,7 +326,7 @@
   <div class="world__project-bar">
     <label for="world-project">{vocab.project}</label>
     <select id="world-project" aria-label="Proyecto del mundo" value={projectPath} onchange={(event) => selectProject(event.currentTarget.value)}>
-      {#if projectItems.length === 0}<option value="">Sin proyectos</option>{/if}
+      {#if projectItems.length === 0}<option value="">Sin sesiones activas</option>{/if}
       {#each projectItems as item (item.path)}<option value={item.path}>{item.name}</option>{/each}
     </select>
     <span class="world__project-path" title={project?.path ?? ''}>{project?.path ?? 'Elige un proyecto para comenzar'}</span>
