@@ -1209,8 +1209,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     const accent = pal.moodAccent[mood] ?? pal.moodAccent.idle;
     pulseMats.forEach((m) => m.color.setHex(accent));
     // Aero no usa rejilla: el fallo tiñe la laguna en vez de pintar líneas.
-    grid.visible = !aeroForm && !consejoForm && mood !== 'error';
-    gridRed.visible = !aeroForm && !consejoForm && mood === 'error';
+    const noGrid = aeroForm || consejoForm || pal.grid?.visible === false;
+    grid.visible = !noGrid && mood !== 'error';
+    gridRed.visible = !noGrid && mood === 'error';
     applyMark();
   }
 
@@ -1415,7 +1416,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
         }
         const dim = worldMode && focused && !isActive;
         tw.bodyMat.color.setHex(broken ? pal.bodyError : isActive ? pal.bodyActive : pal.body).multiplyScalar(dim ? 0.5 : 1);
-        tw.outline.visible = isActive && !broken && !aeroForm;
+        tw.outline.visible = isActive && !broken && !aeroForm && !(customWorld && fsnSkins.has(tw.t.id));
       }
       fsnSkins.get(tw.t.id)?.update({
         h: tw.h,

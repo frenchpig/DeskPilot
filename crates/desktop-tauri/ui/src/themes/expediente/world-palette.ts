@@ -1,4 +1,73 @@
-/** Paleta del Mundo 3D de la piel Expediente. */
-import { UNIX_WORLD, type WorldPalette } from '../unix/world-palette.ts';
+/**
+ * Paleta del Mundo 3D de la piel Expediente: la noche de Martinaise, papel viejo, ocre y vino. Los valores salen de
+ * `tokens.css` (los primitivos `--ex-*` y `--voz-*` en OKLCH, aquí ya en sRGB). Además de la paleta que lee la escena,
+ * `EX` expone los colores con nombre que usan los módulos del mundo.
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
 
-export const EXPEDIENTE_WORLD: WorldPalette = { ...UNIX_WORLD, form: 'expediente' };
+/** Colores con nombre del archivo (hexadecimales sRGB). */
+export const EX = {
+  night1: 0x08131c,
+  night2: 0x0f1d29,
+  night3: 0x172935,
+  night4: 0x233744,
+  haze: 0x1a3441,
+  paper: 0xe7dbb9,
+  parch: 0xf0e7d3,
+  manila: 0xd9b878,
+  ink: 0x2a1d10,
+  ochre: 0xe8b048,
+  ochreDeep: 0x6b4a1a,
+  amber: 0xffb256,
+  wine: 0xc74b43,
+  tie: 0x8f2a26,
+  red: 0xfd7468,
+  green: 0x7ccd8e,
+  teal: 0x4fb3b8,
+  slate: 0x5d7f93,
+  wood: 0x4a3222,
+  woodDark: 0x2a1c12,
+  brass: 0xb98a3c,
+  leather: 0x1c3a3a,
+  voz: [0x6ec3eb, 0xe58bc4, 0xe9cf6a, 0x62d0cf, 0x7ccd8e, 0xf0a367, 0xb08ce6, 0xf08a72],
+} as const;
+
+export const EXPEDIENTE_WORLD: WorldPalette = {
+  form: 'expediente',
+  clear: EX.haze,
+  hemiSky: 0x8fb2c8,
+  hemiGround: 0x3a2a1e,
+  sun: 0xffdca8,
+  floor: 0x10202b,
+  gridMajor: 0x4a6a78,
+  gridMinor: 0x1f3643,
+  gridErrorMajor: EX.wine,
+  gridErrorMinor: 0x5a1f1d,
+  edgeSoft: 0x8a6a35,
+  edgeActive: 0xf4c767,
+  wire: EX.wine,
+  path: EX.ochre,
+  packet: EX.parch,
+  file: EX.ochre,
+  plaza: EX.night3,
+  rootSlab: EX.night4,
+  projectSlab: 0x1b2d3a,
+  towerBase: 0x2a2218,
+  body: EX.manila,
+  bodyActive: 0xe8c27a,
+  bodyError: 0xa8403a,
+  cap: { idle: 0xcdc3af, busy: EX.ochre, waiting: EX.amber, ended: EX.green, interrupted: EX.red, starting: 0x6ec3eb },
+  moodAccent: { idle: 0xb2a78f, running: EX.ochre, waiting: EX.amber, ok: EX.green, error: EX.red },
+  agentBody: { working: 0x3c6f86, waiting: 0x8a6a1f, failed: EX.tie, done: 0x2d5a45, stopped: EX.night4 },
+  agentCap: { working: 0x6ec3eb, waiting: EX.amber, failed: EX.red, done: EX.green, stopped: 0xb2a78f },
+  moreBody: 0x4a5a63,
+  moreCap: EX.parch,
+  desk: [EX.night3, EX.night4, 0x3a4a52, EX.night2],
+  skins: [0xe8b48f, 0xc98962, 0x9b6549, 0xe0a77f],
+  hairs: [0x1a1a1f, 0x38252d, 0x76533e, 0x2a2a30],
+  rootLabel: 'EL CASO',
+  rootLabelY: 1.95,
+  fog: [16, 58],
+  light: { hemi: 2, sun: 2.3 },
+  grid: { divisions: 24, visible: false },
+};

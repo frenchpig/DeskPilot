@@ -1,4 +1,45 @@
-/** Paleta del Mundo 3D de la piel Golpe. */
-import { UNIX_WORLD, type WorldPalette } from '../unix/world-palette.ts';
+/**
+ * Paleta del Mundo 3D de la piel Golpe (Golpe de Teatro): rojo, negro y papel blanco, con el amarillo como único acento
+ * de selección y de espera. Los valores salen de `tokens.css` (--g-*).
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
 
-export const GOLPE_WORLD: WorldPalette = { ...UNIX_WORLD, form: 'golpe' };
+export const GOLPE_WORLD: WorldPalette = {
+  form: 'golpe',
+  clear: 0x090707,
+  hemiSky: 0xf3e9e6,
+  hemiGround: 0x3a0a0e,
+  sun: 0xfff1ea,
+  floor: 0x0d0909,
+  gridMajor: 0x7a0a12,
+  gridMinor: 0x2a0d10,
+  gridErrorMajor: 0xf9f8f5,
+  gridErrorMinor: 0x7a1a1e,
+  edgeSoft: 0x5a1218,
+  edgeActive: 0xf9db38,
+  wire: 0xdd0011,
+  path: 0xf9f8f5,
+  packet: 0xf9f8f5,
+  file: 0xff6a65,
+  plaza: 0x231e1e,
+  rootSlab: 0x141110,
+  projectSlab: 0x231e1e,
+  towerBase: 0x141110,
+  body: 0x352e2e,
+  bodyActive: 0xdd0011,
+  bodyError: 0xa90000,
+  cap: { idle: 0xdfdeda, busy: 0xff2b3c, waiting: 0xf9db38, ended: 0x8a8886, interrupted: 0xff6a65, starting: 0xff6a65 },
+  moodAccent: { idle: 0xdfdeda, running: 0xff2b3c, waiting: 0xf9db38, ok: 0xf9f8f5, error: 0xff6a65 },
+  agentBody: { working: 0xa90000, waiting: 0x7a6a10, failed: 0x5a0000, done: 0x352e2e, stopped: 0x231e1e },
+  agentCap: { working: 0xff2b3c, waiting: 0xf9db38, failed: 0xff6a65, done: 0xf9f8f5, stopped: 0xacaba7 },
+  moreBody: 0x352e2e,
+  moreCap: 0xf9f8f5,
+  desk: [0x231e1e, 0x352e2e, 0xdd0011, 0x141110],
+  skins: [0xf0b994, 0xc98962, 0x9b6549, 0xe0a77f],
+  hairs: [0x090707, 0x352e2e, 0xa90000, 0xdfdeda],
+  rootLabel: 'TEATRO',
+  rootLabelY: 2.1,
+  fog: [14, 48],
+  light: { hemi: 1.5, sun: 2.1 },
+  grid: { divisions: 24, visible: true },
+};

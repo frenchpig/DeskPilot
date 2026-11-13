@@ -1,4 +1,71 @@
-/** Paleta del Mundo 3D de la piel Verbos. */
-import { UNIX_WORLD, type WorldPalette } from '../unix/world-palette.ts';
+/**
+ * Paleta del Mundo 3D de la piel Verbos: la isla de la aventura gráfica de noche. Los tonos salen de `tokens.css`
+ * (negro de pantalla, cian de la línea de frase, magenta de los verbos, amarillo de selección) y de la paleta EGA de los
+ * sprites (rojo, madera, oro). El mar es el suelo: fondo índigo, madera mojada para muelles y cubiertas.
+ */
+import type { WorldPalette } from '../unix/world-palette.ts';
 
-export const VERBOS_WORLD: WorldPalette = { ...UNIX_WORLD, form: 'verbos' };
+export const VERBOS_WORLD: WorldPalette = {
+  form: 'verbos',
+  clear: 0x0a0b30,
+  hemiSky: 0x9aa8ff,
+  hemiGround: 0x2a1a5a,
+  sun: 0xc4d2ff,
+  floor: 0x0a1040,
+  gridMajor: 0x48408b,
+  gridMinor: 0x1a1650,
+  gridErrorMajor: 0xff726b,
+  gridErrorMinor: 0x4a1a34,
+  edgeSoft: 0x2b1a0e,
+  edgeActive: 0xffea6e,
+  wire: 0xb98a52,
+  path: 0xe8c98a,
+  packet: 0xffd23e,
+  file: 0xf3c53a,
+  plaza: 0x100f2e,
+  rootSlab: 0x5a3a22,
+  projectSlab: 0x5a3a22,
+  towerBase: 0x5a3a22,
+  body: 0xe8e0cc,
+  bodyActive: 0xfff4c8,
+  bodyError: 0xd0443a,
+  cap: {
+    idle: 0x9aa4d8,
+    busy: 0x64f8f8,
+    waiting: 0xffea6e,
+    ended: 0x6ef278,
+    interrupted: 0xff726b,
+    starting: 0x9aa4d8,
+  },
+  moodAccent: {
+    idle: 0x82a8fe,
+    running: 0x64f8f8,
+    waiting: 0xffea6e,
+    ok: 0x6ef278,
+    error: 0xff726b,
+  },
+  agentBody: {
+    working: 0x2f8fb0,
+    waiting: 0xb89a2a,
+    failed: 0xb23a3a,
+    done: 0x2a6a4a,
+    stopped: 0x3a3a6a,
+  },
+  agentCap: {
+    working: 0x64f8f8,
+    waiting: 0xffea6e,
+    failed: 0xff726b,
+    done: 0x6ef278,
+    stopped: 0x9aa4d8,
+  },
+  moreBody: 0x6a4aa8,
+  moreCap: 0xf7f5ec,
+  desk: [0x4a3020, 0x6a4830, 0x2a1a4a, 0x1a1030],
+  skins: [0xf0c8a0, 0xd9a066, 0xb87a4a, 0xf3d9b0],
+  hairs: [0x3a2410, 0x1a1030, 0xf5d15a, 0x6a4a2a],
+  rootLabel: 'SCUMM BAR',
+  rootLabelY: 2.25,
+  fog: [14, 44],
+  light: { hemi: 1.6, sun: 1.9 },
+  grid: { divisions: 24, visible: false },
+};
