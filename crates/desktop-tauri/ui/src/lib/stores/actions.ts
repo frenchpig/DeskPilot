@@ -1,7 +1,8 @@
-import { newRequestId, toIpcError, type IpcClient } from '../ipc/client.ts';
+import { newRequestId, toIpcError, type IpcClient, type IpcError } from '../ipc/client.ts';
 import type { InteractionReply, SessionCommand } from '../ipc/types.ts';
 import { permissionPayload, type AgentKind, type JsonValue } from '../types.ts';
-import type { PaletteStore } from './palette.svelte.ts';
+import { SERVICE_COPY } from './connection.svelte.ts';
+import { ACTION_NOTICE_MS, type PaletteStore } from './palette.svelte.ts';
 import type { SyncStores } from './sync.ts';
 import type { SyncController } from './sync.ts';
 
@@ -51,10 +52,22 @@ export class Actions {
       this.lastError = null;
       return true;
     } catch (e) {
-      this.lastError = toIpcError(e).message;
+      const error = toIpcError(e);
+      if (this.rejectedByRestart(error)) {
+        // Crear o reabrir una sesión mientras el servicio drena no es un fallo: basta reintentar al volver.
+        this.lastError = SERVICE_COPY.retry;
+        this.palette.say(this.lastError, ACTION_NOTICE_MS);
+        return false;
+      }
+      this.lastError = error.message;
       this.palette.error(this.lastError);
       return false;
     }
+  }
+
+  /** El servicio rechazó la orden por estar reiniciándose (`conflict` mientras drena), no por un error de la orden. */
+  private rejectedByRestart(error: IpcError): boolean {
+    return error.code === 'conflict' && (this.s.connection.draining || /reiniciando/i.test(error.message));
   }
 
   async send(text: string): Promise<boolean> {

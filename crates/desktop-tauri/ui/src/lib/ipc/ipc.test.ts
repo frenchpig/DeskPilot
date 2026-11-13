@@ -333,6 +333,41 @@ describe('MockIpc', () => {
     expect(types.slice(2).every((type) => type === 'resync')).toBe(true);
   });
 
+  it('anuncia drain_v1 salvo en modo antiguo', async () => {
+    await boot();
+    const modern = msgs.find((m) => m.type === 'status');
+    expect(modern?.type === 'status' && modern.data.features).toContain('drain_v1');
+    msgs.length = 0;
+    await boot({ stream: 'off', history: 5, legacy: true });
+    const legacy = msgs.find((m) => m.type === 'status');
+    expect(legacy?.type === 'status' && legacy.data.features).not.toContain('drain_v1');
+  });
+
+  it('simulateRestart recorre drenaje, reinicio y aviso final, y rechaza crear mientras drena', async () => {
+    await boot();
+    msgs.length = 0;
+    const done = ipc.simulateRestart({ busy: 1, stepMs: 100, downMs: 200, updatedMs: 300 });
+    const phases = () => msgs.flatMap((m) => (m.type === 'service' ? [m.data.phase] : []));
+    expect(msgs.map((m) => m.type === 'service' && m.data.busy)).toEqual([1]);
+    await expect(send({ agent: 'claude', cwd: '/w/x', config: null, resume: null, options: null }, 'create')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(send({ session: 's1', text: 'en cola', attachments: [] })).resolves.toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await done;
+    expect(phases()).toEqual(['draining', 'draining', 'restarting', 'updated', 'normal']);
+    expect(msgs.some((m) => m.type === 'resync')).toBe(true);
+    await expect(send({ agent: 'claude', cwd: '/w/x', config: null, resume: null, options: null }, 'create')).resolves.toEqual({ ok: true });
+  });
+
+  it('simulateRestart se interrumpe con reset', async () => {
+    await boot();
+    msgs.length = 0;
+    const done = ipc.simulateRestart({ busy: 2, stepMs: 100 });
+    ipc.reset();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(msgs.filter((m) => m.type === 'service')).toHaveLength(1);
+  });
+
   it('simulateOutage deja reconectando, cambia la ejecución y pide resync', async () => {
     await boot();
     const before = (await snapshot({})).history_instance;

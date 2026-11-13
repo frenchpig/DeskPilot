@@ -6,6 +6,8 @@ use crate::shared_sessions::Sessions;
 mod service_library;
 #[path = "service_path.rs"]
 mod service_path;
+#[path = "service_restart.rs"]
+mod service_restart;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -24,7 +26,7 @@ pub const FEATURES: &[&str] = &[
     "block", "resolve", "board_rev", "followup", agent_team_protocol::FEATURE,
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
-    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup",
+    "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup", "drain_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -190,6 +192,28 @@ pub fn ensure_companion() -> Result<()> {
     ensure_at(&companion_directory()?)
 }
 
+/// `true` si el ejecutable de este proceso fue borrado o reemplazado desde que arrancó.
+pub fn exe_replaced() -> bool {
+    service_restart::exe_replaced()
+}
+
+/// Comando que ejecuta el servicio de `dir`.
+///
+/// El cliente que lo lanza puede ser el reinicio gracioso o un agente de otro servicio; el servicio
+/// no hereda sus marcas privadas (`AGENT_TEAM_RESTART_CHILD`, `AGENT_TEAM_SESSION_ID`), o las CLI que
+/// lancen sus agentes se confundirían con ese proceso.
+fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .args(["service", "run"])
+        .env("AGENT_TEAM_SERVICE_DIR", dir)
+        .env("PATH", service_path::service_path(home))
+        .env_remove(crate::host::ENV_RESTART_CHILD)
+        .env_remove(crate::host::ENV_SESSION_ID)
+        .current_dir(home);
+    command
+}
+
 /// Arranca el servicio que vive en `dir` si no responde; nunca lo detiene ni lo reinicia.
 fn ensure_at(dir: &std::path::Path) -> Result<()> {
     let call = |method: &str, params: Value| call_at(dir, method, params);
@@ -205,26 +229,9 @@ fn ensure_at(dir: &std::path::Path) -> Result<()> {
         .open(dir.join("service.log"))
         .map_err(|e| e.to_string())?;
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME no definido")?);
-    let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-    command
-        .args(["service", "run"])
-        .env("AGENT_TEAM_SERVICE_DIR", dir)
-        .env("PATH", service_path::service_path(&home))
-        .current_dir(&home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(log);
-    use std::os::unix::process::CommandExt;
-    // SAFETY: setsid es una syscall; el hijo no conserva el terminal del cliente.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
-    }
+    let mut command = service_command(service_restart::service_binary()?, dir, &home);
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+    service_restart::detach_session(&mut command);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     for _ in 0..60 {
         if call("status", json!({})).is_ok() {
@@ -395,7 +402,7 @@ fn serve() -> Result<()> {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
-    store.recover()?;
+    recover_missions(&mut store, service_restart::take_graceful(&dir))?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
@@ -408,6 +415,8 @@ fn serve() -> Result<()> {
     };
     install_stop_handlers();
     let mut stop = false;
+    let mut drain: Option<service_restart::Drain> = None;
+    let mut graceful_exit = false;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
@@ -437,7 +446,10 @@ fn serve() -> Result<()> {
                 }
             }
             let result = if req.method == "status" {
-                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES}))
+                let busy = sessions.active_turns() + runtime.running_count();
+                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy}))
+            } else if req.method == "drain" {
+                start_drain(&req.params, &mut drain, &mut sessions, &mut runtime)
             } else if req.method == "stop" {
                 stop = true;
                 Ok(json!({"stopping":true}))
@@ -457,6 +469,17 @@ fn serve() -> Result<()> {
                 Err(error) => json!({"version":PROTOCOL,"error":error}),
             };
             let _ = req.reply.send(response);
+        }
+        if let Some(active) = drain.as_ref().filter(|_| !stop) {
+            let busy = sessions.active_turns() + runtime.running_count();
+            if active.finished(busy, Instant::now()) {
+                sessions.mark_resume_on_start().map_err(|e| e.to_string())?;
+                match service_restart::mark_graceful(&dir) {
+                    Ok(()) => graceful_exit = true,
+                    Err(error) => eprintln!("no se pudo marcar el reinicio ordenado; las misiones quedarán en pausa: {error}"),
+                }
+                stop = true;
+            }
         }
         if !stop {
             runtime.tick(&mut store)?;
@@ -490,7 +513,7 @@ fn serve() -> Result<()> {
         }
     }
     sessions.flush().map_err(|e| e.to_string())?;
-    store.recover()?;
+    recover_missions(&mut store, graceful_exit)?;
     drop(runtime);
     closing.store(true, Ordering::SeqCst);
     let _ = UnixStream::connect(&socket);
@@ -498,6 +521,41 @@ fn serve() -> Result<()> {
     fs::remove_file(socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())
+}
+
+/// Concilia las misiones al arrancar y al cerrar.
+///
+/// Tras un cierre ordenado (`graceful`, por drenaje) solo se pausan las misiones con tareas cortadas;
+/// el resto sigue sola. Tras un crash o `service stop` se pausan todas las no terminadas.
+///
+/// @throws si falla el guardado.
+fn recover_missions(store: &mut Store, graceful: bool) -> Result<()> {
+    if graceful { store.recover_graceful() } else { store.recover() }
+}
+
+/// Método `drain`: entra en modo drenaje (o acorta el plazo si ya lo estaba).
+///
+/// Las sesiones encolan lo nuevo sin entregarlo y las misiones dejan de despachar; el bucle cierra el
+/// servicio cuando no queda trabajo en curso o vence el plazo. La sesión indicada en `caller_session`
+/// (la del agente que lanzó el reinicio) no cuenta para la espera.
+///
+/// @param params `timeout_s` opcional (por defecto 60) y `caller_session` opcional.
+/// @returns `{draining, busy, timeout_s}` con los turnos activos y el plazo restante.
+/// @throws si `timeout_s` es inválido.
+fn start_drain(params: &Value, drain: &mut Option<service_restart::Drain>, sessions: &mut Sessions, runtime: &mut Runtime) -> Result<Value> {
+    let timeout = service_restart::drain_timeout(params)?;
+    let now = Instant::now();
+    match drain {
+        Some(active) => active.shorten(now, timeout),
+        None => {
+            sessions.begin_drain(service_restart::drain_caller(params).map(agent_team_protocol::SessionId));
+            runtime.begin_drain();
+            *drain = Some(service_restart::Drain::start(now, timeout));
+        }
+    }
+    let busy = sessions.active_turns() + runtime.running_count();
+    let remaining = drain.as_ref().map_or(0, |d| d.remaining(now).as_secs());
+    Ok(json!({"draining":true,"busy":busy,"timeout_s":remaining}))
 }
 
 /// Una espera (`mission_watch` o `mission_board`) que ya vio el estado actual y puede aparcarse.
@@ -901,7 +959,8 @@ fn cli(args: &[String]) -> Result<Value> {
                 call("status", json!({}))
             }
             "status" | "stop" => call(verb, json!({})),
-            _ => Err("uso: service start|status|stop|run".into()),
+            "restart" => service_restart::restart_cli(args),
+            _ => Err("uso: service start|status|stop|restart --graceful [--timeout S]|run".into()),
         };
     }
     ensure()?;
@@ -961,6 +1020,15 @@ fn cli(args: &[String]) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::config::Config;
+
+    #[test]
+    fn the_service_never_inherits_the_restart_marker_nor_a_session_id() {
+        let command = service_command(PathBuf::from("/bin/true"), std::path::Path::new("/tmp/svc"), std::path::Path::new("/tmp"));
+        let removed = |key: &str| command.get_envs().any(|(k, v)| k == key && v.is_none());
+        assert!(removed(crate::host::ENV_RESTART_CHILD), "una CLI lanzada por un agente no debe creerse el hijo del reinicio");
+        assert!(removed(crate::host::ENV_SESSION_ID));
+        assert!(command.get_envs().any(|(k, v)| k == "AGENT_TEAM_SERVICE_DIR" && v == Some(std::ffi::OsStr::new("/tmp/svc"))));
+    }
 
     struct Fixture {
         dir: PathBuf,

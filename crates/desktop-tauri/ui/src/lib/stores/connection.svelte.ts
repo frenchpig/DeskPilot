@@ -1,6 +1,23 @@
-import type { ConnectionStatus } from '../ipc/types.ts';
+import type { ConnectionStatus, ServiceNotice } from '../ipc/types.ts';
 
 const INITIAL: ConnectionStatus = { state: 'connecting', transport: 'mock', features: [], latency_ms: null, attempt: 0, message: null };
+
+/** Sin reinicio del servicio en curso (también lo que ve la UI con un servicio sin `drain_v1`, que nunca emite el mensaje). */
+const IDLE_SERVICE: ServiceNotice = { phase: 'normal', busy: null };
+
+/** Textos del reinicio gracioso del servicio. */
+export const SERVICE_COPY = {
+  draining: 'Reiniciando el servicio para actualizar…',
+  restarting: 'Reconectando… el servicio se está reiniciando.',
+  updated: 'Servicio actualizado; reanudando sesiones.',
+  /** Rechazo de crear o reabrir una sesión mientras el servicio drena. */
+  retry: 'El servicio se está reiniciando; reintenta en unos segundos.',
+} as const;
+
+/** «esperando 1 turno» / «esperando 3 turnos»; vacío si no se sabe o ya no falta ninguno. */
+function waitingFor(busy: number | null): string {
+  return busy ? ` esperando ${busy} ${busy === 1 ? 'turno' : 'turnos'}` : '';
+}
 
 /** Característica del servicio que permite el modo incremental; sin ella la app sondea con snapshots completos. */
 export const DELTA_FEATURE = 'snapshot_delta_v1';
@@ -21,8 +38,25 @@ const UPDATE = 'Actualiza el servicio cuando no haya misiones activas: detenlo y
 export class ConnectionStore {
   status = $state.raw<ConnectionStatus>(INITIAL);
 
+  /** Fase del reinicio gracioso del servicio (`normal` si no hay o el servicio no lo soporta). */
+  service = $state.raw<ServiceNotice>(IDLE_SERVICE);
+
   set(status: ConnectionStatus): void {
     this.status = status;
+  }
+
+  setService(notice: ServiceNotice): void {
+    this.service = notice;
+  }
+
+  /** El servicio espera a que terminen los turnos para reiniciarse: lo nuevo se encola y crear sesiones se rechaza. */
+  get draining(): boolean {
+    return this.service.phase === 'draining';
+  }
+
+  /** Hay un reinicio gracioso en curso o recién terminado (el banner lo explica). */
+  get restartInProgress(): boolean {
+    return this.service.phase !== 'normal';
   }
 
   /** Hay datos fiables: conectado, aunque sea en modo degradado. */
@@ -50,9 +84,13 @@ export class ConnectionStore {
   /** Aviso visible para la barra de conexión, o `null` si todo va bien. */
   get banner(): { tone: 'info' | 'warn' | 'danger'; text: string; detail?: string } | null {
     const s = this.status;
+    const phase = this.service.phase;
+    if (s.state === 'offline') return { tone: 'danger', text: s.message ?? 'Sin conexión con el servicio.' };
+    if (phase === 'draining') return { tone: 'info', text: `${SERVICE_COPY.draining}${waitingFor(this.service.busy)}` };
+    if (phase === 'restarting') return { tone: 'warn', text: SERVICE_COPY.restarting };
     if (s.state === 'connecting') return { tone: 'info', text: 'Conectando con el servicio...' };
     if (s.state === 'reconnecting') return { tone: 'warn', text: `Reconectando${s.attempt > 0 ? ` (intento ${s.attempt})` : ''}...` };
-    if (s.state === 'offline') return { tone: 'danger', text: s.message ?? 'Sin conexión con el servicio.' };
+    if (phase === 'updated') return { tone: 'info', text: SERVICE_COPY.updated };
     if (this.noSessions) {
       return { tone: 'warn', text: 'Servicio antiguo: no puede alojar chats.', detail: `${UPDATE} Mientras tanto, las misiones siguen funcionando.` };
     }

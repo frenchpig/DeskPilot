@@ -43,6 +43,8 @@ export type { ProjectEntry } from './ProjectEntry';
 export type { ProtocolError } from './ProtocolError';
 export type { Request } from './Request';
 export type { ResyncMsg } from './ResyncMsg';
+export type { ServiceNotice } from './ServiceNotice';
+export type { ServicePhase } from './ServicePhase';
 export type { SessionErrorMsg } from './SessionErrorMsg';
 export type { SessionEvent } from './SessionEvent';
 export type { SessionId } from './SessionId';

@@ -802,15 +802,29 @@ impl Store {
         Ok(result)
     }
 
-    /// Tras reinicio, nunca se repite una tarea cuyo envío o ejecución pueda haber ocurrido.
+    /// Tras un reinicio no ordenado (crash, `service stop`): todas las misiones no terminadas quedan en
+    /// pausa y nunca se repite una tarea cuyo envío o ejecución pueda haber ocurrido.
     pub fn recover(&mut self) -> Result<()> {
+        self.recover_with(false)
+    }
+
+    /// Tras un reinicio ordenado (drenaje): como `recover`, pero una misión sin tareas cortadas conserva
+    /// su estado de pausa y sigue sola; solo las que tenían tareas en marcha quedan en pausa, con esas
+    /// tareas detenidas por reinicio (`Restarted`) para la recuperación explícita. Es idempotente.
+    pub fn recover_graceful(&mut self) -> Result<()> {
+        self.recover_with(true)
+    }
+
+    fn recover_with(&mut self, graceful: bool) -> Result<()> {
         self.transaction(|db| {
             for mission in db
                 .missions
                 .values_mut()
                 .filter(|m| m.stage != Stage::Done && !m.canceled)
             {
-                mission.paused = true;
+                if !graceful || mission.tasks.iter().any(was_cut) {
+                    mission.paused = true;
+                }
                 mission.tasks.iter_mut().for_each(recover_task);
             }
             Ok(())
@@ -818,14 +832,19 @@ impl Store {
     }
 }
 
+/// La tarea estaba en marcha o esperaba una tarjeta (que se pierde con el proceso).
+fn was_cut(task: &Task) -> bool {
+    let lost_card = task.status.state == State::InputRequired
+        && task.block.as_ref().is_some_and(BlockReason::awaits_card);
+    matches!(task.status.state, State::Working | State::AuthRequired) || lost_card
+}
+
 /// Deja para conciliar una tarea que pudo actuar antes del reinicio, sin perder la causa que ya tenía.
 ///
 /// Las detenidas por conciliación conservan su causa; las que estaban en marcha o esperaban
 /// una tarjeta (que se pierde con el proceso) pasan a `Restarted` con la causa previa.
 fn recover_task(task: &mut Task) {
-    let lost_card = task.status.state == State::InputRequired
-        && task.block.as_ref().is_some_and(BlockReason::awaits_card);
-    if matches!(task.status.state, State::Working | State::AuthRequired) || lost_card {
+    if was_cut(task) {
         let prior = task.block.take().map(Box::new);
         task.block(BlockReason::Restarted { prior }, State::InputRequired);
     }
@@ -1017,6 +1036,41 @@ mod tests {
             mission.tasks.last().unwrap()
         ));
         assert!(matches!(mission.tasks.last().unwrap().block, Some(BlockReason::Restarted { prior: None })));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn graceful_recovery_only_pauses_missions_with_cut_tasks() {
+        let dir = std::env::temp_dir().join(id().unwrap());
+        let mut store = Store::open(&dir).unwrap();
+        let approved = || {
+            let mut m = crate::mission_flow::tests::planned();
+            m.approve(m.version, &m.fingerprint.clone()).unwrap();
+            m.id = id().unwrap();
+            m
+        };
+        let (mut cut, idle, mut by_user) = (approved(), approved(), approved());
+        cut.tasks.last_mut().unwrap().status.state = State::Working;
+        by_user.paused = true;
+        let ids = [cut.id.clone(), idle.id.clone(), by_user.id.clone()];
+        store.transaction(|db| {
+            for m in [cut, idle, by_user] {
+                db.missions.insert(m.id.clone(), m);
+            }
+            Ok(())
+        }).unwrap();
+        store.recover_graceful().unwrap();
+        let state = |store: &Store| ids.clone().map(|id| store.data.missions[&id].paused);
+        assert_eq!(state(&store), [true, false, true], "solo pausa la que tenía una tarea cortada; respeta la pausa del usuario");
+        let cut_task = store.data.missions[&ids[0]].tasks.iter().find(|t| matches!(t.block, Some(BlockReason::Restarted { .. })));
+        assert!(cut_task.is_some(), "la tarea cortada queda detenida con el motivo a la vista");
+        assert!(store.data.missions[&ids[1]].tasks.iter().all(|t| t.block.is_none()), "la ociosa no se toca");
+        let revision = store.data.revision;
+        store.recover_graceful().unwrap();
+        assert_eq!(store.data.revision, revision, "es idempotente: la misión pausada no se vuelve a tocar");
+        assert_eq!(state(&store), [true, false, true]);
+        store.recover().unwrap();
+        assert_eq!(state(&store), [true, true, true], "tras un crash se pausan todas");
         fs::remove_dir_all(dir).unwrap();
     }
 

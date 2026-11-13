@@ -21,6 +21,21 @@ test('un corte del puente muestra el aviso y se recupera sin perder la conversac
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
 });
 
+test('un reinicio gracioso del servicio avisa sin bloquear y se apaga al volver', async ({ page }) => {
+  await openApp(page, { stream: 'off', motion: 'none' });
+  await page.evaluate(() => void (window as unknown as { __mockIpc: { simulateRestart(o: object): Promise<void> } }).__mockIpc.simulateRestart({ busy: 2, stepMs: 700, downMs: 900, updatedMs: 1500 }));
+  const banner = page.locator('.conn');
+  await expect(banner).toContainText('Reiniciando el servicio para actualizar');
+  await expect(banner).toContainText('esperando 2 turnos');
+  await expect(banner).toHaveAttribute('aria-live', 'polite');
+  await page.getByLabel('Mensaje para el agente').fill('durante el reinicio');
+  await page.getByLabel('Mensaje para el agente').press('Enter');
+  await expect(page.locator('.vlist').getByText('durante el reinicio')).toBeVisible({ timeout: 5_000 });
+  await expect(banner).toContainText('Reconectando', { timeout: 10_000 });
+  await expect(banner).toContainText('Servicio actualizado; reanudando sesiones', { timeout: 10_000 });
+  await expect(banner).toBeHidden({ timeout: 10_000 });
+});
+
 test('un servicio antiguo muestra un aviso informativo y la conversación sigue funcionando', async ({ page }) => {
   await openApp(page, { stream: 'off', motion: 'none', legacy: '1' });
   await expect(page.locator('.conn')).toContainText('Servicio antiguo');

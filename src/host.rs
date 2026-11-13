@@ -15,6 +15,12 @@ use crate::backend::{ChildProc, forward_stderr_then, spawn_owned};
 use crate::event::{Event, parse_line};
 use crate::model::PermissionReply;
 
+/// Id de la sesión del servicio a la que pertenece el agente; lo inyecta el servicio a cada agente suyo.
+pub const ENV_SESSION_ID: &str = "AGENT_TEAM_SESSION_ID";
+/// Marca privada del proceso de `service restart --graceful` ya separado; nunca debe llegar a un agente
+/// ni al servicio, o una CLI lanzada desde ellos se creería ese proceso.
+pub const ENV_RESTART_CHILD: &str = "AGENT_TEAM_RESTART_CHILD";
+
 /// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
 const STDERR_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -32,6 +38,8 @@ pub enum HostMsg {
 #[derive(Debug, Clone)]
 pub struct HostConfig {
     pub service_owned: bool,
+    /// Sesión compartida a la que sirve este agente; se exporta como `AGENT_TEAM_SESSION_ID`.
+    pub session_id: Option<String>,
     pub managed_mission: Option<String>,
     pub bin: String,
     pub model: String,
@@ -58,6 +66,7 @@ impl HostConfig {
     pub fn from_agent(agent: crate::config::AgentCfg, cwd: Option<String>, resume: Option<String>) -> HostConfig {
         HostConfig {
             service_owned: false,
+            session_id: None,
             managed_mission: None,
             bin: agent.bin,
             model: agent.model,
@@ -83,7 +92,16 @@ pub struct Host {
 }
 
 /// Identifica hijos administrados para que MCP les ofrezca solo lectura de su misión.
+///
+/// Además fija el entorno de servicio de todo agente: `AGENT_TEAM_SESSION_ID` solo existe si el agente
+/// sirve a una sesión (se quita si el entorno heredado la traía de otra) y `AGENT_TEAM_RESTART_CHILD`
+/// nunca se hereda.
 pub fn configure_mission_env(command: &mut Command, cfg: &HostConfig) {
+    command.env_remove(ENV_RESTART_CHILD);
+    match &cfg.session_id {
+        Some(id) => command.env(ENV_SESSION_ID, id),
+        None => command.env_remove(ENV_SESSION_ID),
+    };
     if let Some(id) = &cfg.managed_mission {
         command.env("AGENT_TEAM_MANAGED_MISSION", id);
     }
@@ -266,7 +284,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> HostConfig {
-        HostConfig { service_owned: false, managed_mission: None, bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
+        HostConfig { service_owned: false, session_id: None, managed_mission: None, bin: "claude".into(), model: "haiku".into(), permission_mode: "default".into(), resume: Some("abc".into()), cwd: None, extra_args: vec!["--strict-mcp-config".into()], plugin_dirs: Vec::new(), system_prompt: "plan".into(), sandbox: String::new(), collaboration_mode: String::new(), reasoning_effort: String::new() }
     }
 
     #[test]
@@ -278,6 +296,24 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--append-system-prompt", "plan"]));
         assert!(args.windows(2).any(|w| w == ["--settings", r#"{"env":{"CLAUDE_CODE_PLUGIN_DIRS":""}}"#]), "sin plugins por defecto");
         assert_eq!(args.last().map(String::as_str), Some("--strict-mcp-config"));
+    }
+
+    fn env_of(command: &Command, key: &str) -> Option<Option<String>> {
+        command.get_envs().find(|(k, _)| *k == key).map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn el_agente_recibe_su_sesion_y_nunca_la_marca_del_reinicio() {
+        let mut command = Command::new("claude");
+        let mut c = cfg();
+        c.session_id = Some("s-1".into());
+        configure_mission_env(&mut command, &c);
+        assert_eq!(env_of(&command, ENV_SESSION_ID), Some(Some("s-1".into())));
+        assert_eq!(env_of(&command, ENV_RESTART_CHILD), Some(None), "se quita la marca heredada");
+        let mut other = Command::new("claude");
+        c.session_id = None;
+        configure_mission_env(&mut other, &c);
+        assert_eq!(env_of(&other, ENV_SESSION_ID), Some(None), "sin sesión se quita la heredada");
     }
 
     #[test]
