@@ -5,6 +5,7 @@
 //! mueve antes a `~/.local/state/agent-team-claude/backups/<segundos>/`.
 
 mod agents;
+mod ecc;
 mod hooks;
 mod mcp_reg;
 mod rules;
@@ -53,6 +54,11 @@ impl Paths {
         self.home.join(".cursor")
     }
 
+    /// Clones de ECC, uno por versión.
+    fn ecc_root(&self) -> PathBuf {
+        self.home.join(".local/share/agent-team-claude/ecc")
+    }
+
     /// Ruta abreviada con `~` para mostrar.
     fn show(&self, path: &Path) -> String {
         match path.strip_prefix(&self.home) {
@@ -97,7 +103,7 @@ impl Plan {
 }
 
 /// Partes de la instalación que se verifican, en orden, con su nombre visible.
-pub const COMPONENTS: [&str; 5] = ["skills", "reglas", "agentes", "hooks", "MCP agent-team"];
+pub const COMPONENTS: [&str; 6] = ["skills", "reglas", "agentes", "hooks", "MCP agent-team", "skills ECC"];
 
 /// Plan de una sola parte de la instalación (índice en `COMPONENTS`), ya filtrado por propiedad.
 ///
@@ -112,7 +118,8 @@ pub fn component_plan(index: usize, paths: &Paths, cfg: &SyncCfg) -> Plan {
         1 => rules::plan(paths, &mut plan),
         2 => agents::plan(paths, cfg, &mut plan),
         3 => hooks::plan(paths, &mut plan),
-        _ => mcp_reg::plan(paths, &mcp_command(paths, cfg), &mut plan),
+        4 => mcp_reg::plan(paths, &mcp_command(paths, cfg), &mut plan),
+        _ => ecc::plan(paths, &cfg.ecc, &mut plan),
     }
     guard(&mut plan, paths);
     plan
@@ -193,12 +200,28 @@ fn guard(plan: &mut Plan, paths: &Paths) {
                 if !p.exists() || read(&p).is_some_and(|s| s.contains("<!-- agent-team bundled skill -->")) { ours.push(action); }
                 else { plan.foreign.push(action); }
             }
+            Some(p) if is_ecc_skill_action(&p, paths, &action) => {
+                if fs::symlink_metadata(&p).is_err() || ecc::is_ecc_link(&p, paths) { ours.push(action); }
+                else { plan.foreign.push(action); }
+            }
             Some(p) if lands_in_source(&p, paths, &action) => plan.notes.push(format!("{} apunta dentro de ~/.claude: no se toca", paths.show(&p))),
             Some(p) if !is_ours(&p, paths, &action) => plan.foreign.push(action),
             _ => ours.push(action),
         }
     }
     plan.actions = ours;
+}
+
+/// Si la acción es el enlace (o su retirada) de una skill de ECC en `~/.claude/skills`, la única escritura permitida en la fuente.
+fn is_ecc_skill_action(path: &Path, paths: &Paths, action: &Action) -> bool {
+    if path.parent() != Some(paths.claude.join("skills").as_path()) {
+        return false;
+    }
+    match action {
+        Action::Link { target, .. } => target.starts_with(paths.ecc_root()),
+        Action::Remove { .. } => ecc::is_ecc_link(path, paths),
+        _ => false,
+    }
 }
 
 /// Comando con el que las CLIs lanzan el servidor MCP `agent-team`.

@@ -370,6 +370,27 @@ pub struct SyncCfg {
     pub exclude_agents: Vec<String>,
     /// Comando del servidor MCP `agent-team`; vacío = `~/.local/bin/agent-claude` o este ejecutable.
     pub mcp_command: String,
+    /// Skills elegidas de ECC que se enlazan en `~/.claude/skills` y `~/.agents/skills`.
+    pub ecc: EccCfg,
+}
+
+/// `[sync.ecc]`: qué skills de ECC se instalan y de qué versión.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EccCfg {
+    /// Repositorio git de ECC.
+    pub repo: String,
+    /// Tag o rama que se clona; cambiarlo clona otra carpeta y reapunta los enlaces.
+    #[serde(rename = "ref")]
+    pub git_ref: String,
+    /// Nombres de carpeta en `skills/` del repositorio; vacío = ECC desactivado.
+    pub skills: Vec<String>,
+}
+
+impl Default for EccCfg {
+    fn default() -> Self {
+        EccCfg { repo: "https://github.com/affaan-m/ecc".into(), git_ref: "v2.2.3".into(), skills: Vec::new() }
+    }
 }
 
 impl Default for SyncCfg {
@@ -381,6 +402,7 @@ impl Default for SyncCfg {
             exclude_skills: Vec::new(),
             exclude_agents: vec!["codex".into(), "cursor".into()],
             mcp_command: String::new(),
+            ecc: EccCfg::default(),
         }
     }
 }

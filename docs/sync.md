@@ -23,6 +23,7 @@ Los valores antiguos `true` y `false` siguen valiendo: `true` equivale a `verify
 | Subagentes | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml`, `~/.cursor/agents/*.md` | traducidos; sin Edit/Write en `tools` = solo lectura |
 | Hooks | — | `~/.codex/hooks.json`, `~/.cursor/hooks.json` | añade RTK e impeccable si faltan, al final, sin tocar lo demás |
 | MCP `agent-team` | este binario (`agent-claude mcp`) | Claude (`claude mcp add -s user`), Codex (`config.toml`), Cursor (`mcp.json`) | solo si falta |
+| Skills ECC | `[sync.ecc] skills` del repo [ECC](https://github.com/affaan-m/ecc) en `ref` | `~/.claude/skills/<n>` y `~/.agents/skills/<n>` | clon en `~/.local/share/agent-team-claude/ecc/<ref>`; symlinks; quitar una de la lista la retira. Sin reglas, agentes, comandos ni hooks de ECC (gasto de contexto mínimo) |
 | Memoria | `~/.claude/projects/<slug>/memory` | — | `memoria-proyecto` (`memory.py locate`) devuelve esa ruta a cualquier agente |
 
 No se tocan `~/.codex/skills/.system`, `~/.cursor/skills-cursor`, las skills que solo existen en `~/.agents/skills` (p. ej. `impeccable`, instalación propia para Codex/Cursor), `~/AGENTS.md` ni el resto de `config.toml`.
