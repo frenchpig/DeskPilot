@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import ArrowsOutCardinal from 'phosphor-svelte/lib/ArrowsOutCardinal';
+  import Cube from 'phosphor-svelte/lib/Cube';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+  import Rows from 'phosphor-svelte/lib/Rows';
   import Terminal from 'phosphor-svelte/lib/Terminal';
   import X from 'phosphor-svelte/lib/X';
   import { entriesOf } from '../../lib/theme/swarm-state.svelte.ts';
@@ -9,6 +11,7 @@
   import ActivityPill from '../chat/ActivityPill.svelte';
   import { liveActivity } from '../chat/live-activity.ts';
   import { shipRuns } from '../chat/ship-runs.svelte.ts';
+  import { swarmFocus } from '../chat/swarm-focus.svelte.ts';
   import { feed } from '../panels/feed.svelte.ts';
   import { agentKey } from '../panels/model.ts';
   import SwarmAgent from '../panels/SwarmAgent.svelte';
@@ -40,6 +43,8 @@
 
   const FRAME_MS = 1000 / 30;
   const MAX_DT = 0.1;
+  /** Ancho mínimo del escenario (px) para el chat completo; por debajo el chat se apila y no hay franja lateral. */
+  const FULL_LAYOUT_MIN = 900;
   const views = allViews().filter((view) => view.nav !== false);
   const PHASE_NAMES: Readonly<Record<string, string>> = {
     starting: 'Iniciando', busy: 'Trabajando', waiting: 'Esperando respuesta',
@@ -88,6 +93,11 @@
   const workingAgents = $derived(agents.filter((agent) => agent.done === null));
   /** Foco FSN: zoom de cámara a la torre intacta + panel de info. */
   let focused = $state(false);
+  /** Anchos medidos del escenario y de la franja del mundo en chat completo (0 si no aplica). */
+  let stageWidth = $state(0);
+  let stripWidth = $state(0);
+  /** Chat completo en uso: elegido, con el chat abierto y ventana ancha (en estrecha el chat va abajo). */
+  const fullLayout = $derived(prefs.worldLayout === 'full' && chatVisible && stageWidth > FULL_LAYOUT_MIN);
 
   /** Abre una sesión: acerca la cámara a la torre y muestra el chat plano. */
   function selectSession(id: string): void {
@@ -264,6 +274,26 @@
     if (current) untrack(() => current.setFocus(open));
   });
 
+  /** Chat completo: el mundo sigue detrás del chat y lo enfocado se dibuja centrado en la franja libre de la izquierda. */
+  $effect(() => {
+    const current = scene;
+    const full = fullLayout && stageWidth > 0 && stripWidth > 0;
+    const span = full ? stripWidth / stageWidth : 1;
+    if (current) untrack(() => current.setFrame(full ? span / 2 : 0.5, span));
+  });
+
+  /** En chat completo la cámara se acerca sola a la sesión abierta: nunca se ve el chat con el mundo en vista general. */
+  $effect(() => {
+    if (fullLayout && active && !untrack(() => focused)) untrack(() => { focused = true; });
+  });
+
+  /** El subagente señalado en el chat brilla en la plaza y atrae la cámara. */
+  $effect(() => {
+    const current = scene;
+    const key = swarmFocus.key;
+    if (current) untrack(() => current.setHighlight(key));
+  });
+
   /** Cohete 3D en la torre de la sesión con Ship it en curso. */
   $effect(() => {
     const current = scene;
@@ -309,7 +339,7 @@
   });
 </script>
 
-<div class="world" data-view={sceneView} data-chat={chatVisible} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
+<div class="world" data-view={sceneView} data-chat={chatVisible} data-layout={prefs.worldLayout} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
   <header class="world__header">
     <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{vocab.brand}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
@@ -334,7 +364,8 @@
     <button class="world__primary" type="button" aria-label="Nueva sesión" onclick={newSession}>+ Nueva sesión</button>
   </div>
 
-  <div class="world__stage" data-chat={chatVisible}>
+  <div class="world__stage" data-chat={chatVisible} bind:clientWidth={stageWidth}>
+    <div class="world__strip" aria-hidden="true" bind:clientWidth={stripWidth}></div>
     <div class="world__scene" bind:this={host} data-world="true" aria-label="Mundo de sesiones de {project?.name ?? 'proyectos'}">
       <div class="fsn__labels"></div>
       {#if sceneView !== '3d'}
@@ -397,6 +428,16 @@
       <button type="button" onclick={resetCamera} disabled={!scene} title="Restablecer ángulo">
         <ArrowsOutCardinal size={14} aria-hidden="true" /> Ángulo
       </button>
+      {#if chatVisible}
+        <span class="world__layout" role="group" aria-label="Disposición del chat">
+          <button type="button" aria-pressed={prefs.worldLayout === 'full'} onclick={() => prefs.setWorldLayout('full')} title="Mundo enfocado a un lado y chat amplio">
+            <Rows size={14} aria-hidden="true" /> Chat completo
+          </button>
+          <button type="button" aria-pressed={prefs.worldLayout === 'freecam'} onclick={() => prefs.setWorldLayout('freecam')} title="Mundo a pantalla completa y chat flotante">
+            <Cube size={14} aria-hidden="true" /> Freecam
+          </button>
+        </span>
+      {/if}
     </div>
     <button class="world__chat-toggle" type="button" aria-expanded={chatVisible} onclick={() => {
       if (chatVisible) clearFocus();

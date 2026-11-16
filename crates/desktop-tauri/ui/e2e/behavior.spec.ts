@@ -199,6 +199,7 @@ test.describe('interacciones del chat', () => {
     await expect(form).toBeVisible();
     const submit = form.getByRole('button', { name: 'Enviar respuestas' });
     await expect(submit).toBeDisabled();
+    // Una pregunta por paso: elegir una opción simple pasa sola a la siguiente.
     await form.getByRole('radio').first().check();
     await form.getByRole('checkbox').first().check();
     await expect(submit).toBeEnabled();

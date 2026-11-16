@@ -13,11 +13,23 @@ function parseInterfaceMode(value: unknown): InterfaceMode {
   return value === 'world' ? 'world' : 'classic';
 }
 
+/**
+ * Disposición del Mundo con un chat abierto: `full` deja el mundo enfocado en una franja y el chat a lo ancho;
+ * `freecam` mantiene el mundo a pantalla completa con el chat flotante.
+ */
+export type WorldLayout = 'full' | 'freecam';
+
+/** Valida la disposición guardada o recibida por URL; por defecto, chat completo. */
+function parseWorldLayout(value: unknown): WorldLayout {
+  return value === 'freecam' ? 'freecam' : 'full';
+}
+
 interface StoredPrefs {
   skin: SkinId;
   motion: MotionLevel;
   sound: boolean;
   interfaceMode?: InterfaceMode;
+  worldLayout?: WorldLayout;
   /** `scheme` tal como estaba guardado (`undefined` en prefs antiguas), para migrarlo. */
   scheme?: string;
 }
@@ -25,7 +37,7 @@ interface StoredPrefs {
 function readStored(): StoredPrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<StoredPrefs>;
-    return { sound: raw.sound !== false, skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), scheme: raw.scheme, interfaceMode: parseInterfaceMode(raw.interfaceMode) };
+    return { sound: raw.sound !== false, skin: parseSkin(raw.skin), motion: parseMotion(raw.motion), scheme: raw.scheme, interfaceMode: parseInterfaceMode(raw.interfaceMode), worldLayout: parseWorldLayout(raw.worldLayout) };
   } catch {
     return { skin: DEFAULT_SKIN, motion: 'full', sound: true };
   }
@@ -44,6 +56,7 @@ class Prefs {
   /** Ventanas del mundo; no alteran las preferencias de paneles del modo clásico. */
   worldChatOpen = $state(true);
   worldPanelOpen = $state(false);
+  worldLayout = $state<WorldLayout>('full');
   reducedMotion = $state(false);
   /** Ventana con foco y visible. */
   active = $state(true);
@@ -71,12 +84,13 @@ class Prefs {
   init(search: string): () => void {
     const stored = readStored();
     const params = new URLSearchParams(search);
-    this.persist = !params.has('skin') && !params.has('motion') && !params.has('interface');
+    this.persist = !params.has('skin') && !params.has('motion') && !params.has('interface') && !params.has('layout');
     this.skin = parseSkin(params.get('skin'), stored.skin);
     this.shown = this.skin;
     this.motion = parseMotion(params.get('motion'), stored.motion);
     this.sound = stored.sound;
     this.interfaceMode = parseInterfaceMode(params.get('interface') ?? stored.interfaceMode);
+    this.worldLayout = parseWorldLayout(params.get('layout') ?? stored.worldLayout);
     // Prefs antiguas sin `scheme`: lo añade para que el anti-destello acierte desde el siguiente arranque.
     if (stored.scheme !== themeById(this.skin).scheme) this.save();
 
@@ -196,6 +210,16 @@ class Prefs {
   }
 
   /**
+   * Elige cómo convive el chat con el Mundo y lo recuerda.
+   * @param layout `full` (mundo en franja, chat amplio) o `freecam` (mundo completo, chat flotante).
+   */
+  setWorldLayout(layout: WorldLayout): void {
+    if (this.worldLayout === layout) return;
+    this.worldLayout = layout;
+    this.save();
+  }
+
+  /**
    * Cambia de vista con View Transition según el movimiento efectivo.
    *
    * @param update función que cambia el estado de la vista.
@@ -208,7 +232,7 @@ class Prefs {
     if (!this.persist) return;
     try {
       const scheme = themeById(this.skin).scheme;
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ sound: this.sound, skin: this.skin, motion: this.motion, scheme, interfaceMode: this.interfaceMode }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ sound: this.sound, skin: this.skin, motion: this.motion, scheme, interfaceMode: this.interfaceMode, worldLayout: this.worldLayout }));
     } catch {
       // Sin almacenamiento (modo privado): las preferencias duran solo la sesión.
     }

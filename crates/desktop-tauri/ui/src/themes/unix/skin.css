@@ -156,15 +156,88 @@
   :root[data-skin='unix'] .card__more { color: var(--accent-text); }
   :root[data-skin='unix'] .err { color: var(--danger); font-weight: 600; background: #efd5d8; border: 1px solid var(--danger); border-radius: 0; }
 
-  /* ---------- Enjambre vivo del chat: otra terminal ---------- */
+  /* ---------- Hoja de preguntas = diálogo de Indigo Magic: barra de título índigo, opciones como botones biselados ---------- */
+  :root[data-skin='unix'] .qsheet { background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-2); }
+  :root[data-skin='unix'] .qsheet__head { padding: 4px 8px; color: #fff; background: var(--irix-indigo); border-bottom: 1px solid var(--irix-frame); box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466; }
+  :root[data-skin='unix'] .qsheet__head::before { content: ''; flex: none; width: 14px; height: 14px; background: #b8c3d8; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .qsheet__mark { display: none; }
+  :root[data-skin='unix'] .qsheet .qform__title { color: #fff; }
+  :root[data-skin='unix'] .qsheet__count { color: #dbe3f2; font-family: var(--font-mono); }
+  :root[data-skin='unix'] .qsheet__head :is(.btn, .chip) { color: var(--fg); }
+  :root[data-skin='unix'] .qsheet__steps { padding-top: 6px; }
+  :root[data-skin='unix'] .qsheet__step { position: relative; padding-top: 12px; border-top: 0; color: var(--fg-muted); }
+  :root[data-skin='unix'] .qsheet__step::before { content: ''; position: absolute; inset: 0 0 auto; height: 9px; background: #b7c0cf; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .qsheet__step[data-done='true']::before { background: repeating-linear-gradient(90deg, var(--irix-indigo) 0 7px, transparent 7px 9px) #b7c0cf; }
+  :root[data-skin='unix'] .qsheet__step[aria-current='step']::before { background: repeating-linear-gradient(90deg, #6f8cc9 0 7px, transparent 7px 9px) #b7c0cf; }
+  :root[data-skin='unix'] .qsheet__step-n { border-radius: 0; border: 1px solid var(--irix-frame); background: var(--surface-2); font-family: var(--font-mono); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .qsheet__step[aria-current='step'] .qsheet__step-n { color: #fff; background: var(--irix-indigo); }
+  :root[data-skin='unix'] .qsheet__step[data-done='true'] .qsheet__step-n { color: #fff; background: var(--ok); }
+  :root[data-skin='unix'] .qsheet__body { background: var(--surface-2); border-top: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .opt { background: var(--btn-bg); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .opt:hover { border-color: var(--irix-frame); background: #d8dee8; }
+  :root[data-skin='unix'] .opt:has(input:checked) { border-color: var(--irix-frame); background: var(--accent-soft); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .opt__key { font-family: var(--font-mono); color: var(--irix-ink); background: #e8ecf3; border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-out); }
+  :root[data-skin='unix'] .opt:has(input:checked) .opt__key { color: #fff; background: var(--irix-indigo); }
+  :root[data-skin='unix'] .other { border: 1px dashed var(--irix-shade); }
+  :root[data-skin='unix'] .qsheet__preview { color: var(--term-fg); background: var(--irix-term); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .qsheet .qform__actions { background: var(--surface-1); border-top: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .qsheet--min { color: var(--accent-text); background: var(--surface-1); }
+
+  /* ---------- Enjambre vivo del chat: otra terminal; cada subagente es una celda con cursor que parpadea ---------- */
   :root[data-skin='unix'] .slive { color: var(--term-fg); background: var(--irix-term); border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-in); }
   :root[data-skin='unix'] .slive__who { color: var(--term-run); font-family: var(--font-mono); font-weight: 600; }
   :root[data-skin='unix'] .slive__toggle { color: var(--term-fg); }
   :root[data-skin='unix'] .slive__toggle:hover { color: #fff; }
-  :root[data-skin='unix'] .slive__tool { color: var(--term-muted); font-family: var(--font-mono); }
-  :root[data-skin='unix'] .slive__tool + .slive__tool::before { color: var(--term-muted); }
   :root[data-skin='unix'] .slive__all { color: var(--fg); }
   :root[data-skin='unix'] .slive__said { color: var(--term-fg); }
+  :root[data-skin='unix'] .slive__avatars { gap: 3px; padding-left: 0; }
+  :root[data-skin='unix'] .slive__av { margin-left: 0; border-radius: 0; color: var(--term-run); background: #07101f; font-family: var(--font-mono); box-shadow: inset 0 0 0 1px #2f4f86; }
+  :root[data-skin='unix'] .slive__av::before { inset: auto 4px 3px; height: 2px; border: 0; border-radius: 0; background: var(--term-run); }
+  :root[data-skin='unix'] .slive__av[data-state='live']::before { animation: ux-blink 1s steps(1) infinite; }
+  :root[data-skin='unix'] .slive__av[data-state='failed'] { color: var(--term-fail); box-shadow: inset 0 0 0 1px var(--term-fail); }
+  :root[data-skin='unix'] .slive__av[data-state='failed']::before { background: var(--term-fail); }
+  :root[data-skin='unix'] .slive__av[data-lit='true'] { color: #fff; background: var(--irix-indigo); box-shadow: inset 0 0 0 1px var(--term-run); }
+  :root[data-skin='unix'] .slive__more { color: var(--term-muted); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .slive__count { color: var(--term-fg); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .slive__ticker { font-family: var(--font-mono); color: var(--term-muted); }
+  :root[data-skin='unix'] .slive__ticker b { color: var(--term-fg); font-weight: 600; }
+  :root[data-skin='unix'] .slive__ticker code { color: var(--term-run); }
+  :root[data-skin='unix'] .slive__caret { color: var(--term-muted); }
+  :root[data-skin='unix'] .slive__body { border-top: 1px solid #23324f; }
+  :root[data-skin='unix'] .slive__orch { font-family: var(--font-mono); background: #13203a; }
+  :root[data-skin='unix'] .slive__orch strong { color: var(--term-run); }
+  :root[data-skin='unix'] .slive__diamond { background: var(--term-run); }
+  :root[data-skin='unix'] .slive__role { color: var(--term-muted); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .slive__card { border-radius: 0; background: #111d33; border: 1px solid #2f4166; box-shadow: inset 1px 1px 0 #1f2e4d; }
+  :root[data-skin='unix'] .slive__card[data-state='live']::after { background: linear-gradient(90deg, transparent, var(--term-run), transparent); }
+  :root[data-skin='unix'] .slive__card[data-state='failed'] { background: #2a1220; border-color: var(--term-fail); }
+  :root[data-skin='unix'] .slive__card[data-lit='true'] { background: #1d3160; border-color: var(--term-run); }
+  :root[data-skin='unix'] .slive__title b { color: var(--term-fg); font-weight: 600; }
+  :root[data-skin='unix'] .slive__now { color: var(--term-run); }
+  :root[data-skin='unix'] .slive__card[data-state='failed'] .slive__now { color: var(--term-fail); }
+  :root[data-skin='unix'] .slive__step { color: var(--term-muted); }
+  :root[data-skin='unix'] .slive__step[data-kind='text'] { color: #b9c9ea; }
+  :root[data-skin='unix'] .slive__step[data-status='running'] { color: var(--term-fg); }
+  :root[data-skin='unix'] .slive__step[data-status='failed'] { color: var(--term-fail); }
+  :root[data-skin='unix'] .slive__step-mark { background: #3a4d73; }
+  :root[data-skin='unix'] .slive__step[data-status='done'] .slive__step-mark { background: var(--term-ok); }
+  :root[data-skin='unix'] .slive__step[data-status='failed'] .slive__step-mark { background: var(--term-fail); }
+  :root[data-skin='unix'] .slive__step[data-status='note'] .slive__step-mark { background: transparent; border-color: var(--term-muted); }
+  :root[data-skin='unix'] .slive__step[data-status='running'] .slive__step-mark { background: var(--term-run); }
+  :root[data-skin='unix'] .slive__meta { color: var(--term-muted); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .slive__time { color: var(--term-fg); }
+  :root[data-skin='unix'] .slive__acts .btn { color: var(--fg); }
+  @keyframes ux-blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-skin='unix'] .slive__av[data-state='live']::before { animation: none; }
+  }
+
+  /* ---------- Chat completo del Mundo: ventana activa de Indigo Magic sobre el escritorio 3D ---------- */
+  :root[data-skin='unix'] .shell[data-world='true'][data-layout='full'] .center {
+    border: 1px solid var(--irix-frame); background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: inset 0 0 0 3px var(--irix-indigo), inset 0 0 0 4px var(--irix-frame), var(--elev-3);
+    padding: 4px;
+  }
 
   /* ---------- Panel lateral ---------- */
   :root[data-skin='unix'] .side { padding-bottom: var(--space-2); }

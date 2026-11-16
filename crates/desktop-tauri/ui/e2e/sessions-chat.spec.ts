@@ -446,6 +446,8 @@ test.describe('agente y cola (A01-A05)', () => {
     await dialog.getByRole('textbox').fill('no toques producción');
     await dialog.getByRole('button', { name: /^Denegar/ }).click();
     await expect(page.getByRole('group', { name: /Permiso para usar/ })).toBeHidden();
+    // La pregunta pendiente que sigue ocupa el cuerpo del chat: se minimiza para ver la conversación.
+    await page.getByRole('button', { name: 'Minimizar' }).click();
     await expect(page.locator('.vlist').getByText('Permiso denegado.')).toBeVisible();
     const reply = await page.evaluate(() => {
       const calls = (window as unknown as { __mockIpc: { calls: { cmd: string; args: { command?: { type: string; data: { reply: unknown } } } }[] } }).__mockIpc.calls;
@@ -456,14 +458,23 @@ test.describe('agente y cola (A01-A05)', () => {
 
   test('Permitir siempre aquí manda las reglas propuestas con la revisión esperada', async ({ page }) => {
     await page.getByRole('button', { name: /^Permitir siempre aquí/ }).click();
+    await page.getByRole('button', { name: 'Minimizar' }).click();
     await expect(page.locator('.vlist').getByText('Permiso concedido y recordado')).toBeVisible();
   });
 
-  test('una pregunta se cancela con Esc y el agente recibe la cancelación', async ({ page }) => {
+  test('Esc minimiza la pregunta sin cancelarla; Descartar la cancela y el agente recibe la cancelación', async ({ page }) => {
     await openApp(page, { stream: 'off', motion: 'none', q: '1' });
     const form = page.getByRole('form', { name: /decisión/ });
     await expect(form).toBeVisible();
+    await form.getByRole('radio').first().focus();
     await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    const resume = page.getByRole('button', { name: 'Responder', exact: true });
+    await expect(resume).toBeFocused();
+    await expect(page.locator('.vlist').getByText('Permiso denegado.')).toHaveCount(0);
+    await resume.click();
+    await expect(form).toBeVisible();
+    await form.getByRole('button', { name: 'Descartar' }).click();
     await expect(form).toBeHidden();
     await expect(page.locator('.vlist').getByText('Permiso denegado.')).toBeVisible();
   });
@@ -471,9 +482,12 @@ test.describe('agente y cola (A01-A05)', () => {
   test('una pregunta admite texto libre en lugar de una opción', async ({ page }) => {
     await openApp(page, { stream: 'off', motion: 'none', q: '1' });
     const form = page.getByRole('form', { name: /decisión/ });
-    const others = form.getByLabel('Otra (opcional)');
-    await others.nth(0).fill('mi propia política');
-    await others.nth(1).fill('solo lecturas');
+    const other = form.getByLabel('Otra (opcional)');
+    await other.fill('mi propia política');
+    await form.getByRole('button', { name: /^Siguiente/ }).click();
+    await other.fill('solo lecturas');
+    await form.getByRole('button', { name: /^Siguiente/ }).click();
+    await expect(form.getByLabel('Revisión de respuestas')).toContainText('solo lecturas');
     await form.getByRole('button', { name: 'Enviar respuestas' }).click();
     await expect(form).toBeHidden();
     const reply = await page.evaluate(() => {

@@ -97,7 +97,12 @@ export const allow = (updates: readonly unknown[] = []): InteractionReply => ({ 
 export const deny = (reason = ''): InteractionReply => ({ type: 'deny', data: { reason } });
 export const answers = (values: Record<string, string>): InteractionReply => ({ type: 'answers', data: { answers: values } });
 
-export interface QuestionOption { label: string; description: string }
+export interface QuestionOption {
+  label: string;
+  description: string;
+  /** Vista previa opcional (código, maqueta) que la hoja muestra junto a la opción enfocada. */
+  preview: string;
+}
 
 export interface QuestionView {
   /** Clave bajo la que viaja la respuesta: el `id`, o el texto de la pregunta si no lo tiene. */
@@ -121,8 +126,8 @@ export function questionViews(i: Interaction): QuestionView[] {
   return list.filter(isObj).map((q) => {
     const question = text(q.question) || text(q.prompt);
     const options = (Array.isArray(q.options) ? q.options : []).flatMap((o): QuestionOption[] => {
-      if (typeof o === 'string') return o ? [{ label: o, description: '' }] : [];
-      return isObj(o) && text(o.label) ? [{ label: text(o.label), description: text(o.description) }] : [];
+      if (typeof o === 'string') return o ? [{ label: o, description: '', preview: '' }] : [];
+      return isObj(o) && text(o.label) ? [{ label: text(o.label), description: text(o.description), preview: text(o.preview) }] : [];
     });
     return {
       key: text(q.id) || question,

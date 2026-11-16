@@ -61,7 +61,7 @@ test.describe('mascota del terminal', () => {
     await expect(mascot.locator('.mascot__f')).toHaveCount(1);
     const dock = page.locator('.chat__dock');
     await dock.getByRole('button', { name: /^Permitir/ }).first().click();
-    await dock.getByRole('button', { name: /^Cancelar/ }).click();
+    await dock.getByRole('button', { name: /^Descartar/ }).click();
     await expect(mascot).toHaveAttribute('data-state', 'running');
     await expect(mascot.locator('.mascot__f')).toHaveCount(2);
   });

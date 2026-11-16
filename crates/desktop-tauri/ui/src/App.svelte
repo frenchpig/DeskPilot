@@ -112,7 +112,7 @@
     <div class="world-loading" role="alert">No se pudo abrir el mundo. <button class="btn" type="button" onclick={() => prefs.setInterfaceMode('classic')}>Volver al modo ligero</button></div>
   {/await}
 {/if}
-<div class="shell" data-side={showSide} data-tree={!world && settings.treeOpen} data-world={world} data-chat-hidden={worldChatHidden}>
+<div class="shell" data-side={showSide} data-tree={!world && settings.treeOpen} data-world={world} data-layout={world ? prefs.worldLayout : undefined} data-chat-hidden={worldChatHidden}>
   {#if !world && settings.treeOpen}<Tree />{/if}
   <main class="center pane" data-view={current.id} inert={worldChatHidden}>
     <Tabs />
@@ -135,7 +135,7 @@
 
 <style>
   @layer components {
-    :global(:root) { --world-chat-width: clamp(380px, 42vw, 680px); }
+    :global(:root) { --world-chat-width: clamp(380px, 42vw, 680px); --world-strip-w: clamp(300px, 28vw, 500px); }
     .shell {
       display: grid; height: 100dvh; padding: var(--shell-pad, 0); gap: var(--gap);
       grid-template-columns: var(--tree-w) minmax(0, 1fr);
@@ -170,6 +170,19 @@
     }
     .shell[data-world='true'][data-side='true'] .center { right: calc(min(360px, 32vw) + 36px); width: min(var(--world-chat-width), calc(68vw - 60px)); }
     .world-panel-close { position: absolute; top: 114px; right: 30px; z-index: 4; pointer-events: auto; }
+    /* Chat completo: el chat se extiende desde la franja del mundo hasta el borde (o el panel lateral). */
+    /* Es una ventana sobre el mundo, no un hueco: el mundo sigue detrás y el marco de acento la distingue del chat flotante. Cada skin le da su ventana. */
+    .shell[data-world='true'][data-layout='full'] .center {
+      left: calc(var(--world-strip-w) + 36px); width: auto;
+      border: 2px solid var(--accent); border-radius: var(--pane-radius);
+      background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+      box-shadow: var(--pane-shadow), var(--elev-3, 0 18px 48px #0009);
+    }
+    .shell[data-world='true'][data-layout='full'][data-side='true'] .center { width: auto; }
+    @media (max-width: 900px) {
+      .shell[data-world='true'][data-layout='full'] .center { left: 12px; }
+    }
     @media (max-width: 899px) {
       .shell[data-world='true'] .center { inset: 45dvh 12px calc(var(--status-h) + 66px); width: auto; }
       .shell[data-world='true'][data-side='true'] .center { right: 12px; width: auto; }

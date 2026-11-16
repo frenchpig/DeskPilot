@@ -65,7 +65,7 @@ async function serious(page: Page): Promise<string[]> {
 async function allow(page: Page): Promise<void> {
   const dock = page.locator('.chat__dock');
   await dock.getByRole('button', { name: /^Permitir/ }).first().click();
-  await dock.getByRole('button', { name: /^Cancelar/ }).click();
+  await dock.getByRole('button', { name: /^Descartar/ }).click();
   await expect(dock).toHaveCount(0);
 }
 

@@ -194,7 +194,9 @@ describe('prefs', () => {
     expect(prefs.skin).toBe('crt');
     prefs.setSkin('tui');
     prefs.setMotion('subtle');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', scheme: 'dark', interfaceMode: 'classic', sound: true });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'tui', motion: 'subtle', scheme: 'dark', interfaceMode: 'classic', worldLayout: 'full', sound: true });
+    prefs.setWorldLayout('freecam');
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string).worldLayout).toBe('freecam');
     stop();
     localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'glass', motion: 'none', scheme: 'light' }));
     const stop2 = prefs.init('');
@@ -207,7 +209,7 @@ describe('prefs', () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ skin: 'aero', motion: 'none' }));
     const stop = prefs.init('');
     expect(prefs.skin).toBe('aero');
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'aero', motion: 'none', scheme: 'light', interfaceMode: 'classic', sound: true });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string)).toEqual({ skin: 'aero', motion: 'none', scheme: 'light', interfaceMode: 'classic', worldLayout: 'full', sound: true });
     prefs.setSkin('crt');
     expect(JSON.parse(localStorage.getItem(PREFS_KEY) as string).scheme).toBe('dark');
     stop();
