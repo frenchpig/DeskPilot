@@ -25,3 +25,5 @@ void prefs.bindWindow((effect) => ipc.call('window_effect_set', { effect }));
 await startRuntime(ipc);
 mount(App, { target: document.getElementById('app') as HTMLElement });
 void startPersist();
+// Laboratorio visual: solo en desarrollo con el puente simulado y nunca bajo Playwright (no tapa las pruebas).
+if (import.meta.env.DEV && ipc.kind === 'mock' && !navigator.webdriver) void import('./features/lab/mount.ts').then((m) => m.mountLab());

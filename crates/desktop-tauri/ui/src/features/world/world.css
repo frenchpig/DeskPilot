@@ -79,7 +79,7 @@
     position: absolute; z-index: 2; top: 22px; left: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
     max-width: min(360px, 34vw); max-height: min(52vh, 420px); padding: 12px 14px; overflow: auto;
     border: 1px solid #406494; background: #0c1a38cc; backdrop-filter: blur(6px); pointer-events: auto;
-    transition: border-color .25s ease, box-shadow .25s ease, opacity .2s ease;
+    transition: opacity .2s ease;
   }
   .world__mission[data-open='true'] {
     border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff66, 0 16px 40px #0008;

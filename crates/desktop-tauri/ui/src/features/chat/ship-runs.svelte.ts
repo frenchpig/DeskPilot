@@ -15,6 +15,11 @@ class ShipRuns {
   set(id: string, run: ShipRun): void {
     this.bySession[id] = run;
   }
+
+  /** Olvida el intento de una sesión (el cohete se apaga). */
+  clear(id: string): void {
+    delete this.bySession[id];
+  }
 }
 
 export const shipRuns = new ShipRuns();

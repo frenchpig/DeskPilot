@@ -96,6 +96,107 @@
   /* Mascota ASCII (`mascot.rs::TERMINAL`): más grande, con el halo de pantalla; sin movimiento muestra un solo fotograma. */
   :root[data-skin='crt'] .mascot:not(.mascot--mini) { font-size: 18px; line-height: 1.05; margin-block-end: var(--space-2); margin-inline-start: var(--space-1); vertical-align: top; }
 
+  /* ---------- Hoja de preguntas = formulario de terminal de mainframe: cabecera en vídeo inverso, campos con corchetes ---------- */
+  :root[data-skin='crt'] .qsheet { background: var(--bg); border: 4px double var(--accent); box-shadow: 0 0 10px rgba(255, 176, 0, 0.18); }
+  :root[data-skin='crt'] .qsheet__head { padding: 3px var(--space-3); color: var(--accent-fg); background: var(--accent); }
+  :root[data-skin='crt'] .qsheet__mark { inline-size: auto; block-size: auto; color: var(--accent-fg); background: none; }
+  :root[data-skin='crt'] .qsheet__mark svg { display: none; }
+  :root[data-skin='crt'] .qsheet__mark::before { content: '?>'; font-weight: 700; }
+  :root[data-skin='crt'] .qsheet .qform__title { color: var(--accent-fg); text-shadow: none; }
+  :root[data-skin='crt'] .qsheet .qform__title::after { content: '█'; margin-left: 0.3em; }
+  :root[data-skin='crt'] .qsheet__count { color: var(--accent-fg); font-weight: 700; }
+  :root[data-skin='crt'] .qsheet__head :is(.btn, .chip, .kbd) { color: var(--accent-fg); background: transparent; border-color: var(--accent-fg); }
+  :root[data-skin='crt'] .qsheet__head .btn:hover { color: var(--accent); background: var(--accent-fg); }
+  :root[data-skin='crt'] .qsheet__steps { gap: var(--space-2); padding-top: var(--space-2); }
+  /* Cada paso es una barra de bloques como los medidores de la piel; la actual se enciende entera. */
+  :root[data-skin='crt'] .qsheet__step { padding-top: 12px; border-top: 0; background: repeating-linear-gradient(90deg, var(--surface-3) 0 7px, transparent 7px 9px) top / 100% 7px no-repeat; text-transform: uppercase; letter-spacing: 0.04em; }
+  :root[data-skin='crt'] .qsheet__step[data-done='true'] { background-image: repeating-linear-gradient(90deg, var(--line-strong) 0 7px, transparent 7px 9px); }
+  :root[data-skin='crt'] .qsheet__step[aria-current='step'] { color: var(--accent-text); background-image: repeating-linear-gradient(90deg, var(--accent) 0 7px, transparent 7px 9px); text-shadow: var(--glow-soft); }
+  :root[data-skin='crt'] .qsheet__step-n { display: inline-flex; flex: none; inline-size: max-content; min-inline-size: max-content; block-size: auto; white-space: nowrap; border-radius: 0; background: none; color: inherit; font-size: inherit; }
+  :root[data-skin='crt'] .qsheet__step-n::before { content: '['; }
+  :root[data-skin='crt'] .qsheet__step-n::after { content: ']'; }
+  :root[data-skin='crt'] .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--ok); background: none; }
+  :root[data-skin='crt'] .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--accent-fg); background: var(--accent); }
+  :root[data-skin='crt'] .qsheet__body { border-top: 1px dashed var(--line-strong); }
+  :root[data-skin='crt'] .qsheet .q__text::before { content: '> '; color: var(--accent-text); }
+  :root[data-skin='crt'] .opt { background: transparent; border: 1px solid var(--line); border-radius: 0; }
+  :root[data-skin='crt'] .opt:hover { border-color: var(--accent); background: var(--hover-overlay); }
+  /* Elegida = fila en vídeo inverso, como la selección del resto de la piel. */
+  :root[data-skin='crt'] .opt:has(input:checked) { color: var(--sel-fg); background: var(--sel-bg); border-color: var(--sel-bg); box-shadow: var(--glow); }
+  :root[data-skin='crt'] .opt:has(input:checked) :is(.opt__label, .opt__desc) { color: var(--sel-fg); }
+  :root[data-skin='crt'] .opt__key { display: inline-flex; flex: none; inline-size: max-content; min-inline-size: max-content; block-size: auto; white-space: nowrap; line-height: 1.5; padding: 0; border: 0; border-radius: 0; color: var(--accent-text); background: none; font-family: var(--font-mono); }
+  :root[data-skin='crt'] .opt__key::before { content: '['; }
+  :root[data-skin='crt'] .opt__key::after { content: ']'; }
+  :root[data-skin='crt'] .opt:has(input:checked) .opt__key { color: var(--sel-fg); background: none; }
+  :root[data-skin='crt'] .other { border: 1px dashed var(--line-strong); border-radius: 0; }
+  :root[data-skin='crt'] .other__label { text-transform: uppercase; letter-spacing: 0.04em; }
+  :root[data-skin='crt'] .qsheet__preview { background: var(--code-bg); border: 1px solid var(--line-strong); border-radius: 0; box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.6); }
+  :root[data-skin='crt'] .qsheet__review-row { background: transparent; border-style: dashed; border-radius: 0; }
+  :root[data-skin='crt'] .qsheet .qform__actions { background: var(--surface-1); border-top: 1px solid var(--line-strong); }
+  :root[data-skin='crt'] .qsheet--min { color: var(--accent-fg); background: var(--accent); border-width: 1px; border-style: solid; }
+  :root[data-skin='crt'] .qsheet--min :is(.qsheet__min-text, .qsheet__min-text strong) { color: var(--accent-fg); }
+  :root[data-skin='crt'] .qsheet--min .chip { color: var(--accent-fg); border-color: var(--accent-fg); }
+  :root[data-skin='crt'] .qsheet--min .btn--primary { color: var(--accent); background: var(--accent-fg); border-color: var(--accent-fg); }
+
+  /* ---------- Tablero de subagentes = consola del mainframe: luces de panel, celdas por proceso, haz de refresco ---------- */
+  :root[data-skin='crt'] .slive { background: var(--bg); border: 1px solid var(--accent); border-radius: 0; box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 3px var(--line); }
+  :root[data-skin='crt'] .slive[data-failed='true'] { border-color: var(--danger); }
+  :root[data-skin='crt'] .slive__who { text-shadow: var(--glow); }
+  :root[data-skin='crt'] .slive__avatars { gap: 3px; padding-left: 0; }
+  /* Cada subagente es una luz de panel cuadrada; el anillo giratorio pasa a ser una barra que parpadea al pie. */
+  :root[data-skin='crt'] .slive__av { margin-left: 0; border-radius: 0; color: var(--fg); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); font-family: var(--font-mono); }
+  :root[data-skin='crt'] .slive__av::before { inset: auto 3px 3px; height: 2px; border: 0; border-radius: 0; background: var(--accent); box-shadow: var(--glow); }
+  :root[data-skin='crt'] .slive__av[data-state='live']::before { animation: none; }
+  :root[data-skin='crt'] .slive__av[data-state='failed'] { color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+  :root[data-skin='crt'] .slive__av[data-state='failed']::before { background: var(--danger); }
+  :root[data-skin='crt'] .slive__av[data-lit='true'] { transform: none; color: var(--sel-fg); background: var(--sel-bg); box-shadow: var(--glow); }
+  :root[data-skin='crt'] .slive__av[data-lit='true']::before { background: var(--sel-fg); box-shadow: none; }
+  :root[data-skin='crt'] :is(.slive__more, .slive__count, .slive__meta, .slive__role) { font-family: var(--font-mono); }
+  :root[data-skin='crt'] .slive__ticker code::before { content: '$ '; color: var(--fg-muted); }
+  :root[data-skin='crt'] .slive__body { border-top: 1px dashed var(--line-strong); }
+  :root[data-skin='crt'] .slive__orch { background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+  :root[data-skin='crt'] .slive__orch strong { color: var(--accent-text); text-shadow: var(--glow); }
+  :root[data-skin='crt'] .slive__diamond { inline-size: 0.6em; block-size: 1em; transform: none; background: var(--accent); }
+  :root[data-skin='crt'] .slive__card { background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 0; animation-timing-function: steps(4, end); }
+  :root[data-skin='crt'] .slive__card[data-state='live']::after { inline-size: 100%; block-size: 1px; background: var(--accent); box-shadow: 0 0 6px 1px rgba(255, 176, 0, 0.55); animation: crt-card-scan 2.4s linear infinite; animation-delay: calc(var(--i, 0) * -310ms); }
+  :root[data-skin='crt'] .slive__card[data-state='failed'] { background: #1f0a03; border: 1px dashed var(--danger); }
+  :root[data-skin='crt'] .slive__card[data-lit='true'] { transform: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--glow); }
+  :root[data-skin='crt'] .slive__card[data-lit='true'] .slive__title b { color: var(--accent-text); text-shadow: var(--glow-soft); }
+  :root[data-skin='crt'] .slive__now::before { content: '> '; color: var(--fg-muted); }
+  :root[data-skin='crt'] .slive__step[data-kind='text'] { font-family: var(--font-mono); font-style: normal; color: var(--fg-subtle); }
+  :root[data-skin='crt'] .slive__step-mark { inline-size: 0.6em; block-size: 0.9em; align-self: center; background: var(--surface-3); }
+  :root[data-skin='crt'] .slive__step[data-status='running'] .slive__step-mark { box-shadow: var(--glow); }
+  :root[data-skin='crt'] .slive__step[data-status='note'] .slive__step-mark { border-color: var(--line-strong); }
+  :root[data-skin='crt'] .slive__time { color: var(--accent-text); }
+  @keyframes crt-card-scan { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(12em); opacity: 0; } }
+
+  /* ---------- Chat completo del Mundo: la ventana es otro tubo encendido sobre el mundo, con doble marco y halo ---------- */
+  :root[data-skin='crt'] .shell[data-world='true'][data-layout='full'] .center {
+    border: 4px double var(--accent);
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(255, 176, 0, 0.07), transparent 68%),
+      color-mix(in srgb, var(--bg) 95%, transparent);
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 3px var(--line), inset 0 0 90px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--bg), 0 0 26px rgba(255, 176, 0, 0.3), 0 18px 48px rgba(0, 0, 0, 0.7);
+  }
+  /* Placa del pie: rótulo sobre el borde inferior, gemelo del título de caja. */
+  :root[data-skin='crt'] .shell[data-world='true'][data-layout='full'] .center::after {
+    content: var(--title-pre) 'Terminal en línea' var(--title-post);
+    position: absolute; right: var(--space-4); bottom: -0.85em; z-index: 1; padding: 0 4px; pointer-events: none;
+    font-size: var(--fs-1); line-height: 1.6; color: var(--fg-muted); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em;
+  }
+
+  :root[data-skin='crt']:not([data-motion='none']) .slive__av[data-state='live']::before { animation: crt-lamp 1.1s steps(1) infinite; }
+  :root[data-skin='crt']:not([data-motion='none']) .qsheet .qform__title::after { animation: crt-lamp 1.1s steps(1) infinite; }
+  @keyframes crt-lamp { 50% { opacity: 0.15; } }
+  :root[data-skin='crt'][data-motion='none'] .slive__card[data-state='live']::after { animation: none; opacity: 0.8; }
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-skin='crt'] .slive__av[data-state='live']::before { animation: none; }
+    :root[data-skin='crt'] .qsheet .qform__title::after { animation: none; }
+    :root[data-skin='crt'] .slive__step[data-status='running'] .slive__step-mark { animation: none; }
+    :root[data-skin='crt'] .slive__card[data-state='live']::after { animation: none; opacity: 0.8; }
+  }
+
   /* Persistencia de fósforo al cambiar de vista: lo anterior se apaga en ≤90 ms y lo nuevo enciende con parpadeo. */
   :root[data-skin='crt']::view-transition-old(root) { animation-duration: calc(90ms * var(--ms)); animation-timing-function: linear; }
 }

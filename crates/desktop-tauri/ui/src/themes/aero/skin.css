@@ -48,7 +48,6 @@
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(210, 236, 250, 0.48) 42%, rgba(190, 226, 245, 0.42) 100%);
     backdrop-filter: blur(20px) saturate(1.45);
-    -webkit-backdrop-filter: blur(20px) saturate(1.45);
     box-shadow:
       0 0 0 1px rgba(10, 80, 125, 0.38),
       inset 0 1px 0 rgba(255, 255, 255, 0.95),
@@ -119,4 +118,223 @@
   :root[data-skin='aero'] .card, :root[data-skin='aero'] .qform { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.25), 0 8px 20px -10px rgba(8, 60, 100, 0.4); }
   :root[data-skin='aero'] .code { box-shadow: inset 0 1px 3px rgba(8, 60, 100, 0.15); }
   :root[data-skin='aero'] .sbar { color: var(--fg); }
+
+  /* ---------- Hoja de preguntas = cuadro de tareas de Vista: barra de gel, tubos de progreso y enlaces de comando ---------- */
+  :root[data-skin='aero'] .qsheet {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(236, 248, 254, 0.92) 55%, rgba(220, 241, 252, 0.9) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: var(--r-3);
+    box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.34), inset 0 1px 0 #ffffff, 0 18px 36px -18px rgba(8, 60, 110, 0.55);
+  }
+  :root[data-skin='aero'] .qsheet__head {
+    padding-block: 10px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(214, 238, 251, 0.75) 49%, rgba(186, 225, 247, 0.62) 50%, rgba(214, 238, 251, 0.7) 100%);
+    border-bottom: 1px solid rgba(10, 80, 125, 0.18);
+    box-shadow: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+  }
+  :root[data-skin='aero'] .qsheet__mark {
+    border-radius: 50%; color: #ffffff;
+    background:
+      radial-gradient(ellipse 46% 26% at 50% 14%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 100%),
+      radial-gradient(circle at 50% 60%, #2cb0e6 0%, #0e7fc4 62%, #075a92 100%);
+    box-shadow: 0 0 0 1px rgba(6, 100, 150, 0.7), inset 0 -3px 5px rgba(140, 230, 255, 0.75), 0 2px 6px rgba(6, 100, 150, 0.4);
+  }
+  :root[data-skin='aero'] .qsheet__mark svg { filter: drop-shadow(0 1px 0 rgba(4, 35, 58, 0.45)); }
+  :root[data-skin='aero'] .qsheet .qform__title { color: var(--accent-text); text-shadow: 0 1px 0 #ffffff; }
+  :root[data-skin='aero'] .qsheet__count { color: var(--fg-muted); }
+  :root[data-skin='aero'] .qsheet__steps { padding-top: var(--space-2); }
+  /* Cada paso es un tubo de progreso de Vista: verde gel al responder y aguamarina con reflejo que corre en el actual. */
+  :root[data-skin='aero'] .qsheet__step { position: relative; padding-top: 14px; border-top: 0; }
+  :root[data-skin='aero'] .qsheet__step::before {
+    content: ''; position: absolute; inset: 0 0 auto; height: 8px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(10, 80, 125, 0.16), rgba(255, 255, 255, 0.7));
+    box-shadow: inset 0 1px 2px rgba(8, 60, 100, 0.35), 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  :root[data-skin='aero'] .qsheet__step[data-done='true']::before {
+    background: linear-gradient(180deg, #d9f7c8 0%, #8ee27a 45%, #37b729 50%, #6fd65c 100%);
+    box-shadow: inset 0 0 0 1px rgba(23, 112, 58, 0.55), 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  :root[data-skin='aero'] .qsheet__step[aria-current='step']::before {
+    background: linear-gradient(180deg, #d4f3fe 0%, #62cdf3 45%, #2cb0e6 50%, #7fdcf8 100%);
+    box-shadow: inset 0 0 0 1px rgba(6, 100, 150, 0.6), 0 0 6px rgba(79, 195, 240, 0.55);
+  }
+  /* El reflejo es una franja propia que se desliza (transform) y se desvanece en los extremos del tubo. */
+  :root[data-skin='aero'] .qsheet__step[aria-current='step']::after {
+    content: ''; position: absolute; top: 0; left: 0; width: 30%; height: 8px; border-radius: 999px; pointer-events: none;
+    background: linear-gradient(100deg, rgba(255, 255, 255, 0) 10%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 255, 255, 0) 90%);
+    animation: aero-tube-shine 2.4s ease-in-out infinite;
+  }
+  :root[data-skin='aero'] .qsheet__step-n {
+    inline-size: 20px; block-size: 20px; color: var(--accent-text);
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 18%, #e2f4fc 48%, #b9def3 100%);
+    box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.4), inset 0 -2px 3px rgba(96, 200, 242, 0.5);
+  }
+  :root[data-skin='aero'] .qsheet__step[aria-current='step'] .qsheet__step-n {
+    color: var(--accent-fg);
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 12%, #b4e9fb 30%, #4fc3f0 70%, #2cb0e6 100%);
+    box-shadow: 0 0 0 1px rgba(6, 100, 150, 0.7), 0 0 8px rgba(79, 195, 240, 0.7);
+  }
+  :root[data-skin='aero'] .qsheet__step[data-done='true'] .qsheet__step-n {
+    color: #ffffff;
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 10%, #a4e38a 30%, #37b729 72%, #17703a 100%);
+    box-shadow: 0 0 0 1px rgba(23, 112, 58, 0.7);
+    text-shadow: 0 1px 0 rgba(10, 60, 20, 0.5);
+  }
+  :root[data-skin='aero'] .qsheet__body { border-top: 1px solid rgba(255, 255, 255, 0.9); box-shadow: inset 0 1px 0 rgba(10, 80, 125, 0.1); }
+  /* Opciones = enlaces de comando de Vista: casi planos en reposo, gel celeste al pasar y al elegir. */
+  :root[data-skin='aero'] .opt {
+    position: relative; border: 1px solid rgba(10, 80, 125, 0.2); border-radius: var(--r-2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(240, 249, 254, 0.8));
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(8, 60, 100, 0.08);
+    transition: transform var(--dur-fast) var(--ease-move);
+  }
+  :root[data-skin='aero'] .opt:hover {
+    border-color: rgba(79, 195, 240, 0.85);
+    background: linear-gradient(180deg, #ffffff 0%, #eaf7fe 49%, #d6effb 50%, #ecf8fe 100%);
+    box-shadow: inset 0 1px 0 #ffffff, 0 0 0 1px rgba(79, 195, 240, 0.35), 0 4px 10px -4px rgba(6, 100, 150, 0.35);
+    transform: translateY(-1px);
+  }
+  :root[data-skin='aero'] .opt:has(input:checked) {
+    border-color: rgba(6, 100, 150, 0.75);
+    background: linear-gradient(180deg, #e9f9ff 0%, #c4ecfc 49%, #a6e1f8 50%, #cdeffc 100%);
+    box-shadow: inset 0 1px 0 #ffffff, inset 0 -8px 10px -8px rgba(44, 176, 230, 0.6), 0 0 0 1px rgba(79, 195, 240, 0.5), 0 0 12px rgba(79, 195, 240, 0.45);
+  }
+  :root[data-skin='aero'] .opt__key {
+    border-radius: var(--r-1); border: 1px solid rgba(10, 80, 125, 0.45); color: var(--accent-text);
+    background: var(--btn-bg);
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(8, 60, 100, 0.25);
+    font-family: var(--font-ui);
+  }
+  :root[data-skin='aero'] .opt:has(input:checked) .opt__key {
+    color: var(--accent-fg); border-color: rgba(6, 100, 150, 0.75);
+    background: var(--btn-primary-bg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 6px rgba(79, 195, 240, 0.6);
+  }
+  :root[data-skin='aero'] .opt input { accent-color: #2cb0e6; }
+  :root[data-skin='aero'] .other {
+    border: 1px dashed rgba(6, 100, 150, 0.45); border-radius: var(--r-2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(214, 238, 250, 0.45));
+  }
+  :root[data-skin='aero'] .qsheet__preview {
+    border: 1px solid rgba(255, 255, 255, 0.95); border-radius: var(--r-2); color: var(--fg); background: var(--code-bg);
+    box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.22), inset 0 1px 4px rgba(8, 60, 100, 0.15);
+  }
+  /* Pie del cuadro de tareas: banda vítrea con su filo blanco. */
+  :root[data-skin='aero'] .qsheet .qform__actions {
+    background: linear-gradient(180deg, rgba(232, 246, 253, 0.92), rgba(206, 233, 248, 0.88));
+    border-top: 1px solid rgba(10, 80, 125, 0.2);
+    box-shadow: inset 0 1px 0 #ffffff;
+  }
+  :root[data-skin='aero'] .qsheet--min {
+    border: 1px solid rgba(255, 255, 255, 0.95); border-radius: var(--r-3);
+    background: linear-gradient(180deg, #ffffff 0%, #e2f5fd 49%, #c9e9f8 50%, #e6f6fd 100%);
+    box-shadow: 0 0 0 1px rgba(6, 100, 150, 0.45), inset 0 1px 0 #ffffff, 0 6px 14px -6px rgba(6, 100, 150, 0.45);
+  }
+
+  /* ---------- Tablero de subagentes = acuario de burbujas: avatares-orbe, fichas de cristal y marcas-burbuja ---------- */
+  :root[data-skin='aero'] .slive { border-radius: var(--r-3); box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.3), inset 0 1px 0 #ffffff, 0 8px 20px -8px rgba(8, 60, 100, 0.35); }
+  :root[data-skin='aero'] .slive[data-failed='true'] { box-shadow: 0 0 0 1px rgba(176, 16, 44, 0.45), inset 0 1px 0 #ffffff, 0 8px 20px -8px rgba(120, 20, 50, 0.35); }
+  :root[data-skin='aero'] .slive__bar { background: linear-gradient(180deg, rgba(255, 255, 255, 0.75) 0%, rgba(220, 241, 252, 0.4) 50%, rgba(196, 230, 249, 0.3) 51%, rgba(255, 255, 255, 0) 100%); }
+  :root[data-skin='aero'] .slive__toggle:hover { background: var(--hover-overlay); }
+  :root[data-skin='aero'] .slive__who { text-shadow: 0 1px 0 #ffffff; }
+  :root[data-skin='aero'] .slive__av {
+    color: var(--accent-text);
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 14%, #e4f6fd 40%, #b4e3f7 78%, #8fd3f1 100%);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95), 0 0 0 3px rgba(10, 80, 125, 0.25), inset 0 -3px 5px rgba(79, 195, 240, 0.45);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+  :root[data-skin='aero'] .slive__av::before { border-color: rgba(79, 195, 240, 0.18); border-top-color: #2cb0e6; border-right-color: #78d06a; }
+  :root[data-skin='aero'] .slive__av[data-state='failed'] {
+    color: #8a0c26;
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 14%, #ffe2e9 42%, #ffb0c0 80%, #ff8aa3 100%);
+  }
+  :root[data-skin='aero'] .slive__av[data-state='failed']::before { border-color: #d63a52; }
+  :root[data-skin='aero'] .slive__av[data-lit='true'] {
+    color: var(--accent-fg);
+    background: radial-gradient(circle at 34% 26%, #ffffff 0 12%, #b4e9fb 32%, #4fc3f0 72%, #2cb0e6 100%);
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 3px rgba(6, 100, 150, 0.6), 0 0 12px rgba(79, 195, 240, 0.8);
+  }
+  :root[data-skin='aero'] .slive__ticker code { color: var(--accent-text); }
+  :root[data-skin='aero'] .slive__body { border-top: 1px solid rgba(255, 255, 255, 0.9); box-shadow: inset 0 1px 0 rgba(10, 80, 125, 0.12); }
+  :root[data-skin='aero'] .slive__orch { background: linear-gradient(90deg, rgba(79, 195, 240, 0.16), rgba(164, 227, 138, 0.14)); }
+  /* El rombo del orquestador es aquí una burbuja aguamarina con su brillo. */
+  :root[data-skin='aero'] .slive__diamond {
+    inline-size: 11px; block-size: 11px; border-radius: 50%; transform: none;
+    background: radial-gradient(circle at 34% 28%, #ffffff 0 18%, #62cdf3 55%, #0e7fc4 100%);
+    box-shadow: 0 0 0 1px rgba(6, 100, 150, 0.5);
+  }
+  :root[data-skin='aero'] .slive__card {
+    border: 1px solid rgba(255, 255, 255, 0.95); border-radius: var(--r-2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(236, 248, 254, 0.86) 48%, rgba(220, 241, 252, 0.82) 100%);
+    box-shadow: 0 0 0 1px rgba(10, 80, 125, 0.24), inset 0 1px 0 #ffffff, 0 6px 14px -8px rgba(8, 60, 100, 0.4);
+  }
+  /* Ficha viva: el filo superior es un tubo de gel aguamarina-lima con un reflejo blanco que lo recorre. */
+  :root[data-skin='aero'] .slive__card[data-state='live']::before {
+    content: ''; position: absolute; inset: 0 0 auto; block-size: 3px;
+    background: linear-gradient(90deg, #4fc3f0, #78d06a);
+    opacity: 0.85;
+  }
+  :root[data-skin='aero'] .slive__card[data-state='live']::after { block-size: 3px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), #ffffff, rgba(255, 255, 255, 0)); }
+  :root[data-skin='aero'] .slive__card[data-state='failed'] {
+    border-color: rgba(255, 255, 255, 0.9);
+    background: linear-gradient(180deg, rgba(255, 246, 248, 0.95) 0%, rgba(255, 224, 232, 0.88) 100%);
+    box-shadow: 0 0 0 1px rgba(176, 16, 44, 0.45), inset 0 1px 0 #ffffff, 0 6px 14px -8px rgba(120, 20, 50, 0.4);
+  }
+  :root[data-skin='aero'] .slive__card[data-lit='true'] {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 1px rgba(6, 100, 150, 0.6), 0 0 0 4px rgba(79, 195, 240, 0.25), 0 10px 22px -10px rgba(6, 100, 150, 0.6);
+  }
+  :root[data-skin='aero'] .slive__now { color: var(--accent-text); }
+  :root[data-skin='aero'] .slive__step-mark {
+    inline-size: 8px; block-size: 8px; border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, #ffffff 0 20%, #b9d6e6 70%, #8fb3c8 100%);
+  }
+  :root[data-skin='aero'] .slive__step[data-status='done'] .slive__step-mark { background: radial-gradient(circle at 34% 28%, #ffffff 0 18%, #8ee27a 55%, #2f9a3a 100%); }
+  :root[data-skin='aero'] .slive__step[data-status='failed'] .slive__step-mark { background: radial-gradient(circle at 34% 28%, #ffffff 0 18%, #ff8aa3 55%, #b0102c 100%); }
+  :root[data-skin='aero'] .slive__step[data-status='note'] .slive__step-mark { background: transparent; border: 1px solid rgba(6, 100, 150, 0.5); }
+  /* La burbuja del paso en curso respira en lugar de parpadear. */
+  :root[data-skin='aero'] .slive__step[data-status='running'] .slive__step-mark {
+    background: radial-gradient(circle at 34% 28%, #ffffff 0 18%, #62cdf3 55%, #0e7fc4 100%);
+    box-shadow: 0 0 6px rgba(79, 195, 240, 0.8);
+    animation: aero-bubble-breathe 1.4s ease-in-out infinite;
+  }
+  :root[data-skin='aero'] .slive__time { color: var(--accent-text); }
+  @keyframes aero-tube-shine {
+    from { transform: translateX(0); opacity: 0; }
+    20%, 80% { opacity: 1; }
+    to { transform: translateX(233%); opacity: 0; }
+  }
+  @keyframes aero-bubble-breathe { 50% { transform: scale(1.35); } }
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-skin='aero'] .qsheet__step[aria-current='step']::before,
+    :root[data-skin='aero'] .slive__step[data-status='running'] .slive__step-mark { animation: none; }
+    :root[data-skin='aero'] .opt { transition: none; }
+    :root[data-skin='aero'] .opt:hover { transform: none; }
+  }
+
+  /* ---------- Chat completo del Mundo: ventana Aero de Windows 7 sobre el cielo 3D ---------- */
+  /*
+   * Marco de cristal celeste con vetas diagonales (lo que asoma en el borde) y un área de trabajo clara recortada al
+   * contenido para que el texto se lea sobre el mundo. El velo bajo el chat pasa de noche a bruma de cielo.
+   */
+  :root[data-skin='aero'] .shell[data-world='true'][data-layout='full'] .center {
+    padding: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: 16px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(240, 249, 254, 0.86) 30%, rgba(226, 244, 252, 0.84) 100%) content-box,
+      linear-gradient(113deg, rgba(255, 255, 255, 0) 8%, rgba(255, 255, 255, 0.55) 8.5% 11%, rgba(255, 255, 255, 0) 11.5% 15%, rgba(255, 255, 255, 0.35) 15.5% 16.5%, rgba(255, 255, 255, 0) 17% 62%, rgba(255, 255, 255, 0.4) 62.5% 66%, rgba(255, 255, 255, 0) 66.5%) border-box,
+      linear-gradient(180deg, rgba(196, 234, 252, 0.92) 0%, rgba(120, 198, 238, 0.86) 40%, rgba(84, 172, 226, 0.84) 100%) border-box;
+    backdrop-filter: blur(22px) saturate(1.5);
+    box-shadow:
+      0 0 0 1px rgba(6, 70, 120, 0.6),
+      inset 0 1px 0 #ffffff,
+      inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+      0 0 40px -6px rgba(79, 195, 240, 0.55),
+      0 30px 60px -20px rgba(8, 60, 110, 0.6);
+  }
+  :root[data-skin='aero'] .shell[data-world='true'][data-layout='full'] .center::before { inset: 7px 7px auto; height: min(30%, 150px); border-radius: 0; }
+  :root[data-skin='aero'] .world[data-layout='full'] .world__stage[data-chat='true']::after {
+    background: linear-gradient(90deg, rgba(223, 242, 252, 0) 0%, rgba(223, 242, 252, 0.4) 18%, rgba(205, 238, 251, 0.55) 100%);
+  }
 }

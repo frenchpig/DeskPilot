@@ -7,6 +7,8 @@ import type { ChatEntry } from '../../lib/types.ts';
 import type { MockContext, MockHandler } from '../shell/boot.ts';
 import { extras, type QueueItem, type SessionExtras } from './extras.svelte.ts';
 import { localSearch } from './search.svelte.ts';
+import type { ShipPhase } from './ship.ts';
+import { shipRuns } from './ship-runs.svelte.ts';
 
 const FILES = ['README.md', 'Cargo.toml', 'docs/', 'docs/desktop.md', 'docs/mi plan.md', 'src/', 'src/main.rs', 'src/lib.rs', 'src/transport/', 'src/transport/unix.rs'];
 const ALLOWED = /\.(png|jpe?g|gif|webp|pdf)$/i;
@@ -63,6 +65,10 @@ export function mockHandlers(): Record<string, MockHandler> {
     queue(session: string, texts: string[], paused = false, uncertain = false): void {
       const items: QueueItem[] = texts.map((text, i) => ({ id: `q${++queueCounter}`, text, uncertain: uncertain && i === 0, attachments: [] }));
       extras.setQueue(session, { paused, items });
+    },
+    /** Fuerza la fase Ship it de una sesión (cohete del Mundo) sin pasar por el agente. */
+    ship(session: string, phase: ShipPhase): void {
+      shipRuns.set(session, { id: `mock-${phase}`, after: 0, phase, detail: '', started: true });
     },
   };
 

@@ -245,11 +245,151 @@
     :is(.block__title, .confirm__title)::before { content: var(--title-pre) / ''; }
     :is(.block__title, .confirm__title)::after { content: var(--title-post) / ''; }
     .savebar { border-top-style: double; border-top-width: 3px; }
+
+    /* ── Hoja de preguntas: diálogo de marco doble con la cabecera sobre el borde ── */
+    .qsheet { --bc: var(--accent); --tbg: var(--surface-1); margin-top: calc(var(--box-th) / 2 + var(--space-2)); overflow: visible; background: var(--tbg); border: 3px double var(--bc); }
+    .qsheet__head {
+      height: var(--box-th); margin: calc((var(--box-th) + 3px) / -2) 0 var(--space-1); padding: 0 2ch; gap: 0;
+      background:
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 - 1.5px) / 100% 1px no-repeat,
+        linear-gradient(var(--bc), var(--bc)) 0 calc(var(--box-th) / 2 + 0.5px) / 100% 1px no-repeat;
+    }
+    .qsheet__head > * { background: var(--tbg); }
+    .qsheet__mark { inline-size: auto; block-size: auto; padding: 0 0 0 0.5ch; color: var(--warn); font-weight: 700; }
+    .qsheet__mark > svg { display: none; }
+    .qsheet__mark::before { content: '[?]' / ''; animation: tui-blink 1.06s steps(1) infinite; }
+    .qsheet .qform__title { flex: 0 1 auto; padding: 0 0.5ch; font-size: var(--fs-2); white-space: pre; }
+    .qsheet .qform__title::before { content: var(--title-pre) / ''; color: var(--bc); }
+    .qsheet .qform__title::after { content: var(--title-post) / ''; color: var(--bc); }
+    .qsheet__count { margin-left: auto; padding: 0 0.5ch; color: var(--fg-muted); }
+    .qsheet__count::before { content: '[' / ''; }
+    .qsheet__count::after { content: ']' / ''; }
+    .qsheet__minimize { height: calc(var(--box-th) - 4px); border-color: var(--bc); }
+    .qsheet__minimize > svg { display: none; }
+    .qsheet__minimize::before { content: '[_]' / ''; color: var(--accent-text); }
+
+    /* Pasos: pestañas [n] con un medidor de celdas encima (lleno hecho, acento actual, trama pendiente). */
+    .qsheet__steps { gap: 1ch; padding: var(--space-1) 2ch var(--space-2); }
+    .qsheet__step { position: relative; gap: 0.5ch; padding: 10px 0 0; border-top: 0; }
+    .qsheet__step::before {
+      content: ''; position: absolute; inset: 0 0 auto; height: 6px;
+      background: repeating-conic-gradient(var(--line-strong) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+    }
+    .qsheet__step[data-done='true']::before { background: repeating-linear-gradient(90deg, var(--ok) 0 calc(1ch - 2px), transparent calc(1ch - 2px) 1ch); }
+    .qsheet__step[aria-current='step']::before { background: repeating-linear-gradient(90deg, var(--accent) 0 calc(1ch - 2px), transparent calc(1ch - 2px) 1ch); }
+    .qsheet__step-n { grid-auto-flow: column; inline-size: auto; block-size: auto; border-radius: 0; color: var(--fg-muted); background: transparent; font-size: var(--fs-1); }
+    .qsheet__step-n::before { content: '[' / ''; }
+    .qsheet__step-n::after { content: ']' / ''; }
+    .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--ok); background: transparent; }
+    .qsheet__step[aria-current='step'] { color: var(--accent-text); }
+    .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--accent-fg); background: var(--accent); }
+
+    /* Cuerpo: opciones como celdas de lista; la elegida en marco doble (borde + contorno interior). */
+    .qsheet__body { padding: var(--space-3) 2ch; border-top: 1px solid var(--line-strong); }
+    .qsheet .q__text::before { content: '? ' / ''; color: var(--warn); }
+    .opt { border-radius: 0; }
+    .opt:hover { background: var(--hover-overlay); }
+    .opt:has(input:checked) { box-shadow: none; outline: 1px solid var(--accent); outline-offset: -4px; }
+    .opt:has(input:checked) .opt__label { color: var(--accent-text); }
+    .opt__key { grid-auto-flow: column; inline-size: auto; block-size: auto; padding: 0 0.5ch; border: 0; border-radius: 0; color: var(--fg-muted); background: transparent; }
+    .opt__key::before { content: '[' / ''; }
+    .opt__key::after { content: ']' / ''; }
+    .opt:has(input:checked) .opt__key { color: var(--accent-fg); background: var(--accent); }
+    .other { border-radius: 0; }
+    .other__label::before { content: '> ' / ''; color: var(--accent-text); }
+    .qsheet__preview { border-left: 1ch solid var(--line-strong); border-radius: 0; background: var(--code-bg); }
+    .qsheet__review-row { border-radius: 0; border-color: var(--line-strong); }
+    .qsheet__review-row[data-done='false'] dd::before { content: '! ' / ''; color: var(--warn); }
+
+    /* Acciones: barra inferior de teclas, separada con trazo doble como la de guardado. */
+    .qsheet .qform__actions { padding: var(--space-2) 2ch; border-top: 3px double var(--line-strong); background: var(--bg); }
+    .qform__hint::before { content: '-- ' / ''; color: var(--fg-subtle); }
+    .qsheet--min { gap: 1ch; margin-top: 0; border: 1px solid var(--warn); border-left: 1ch solid var(--warn); color: var(--warn); background: var(--surface-1); }
+    .qsheet--min > svg { display: none; }
+    .qsheet--min::before { content: '[?]' / ''; font-weight: 700; animation: tui-blink 1.06s steps(1) infinite; }
+    .qsheet__min-text strong { color: var(--warn); }
+
+    /* ── Tablero de subagentes: ventana tmux; cada subagente es un panel con su barra de estado ── */
+    .slive { border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface-1); }
+    .slive[data-failed='true'] { border-color: var(--danger); }
+    .slive__toggle { border-radius: 0; }
+    .slive__avatars { gap: 2px; padding-left: 0; }
+    .slive__av {
+      inline-size: auto; min-inline-size: 4ch; block-size: 1.6em; margin-left: 0; padding: 0 0.5ch;
+      border: 1px solid var(--line-strong); border-radius: 0; color: var(--fg-muted); background: var(--bg);
+      font: 700 var(--fs-1) / 1 var(--font-mono); letter-spacing: 0;
+    }
+    /* El anillo giratorio pasa a ser un cursor subrayado bajo las iniciales que parpadea mientras trabaja. */
+    .slive__av::before { inset: auto 2px 1px; height: 2px; border: 0; border-radius: 0; background: var(--line-strong); }
+    .slive__av[data-state='live'] { color: var(--accent-text); border-color: var(--accent); }
+    .slive__av[data-state='live']::before { background: var(--accent); animation: tui-blink 1.06s steps(1) infinite; }
+    .slive__av[data-state='failed'] { color: var(--danger); border-color: var(--danger); }
+    .slive__av[data-state='failed']::before { background: var(--danger); }
+    .slive__av[data-lit='true'] { transform: none; color: var(--accent-fg); background: var(--accent); }
+    .slive__more::before { content: '[' / ''; }
+    .slive__more::after { content: ']' / ''; }
+    .slive__ticker code::before { content: '❯ ' / ''; }
+    .slive__body { border-top: 3px double var(--line-strong); }
+    .slive__orch { background: var(--surface-2); border-bottom: 1px solid var(--line); }
+    .slive__diamond { inline-size: auto; block-size: auto; background: none; transform: none; color: var(--accent-text); }
+    .slive__diamond::before { content: '◆' / ''; }
+    .slive__role::before { content: '(' / ''; }
+    .slive__role::after { content: ')' / ''; }
+    .slive__board { gap: 1ch; }
+    .slive__card { gap: 4px; padding: 0 1ch var(--space-2); border-radius: 0; animation-timing-function: steps(3, end); transition: none; }
+    /* Barra de estado del panel; el panel vivo la enciende con su color, el iluminado en vídeo inverso. */
+    .slive__card-head { margin: 0 -1ch; padding: 3px 1ch; background: var(--surface-3); border-bottom: 1px solid var(--line-strong); }
+    .slive__card[data-state='live'] { border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong)); }
+    .slive__card[data-state='live'] .slive__card-head { background: var(--accent-soft); border-bottom-color: var(--accent); }
+    /* En vez del barrido suave, un bloque de cuatro celdas avanza a saltos por el borde superior. */
+    .slive__card[data-state='live']::after {
+      inset: 0 0 auto 0; inline-size: 100%; block-size: 2px; z-index: 1;
+      background: linear-gradient(var(--accent), var(--accent)) 0 0 / 4ch 100% no-repeat;
+      animation: tui-march 2s steps(16, end) infinite; animation-delay: calc(var(--i, 0) * -230ms);
+    }
+    .slive__card[data-state='failed'] .slive__card-head { background: color-mix(in srgb, var(--danger) 22%, var(--surface-2)); border-bottom-color: var(--danger); }
+    .slive__card[data-lit='true'] { transform: none; outline: 1px solid var(--accent); outline-offset: 2px; }
+    .slive__card[data-lit='true'] .slive__card-head { color: var(--accent-fg); background: var(--accent); }
+    .slive__card[data-lit='true'] .slive__card-head :is(.slive__title b, .slive__role, .slive__time) { color: var(--accent-fg); }
+    .slive__card[data-lit='true'] .slive__card-head .slive__av { color: var(--accent-fg); border-color: var(--accent-fg); background: transparent; }
+    .slive__now code::before { content: '❯ ' / ''; }
+    /* Traza como registro: sin fundido; cada paso lleva su casilla de estado. */
+    .slive__trace { -webkit-mask-image: none; mask-image: none; }
+    .slive__step { animation-timing-function: steps(2, end); }
+    .slive__step-mark { inline-size: auto; block-size: auto; border: 0; background: none; color: var(--fg-subtle); font-family: var(--font-mono); }
+    .slive__step-mark::before { content: '[·]' / ''; }
+    .slive__step[data-status='done'] .slive__step-mark { background: none; color: var(--ok); }
+    .slive__step[data-status='done'] .slive__step-mark::before { content: '[✓]' / ''; }
+    .slive__step[data-status='running'] .slive__step-mark { background: none; color: var(--accent-text); font-weight: 700; animation: none; }
+    .slive__step[data-status='running'] .slive__step-mark::before { content: '[>]' / ''; }
+    .slive__step[data-status='failed'] .slive__step-mark { background: none; color: var(--danger); }
+    .slive__step[data-status='failed'] .slive__step-mark::before { content: '[!]' / ''; }
+    .slive__step[data-kind='text'] { font-style: normal; }
+    .slive__card-foot { padding-top: 3px; border-top: 1px dashed var(--line); }
+
+    /* ── Chat completo del Mundo: ventana de marco doble sobre el mundo con sombra de celdas ▒ (Turbo Vision) ── */
+    .shell[data-world='true'][data-layout='full'] .center { border: 3px double var(--accent); background: var(--surface-1); box-shadow: none; }
+    .shell[data-world='true'][data-layout='full'] .center::after {
+      content: ''; position: absolute; top: 1.2em; left: 2ch; right: calc(-2ch - 3px); bottom: calc(-1em - 3px); z-index: -1; pointer-events: none;
+      background: repeating-conic-gradient(#000 0 25%, color-mix(in srgb, var(--accent) 22%, #000) 0 50%) 0 0 / 3px 3px;
+      opacity: 0.85;
+      /* El marco base crea su propio contexto de apilamiento: la sombra se recorta en L para no tramar el interior. */
+      clip-path: polygon(calc(100% - 2ch) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - 1em), calc(100% - 2ch) calc(100% - 1em));
+    }
+    .shell[data-world='true'][data-layout='full'] .center::before { color: var(--accent-fg); background: var(--accent); }
   }
 
   /* ── Animaciones (solo opacity y transform; con steps) ──────────────── */
   @keyframes tui-blink { 50% { opacity: 0; } }
   @keyframes tui-reel { to { transform: translateY(-100%); } }
+  @keyframes tui-march { from { transform: translateX(-4ch); } to { transform: translateX(100%); } }
+
+  /* Movimiento reducido: cursores fijos y paneles sin marcha. */
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-skin='tui'] :is(.qsheet__mark, .qsheet--min)::before,
+    :root[data-skin='tui'] .slive__av[data-state='live']::before,
+    :root[data-skin='tui'] .slive__card[data-state='live']::after { animation: none; }
+  }
 
   /* Sin foco se pausan las animaciones infinitas generadas por la piel (la mascota se pausa en motion.css). */
   :root[data-skin='tui'][data-focus='false'] .tool__spin::before { animation-play-state: paused; }

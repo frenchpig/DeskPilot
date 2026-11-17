@@ -20,4 +20,6 @@
   :root[data-skin='pestana'] .world__dock-heading, :root[data-skin='pestana'] .world__dock-heading strong { color: #0b0b0b; }
   :root[data-skin='pestana'] .world__brand svg { color: #0b0b0b; }
   :root[data-skin='pestana'] .world__project-bar label { color: #0b0b0b; }
+  /* Chat completo: el mundo se apaga hacia el azul del escritorio de Be, no hacia la noche genérica. */
+  :root[data-skin='pestana'] .world[data-layout='full'] .world__stage[data-chat='true']::after { background: linear-gradient(90deg, #1f3f6000, #1f3f608c 18%, #1f3f60b3); }
 }

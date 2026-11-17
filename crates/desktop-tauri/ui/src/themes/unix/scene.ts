@@ -100,6 +100,8 @@ const breath = (t: number, lo: number, hi: number): number => lo + (hi - lo) * (
 
 const MAX_DPR = 1.5;
 const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', error: '×' };
+/** Altura de la marca sobre la torre cuando hay cohete Ship it (libra plataforma, torre de servicio y ojiva). */
+const MARK_OVER_ROCKET = 2.4;
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
 /** Extra de altura cuando la torre está activa y trabajando (crece, no se desarma). */
@@ -334,7 +336,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const dynamic = new THREE.Group();
   world.add(treeGroup);
   scene.add(world, dynamic);
-  const rocket: RocketFx | null = worldMode ? createRocketFx(THREE, dynamic) : null;
+  const rocket: RocketFx | null = worldMode ? createRocketFx(THREE, dynamic, pal.form) : null;
   /** Sesión cuyo cohete Ship it está en juego (solo mundo). */
   let shipSession: string | null = null;
   let shipPhase: RocketPhase = 'idle';
@@ -1376,8 +1378,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       rocket.set(null);
       return;
     }
-    // Techo armado: pad del cohete sobre la tapa (torre intacta).
-    rocket.set({ phase: shipPhase, x: tw.t.x, y: tw.h + 0.12, z: tw.t.z });
+    // Techo armado: pad del cohete sobre la cara superior de la tapa (torre intacta; el grupo de la torre va a 0,1).
+    rocket.set({ phase: shipPhase, x: tw.t.x, y: Math.max(tw.h + 0.12, tw.cap.position.y + 0.1 + 0.06), z: tw.t.z });
   }
 
   function updateTowers(dt: number, t: number): void {
@@ -1862,8 +1864,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   function updateLabels(): void {
     for (const l of labels) if (l !== mark) anchorLabel(l);
     if (mark && activeTower && !mark.el.hidden) {
-      mark.anchor.set(activeTower.t.x, 0.1 + activeTower.t.h + 0.8, activeTower.t.z);
+      // Con Ship it en esta torre la marca sube por encima de la plataforma, la torre de servicio y el cohete.
+      const rocketHere = shipPhase !== 'idle' && shipSession === activeTower.t.id;
+      mark.anchor.set(activeTower.t.x, 0.1 + activeTower.t.h + (rocketHere ? rocket?.clearance ?? MARK_OVER_ROCKET : 0.8), activeTower.t.z);
       anchorLabel(mark);
+      // En el desenlace lo lanzado sube a través de la marca: se oculta mientras dura.
+      if (rocketHere && (shipPhase === 'success' || shipPhase === 'failure')) mark.el.style.visibility = 'hidden';
     }
     updateAgentLabels();
   }

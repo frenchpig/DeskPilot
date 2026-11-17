@@ -176,7 +176,7 @@
       left: calc(var(--world-strip-w) + 36px); width: auto;
       border: 2px solid var(--accent); border-radius: var(--pane-radius);
       background: color-mix(in srgb, var(--surface-1) 86%, transparent);
-      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
       box-shadow: var(--pane-shadow), var(--elev-3, 0 18px 48px #0009);
     }
     .shell[data-world='true'][data-layout='full'][data-side='true'] .center { width: auto; }

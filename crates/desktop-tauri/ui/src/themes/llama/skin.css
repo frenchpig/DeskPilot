@@ -238,6 +238,136 @@
     & .settings__title, & .group__title { font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
     & .switch__track { border-radius: 0; }
 
+    /* ---------- Hoja de preguntas = editor de lista: barra estriada, pantalla LCD y cada opción una pista ---------- */
+    & .qsheet { padding: 0 0 2px; background: var(--pane-bg); border: 1px solid var(--ll-metal-line); border-radius: 4px; box-shadow: var(--bevel-up), var(--elev-2); }
+    & .qsheet__head { gap: 8px; padding: 5px 8px; background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
+    & .qsheet__mark { inline-size: 24px; block-size: 22px; border-radius: 2px; color: var(--lcd-amber); background: var(--lcd-bg); box-shadow: var(--lcd-box); }
+    & .qsheet .qform__title { flex: 0 1 auto; padding: 0 8px; overflow: hidden; color: var(--lcd-amber); background: var(--ll-metal-3); font: 700 13px/1.6 var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; }
+    & .qsheet__count { margin-left: auto; padding: 0 6px; color: var(--lcd-fg); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; font: 400 17px/20px var(--font-lcd); letter-spacing: 0.04em; text-shadow: var(--lcd-glow); }
+    & .qsheet__head .btn { background: var(--ll-metal-3); }
+    /* Pasos = barra de avance por bloques, como la de la grabación: hecho en verde, el actual en ámbar. */
+    & .qsheet__steps { gap: 4px; padding: 6px 10px 4px; }
+    & .qsheet__step { position: relative; padding-top: 13px; border-top: 0; color: var(--lcd-dim); font: 400 16px/1.1 var(--font-lcd); letter-spacing: 0.04em; text-transform: uppercase; }
+    & .qsheet__step::before { content: ''; position: absolute; inset: 0 0 auto; height: 8px; background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 1px; }
+    & .qsheet__step[data-done='true']::before { background: repeating-linear-gradient(90deg, var(--lcd-fg) 0 5px, transparent 5px 7px) var(--lcd-bg); }
+    & .qsheet__step[aria-current='step'] { color: var(--lcd-amber); }
+    & .qsheet__step[aria-current='step']::before { background: repeating-linear-gradient(90deg, var(--lcd-amber) 0 5px, transparent 5px 7px) var(--lcd-bg); }
+    & .qsheet__step-n { inline-size: 20px; block-size: 18px; border-radius: 0; color: var(--lcd-dim); background: var(--lcd-bg); box-shadow: var(--lcd-box); font: 400 9px/1 var(--font-seg); }
+    & .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--lcd-bg); background: var(--lcd-amber); }
+    & .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--lcd-bg); background: var(--lcd-fg); }
+    & .qsheet__body {
+      --fg: var(--lcd-fg); --fg-muted: var(--lcd-dim); --line: oklch(0.45 0.1 150 / 0.6); --line-strong: oklch(0.5 0.12 150 / 0.8);
+      margin: 2px 8px 6px; padding: 10px 12px; color: var(--lcd-fg); background: var(--lcd); border: 0; box-shadow: var(--lcd-box); border-radius: 2px;
+      counter-reset: trk; scrollbar-color: var(--lcd-dim) transparent;
+    }
+    & .qsheet .q__text { font: 400 25px/1.05 var(--font-lcd); letter-spacing: 0.02em; text-shadow: var(--lcd-glow); }
+    & .qsheet .q__help { font: 400 17px var(--font-lcd); color: var(--lcd-dim); }
+    & .qsheet .q__opts { gap: 4px 8px; }
+    & .opt { counter-increment: trk; gap: 8px; padding: 4px 8px; background: oklch(0.13 0.03 155 / 0.6); border: 1px solid oklch(0.45 0.1 150 / 0.55); border-radius: 0; }
+    & .opt:hover { border-color: var(--lcd-fg); background: oklch(0.87 0.21 148 / 0.1); }
+    & .opt:has(input:checked) { --fg-muted: oklch(0.9 0.08 255); color: var(--sel-fg); background: var(--sel-blue); border-color: oklch(0.7 0.12 255); box-shadow: none; }
+    & .opt:has(input:focus-visible) { outline: 1px solid var(--lcd-fg); outline-offset: 1px; }
+    & .opt input { accent-color: var(--lcd-fg); }
+    & .opt__key { inline-size: 26px; block-size: 22px; border: 0; border-radius: 0; color: var(--lcd-amber); background: var(--lcd-bg); box-shadow: var(--lcd-box); font: 400 11px/1 var(--font-seg); }
+    & .opt:has(input:checked) .opt__key { color: var(--lcd-bg); background: var(--lcd-fg); box-shadow: var(--lcd-glow); }
+    & .opt__label { font: 400 21px/1 var(--font-lcd); letter-spacing: 0.02em; }
+    & .opt__desc { font: 400 16px/1.1 var(--font-lcd); }
+    & .other { gap: 3px; padding: 4px 8px; border: 1px dashed var(--lcd-dim); border-radius: 0; background: transparent; }
+    & .other__label { font: 700 11px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
+    & .other__label::before { content: '+ ' / ''; }
+    & .other__input { font: 400 19px var(--font-lcd); border-radius: 0; }
+    & .qsheet__preview { color: var(--lcd-amber); background: oklch(0.1 0.02 155); border: 1px solid oklch(0.45 0.1 150 / 0.6); border-radius: 0; font: 400 17px/1.15 var(--font-lcd); }
+    & .qsheet__review-row { border-radius: 0; border-color: oklch(0.45 0.1 150 / 0.6); font-family: var(--font-lcd); font-size: 18px; }
+    & .qsheet__review-row[data-done='false'] { border-color: var(--lcd-amber); }
+    /* Botonera = fila de transporte de metal bajo la pantalla. */
+    & .qsheet .qform__actions { gap: 6px; margin: 0 8px; padding: 6px 4px 4px; background: transparent; border-top: 1px solid var(--ll-metal-line); box-shadow: inset 0 1px 0 var(--ll-metal-hi); }
+    & .qsheet :is(.qform__hint, .qform__keys) { font: 400 16px var(--font-lcd); color: var(--lcd-dim); letter-spacing: 0.04em; }
+    /* Minimizada = modo «windowshade»: la ventana se pliega a su barra estriada con un visor LCD. */
+    & .qsheet--min { gap: 8px; padding: 4px 6px; color: var(--lcd-amber); background: var(--ridges), var(--ll-metal-3); border: 1px solid var(--ll-metal-line); border-radius: 4px; box-shadow: var(--bevel-up), var(--elev-2); }
+    & .qsheet__min-text { padding: 1px 8px; color: var(--lcd-dim); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; font: 400 18px/1.15 var(--font-lcd); letter-spacing: 0.04em; }
+    & .qsheet__min-text strong { font-weight: 400; color: var(--lcd-amber); }
+
+    /* ---------- Tablero de subagentes = ventana de lista con un mini reproductor por pista ---------- */
+    & .slive { color: var(--lcd-fg); background: var(--pane-bg); border: 1px solid var(--ll-metal-line); border-radius: 4px; box-shadow: var(--bevel-up), var(--elev-2); }
+    & .slive[data-failed='true'] { border-color: var(--lcd-red); }
+    & .slive__bar { padding: 5px 8px; background: var(--ridges), var(--ll-metal-3); }
+    & .slive__toggle { padding: 1px 4px; color: var(--lcd-dim); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .slive__toggle:hover { color: var(--lcd-fg); }
+    & .slive__who { color: var(--lcd-amber); font: 700 12px var(--font-ui); letter-spacing: 0.16em; }
+    & .slive__count { color: var(--lcd-fg); font: 400 18px var(--font-lcd); text-shadow: var(--lcd-glow); }
+    & .slive__ticker { font: 400 17px var(--font-lcd); color: var(--lcd-dim); letter-spacing: 0.03em; }
+    & .slive__ticker b { font-weight: 400; color: var(--lcd-fg); }
+    & .slive__ticker code { color: var(--lcd-amber); background: none; padding: 0; }
+    & .slive__caret { color: var(--lcd-fg); }
+    & .slive__all { color: var(--fg); }
+    & .slive__more { color: var(--lcd-dim); font: 400 15px var(--font-lcd); }
+    /* Avatares = celdas LCD con su mini espectro de tres barras en vez de un anillo que gira. */
+    & .slive__avatars { gap: 3px; padding-left: 0; }
+    & .slive__av { margin-left: 0; border-radius: 1px; color: var(--lcd-fg); background: var(--lcd-bg); font: 400 15px/1 var(--font-lcd); box-shadow: var(--lcd-box); }
+    & .slive__av::before { inset: auto 4px 3px; height: 7px; border: 0; border-radius: 0; background: repeating-linear-gradient(90deg, var(--lcd-fg) 0 3px, transparent 3px 5px); opacity: 0.55; transform: scaleY(0.4); transform-origin: 50% 100%; animation: none; }
+    & .slive__av[data-state='failed'] { color: var(--lcd-red); box-shadow: var(--lcd-box), 0 0 0 1px var(--lcd-red); }
+    & .slive__av[data-state='failed']::before { background: var(--lcd-red); transform: scaleY(0.2); }
+    & .slive__av[data-lit='true'] { color: var(--sel-fg); background: var(--sel-blue); }
+    & .slive__body { border-top: 1px solid var(--ll-metal-line); }
+    & .slive__orch { margin: 6px 8px 0; padding: 5px 10px; background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; font-family: var(--font-lcd); font-size: 17px; }
+    & .slive__orch strong { color: var(--lcd-amber); font-weight: 400; letter-spacing: 0.04em; text-transform: uppercase; }
+    /* Rombo = tecla de reproducción ▶. */
+    & .slive__diamond { inline-size: 9px; block-size: 10px; background: var(--lcd-fg); clip-path: polygon(0 0, 100% 50%, 0 100%); transform: none; }
+    & .slive__role { color: var(--lcd-dim); font: 400 15px var(--font-lcd); }
+    & .slive__said { color: var(--lcd-dim); font-size: 16px; }
+    & .slive__board { gap: 6px; padding: 6px 8px 8px; counter-reset: trk; }
+    & .slive__card {
+      counter-increment: trk; gap: 4px; padding: 0 6px 6px; color: var(--lcd-fg); background: var(--pane-bg); border: 1px solid var(--ll-metal-line); border-radius: 3px;
+      box-shadow: var(--bevel-up); animation-timing-function: steps(4); transition: none;
+    }
+    /* Cada tarjeta lleva su barra estriada con el número de pista. */
+    & .slive__card-head { margin: 0 -6px; padding: 3px 6px; background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
+    & .slive__title { padding: 0 6px; background: var(--ll-metal-3); }
+    & .slive__title b { color: var(--lcd-fg); font: 400 18px/1.1 var(--font-lcd); letter-spacing: 0.03em; }
+    & .slive__title b::before { content: counter(trk, decimal-leading-zero) '. ' / ''; color: var(--lcd-amber); }
+    & .slive__time { padding: 0 5px; color: var(--lcd-fg); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; font: 400 16px/18px var(--font-lcd); letter-spacing: 0.04em; }
+    & .slive__now { padding: 2px 6px; color: var(--lcd-amber); background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; font: 400 16px/1.1 var(--font-lcd); text-transform: uppercase; letter-spacing: 0.04em; }
+    & .slive__card[data-state='failed'] { background: linear-gradient(oklch(0.25 0.07 28 / 0.55), oklch(0.25 0.07 28 / 0.55)), var(--pane-bg); border-color: var(--lcd-red); }
+    & .slive__card[data-state='failed'] .slive__now { color: var(--lcd-red); }
+    & .slive__card[data-lit='true'] { border-color: var(--lcd-fg); box-shadow: var(--bevel-up), 0 0 0 1px var(--lcd-fg); }
+    & .slive__card[data-lit='true'] .slive__card-head { background: var(--sel-blue); }
+    & .slive__card[data-lit='true'] .slive__title { background: var(--sel-blue); }
+    /* En curso: barra de búsqueda que avanza a saltos al pie de la tarjeta. */
+    & .slive__card[data-state='live']::after { inset: auto auto 0 0; inline-size: 22%; block-size: 3px; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); transform: translateX(160%); animation: none; }
+    & .slive__trace { padding: 4px 6px; background: var(--lcd); box-shadow: var(--lcd-box); border-radius: 2px; }
+    & .slive__step { color: var(--lcd-dim); font: 400 16px/1.1 var(--font-lcd); animation-timing-function: steps(3); }
+    & .slive__step[data-kind='text'] { font-family: var(--font-lcd); font-style: normal; color: oklch(0.85 0.06 150); }
+    & .slive__step[data-status='running'] { color: var(--lcd-fg); font-weight: 400; text-shadow: var(--lcd-glow); }
+    & .slive__step[data-status='failed'] { color: var(--lcd-red); }
+    & .slive__step-mark { inline-size: 6px; block-size: 6px; background: oklch(0.35 0.08 150); }
+    & .slive__step[data-status='done'] .slive__step-mark { background: var(--lcd-fg); }
+    & .slive__step[data-status='failed'] .slive__step-mark { background: var(--lcd-red); }
+    & .slive__step[data-status='note'] .slive__step-mark { background: transparent; border: 1px solid var(--lcd-dim); }
+    & .slive__step[data-status='running'] .slive__step-mark { background: var(--lcd-amber); animation: none; }
+    & .slive__meta { color: var(--lcd-dim); font: 400 15px var(--font-lcd); }
+    & .slive__acts .btn { height: 20px; font-size: 11px; }
+
+    /* ---------- Chat completo del Mundo: la ventana principal del reproductor flotando sobre la habitación ---------- */
+    & .shell[data-world='true'][data-layout='full'] .center {
+      padding: 20px 6px 6px; border: 1px solid var(--ll-metal-line); border-radius: 5px;
+      background: var(--ridges) 10px 6px / calc(100% - 78px) 9px no-repeat, var(--pane-bg);
+      backdrop-filter: none;
+      box-shadow: var(--bevel-up), inset 0 0 0 4px var(--ll-metal-2), inset 0 0 0 5px var(--ll-metal-line), 0 0 0 1px var(--lcd-dim), var(--elev-3, 0 18px 48px #0009);
+    }
+    /* Título de la ventana sobre las estrías y, a la derecha, los tres botoncitos de minimizar, plegar y cerrar. */
+    & .shell[data-world='true'][data-layout='full'] .center::before {
+      content: 'LLAMA  ·  CHAT COMPLETO' / ''; position: absolute; top: 4px; left: 50%; z-index: 1; padding: 0 10px; transform: translateX(-50%);
+      color: var(--lcd-fg); background: var(--ll-metal-2); font: 700 10px/13px var(--font-ui); letter-spacing: 0.24em; text-shadow: var(--lcd-glow); pointer-events: none;
+    }
+    & .shell[data-world='true'][data-layout='full'] .center::after {
+      content: ''; position: absolute; top: 5px; right: 10px; z-index: 1; inline-size: 56px; block-size: 11px; pointer-events: none;
+      background:
+        linear-gradient(var(--ll-metal-hi), var(--ll-metal-lo)) 0 0 / 15px 11px no-repeat,
+        linear-gradient(var(--ll-metal-hi), var(--ll-metal-lo)) 20px 0 / 15px 11px no-repeat,
+        linear-gradient(var(--lcd-red), oklch(0.4 0.14 28)) 40px 0 / 15px 11px no-repeat;
+      box-shadow: none;
+    }
+
     /* ---------- Movimiento (solo con movimiento completo) ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {
       & .status[data-s='busy'] .status__mark, & .tool__spin { animation: ll-bar 0.9s steps(6) infinite alternate; }
@@ -257,6 +387,11 @@
       & .sa[data-live='true']:nth-child(2n)::before { animation-duration: 0.9s; animation-delay: -0.4s; }
       & .sa[data-live='true']:nth-child(3n)::after { animation-duration: 1.5s; animation-delay: -0.8s; }
       & .tool__live > li:nth-child(2n) .tool__spin { animation-delay: -0.3s; animation-duration: 0.7s; }
+      & .qsheet__mark, & .qsheet__min-text strong { animation: ll-blink 1s steps(1) infinite; }
+      & .slive__av[data-state='live']::before { opacity: 1; animation: ll-bar 0.8s steps(5) infinite alternate; }
+      & .slive__av[data-state='live']:nth-child(2n)::before { animation-duration: 0.6s; animation-delay: -0.3s; }
+      & .slive__card[data-state='live']::after { animation: ll-seek 1.8s steps(24) infinite; animation-delay: calc(var(--i, 0) * -230ms); }
+      & .slive__step[data-status='running'] .slive__step-mark { animation: ll-blink 1s steps(1) infinite; }
     }
   }
 

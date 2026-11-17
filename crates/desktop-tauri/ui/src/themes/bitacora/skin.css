@@ -184,10 +184,154 @@
     .composer__input { color: var(--tinta); font-family: var(--font-ui); }
     .composer__input::placeholder { color: var(--tinta-3); }
 
-    /* Enjambre en el chat: nodos de papel unidos por una línea punteada */
-    .slive { background: var(--papel-0); border: 1.5px dashed var(--tinta-2); border-radius: 2px; box-shadow: 2px 2px 0 oklch(0.3 0.05 60 / 0.2); }
-    .slive__who { font-family: var(--font-hand); font-size: 20px; text-transform: none; letter-spacing: 0; }
-    .slive__list > li + li { border-top: 1px dotted var(--line-strong); }
+    /* ---------- Hoja de preguntas: página pautada de la bitácora con cinta, sellos de lacre y fichas clavadas ---------- */
+    .qsheet {
+      position: relative; color: var(--tinta);
+      background:
+        linear-gradient(90deg, transparent 30px, var(--margen) 30px 31px, transparent 31px),
+        repeating-linear-gradient(transparent 0 25px, oklch(0.55 0.07 230 / 0.16) 25px 26px),
+        radial-gradient(ellipse at 100% 100%, oklch(0.6 0.09 60 / 0.22), transparent 45%),
+        var(--papel-nota);
+      border: 1px solid var(--tinta-2); border-radius: 2px;
+      box-shadow: 3px 4px 0 oklch(0.3 0.05 60 / 0.24), inset 0 0 34px oklch(0.6 0.08 70 / 0.2);
+    }
+    .qsheet__head {
+      padding-left: 40px; color: var(--oxido); border-bottom: 1px dashed var(--tinta-3);
+      background: repeating-linear-gradient(-45deg, oklch(0.78 0.16 62 / 0.34) 0 9px, oklch(0.86 0.15 88 / 0.3) 9px 18px);
+      box-shadow: inset 0 -3px 0 oklch(1 0 0 / 0.25);
+    }
+    .qsheet__mark {
+      inline-size: 28px; block-size: 28px; color: var(--papel-nota);
+      border-radius: 47% 53% 50% 46% / 52% 45% 55% 48%;
+      background: radial-gradient(circle at 34% 30%, oklch(0.62 0.16 32), var(--papel-error) 62%, oklch(0.36 0.13 25));
+      box-shadow: 0 0 0 3px oklch(0.45 0.16 25 / 0.3), 1px 2px 0 oklch(0.25 0.05 40 / 0.5);
+      transform: rotate(-8deg);
+    }
+    .qsheet .qform__title { font-family: var(--font-hand); font-size: 25px; line-height: 1; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    .qsheet__count { font-family: var(--font-mono); color: var(--tinta-2); }
+    .qsheet__count::before { content: '✦ ' / ''; color: var(--brasa); }
+    .qsheet__steps { padding-left: 40px; }
+    .qsheet__step { position: relative; padding-top: 13px; border-top: 0; color: var(--tinta-3); }
+    .qsheet__step::before { content: ''; position: absolute; inset: 5px 0 auto; border-top: 2px dotted var(--tinta-3); }
+    .qsheet__step[data-done='true']::before { border-top: 2px solid var(--oxido); }
+    .qsheet__step[aria-current='step']::before { border-top: 2px dashed var(--oxido); }
+    .qsheet__step[aria-current='step']::after { content: '✦'; position: absolute; top: -3px; left: 0; font-size: 13px; line-height: 1; color: var(--brasa); }
+    .qsheet__step-n { inline-size: 20px; block-size: 20px; border-radius: 48% 52% 46% 54% / 53% 47% 53% 47%; color: var(--tinta-2); background: transparent; box-shadow: inset 0 0 0 1.5px var(--tinta-3); font-family: var(--font-mono); }
+    .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--papel-nota); background: radial-gradient(circle at 35% 30%, oklch(0.55 0.1 150), var(--papel-ok)); box-shadow: 0 0 0 2px oklch(0.4 0.1 150 / 0.25); }
+    .qsheet__step[aria-current='step'] { color: var(--tinta); }
+    .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--papel-nota); background: radial-gradient(circle at 35% 30%, oklch(0.62 0.15 40), var(--oxido)); box-shadow: 0 0 0 2px oklch(0.45 0.13 42 / 0.3); transform: rotate(-6deg); }
+    .qsheet__body { padding-left: 40px; background: transparent; border-top: 1px dashed var(--line-strong); }
+    .qsheet .q__text { font-weight: 700; }
+    .opt {
+      position: relative; padding-top: 12px; color: var(--tinta); background: var(--papel-0);
+      border: 1px solid var(--tinta-3); border-radius: 2px; box-shadow: 2px 3px 0 oklch(0.3 0.05 60 / 0.2);
+      transition: transform var(--dur-fast) var(--ease-move);
+    }
+    .opt::before {
+      content: ''; position: absolute; top: 3px; left: 50%; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, oklch(0.82 0.1 40), var(--papel-error) 70%); box-shadow: 0 1px 1px oklch(0.2 0.04 40 / 0.5);
+    }
+    .opt:nth-child(even) { transform: rotate(0.35deg); }
+    .opt:nth-child(odd) { transform: rotate(-0.35deg); }
+    .opt:hover { background: var(--papel-nota); transform: translateY(-2px); }
+    .opt:has(input:checked) { background: var(--papel-nota-2); border: 2px solid var(--oxido); box-shadow: 3px 4px 0 oklch(0.45 0.13 42 / 0.28); }
+    .opt:has(input:checked)::before { background: radial-gradient(circle at 35% 30%, oklch(0.97 0.08 95), var(--brasa) 60%, oklch(0.55 0.17 40)); }
+    .opt__key {
+      inline-size: 28px; block-size: 28px; color: var(--tinta-2); background: transparent; font-family: var(--font-hand); font-size: 20px;
+      border: 1.5px solid var(--tinta-2); border-radius: 50% 44% 52% 47% / 46% 53% 47% 54%;
+    }
+    .opt:has(input:checked) .opt__key { color: var(--papel-nota); background: var(--oxido); border-color: var(--oxido); transform: rotate(-8deg); }
+    .other { position: relative; background: var(--papel-nota); border: 1.5px dashed var(--tinta-3); border-radius: 2px; box-shadow: 2px 3px 0 oklch(0.3 0.05 60 / 0.16); }
+    .other__label { font-family: var(--font-hand); font-size: 19px; color: var(--tinta-2); }
+    .other__label::before { content: '✧ ' / ''; color: var(--oxido); }
+    .qsheet__preview { color: var(--tinta); background: var(--papel-codigo); border: 1px solid var(--tinta-3); border-left: 4px double var(--oxido); border-radius: 0; }
+    .qsheet__review-row { border: 1px dashed var(--tinta-3); border-radius: 2px; background: var(--papel-0); }
+    .qsheet .qform__actions { padding-left: 40px; background: linear-gradient(oklch(0.9 0.04 85 / 0), var(--papel-1)); border-top: 1px dashed var(--line-strong); }
+    .qsheet--min {
+      overflow: visible; color: var(--oxido); background: var(--papel-nota); border: 1px solid var(--tinta-2);
+      box-shadow: 2px 3px 0 oklch(0.3 0.05 60 / 0.22); transform: rotate(-0.4deg);
+    }
+    .qsheet--min::before {
+      content: ''; position: absolute; top: -7px; left: 22px; width: 58px; height: 15px; transform: rotate(-5deg);
+      background: repeating-linear-gradient(-45deg, oklch(0.78 0.16 62 / 0.6) 0 6px, oklch(0.86 0.15 88 / 0.55) 6px 12px);
+    }
+    .qsheet--min .qsheet__min-text { color: var(--tinta-2); }
+    .qsheet--min .qsheet__min-text strong { font-family: var(--font-hand); font-size: 19px; color: var(--oxido); }
+
+    /* ---------- Enjambre: carta celeste dentro de la bitácora; cada subagente es una estrella y su ficha va clavada al mapa ---------- */
+    .slive {
+      --fg: var(--estrella); --fg-muted: var(--estrella-2); --line: oklch(0.86 0.15 88 / 0.18); --line-strong: oklch(0.86 0.15 88 / 0.35);
+      --accent: var(--oro); --accent-text: var(--oro); --ok: var(--verde-noche); --danger: var(--rojo-noche);
+      --btn-bg: var(--noche-3); --btn-fg: var(--estrella); --btn-border: 1px solid oklch(0.86 0.15 88 / 0.4); --btn-shadow: 0 2px 0 var(--noche-0);
+      --hover-overlay: oklch(1 0 0 / 0.08); --focus: var(--oro);
+      --chip-bg: oklch(0.75 0.16 25 / 0.14); --chip-border: 1px dashed var(--rojo-noche);
+      color: var(--estrella);
+      background:
+        radial-gradient(1.2px 1.2px at 14px 18px, oklch(0.97 0.03 90 / 0.7) 50%, transparent 52%) 0 0 / 70px 52px,
+        radial-gradient(1px 1px at 47px 37px, oklch(0.85 0.08 200 / 0.6) 50%, transparent 52%) 0 0 / 70px 52px,
+        repeating-radial-gradient(circle at 50% 120%, transparent 0 58px, oklch(0.86 0.15 88 / 0.07) 58px 59px),
+        linear-gradient(var(--noche-2), var(--noche-1));
+      border: 1px solid var(--madera-oscura); border-radius: 2px;
+      box-shadow: inset 0 0 0 3px var(--noche-1), inset 0 0 0 4px oklch(0.86 0.15 88 / 0.45), 3px 4px 0 oklch(0.3 0.05 60 / 0.3);
+    }
+    .slive__toggle { color: var(--estrella-2); }
+    .slive__toggle:hover { color: var(--estrella); }
+    .slive__who { font-family: var(--font-hand); font-size: 22px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--oro); }
+    .slive__count { font-family: var(--font-mono); color: var(--estrella); }
+    .slive__avatars { position: relative; gap: 8px; padding-left: 2px; }
+    .slive__avatars::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; border-top: 1.5px dotted oklch(0.86 0.15 88 / 0.65); }
+    .slive__av {
+      margin-left: 0; color: var(--noche-0); font-family: var(--font-mono);
+      background: radial-gradient(circle at 40% 35%, var(--estrella), var(--estrella-2) 70%);
+      box-shadow: 0 0 0 2px var(--noche-2), 0 0 10px oklch(0.95 0.03 90 / 0.35);
+    }
+    .slive__av::before { inset: -4px; border: 1.5px dotted var(--oro); }
+    .slive__av[data-state='live'] { background: radial-gradient(circle at 40% 35%, oklch(0.97 0.08 95), var(--brasa) 75%); box-shadow: 0 0 0 2px var(--noche-2), 0 0 14px oklch(0.78 0.16 62 / 0.75); }
+    .slive__av[data-state='failed'] { color: var(--estrella); background: radial-gradient(circle at 40% 35%, var(--rojo-noche), oklch(0.45 0.16 25)); }
+    .slive__av[data-state='failed']::before { border: 1.5px dashed var(--rojo-noche); }
+    .slive__av[data-lit='true'] { color: var(--noche-0); background: radial-gradient(circle at 40% 35%, oklch(0.98 0.06 95), var(--oro) 70%); box-shadow: 0 0 0 2px var(--noche-2), 0 0 18px var(--oro); }
+    .slive__more { color: var(--oro); font-family: var(--font-mono); }
+    .slive__ticker { font-family: var(--font-mono); color: var(--estrella-2); }
+    .slive__ticker b { color: var(--estrella); }
+    .slive__ticker code { color: var(--turquesa); }
+    .slive__caret { color: var(--oro); }
+    .slive__body { border-top: 1px dashed oklch(0.86 0.15 88 / 0.35); }
+    .slive__orch { background: linear-gradient(90deg, oklch(0.78 0.16 62 / 0.16), transparent 70%); }
+    .slive__orch strong { font-family: var(--font-hand); font-size: 19px; color: var(--brasa-texto); }
+    .slive__diamond { inline-size: 13px; block-size: 13px; background: var(--oro); transform: none; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+    .slive__role { font-family: var(--font-mono); color: var(--estrella-3); }
+    .slive__said { color: var(--estrella-2); font-style: italic; }
+    .slive__card {
+      --fg: var(--tinta); --fg-muted: var(--tinta-2); --line: oklch(0.3 0.05 60 / 0.22); --line-strong: oklch(0.3 0.05 60 / 0.45);
+      --accent: var(--oxido); --accent-text: var(--oxido); --ok: var(--papel-ok); --danger: var(--papel-error);
+      --btn-bg: var(--papel-1); --btn-fg: var(--tinta); --btn-border: 1px solid var(--tinta-3); --btn-shadow: 0 2px 0 oklch(0.3 0.05 60 / 0.3);
+      --hover-overlay: oklch(0.3 0.05 60 / 0.08); --focus: var(--oxido);
+      --chip-bg: var(--papel-1); --chip-border: 1px dashed var(--tinta-3);
+      padding-top: 14px; color: var(--tinta); background: linear-gradient(var(--papel-cabecera), var(--papel-0) 40%, var(--papel-1));
+      border: 1px solid var(--tinta-3); border-radius: 1px; box-shadow: 2px 3px 0 oklch(0.05 0.03 285 / 0.55);
+    }
+    .slive__card::before {
+      content: ''; position: absolute; top: 3px; left: 50%; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, oklch(0.9 0.08 95), var(--oro) 65%, oklch(0.55 0.12 70)); box-shadow: 0 1px 1px oklch(0.2 0.04 40 / 0.5);
+    }
+    .slive__card[data-state='live']::after { inset: auto 0 0; inline-size: 40%; block-size: 3px; background: linear-gradient(90deg, transparent, var(--brasa), var(--oro), transparent); }
+    .slive__card[data-state='live']::before { background: radial-gradient(circle at 35% 30%, oklch(0.97 0.08 95), var(--brasa) 60%, oklch(0.55 0.17 40)); box-shadow: 0 0 6px var(--brasa); }
+    .slive__card[data-state='failed'] { background: color-mix(in oklch, var(--papel-error) 9%, var(--papel-0)); border: 2px dashed var(--papel-error); }
+    .slive__card[data-state='failed']::before { background: radial-gradient(circle at 35% 30%, oklch(0.75 0.12 30), var(--papel-error) 70%); }
+    .slive__card[data-lit='true'] { border: 2px solid var(--oro); box-shadow: 0 0 0 1px var(--oxido), 0 0 18px oklch(0.86 0.15 88 / 0.5); }
+    .slive__title b { font-family: var(--font-hand); font-size: 19px; font-weight: 700; color: var(--oxido); }
+    .slive__time { color: var(--tinta-2); }
+    .slive__now { color: var(--oxido); }
+    .slive__step { color: var(--tinta-2); }
+    .slive__step[data-kind='text'] { color: var(--tinta-3); }
+    .slive__step[data-status='running'] { color: var(--tinta); }
+    .slive__step-mark { inline-size: 9px; block-size: 9px; background: var(--tinta-3); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+    .slive__step[data-status='done'] .slive__step-mark { background: var(--papel-ok); }
+    .slive__step[data-status='running'] .slive__step-mark { background: var(--brasa); }
+    .slive__step[data-status='failed'] .slive__step-mark { background: var(--papel-error); clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%); }
+    .slive__step[data-status='note'] .slive__step-mark { background: transparent; border: 1px solid var(--tinta-3); border-radius: 50%; clip-path: none; }
+    .slive__meta { font-family: var(--font-mono); color: var(--tinta-3); }
+    .slive__card-foot { border-top: 1px dotted var(--line-strong); padding-top: 4px; }
     .sa__act, .sa__tool { font-family: var(--font-mono); }
 
     /* ---------- Madera del campamento (árbol) ---------- */
@@ -291,6 +435,27 @@
     }
 
     :is(.dlg, .palette) { border-style: dashed; box-shadow: var(--elev-3); }
+
+    /* ---------- Chat completo del Mundo: la bitácora abierta sobre el mapa 3D (tapas de cuero, lomo cosido, cantoneras de latón) ---------- */
+    .shell[data-world='true'][data-layout='full'] .center {
+      padding: 7px 7px 7px 16px; border: 2px solid var(--madera-oscura); border-radius: 5px 3px 3px 5px; backdrop-filter: none;
+      background:
+        linear-gradient(135deg, var(--oro) 0 13px, oklch(0.55 0.12 70) 13px 15px, transparent 15px) top left / 30px 30px no-repeat,
+        linear-gradient(225deg, var(--oro) 0 13px, oklch(0.55 0.12 70) 13px 15px, transparent 15px) top right / 30px 30px no-repeat,
+        linear-gradient(45deg, var(--oro) 0 13px, oklch(0.55 0.12 70) 13px 15px, transparent 15px) bottom left / 30px 30px no-repeat,
+        linear-gradient(315deg, var(--oro) 0 13px, oklch(0.55 0.12 70) 13px 15px, transparent 15px) bottom right / 30px 30px no-repeat,
+        repeating-linear-gradient(transparent 0 7px, oklch(0.86 0.15 88 / 0.8) 7px 13px) 6px 0 / 2px 100% no-repeat,
+        linear-gradient(90deg, oklch(0.2 0.04 40), oklch(0.32 0.07 35) 40%, oklch(0.24 0.05 38)) 0 0 / 14px 100% no-repeat,
+        radial-gradient(1px 1px at 9px 11px, oklch(0.4 0.05 60 / 0.16) 50%, transparent 52%) 0 0 / 23px 19px content-box,
+        linear-gradient(90deg, oklch(0.4 0.06 50 / 0.3), transparent 18px) content-box,
+        radial-gradient(ellipse at 50% 0%, var(--papel-cabecera), var(--papel-0) 60%, var(--papel-1)) content-box,
+        radial-gradient(ellipse at 50% 0%, oklch(0.38 0.08 35), oklch(0.27 0.06 35));
+      box-shadow:
+        inset 0 0 0 1px oklch(0.86 0.15 88 / 0.35),
+        0 0 0 1px oklch(0.86 0.15 88 / 0.25),
+        0 26px 60px oklch(0.05 0.03 285 / 0.75),
+        0 0 90px oklch(0.78 0.16 62 / 0.14);
+    }
   }
 
   @keyframes bt-twinkle { 50% { opacity: 0.2; } }

@@ -238,9 +238,123 @@
     .chat__dock { border-top: 1px solid var(--cn-ink); }
     .suggest { border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.45); }
 
-    /* ---------- Enjambre vivo del chat: un cuadro gris con la cuadrilla ---------- */
-    .slive { background: var(--surface-1); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.35), var(--bevel-out); }
-    .slive__who { font: 600 12.5px/1 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-text); }
+    /* ---------- Hoja de preguntas = votación del pleno: ventana gris con barra azul marino, papeleta de periódico y opciones como botones biselados con su número en LED ---------- */
+    .qsheet { background: var(--surface-1); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 4px 4px 0 oklch(0.1 0.02 260 / 0.45), var(--bevel-out); font-family: var(--font-ui); }
+    .qsheet__head { min-height: 30px; padding: 0 8px; color: oklch(0.99 0 0); background: linear-gradient(90deg, var(--cn-navy), var(--cn-navy-2)); box-shadow: 0 1px 0 var(--cn-ink); }
+    .qsheet__head :is(.qform__title, span, strong) { color: oklch(0.99 0 0); }
+    .qsheet .qform__title { font: 600 12.5px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; }
+    .qsheet__mark { inline-size: 22px; block-size: 22px; border-radius: 0; color: transparent; background: var(--ico-query) center / 18px no-repeat, var(--cn-gray-2); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    .qsheet__mark svg { display: none; }
+    .qsheet__head .qsheet__count { padding: 2px 6px; color: var(--cn-led); background: var(--cn-night); font: 400 17px/1 var(--font-led); letter-spacing: 0.04em; box-shadow: 0 0 0 1px var(--cn-ink), inset 1px 1px 0 #000; }
+    .qsheet__head .btn { min-height: 22px; color: var(--fg); background: var(--cn-gray-2); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    .qsheet__head .btn :is(span, svg) { color: var(--fg); }
+    /* Orden del día: cada pregunta es un tramo de contador LED; hecho = verde, en curso = ámbar. */
+    .qsheet__steps { padding-top: 8px; background: var(--surface-1); }
+    .qsheet__step { position: relative; padding-top: 13px; border-top: 0; color: var(--fg-muted); font: 500 12.5px/1.2 var(--font-ui); }
+    .qsheet__step::before { content: ''; position: absolute; inset: 0 0 auto; height: 8px; background: repeating-linear-gradient(90deg, oklch(0.3 0.03 140) 0 6px, transparent 6px 8px) var(--cn-night); box-shadow: 0 0 0 1px var(--cn-ink); }
+    .qsheet__step[data-done='true']::before { background: repeating-linear-gradient(90deg, var(--cn-lime) 0 6px, transparent 6px 8px) var(--cn-night); }
+    .qsheet__step[aria-current='step']::before { background: repeating-linear-gradient(90deg, var(--cn-led) 0 6px, transparent 6px 8px) var(--cn-night); }
+    .qsheet__step[aria-current='step'] { color: var(--cn-ink); font-weight: 700; }
+    .qsheet__step-n { border-radius: 0; color: var(--cn-ink); background: var(--cn-gray-2); font: 700 10.5px/1 var(--font-ui); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    .qsheet__step[aria-current='step'] .qsheet__step-n { color: oklch(0.99 0 0); background: var(--cn-navy); }
+    .qsheet__step[data-done='true'] .qsheet__step-n { color: oklch(0.99 0 0); background: var(--cn-zone-r); }
+    /* Cuerpo: la papeleta, papel de periódico con trama y la pregunta como titular. */
+    .qsheet__body { margin: 0 6px; background: radial-gradient(circle at 1px 1px, oklch(0.2 0.03 80 / 0.07) 1px, transparent 1.3px) 0 0 / 5px 5px, var(--cn-paper); border-top: 0; box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-in); }
+    .qsheet .q__text { font: 400 21px/1.15 var(--font-headline); color: var(--cn-ink); }
+    .qsheet .q__help { font: italic 13px/1.3 var(--font-paper); }
+    .opt { background: var(--cn-gray-2); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    .opt:hover { background: var(--cn-gray-1); }
+    .opt:has(input:checked) { background: oklch(0.995 0.008 92); box-shadow: 0 0 0 1px var(--cn-ink), inset 5px 0 0 var(--cn-navy), var(--bevel-in), 3px 3px 0 oklch(0.2 0.03 80 / 0.25); }
+    .opt:has(input:focus-visible) { outline: 2px solid var(--cn-navy); }
+    .opt input { accent-color: var(--cn-navy); }
+    .opt__key { inline-size: 26px; block-size: 26px; color: var(--cn-lime); background: var(--cn-night); border: 0; border-radius: 0; font: 400 20px/1 var(--font-led); box-shadow: 0 0 0 1px var(--cn-ink), inset 1px 1px 0 #000; }
+    .opt:has(input:checked) .opt__key { color: var(--cn-led); background: var(--cn-night); }
+    .opt__label { font: 600 14px/1.2 var(--font-ui); color: var(--cn-ink); }
+    .opt__desc { font: 400 13px/1.35 var(--font-paper); color: var(--fg-muted); }
+    /* «Otra» es la nota a mano del concejal: memo amarillo, un poco torcido. */
+    .other { background: var(--cn-memo); border: 1px dashed var(--cn-ink); border-radius: 0; box-shadow: 3px 3px 0 oklch(0.2 0.03 80 / 0.25); transform: rotate(-0.4deg); }
+    .other__label { font: italic 13px/1.2 var(--font-paper); color: var(--cn-ink); }
+    .other__input { font-family: var(--font-mono); }
+    .qsheet__preview { color: var(--cn-lime); background: var(--cn-night); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-in); }
+    .qsheet__review-row { border: 0; border-radius: 0; background: var(--cn-gray-1); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    .qsheet__review-row[data-done='false'] { box-shadow: 0 0 0 2px var(--cn-led), var(--bevel-out); }
+    .qsheet__review-row dd { font-family: var(--font-paper); }
+    .qsheet .qform__actions { margin-top: 6px; background: var(--surface-1); border-top: 1px solid var(--cn-gray-3); box-shadow: inset 0 1px 0 var(--cn-gray-0); }
+    .qsheet .qform__hint, .qsheet .qform__keys { font-family: var(--font-ui); }
+    /* Minimizada: un aviso de última hora con el semáforo en ámbar. */
+    .qsheet--min { padding: 6px 10px; color: var(--cn-ink); background: var(--cn-paper); box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 3px var(--cn-paper), 0 0 0 4px var(--cn-ink), 4px 4px 0 oklch(0.1 0.02 260 / 0.45); }
+    .qsheet--min::before {
+      content: ''; flex: none; width: 9px; height: 19px; border-radius: 2px; box-shadow: 0 0 0 1px #000; background:
+        radial-gradient(circle at 50% 18%, oklch(0.32 0.07 27) 0 2.3px, transparent 2.7px),
+        radial-gradient(circle at 50% 50%, oklch(0.86 0.17 80) 0 2.3px, transparent 2.7px),
+        radial-gradient(circle at 50% 82%, oklch(0.32 0.06 150) 0 2.3px, transparent 2.7px),
+        var(--cn-night);
+    }
+    .qsheet__min-text { font: italic 13.5px/1.3 var(--font-paper); color: var(--fg-muted); }
+    .qsheet__min-text strong { font: 400 17px/1 var(--font-headline); font-style: normal; text-transform: uppercase; color: var(--cn-ink); }
+
+    /* ---------- Enjambre vivo del chat: la sala de asesores. Cuadro gris con barra marino; cada subagente es una ventana con su placa LED ---------- */
+    .slive { background: var(--surface-1); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.35), var(--bevel-out); font-family: var(--font-ui); }
+    .slive[data-failed='true'] { box-shadow: 0 0 0 2px var(--cn-red), 0 0 0 3px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.35); }
+    .slive__bar { background: linear-gradient(90deg, var(--cn-navy), var(--cn-navy-2)); box-shadow: 0 1px 0 var(--cn-ink); }
+    .slive__toggle, .slive__caret { color: oklch(0.92 0.02 260); }
+    .slive__toggle:hover { color: oklch(0.99 0 0); }
+    .slive__who { font: 600 12.5px/1 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: oklch(0.99 0 0); }
+    .slive__count { padding: 1px 6px; color: var(--cn-lime); background: var(--cn-night); font: 400 17px/1 var(--font-led); letter-spacing: 0.04em; box-shadow: 0 0 0 1px var(--cn-ink), inset 1px 1px 0 #000; }
+    .slive__ticker { font-family: var(--font-paper); color: oklch(0.86 0.03 260); }
+    .slive__ticker b { color: oklch(0.99 0 0); font-family: var(--font-ui); }
+    .slive__ticker code { color: var(--cn-led); font-family: var(--font-mono); }
+    .slive__all { border-radius: 0; color: var(--fg); background: var(--cn-gray-2); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+    /* Placas de asesor: contador LED con marco gris y una lámpara bajo cada una (verde trabajando, roja si falló). */
+    .slive__avatars { gap: 3px; padding-left: 0; }
+    .slive__av { margin-left: 0; border-radius: 0; color: var(--cn-lime); background: var(--cn-night); font: 400 15px/1 var(--font-led); letter-spacing: 0.02em; box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 3px var(--cn-gray-2), 0 0 0 4px var(--cn-ink); }
+    .slive__av::before { inset: auto 50% -3px auto; width: 6px; height: 6px; margin-right: -3px; border: 0; border-radius: 50%; background: oklch(0.82 0.22 148); box-shadow: 0 0 0 1px #000, 0 0 5px 1px oklch(0.82 0.22 148 / 0.8); animation: none; }
+    .slive__av[data-state='failed'] { color: var(--cn-alert-led); }
+    .slive__av[data-state='failed']::before { background: oklch(0.68 0.24 27); box-shadow: 0 0 0 1px #000, 0 0 5px 1px oklch(0.68 0.24 27 / 0.8); }
+    .slive__av[data-lit='true'] { color: var(--cn-led); box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 3px var(--cn-led), 0 0 0 4px var(--cn-ink); }
+    .slive__more { color: var(--cn-led); font: 400 16px/1 var(--font-led); }
+    .slive__body { border-top: 0; background: var(--surface-1); }
+    .slive__orch { margin: 6px 6px 0; background: oklch(0.995 0.008 92); box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.2 0.03 80 / 0.25); }
+    .slive__orch strong { font: 400 18px/1 var(--font-headline); text-transform: uppercase; color: var(--cn-ink); }
+    .slive__diamond { background: var(--cn-navy); box-shadow: 0 0 0 1px var(--cn-ink); }
+    .slive__role { font-family: var(--font-paper); font-style: italic; }
+    .slive__said { font-family: var(--font-paper); color: var(--cn-ink); }
+    /* Tablero: ventanas de asesor sobre la mesa del pleno (terreno con rejilla de solares). */
+    .slive__board { margin: 6px; background: linear-gradient(to bottom, oklch(0 0 0 / 0.08) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(to right, oklch(0 0 0 / 0.08) 1px, transparent 1px) 0 0 / 24px 24px, var(--cn-terrain-b); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-in); }
+    .slive__card { --av: 22px; gap: 4px; padding: 0 8px 5px; background: var(--surface-1); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.45), var(--bevel-out); }
+    .slive__card-head { margin: 0 -8px; padding: 3px 6px;background: linear-gradient(90deg, var(--cn-navy), var(--cn-navy-2)); box-shadow: 0 1px 0 var(--cn-ink); }
+    .slive__card-head :is(.slive__title b, .slive__time) { color: oklch(0.99 0 0); }
+    .slive__card-head .slive__role { color: oklch(0.86 0.03 260); }
+    .slive__card-head .slive__av { font-size: 13px; box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 2px var(--cn-gray-2); }
+    .slive__card-head .slive__title { line-height: 1.1; }
+    .slive__title b { font: 600 13px/1.2 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+    .slive__time { font: 400 16px/1 var(--font-led); color: var(--cn-led); }
+    /* Obra en marcha: una franja de peligro recorre la cabecera de la ventana; en fallo, la cabecera arde en rojo. */
+    .slive__card[data-state='live']::after { block-size: 4px; background: repeating-linear-gradient(135deg, oklch(0.84 0.16 90) 0 5px, var(--cn-ink) 5px 10px); }
+    .slive__card[data-state='failed'] { background: oklch(0.99 0.015 92); box-shadow: 0 0 0 2px var(--cn-red), 0 0 0 3px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.45); }
+    .slive__card[data-state='failed'] .slive__card-head { background: linear-gradient(90deg, var(--cn-red), var(--cn-red-hot)); }
+    .slive__card[data-lit='true'] { box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 3px var(--cn-led), 0 0 0 4px var(--cn-ink), 3px 3px 0 oklch(0.1 0.02 260 / 0.45); }
+    .slive__now { color: var(--accent-text); }
+    .slive__card[data-state='failed'] .slive__now { color: var(--cn-red); font: 700 13.5px/1.3 var(--font-paper); }
+    .slive__step { color: var(--fg-muted); }
+    .slive__step[data-kind='text'] { font-family: var(--font-paper); color: var(--cn-ink); }
+    .slive__step[data-status='running'] { color: var(--cn-ink); }
+    .slive__step[data-status='failed'] { color: var(--cn-red); }
+    .slive__step-mark { width: 7px; height: 7px; border-radius: 50%; background: var(--cn-gray-3); box-shadow: 0 0 0 1px var(--cn-ink); animation: none; }
+    .slive__step[data-status='done'] .slive__step-mark { background: oklch(0.82 0.22 148); }
+    .slive__step[data-status='running'] .slive__step-mark { background: oklch(0.86 0.17 80); }
+    .slive__step[data-status='failed'] .slive__step-mark { background: oklch(0.68 0.24 27); }
+    .slive__step[data-status='note'] .slive__step-mark { background: transparent; border: 0; }
+    .slive__card-foot { padding-top: 4px; border-top: 1px solid var(--cn-gray-3); box-shadow: inset 0 1px 0 var(--cn-gray-0); }
+    .slive__meta { font: 400 12px/1 var(--font-mono); }
+    .slive__acts .btn { border-radius: 0; color: var(--fg); background: var(--cn-gray-2); box-shadow: 0 0 0 1px var(--cn-ink), var(--bevel-out); }
+
+    /* ---------- Chat completo del Mundo: ventana gris del consejo sobre la ciudad, con barra de título marino y sombra dura ---------- */
+    .shell[data-world='true'][data-layout='full'] .center {
+      padding: 16px 5px 5px; border: 0; border-radius: 0; backdrop-filter: none;
+      background: linear-gradient(90deg, var(--cn-navy), var(--cn-navy-2)) top / 100% 12px no-repeat, var(--surface-1);
+      box-shadow: 0 0 0 1px var(--cn-ink), 0 0 0 3px var(--cn-gray-2), 0 0 0 4px var(--cn-ink), 7px 7px 0 oklch(0.1 0.02 260 / 0.45), var(--bevel-out);
+    }
 
     /* ---------- Panel de asesores, con el horizonte de la ciudad al pie ---------- */
     .side { padding-bottom: 118px; background: var(--skyline) left bottom / auto 112px repeat-x, linear-gradient(var(--cn-sky), var(--cn-sky)) left bottom / 100% 112px no-repeat, var(--surface-1); }
@@ -275,6 +389,11 @@
       .status[data-s='interrupted'] .status__mark::after { animation: cn-lamp 0.9s steps(2, end) infinite; }
       .status__dots i:nth-child(3) { animation: cn-lamp calc(0.8s * var(--k)) steps(2, end) infinite; }
       &[data-mood='error'] .tool__state[data-status='Failed'] { animation: cn-lamp 1.2s steps(2, end) infinite; }
+      .slive__av[data-state='live']::before { animation: cn-lamp calc(0.8s * var(--k)) steps(2, end) infinite; }
+      .slive__step[data-status='running'] .slive__step-mark { animation: cn-lamp 1s steps(2, end) infinite; }
+      :is(.slive__card, .slive__step) { animation-timing-function: steps(4, end); }
+      .slive__card[data-state='live']::after { animation-timing-function: steps(8, end); }
+      .qsheet--min::before { animation: cn-lamp 1.4s steps(2, end) infinite; }
     }
   }
 
@@ -282,6 +401,8 @@
   @media (min-width: 1100px) {
     :root[data-skin='consejo'] .chat .vlist__row { padding-right: 112px; }
   }
+  /* La votación y el tablero de asesores tapan la portada: la paleta flotante se recoge para no pisar sus opciones. */
+  :root[data-skin='consejo'] .chat:has(.qsheet:not(.qsheet--min), .slive[data-open='true']) .abar::after { display: none; }
   @media (max-width: 1099px) {
     :root[data-skin='consejo'] .abar::after { display: none; }
   }

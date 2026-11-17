@@ -34,7 +34,7 @@ function paint(w: number, h: number): { cv: HTMLCanvasElement; g: CanvasRenderin
 }
 
 /** Lienzo cacheado por nombre; `draw` solo se ejecuta la primera vez. */
-function cached(name: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+export function cached(name: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   const hit = cache.get(name);
   if (hit) return hit;
   const { cv, g } = paint(w, h);
@@ -44,7 +44,7 @@ function cached(name: string, w: number, h: number, draw: (g: CanvasRenderingCon
 }
 
 /** Textura sRGB propia sobre un lienzo; repetible si `repeat`. */
-function toTex(THREE: Three, cv: HTMLCanvasElement, repeat = false): ThreeNs.CanvasTexture {
+export function toTex(THREE: Three, cv: HTMLCanvasElement, repeat = false): ThreeNs.CanvasTexture {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -56,7 +56,7 @@ function toTex(THREE: Three, cv: HTMLCanvasElement, repeat = false): ThreeNs.Can
 }
 
 /** Polígono relleno a partir de pares [x, y]. */
-function poly(g: CanvasRenderingContext2D, pts: readonly (readonly [number, number])[], fill: string): void {
+export function poly(g: CanvasRenderingContext2D, pts: readonly (readonly [number, number])[], fill: string): void {
   g.beginPath();
   pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)));
   g.closePath();
@@ -75,7 +75,7 @@ function poly(g: CanvasRenderingContext2D, pts: readonly (readonly [number, numb
  * @param ch carácter.
  * @param seed semilla del aspecto.
  */
-function ransomTile(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, ch: string, seed: number): void {
+export function ransomTile(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, ch: string, seed: number): void {
   const bgs = [C.paper, C.ink0, C.red, C.paper2, C.paper, C.ink2];
   const bg = bgs[Math.floor(rand(seed * 3.1) * bgs.length)];
   const light = bg === C.paper || bg === C.paper2;
@@ -98,7 +98,7 @@ function ransomTile(g: CanvasRenderingContext2D, x: number, y: number, w: number
 }
 
 /** Una línea de recortes centrada en (cx, cy); cada celda mide `cw × ch`. */
-function ransomLine(g: CanvasRenderingContext2D, text: string, cx: number, cy: number, cw: number, ch: number, seed: number): void {
+export function ransomLine(g: CanvasRenderingContext2D, text: string, cx: number, cy: number, cw: number, ch: number, seed: number): void {
   const chars = [...text];
   const x0 = cx - (chars.length * cw) / 2;
   chars.forEach((c, i) => {

@@ -224,14 +224,187 @@
     .sa__head { font-weight: 700; font-size: 13px; color: var(--be-black); }
     .sa__act { font-size: 12px; }
 
-    /* Swarm vivo del chat: la tarjeta es una ventana con su pestaña amarilla. */
-    .slive { position: relative; margin-top: 10px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }
-    .slive::before {
-      content: ''; position: absolute; left: 10px; top: -7px; width: 46px; height: 6px; background: var(--be-yellow); border: 1px solid var(--be-black); border-bottom: 0; border-radius: 3px 0 0 0;
-      box-shadow: inset 1px 1px 0 var(--be-yellow-hi);
+    /* ---------- Hoja de preguntas = ventana de Be: la cabecera es su pestaña amarilla (no ocupa todo el ancho), el cuerpo un
+       campo hundido, las opciones BButtons con relieve y los pasos una BStatusBar por tramos ---------- */
+    .qsheet:not(.qsheet--min) { position: relative; isolation: isolate; background: none; border: 0; border-radius: 0; box-shadow: none; }
+    .qsheet:not(.qsheet--min)::after {
+      content: ''; position: absolute; inset: 29px 0 0; z-index: -2; pointer-events: none;
+      background: var(--be-face); border: 1px solid var(--be-black); box-shadow: var(--bevel-out);
     }
+    .qsheet__head {
+      position: relative; isolation: isolate; align-self: flex-start; box-sizing: border-box; height: 29px; max-width: calc(100% - 24px); min-width: min(100% - 24px, 320px);
+      padding: 0 6px 0 5px; gap: 7px; color: var(--be-black); background: var(--be-yellow);
+      border: 1px solid var(--be-black); border-bottom: 0; border-right: 0; border-radius: 7px 0 0 0; box-shadow: inset 1px 1px 0 var(--be-yellow-hi);
+    }
+    .qsheet__head::after {
+      content: ''; position: absolute; z-index: -1; top: -1px; right: -12px; bottom: 0; width: 24px; background: var(--be-yellow);
+      border-top: 1px solid var(--be-black); border-right: 1px solid var(--be-black); transform: skewX(24deg); transform-origin: 0 100%;
+    }
+    /* Caja de cierre a la izquierda y caja de zoom (dos cuadros solapados) a la derecha, como en toda pestaña de Be. */
+    .qsheet__mark { inline-size: 13px; block-size: 13px; border-radius: 0; background: var(--be-hi); border: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade); }
+    .qsheet__mark svg { display: none; }
+    .qsheet__head::before {
+      content: ''; order: 9; flex: none; width: 13px; height: 13px; margin-left: 2px;
+      background: linear-gradient(var(--be-black), var(--be-black)) 0 0 / 8px 1px no-repeat, linear-gradient(var(--be-black), var(--be-black)) 0 0 / 1px 8px no-repeat,
+        linear-gradient(var(--be-black), var(--be-black)) 7px 0 / 1px 8px no-repeat, linear-gradient(var(--be-black), var(--be-black)) 0 7px / 8px 1px no-repeat, var(--be-hi);
+      border: 1px solid var(--be-black); box-shadow: inset -1px -1px 0 var(--be-shade);
+    }
+    .qsheet .qform__title { color: var(--be-black); font: 700 13px/1 var(--font-ui); letter-spacing: 0.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qsheet__count { color: var(--be-black); font: 700 12px var(--font-mono); }
+    .qsheet__minimize { min-height: 21px; height: 21px; padding: 0 6px; color: var(--be-black); background: transparent; border: 0; box-shadow: none; font-size: 12px; }
+    .qsheet__minimize:hover { background: var(--be-yellow-hi); box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-yellow-lo); }
+    .qsheet__minimize .kbd { background: var(--be-yellow-hi); border-color: var(--be-yellow-lo); color: var(--be-black); }
+
+    .qsheet__steps { gap: 5px; padding: 9px 12px 4px; }
+    .qsheet__step { position: relative; padding-top: 16px; border-top: 0; color: var(--fg-muted); font: 600 12px var(--font-ui); }
+    .qsheet__step::before { content: ''; position: absolute; inset: 0 0 auto; height: 11px; background: var(--be-field); border: 1px solid var(--be-black); box-shadow: var(--bevel-in); }
+    .qsheet__step[data-done='true'] { color: var(--be-black); }
+    .qsheet__step[data-done='true']::before { background: oklch(0.62 0.16 250); box-shadow: inset 0 1px 0 oklch(0.8 0.1 250), inset 0 -1px 0 oklch(0.45 0.14 255); }
+    .qsheet__step[aria-current='step'] { color: var(--be-black); font-weight: 700; }
+    .qsheet__step[aria-current='step']::before {
+      background: repeating-linear-gradient(90deg, var(--be-yellow) 0 7px, var(--be-yellow-lo) 7px 8px); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset -1px -1px 0 var(--be-yellow-lo);
+    }
+    .qsheet__step-n { inline-size: 17px; block-size: 17px; border-radius: 0; color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade); font: 700 10px var(--font-mono); }
+    .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--be-white); background: var(--ok); box-shadow: none; }
+    .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--be-black); background: var(--be-yellow); box-shadow: inset 1px 1px 0 var(--be-yellow-hi); }
+
+    .qsheet__body { margin: 6px 8px 0; padding: 10px 12px 12px; background: var(--be-field); border-top: 0; box-shadow: var(--bevel-in); scrollbar-color: var(--scroll-thumb) var(--be-field); }
+    .q__text { font: 700 16px/1.3 var(--font-ui); color: var(--be-black); }
+    .q__help { font: 12px var(--font-mono); }
+    .opt { padding: 7px 10px 8px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out); }
+    .opt:hover { border-color: var(--be-black); background: var(--be-hi); }
+    /* Elegida = botón hundido, con el doble aro del botón «por defecto» de Be. */
+    .opt:has(input:checked) {
+      border-color: var(--be-black); background: var(--accent-soft);
+      box-shadow: inset 1px 1px 0 var(--be-dark), inset -1px -1px 0 var(--be-white), inset 2px 2px 0 var(--be-yellow-lo), 0 0 0 1px var(--be-face), 0 0 0 2px var(--be-black);
+    }
+    .opt:has(input:focus-visible) { outline: 1px dotted var(--be-black); outline-offset: -5px; }
+    .opt input { accent-color: var(--be-blue); }
+    .opt__key {
+      inline-size: 22px; block-size: 22px; color: var(--be-black); background: var(--be-hi); border: 1px solid var(--be-black); border-radius: 0;
+      box-shadow: inset 1px 1px 0 var(--be-white), inset -2px -2px 0 var(--be-shade); font: 700 12px var(--font-mono);
+    }
+    .opt:has(input:checked) .opt__key { color: var(--be-black); background: var(--be-yellow); border-color: var(--be-black); box-shadow: inset 1px 1px 0 var(--be-yellow-lo); }
+    .opt__label { font: 700 13.5px/1.3 var(--font-ui); color: var(--be-black); }
+    .other { border: 1px dashed var(--be-dark); border-radius: 0; background: var(--be-hi); }
+    .other__label { font: 600 12px var(--font-ui); color: var(--be-black); }
+    .other__input { border: 0; border-radius: 0; background: var(--be-field); box-shadow: var(--bevel-in); font-family: var(--font-mono); }
+    .other__input:focus-visible { outline: 1px dotted var(--be-black); outline-offset: -4px; }
+    .qsheet__preview { color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out); }
+    .qsheet__review-row { background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out); }
+    .qsheet__review-row[data-done='false'] { border-color: var(--be-black); box-shadow: var(--bevel-out), inset 4px 0 0 var(--be-led-warn); }
+    .qsheet .qform__actions { padding: 9px 12px 10px; background: none; border-top: 0; }
+    .qform__hint { font: 12px var(--font-mono); }
+
+    /* Minimizada = la ventana encogida en la lista de equipos de la Deskbar: mini ventana con su pestaña y el aviso. */
+    .qsheet--min { color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out); }
+    .qsheet--min::before {
+      content: ''; flex: none; width: 22px; height: 15px; background: linear-gradient(90deg, var(--be-yellow) 0 13px, transparent 13px) 0 0 / 100% 5px no-repeat, linear-gradient(var(--be-black), var(--be-black)) 0 5px / 100% 1px no-repeat, var(--be-hi);
+      border: 1px solid var(--be-black); border-radius: 4px 0 0 0; box-shadow: inset 1px -1px 0 var(--be-white);
+    }
+    .qsheet--min > svg { color: var(--be-led-warn); }
+    .qsheet__min-text { color: var(--fg-muted); font-size: 12.5px; }
+    .qsheet__min-text strong { color: var(--be-black); }
+
+    /* ---------- Swarm vivo: una ventana con las pestañas de los subagentes asomando; dentro, el escritorio azul de Be
+       con una ventana por subagente (pestaña pálida trabajando, amarilla con el foco, roja si cayó al Debugger) ---------- */
+    .slive { --av: 26px; --peek: var(--be-yellow); position: relative; isolation: isolate; padding-top: 8px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+    .slive[data-failed='true'] { --peek: var(--be-red); }
+    .slive::after {
+      content: ''; position: absolute; inset: 8px 0 0; z-index: -1; pointer-events: none;
+      background: var(--be-face); border: 1px solid var(--be-black); box-shadow: var(--bevel-out);
+    }
+    .slive::before {
+      content: ''; position: absolute; left: 14px; top: 1px; height: 7px; width: calc(max(var(--n), 1) * 13px);
+      background: repeating-linear-gradient(90deg, var(--be-black) 0 1px, var(--peek) 1px 11px, var(--be-black) 11px 12px, transparent 12px 13px);
+      border-top: 1px solid var(--be-black); border-radius: 3px 0 0 0;
+    }
+    .slive__bar { padding: 6px 8px 6px 10px; }
+    .slive__toggle { border-radius: 0; color: var(--fg-muted); }
+    .slive[data-locked='true'] .slive__toggle { cursor: not-allowed; }
+    .slive[data-locked='true'] .slive__caret { color: var(--be-shade); }
+    .slive__avatars { gap: 3px; padding-left: 0; }
+    /* Cada subagente en la barra = un equipo de la Deskbar: tecla biselada con sus iniciales y su LED de Pulse debajo. */
+    .slive__av {
+      margin-left: 0; padding-bottom: 4px; border-radius: 0; color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black);
+      box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade); font: 700 10px var(--font-mono); letter-spacing: 0;
+    }
+    .slive__av::before { inset: auto 3px 2px; height: 3px; border: 0; border-radius: 0; background: var(--be-led-on); animation: none; }
+    .slive__av[data-state='failed'] { color: var(--be-white); background: var(--be-red); box-shadow: none; }
+    .slive__av[data-state='failed']::before { background: var(--be-white); }
+    .slive__av[data-lit='true'] { color: var(--be-black); background: var(--be-yellow); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset -1px -1px 0 var(--be-yellow-lo); }
+    .slive__more { color: var(--be-black); font: 700 11px var(--font-mono); }
     .slive__who { color: var(--be-black); }
-    .slive .sa { margin-top: 0; }
+    .slive__count { color: var(--be-black); font-weight: 700; }
+    .slive__ticker { font: 12px var(--font-mono); }
+    .slive__ticker b { color: var(--be-black); font-family: var(--font-ui); }
+    .slive__caret { color: var(--be-black); }
+
+    .slive__body { margin: 0 6px 6px; border-top: 0; background: var(--be-desk); box-shadow: var(--bevel-in); }
+    /* El orquestador es la franja de la Deskbar con su menú «Be». */
+    .slive__orch { color: var(--be-black); background: var(--be-face); border-bottom: 1px solid var(--be-black); box-shadow: inset 0 1px 0 var(--be-white), inset 0 -1px 0 var(--be-shade); }
+    .slive__diamond {
+      display: inline-grid; place-items: center; inline-size: 26px; block-size: 16px; align-self: center; transform: none; color: var(--be-black); background: var(--be-yellow);
+      border: 1px solid var(--be-black); border-radius: 5px 0 0 0; box-shadow: inset 1px 1px 0 var(--be-yellow-hi); clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 100%, 0 100%);
+    }
+    .slive__diamond::after { content: 'Be' / ''; padding-right: 3px; font: 700 10px/1 var(--font-ui); letter-spacing: -0.04em; }
+    .slive__role { font-family: var(--font-mono); }
+    .slive__board { gap: 12px; padding: 10px 10px 12px; }
+
+    .slive__card {
+      --tab-c: var(--be-tab-idle); --tab-fg: var(--be-black); --av: 17px; gap: 4px; padding: 0 0 7px; isolation: isolate;
+      background: none; border: 0; border-radius: 0; box-shadow: none;
+    }
+    .slive__card[data-lit='true'] { --tab-c: var(--be-yellow); }
+    .slive__card[data-state='failed'] { --tab-c: var(--be-red); --tab-fg: var(--be-white); }
+    .slive__card::before {
+      content: ''; position: absolute; inset: 24px 0 0; z-index: -1; pointer-events: none;
+      background: var(--be-face); border: 1px solid var(--be-black); box-shadow: var(--bevel-out);
+    }
+    .slive__card[data-lit='true']::before { box-shadow: var(--bevel-out), inset 0 0 0 2px var(--be-yellow); }
+    .slive__card-head {
+      position: relative; isolation: isolate; align-self: flex-start; box-sizing: border-box; height: 25px; max-width: calc(100% - 14px); min-width: min(100% - 14px, 168px);
+      padding: 0 4px 0 3px; gap: 6px; color: var(--tab-fg); background: var(--tab-c);
+      border: 1px solid var(--be-black); border-bottom: 0; border-right: 0; border-radius: 6px 0 0 0; box-shadow: inset 1px 1px 0 oklch(1 0 0 / 0.6);
+    }
+    .slive__card-head::after {
+      content: ''; position: absolute; z-index: -1; top: -1px; right: -10px; bottom: 0; width: 20px; background: var(--tab-c);
+      border-top: 1px solid var(--be-black); border-right: 1px solid var(--be-black); transform: skewX(24deg); transform-origin: 0 100%;
+    }
+    .slive__card .slive__av { padding: 0; font-size: 8.5px; background: var(--be-hi); color: var(--be-black); }
+    .slive__card .slive__av::before { display: none; }
+    .slive__card .slive__title { display: flex; align-items: baseline; gap: 6px; }
+    .slive__title b { color: var(--tab-fg); font: 700 12.5px/1 var(--font-ui); }
+    .slive__card .slive__role { flex: 0 1 auto; color: var(--tab-fg); font-size: 11px; }
+    .slive__time { color: var(--tab-fg); font: 700 11px var(--font-mono); }
+    .slive__card-head + * { margin-top: 6px; }
+    .slive__card > :is(.slive__now, .slive__trace, .slive__card-foot) { margin-inline: 9px; }
+    .slive__now { color: var(--accent-text); font-weight: 700; }
+    .slive__card[data-state='failed'] .slive__now { color: var(--danger); }
+    /* Barra de Pulse que recorre la ventana mientras trabaja. */
+    .slive__card[data-state='live']::after { inset: auto auto 2px 2px; block-size: 3px; background: repeating-linear-gradient(90deg, var(--be-led-on) 0 4px, transparent 4px 6px); }
+    .slive__step { color: var(--fg-muted); }
+    .slive__step[data-status='running'] { color: var(--be-black); font-weight: 700; }
+    .slive__step[data-status='failed'] { color: var(--danger); }
+    .slive__step-mark { inline-size: 7px; block-size: 7px; align-self: center; background: var(--be-led-off); border: 1px solid var(--be-black); }
+    .slive__step[data-status='done'] .slive__step-mark { background: var(--be-led-on); }
+    .slive__step[data-status='failed'] .slive__step-mark { background: var(--be-led-err); }
+    .slive__step[data-status='running'] .slive__step-mark { background: var(--be-yellow); }
+    .slive__step[data-status='note'] .slive__step-mark { background: transparent; border-color: var(--be-shade); }
+    .slive__card-foot { padding-top: 5px; border-top: 1px solid var(--be-shade); box-shadow: inset 0 1px 0 var(--be-white); }
+    .slive__meta { font: 11.5px var(--font-mono); color: var(--fg-muted); }
+
+    /* ---------- Chat completo del Mundo: una ventana de Be posada en el escritorio 3D, con su marco doble, sombra dura y la
+       manija de redimensionar en la esquina ---------- */
+    .shell[data-world='true'][data-layout='full'] .center { padding: 0 6px 6px; border: 0; border-radius: 0; background: none; backdrop-filter: none; box-shadow: none; }
+    .shell[data-world='true'][data-layout='full'] .center::after {
+      box-shadow: 0 0 0 1px var(--be-black), inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade), inset 0 0 0 5px var(--be-face),
+        inset 0 0 0 6px var(--be-shade), 6px 6px 0 oklch(0.18 0.05 250 / 0.55);
+    }
+    .shell[data-world='true'][data-layout='full'] .center::before {
+      content: ''; position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 14px; height: 14px; pointer-events: none;
+      background: repeating-linear-gradient(135deg, transparent 0 2px, var(--be-shade) 2px 3px, var(--be-white) 3px 4px); clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    }
 
     .gauge { padding: var(--space-2) 2px; gap: 5px; color: var(--be-black); font-weight: 500; }
     .gauge__track { height: 12px; padding: 1px; background: var(--be-field); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-in); }
@@ -264,6 +437,11 @@
       &[data-mood='error'] .center > .tabs { animation: pe-shake 0.4s steps(4, end) 1; }
       &[data-mood='ok'] .tab[data-active='true'] { animation: pe-open var(--dur-base) var(--ease-enter) both, pe-hop 0.5s ease-out 1; }
       .sbar__link[data-state='offline'] .sbar__dot { animation: pe-led 1.2s steps(2, jump-none) infinite; }
+      .qsheet__head { animation: pe-peek calc(var(--dur-slow) + 80ms) var(--ease-enter) both; }
+      .qsheet--min::before { animation: pe-tremble 1.8s ease-in-out infinite; }
+      .slive::before { animation: pe-slide calc(var(--pace) * 3) ease-in-out infinite; }
+      .slive__av[data-state='live']::before { animation: pe-led calc(var(--pace) * 0.7) steps(2, jump-none) infinite; }
+      .slive__av[data-state='live']:nth-child(2n)::before { animation-delay: -0.3s; }
     }
   }
 
