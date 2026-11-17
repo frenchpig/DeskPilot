@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { SwarmAgent } from '../panels/model.ts';
 import { loadSwarmOpen, saveSwarmOpen, SWARM_FOLD_KEY } from './swarm-fold.ts';
-import { looksLikeCommand, recentTools, shortCommand, shortTitle, workingText } from './swarm-summary.ts';
+import { agentInitials, elapsedText, isFailed, looksLikeCommand, pinnedFailures, recentTools, shortCommand, shortTitle, workingText } from './swarm-summary.ts';
+
+describe('iniciales del avatar', () => {
+  it('usa el tipo y, si es genérico o falta, el título', () => {
+    expect(agentInitials({ kind: 'Explore', label: 'x' })).toBe('EX');
+    expect(agentInitials({ kind: 'code-reviewer', label: 'x' })).toBe('CR');
+    expect(agentInitials({ kind: 'general-purpose', label: 'leer logs 5' })).toBe('LL');
+    expect(agentInitials({ kind: '', label: '··· 42' })).toBe('?');
+  });
+});
+
+describe('fallidos fijados y duración', () => {
+  const run = (id: string, done: string | null): SwarmAgent => ({ id, label: id, done } as SwarmAgent);
+
+  it('solo fija los que terminaron sin completar y no se quitaron', () => {
+    const list = [run('a', null), run('b', 'completed'), run('c', 'failed'), run('d', 'killed')];
+    expect(list.map(isFailed)).toEqual([false, false, true, true]);
+    expect(pinnedFailures(list, new Set(['d']), (x) => x.id).map((x) => x.id)).toEqual(['c']);
+    expect(pinnedFailures([], new Set(), (x) => x.id)).toEqual([]);
+  });
+
+  it('formatea segundos y minutos; valores inválidos cuentan como cero', () => {
+    expect(elapsedText(8_400)).toBe('8 s');
+    expect(elapsedText(125_000)).toBe('2 min 05 s');
+    expect(elapsedText(Number.NaN)).toBe('0 s');
+    expect(elapsedText(-5)).toBe('0 s');
+  });
+});
 
 const agent = (lastTool: string): SwarmAgent => ({ id: lastTool, label: 'x', lastTool } as SwarmAgent);
 const storage = (initial?: string) => {

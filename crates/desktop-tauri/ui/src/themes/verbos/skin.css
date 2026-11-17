@@ -144,14 +144,15 @@
     .tool__live { padding-left: calc(var(--space-3) + 6px); font-size: var(--fs-2); }
     .tool[data-status='Completed'] .tool__state-text { color: var(--v-green); }
     .tool[data-status='Failed'] .tool__state-text { color: var(--v-red); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 1) { --c: var(--c1); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 2) { --c: var(--c2); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 3) { --c: var(--c3); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 4) { --c: var(--c4); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 5) { --c: var(--c5); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 6) { --c: var(--c6); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 7) { --c: var(--c7); }
-    :is(.tool__live, .slive__list, .active) > li:nth-child(8n + 8) { --c: var(--c8); }
+    /* Tinta de personaje por posición: filas de herramienta, tarjetas del tablero de subagentes y sus retratos de la barra. */
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 1) { --c: var(--c1); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 2) { --c: var(--c2); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 3) { --c: var(--c3); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 4) { --c: var(--c4); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 5) { --c: var(--c5); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 6) { --c: var(--c6); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 7) { --c: var(--c7); }
+    :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 8) { --c: var(--c8); }
     :is(.tool__live, .slive__list, .active) > li :is(.sa__label, .sa__head, strong) { color: var(--c, var(--v-cyan)); font-weight: 400; text-shadow: var(--outline); }
 
     /* Permiso pendiente = árbol de diálogo: opciones en lista, la elegida se ilumina. */
@@ -235,6 +236,133 @@
     .sbar__cwd::before { content: 'Lugar: ' / ''; color: var(--v-magenta); }
     .sbar__ticker { color: var(--v-cyan); }
 
+    /* ---------- Hoja de preguntas = árbol de diálogo: el agente pregunta en la línea de frase y las respuestas son las frases que puedes decir ---------- */
+    .qsheet { background: #000; border: 2px solid var(--v-magenta); border-radius: 0; box-shadow: 4px 4px 0 0 var(--v-ink); }
+    .qsheet__head { gap: var(--space-3); padding: 4px var(--space-3); background: var(--v-night); border-bottom: 2px solid var(--line); }
+    /* El «?» del cursor de SCUMM en espera, el mismo del indicador de estado. */
+    .qsheet__mark { inline-size: 18px; block-size: 26px; background: none; border-radius: 0; }
+    .qsheet__mark svg { display: none; }
+    .qsheet__mark::before { content: '?' / ''; font: 400 30px/1 var(--font-ui); color: var(--v-yellow); text-shadow: var(--outline); }
+    .qsheet .qform__title { font-size: var(--fs-4); font-weight: 400; color: var(--v-yellow); letter-spacing: 0.01em; text-shadow: var(--outline); }
+    .qsheet__count { font-size: var(--fs-2); color: var(--v-cyan); }
+    .qsheet__count::before { content: 'Frase ' / ''; color: var(--v-magenta); }
+    .qsheet__minimize { color: var(--v-gray); }
+    /* Pasos = casillas del inventario: la actual con marco cian, las contestadas con su número en verde. */
+    .qsheet__steps { gap: 4px; padding: var(--space-2) var(--space-3) 4px; }
+    .qsheet__step { padding: 2px 6px; font-size: var(--fs-2); color: var(--v-dim); background: #000; border: 2px solid var(--line); }
+    .qsheet__step[data-done='true'] { color: var(--v-gray); border-color: var(--line-strong); }
+    .qsheet__step[aria-current='step'] { font-weight: 400; color: var(--v-white); background: var(--v-ink); border-color: var(--v-cyan); }
+    .qsheet__step-n { inline-size: 18px; block-size: 18px; border-radius: 0; font: 400 var(--fs-1)/1 var(--font-ui); color: var(--v-black); background: var(--v-dim); }
+    .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--v-black); background: var(--v-green); }
+    .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--v-black); background: var(--v-cyan); }
+    .qsheet__body { padding: var(--space-2) var(--space-3); border-top: 0; }
+    .q__text { font-size: var(--fs-4); font-weight: 400; line-height: 1.08; color: var(--v-cyan); text-shadow: var(--outline); }
+    .q__help { font-size: var(--fs-2); color: var(--v-dim); }
+    /* Respuestas: líneas de diálogo sin caja, numeradas en magenta; la que apuntas se aclara y la elegida se dice en amarillo. */
+    .q__opts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 2px var(--space-5); }
+    .opt { gap: var(--space-2); align-items: baseline; padding: 2px 4px; color: var(--v-cyan); background: transparent; border: 0; border-left: 4px solid transparent; border-radius: 0; box-shadow: none; }
+    .opt:hover { color: var(--v-white); background: transparent; border-color: var(--line-strong); }
+    .opt:has(input:checked) { color: var(--v-yellow); background: var(--v-night); border-color: var(--v-yellow); box-shadow: none; }
+    .opt:has(input:focus-visible) { outline: 2px solid var(--v-yellow); outline-offset: 0; }
+    .opt__key { align-self: center; inline-size: 22px; block-size: 22px; font: 400 var(--fs-2)/1 var(--font-ui); color: var(--v-black); background: var(--v-magenta); border: 0; border-radius: 0; box-shadow: 2px 2px 0 #000; }
+    .opt:has(input:checked) .opt__key { color: var(--v-black); background: var(--v-yellow); }
+    .opt__label { font-size: var(--fs-3); font-weight: 400; color: inherit; text-shadow: var(--outline); }
+    .opt__desc { font-size: var(--fs-1); line-height: 1.1; color: var(--v-gray); }
+    /* La casilla del juego: cuadrado de píxel vacío; marcada, un bloque amarillo dentro. */
+    .opt input { appearance: none; align-self: center; margin: 0 0 0 auto; inline-size: 14px; block-size: 14px; background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
+    .opt input:checked { background: var(--v-yellow); border-color: var(--v-yellow); box-shadow: inset 0 0 0 2px #000; }
+    .other { padding: 4px var(--space-2); border: 2px dashed var(--line); border-radius: 0; }
+    .other__label { font-size: var(--fs-2); color: var(--v-magenta); }
+    .other__label::before { content: '» ' / ''; color: var(--v-dim); }
+    .other__input { color: var(--v-white); background: #000; border: 2px solid var(--line-strong); border-radius: 0; caret-color: var(--v-cyan); }
+    .qsheet__preview { padding: 4px var(--space-3); font: 400 var(--fs-2)/1.15 var(--font-ui); color: var(--v-cyan); background: var(--v-night); border: 0; border-left: 4px solid var(--v-cyan); border-radius: 0; }
+    .qsheet__review-row { padding: 2px var(--space-2); border: 2px solid var(--line); border-radius: 0; }
+    .qsheet__review-row[data-done='false'] { border-color: var(--v-yellow); }
+    .qsheet__review-row dt { font-size: var(--fs-2); color: var(--v-magenta); }
+    .qsheet__review-row dd { font-weight: 400; color: var(--v-yellow); text-shadow: var(--outline); }
+    .qsheet .qform__actions { padding: 4px var(--space-3); background: #000; border-top: 2px solid var(--line); }
+    .qform__hint, .qform__keys { font-size: var(--fs-2); color: var(--v-dim); }
+    .qsheet--min { padding: 4px var(--space-3); color: var(--v-yellow); background: #000; border: 2px solid var(--v-magenta); box-shadow: 4px 4px 0 0 var(--v-ink); }
+    .qsheet__min-text { font-size: var(--fs-2); color: var(--v-cyan); }
+    .qsheet__min-text strong { font-weight: 400; color: var(--v-yellow); text-shadow: var(--outline); }
+
+    /* ---------- Tablero de subagentes = el reparto en escena: cada subagente es un personaje con su tinta, retrato y diálogo ---------- */
+    .slive { background: #000; box-shadow: 4px 4px 0 0 var(--v-ink); }
+    .slive[data-failed='true'] { border-color: var(--v-red); }
+    .slive__bar { padding: 4px var(--space-3); }
+    .slive__toggle { color: var(--v-gray); }
+    .slive__toggle:hover { color: var(--v-white); }
+    .slive__count { font-size: var(--fs-3); font-weight: 400; color: var(--v-white); text-shadow: var(--outline); }
+    .slive__ticker { font-size: var(--fs-2); color: var(--v-dim); }
+    .slive__ticker b { font-weight: 400; color: var(--v-white); }
+    .slive__ticker code { font-family: var(--font-ui); color: var(--v-cyan); }
+    .slive__ticker code::before { content: 'Usar ' / ''; color: var(--v-magenta); }
+    .slive__caret { color: var(--v-magenta); }
+    /* Retratos cuadrados con el marco de la tinta del personaje; el reloj de arena en la esquina dice que sigue actuando. */
+    .slive__avatars { gap: 4px; padding-left: 0; }
+    .slive__av { margin-left: 0; font: 400 var(--fs-1)/1 var(--font-ui); color: var(--c, var(--v-cyan)); background: var(--v-night); border-radius: 0; box-shadow: inset 0 0 0 2px var(--c, var(--v-cyan)); text-shadow: var(--outline); }
+    .slive__av::before { inset: auto -3px -4px auto; inline-size: 7px; block-size: 9px; border: 0; border-radius: 0; background: var(--v-yellow); clip-path: var(--hourglass); animation: none; }
+    .slive__av[data-state='failed'] { color: var(--v-red); box-shadow: inset 0 0 0 2px var(--v-red); }
+    .slive__av[data-state='failed']::before { inline-size: 7px; block-size: 7px; background: var(--v-red); clip-path: polygon(0 20%, 20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%); }
+    .slive__av[data-lit='true'] { color: var(--v-black); background: var(--c, var(--v-cyan)); text-shadow: none; }
+    .slive__more { font: 400 var(--fs-2) var(--font-ui); color: var(--v-magenta); }
+    .slive__body { border-top: 2px solid var(--line); }
+    /* El orquestador habla como el asistente del chat: naranja, con su reloj de arena. */
+    .slive__orch { padding: 4px var(--space-3); background: var(--v-night); border-bottom: 2px dotted var(--line); }
+    .slive__orch strong { font-weight: 400; color: var(--v-orange); text-shadow: var(--outline); }
+    .slive__diamond { inline-size: 9px; block-size: 12px; background: var(--v-orange); clip-path: var(--hourglass); transform: none; }
+    .slive__role { font-size: var(--fs-1); color: var(--v-dim); }
+    .slive__said { font-size: var(--fs-2); line-height: 1.1; color: var(--v-orange); text-shadow: var(--outline); }
+    .slive__board { gap: 6px; }
+    .slive__card { gap: 4px; padding: 4px var(--space-2); background: #000; border: 2px solid var(--c, var(--line-strong)); border-radius: 0; box-shadow: 3px 3px 0 0 var(--v-ink); transition-timing-function: steps(2, end); }
+    /* Barra de vida del personaje en marcha: un bloque de su tinta que recorre el borde superior a saltos. */
+    .slive__card[data-state='live']::after { inline-size: 24%; block-size: 3px; background: var(--c, var(--v-cyan)); }
+    .slive__card[data-state='failed'] { background: #14040a; border-color: var(--v-red); box-shadow: 3px 3px 0 0 #3a0a14; }
+    .slive__card[data-lit='true'] { background: var(--v-night); border-color: var(--c, var(--v-cyan)); box-shadow: 4px 4px 0 0 var(--c, var(--v-cyan)); }
+    .slive__title b { font-size: var(--fs-3); font-weight: 400; line-height: 1; color: var(--c, var(--v-cyan)); text-shadow: var(--outline); }
+    .slive__time { font: 400 var(--fs-2) var(--font-ui); color: var(--v-gray); }
+    .slive__now { font: 400 var(--fs-2) var(--font-ui); color: var(--v-white); }
+    .slive__now code { font-family: inherit; }
+    .slive__card[data-state='failed'] .slive__now { color: var(--v-red); }
+    .slive__trace { gap: 1px; }
+    .slive__step { gap: 6px; font: 400 var(--fs-1)/1.15 var(--font-ui); color: var(--v-dim); }
+    /* Lo que el subagente dice (texto, no herramienta) es su diálogo: con su tinta y contorno. */
+    .slive__step[data-kind='text'] { font-family: var(--font-ui); font-style: normal; color: var(--c, var(--v-gray)); text-shadow: var(--outline); }
+    .slive__step[data-status='running'] { font-weight: 400; color: var(--v-white); }
+    .slive__step[data-status='failed'] { color: var(--v-red); }
+    .slive__step-mark { inline-size: 6px; block-size: 6px; background: var(--line-strong); }
+    .slive__step[data-status='done'] .slive__step-mark { background: var(--v-green); }
+    .slive__step[data-status='failed'] .slive__step-mark { background: var(--v-red); }
+    .slive__step[data-status='note'] .slive__step-mark { inline-size: 2px; block-size: 2px; margin-inline: 2px; border: 0; background: var(--v-dim); }
+    .slive__step[data-status='running'] .slive__step-mark { inline-size: 6px; block-size: 8px; background: var(--v-yellow); clip-path: var(--hourglass); animation: none; }
+    .slive__card-foot { padding-top: 2px; border-top: 2px dotted var(--line); }
+    .slive__meta { font-size: var(--fs-1); color: var(--v-dim); }
+    .slive__acts .btn { min-height: 24px; padding: 0 2px; font-size: var(--fs-2); color: var(--v-cyan); background: transparent; border: 0; }
+    .slive__acts .btn::before { content: '» ' / ''; color: var(--v-magenta); }
+    .slive__acts .btn:hover { color: var(--v-white); border: 0; }
+
+    /* ---------- Chat completo del Mundo: la pantalla del juego sobre la isla, con su línea de frase arriba y el cursor en cruz ---------- */
+    .shell[data-world='true'][data-layout='full'] .center {
+      padding: 32px 6px 6px; border: 2px solid var(--line-strong); border-radius: 0; backdrop-filter: none;
+      background: linear-gradient(var(--line), var(--line)) 6px 28px / calc(100% - 12px) 2px no-repeat, #000;
+      box-shadow: inset 0 0 0 2px #000, 0 0 0 2px #000, 8px 8px 0 2px #000;
+    }
+    .shell[data-world='true'][data-layout='full'] .center::before {
+      content: 'Hablar a la tripulación' / ''; position: absolute; inset: 2px 40px auto; z-index: 1; block-size: 26px; overflow: hidden; pointer-events: none;
+      font: 400 var(--fs-3)/26px var(--font-ui); text-align: center; white-space: nowrap; text-overflow: ellipsis; color: var(--v-cyan); text-shadow: var(--outline);
+    }
+    &[data-mood='running'] .shell[data-world='true'][data-layout='full'] .center::before { content: 'Usar Agent con los subagentes' / ''; }
+    &[data-mood='waiting'] .shell[data-world='true'][data-layout='full'] .center::before { content: 'Dar permiso a la herramienta' / ''; color: var(--v-yellow); }
+    &[data-mood='ok'] .shell[data-world='true'][data-layout='full'] .center::before { content: 'Coger el resumen de la misión' / ''; color: var(--v-green); }
+    &[data-mood='error'] .shell[data-world='true'][data-layout='full'] .center::before { content: 'Usar el enlace con el servicio' / ''; color: var(--v-red); }
+    .shell[data-world='true'][data-layout='full'] .center::after {
+      content: ''; position: absolute; top: 8px; right: 12px; z-index: 1; inline-size: 14px; block-size: 14px; pointer-events: none;
+      background: linear-gradient(var(--v-white), var(--v-white)) center / 100% 2px no-repeat, linear-gradient(var(--v-white), var(--v-white)) center / 2px 100% no-repeat;
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, 35% 35%, 35% 65%, 65% 65%, 65% 35%, 35% 35%);
+    }
+    /* La línea de frase ya está en el marco: el compositor completo no la repite. */
+    .shell[data-world='true'][data-layout='full'] .composer::before { display: none; }
+
     /* ---------- Movimiento: solo transform y opacity, a saltos de píxel ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {
       .status[data-s='busy'] .status__mark, .tool__spin, .msg__head .chip::before { animation: vb-flip 1.2s steps(1) infinite; }
@@ -243,6 +371,10 @@
       .status__dots i:nth-child(2) { animation-delay: 0.3s; }
       .status__dots i:nth-child(3) { animation-delay: 0.6s; }
       .caret { animation: caret-blink 1s steps(1) infinite; }
+      .slive__av[data-state='live']::before, .slive__diamond, .slive__step[data-status='running'] .slive__step-mark { animation: vb-flip 1.2s steps(1) infinite; }
+      .slive__av[data-state='live']:nth-child(2n)::before { animation-delay: -0.6s; }
+      .slive__card[data-state='live']::after { animation-timing-function: steps(8, end); }
+      .qsheet__mark::before { display: inline-block; animation: vb-blink 1.2s steps(1) infinite; }
     }
   }
 

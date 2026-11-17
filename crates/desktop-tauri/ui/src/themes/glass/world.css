@@ -17,4 +17,8 @@
   :root[data-skin='glass'] .world__brand svg { color: #4242ff; }
   :root[data-skin='glass'] .world__nav button[aria-current='page'] { border-bottom-color: #4242ff; }
   :root[data-skin='glass'] .world[data-wkit] button:focus-visible { outline-color: #4242ff; }
+  /* Chat completo: el mundo se vela en lila y beige (no en azul noche) detrás de la ventana de vidrio. */
+  :root[data-skin='glass'] .world[data-layout='full'] .world__stage[data-chat='true']::after {
+    background: linear-gradient(90deg, rgba(244, 243, 238, 0), rgba(216, 216, 255, 0.4) 18%, rgba(237, 239, 221, 0.55));
+  }
 }

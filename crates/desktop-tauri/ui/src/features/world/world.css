@@ -79,7 +79,7 @@
     position: absolute; z-index: 2; top: 22px; left: 24px; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
     max-width: min(360px, 34vw); max-height: min(52vh, 420px); padding: 12px 14px; overflow: auto;
     border: 1px solid #406494; background: #0c1a38cc; backdrop-filter: blur(6px); pointer-events: auto;
-    transition: border-color .25s ease, box-shadow .25s ease, opacity .2s ease;
+    transition: opacity .2s ease;
   }
   .world__mission[data-open='true'] {
     border-color: #65d6ff; box-shadow: 0 0 0 1px #65d6ff66, 0 16px 40px #0008;
@@ -118,6 +118,21 @@
   .world__chat-toggle { position: absolute; z-index: 3; right: 24px; bottom: 18px; }
   .world__stage[data-chat='true'] .world__chat-toggle { right: calc(var(--world-chat-width) + 40px); }
   .world__stage[data-chat='true'] .world__cam { left: 24px; }
+  .world__layout { display: inline-flex; gap: 4px; }
+  .world__cam .world__layout button[aria-pressed='true'] { border-color: var(--accent, #65d6ff); box-shadow: inset 0 -2px var(--accent, #65d6ff); }
+  /* Mide la franja del mundo en chat completo (la cámara centra ahí lo enfocado); no se ve. */
+  .world__strip { position: absolute; top: 0; left: 0; width: calc(var(--world-strip-w) + 24px); height: 0; visibility: hidden; pointer-events: none; }
+  /* Chat completo: el mundo sigue a pantalla completa detrás del chat; lo enfocado se encuadra en la franja izquierda y un velo bajo el chat lo separa sin taparlo (en pantallas estrechas ya se apilan). */
+  @media (min-width: 901px) {
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__scene { right: 0; }
+    .world[data-layout='full'] .world__stage[data-chat='true']::after { content: ''; position: absolute; z-index: 1; inset: 0 0 0 calc(var(--world-strip-w) + 24px); background: linear-gradient(90deg, #060b1c00, #060b1c8c 18%, #060b1ca6); pointer-events: none; }
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__mission { max-width: calc(var(--world-strip-w) - 24px); max-height: min(38vh, 300px); }
+    /* El chat amplio ya lista los subagentes: la ficha queda en una cabecera breve para no tapar la torre. */
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__mission :is(.world__agent-list, .world__workers, .world__workers-more, .world__activity-pill) { display: none; }
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__cam { max-width: calc(var(--world-strip-w) - 4px); flex-wrap: wrap; }
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__cam-hint { display: none; }
+    .world[data-layout='full'] .world__stage[data-chat='true'] .world__chat-toggle { right: auto; left: 24px; bottom: 66px; }
+  }
   .world__scene .fsn__canvas { cursor: grab; }
   .world__scene .fsn__canvas:active { cursor: grabbing; }
   .world__scene .fsn__tag--agent[data-busy='true'] { max-width: min(260px, 40vw); border-color: #65d6ff; color: #dff7ff; }

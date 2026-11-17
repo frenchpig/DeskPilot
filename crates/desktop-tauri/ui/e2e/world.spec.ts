@@ -39,7 +39,8 @@ test('mundo: torres, proyectos, chat real, borrador y vuelta al modo ligero', as
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await trackContexts(page);
-  await page.goto('/?skin=unix&motion=full&interface=world&stream=off&swarm=3');
+  // Freecam: el chat completo enfocaría la torre activa al entrar y taparía las demás.
+  await page.goto('/?skin=unix&motion=full&interface=world&stream=off&swarm=3&layout=freecam');
   await page.waitForSelector('html[data-ready="true"]');
   await expect(page.locator('.world')).toHaveAttribute('data-view', '3d', { timeout: 60000 });
   await expect(page.locator('.world canvas')).toHaveCount(1);
@@ -79,6 +80,18 @@ test('mundo: torres, proyectos, chat real, borrador y vuelta al modo ligero', as
   await expect(input).toHaveValue('Borrador entre mundos');
   await expect.poll(() => page.evaluate(() => window.__worldContexts.filter((context) => !context.isContextLost()).length)).toBe(1);
   expect(errors).toEqual([]);
+});
+
+test('chat completo enfoca la torre activa y Freecam la suelta', async ({ page }) => {
+  test.setTimeout(240000);
+  await page.goto('/?skin=unix&motion=full&interface=world&stream=off&layout=full');
+  await page.waitForSelector('html[data-ready="true"]');
+  await expect(page.locator('.world')).toHaveAttribute('data-view', '3d', { timeout: 60000 });
+  await expect(page.locator('.world')).toHaveAttribute('data-layout', 'full');
+  await expect(page.locator('.world')).toHaveAttribute('data-focused', 'true');
+  await expect(page.getByLabel('Mensaje para el agente')).toBeVisible();
+  await page.getByRole('button', { name: 'Freecam', exact: true }).click();
+  await expect(page.locator('.world')).toHaveAttribute('data-layout', 'freecam');
 });
 
 test('sin WebGL se puede navegar, crear una sesión y salir del mundo', async ({ page }) => {

@@ -34,7 +34,8 @@
 
   /* Esfera de preview: una sola receta, teñida por `--tint` (cromo con horizonte, brillo y luz de suelo). */
   :root[data-skin='goo'] :is(.status__mark, .status__dots i, .agent-badge, .tool__spin, .sbar__dot),
-  :root[data-skin='goo'] .abar::before,
+  :root[data-skin='goo'] :is(.qsheet__mark, .qsheet__step-n, .opt__key, .slive__av, .slive__diamond, .slive__step-mark),
+  :root[data-skin='goo'] :is(.abar, .qsheet--min)::before,
   :root[data-skin='goo'] .tree__brand-name::before {
     background:
       radial-gradient(ellipse 28% 20% at 33% 24%, oklch(1 0 0 / 0.95), oklch(1 0 0 / 0) 100%),
@@ -156,12 +157,118 @@
   :root[data-skin='goo'] .card__cmd { border-radius: 14px; box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.6); color: var(--goo-lens); }
   :root[data-skin='goo'] .err { gap: var(--space-3); padding: 12px 18px; color: var(--danger); background: var(--crack) 120% 100% / 240px auto no-repeat, linear-gradient(160deg, oklch(0.3 0.045 50), oklch(0.22 0.03 45)); border: 1px solid oklch(0.6 0.08 50 / 0.5); border-radius: 22px 6px 26px 10px / 10px 24px 8px 26px; box-shadow: var(--elev-2); }
 
-  /* Enjambre vivo del chat: un cuenco con lentes. */
-  :root[data-skin='goo'] .slive { border-radius: 26px 20px 26px 20px / 20px 26px 20px 26px; box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.5); border-color: oklch(0.83 0.115 205 / 0.35); }
-  :root[data-skin='goo'] .slive__who { font: 400 10px/1.4 var(--font-display); letter-spacing: 0.18em; }
+  /* ---------- Hoja de preguntas: losa de piedra con filo ámbar; cada opción es un guijarro con su perilla de cromo ---------- */
+  :root[data-skin='goo'] .qsheet { overflow: hidden; border: 1px solid oklch(1 0 0 / 0.08); border-radius: 30px 22px 32px 20px / 22px 30px 20px 32px; background: radial-gradient(70% 50% at 0% 0%, oklch(0.83 0.14 78 / 0.09), transparent 70%), linear-gradient(160deg, oklch(0.3 0.016 285), oklch(0.23 0.012 285) 55%, oklch(0.2 0.01 285)); box-shadow: var(--elev-3), var(--hl), inset 0 3px 0 oklch(0.83 0.14 78 / 0.5); }
+  :root[data-skin='goo'] .qsheet__head { gap: var(--space-3); padding: 6px var(--space-5) 2px; background: radial-gradient(50% 170% at 0% 50%, oklch(0.83 0.14 78 / 0.15), transparent 70%); }
+  :root[data-skin='goo'] .qsheet__mark { --tint: var(--goo-amber); width: 26px; height: 26px; color: oklch(0.22 0.04 70); box-shadow: 0 5px 9px -2px oklch(0 0 0 / 0.65), 0 0 0 3px oklch(0.2 0.011 285), 0 0 0 4.5px oklch(0.83 0.14 78 / 0.7), 0 0 18px oklch(0.83 0.14 78 / 0.45); }
+  :root[data-skin='goo'] .qsheet__mark svg { filter: drop-shadow(0 1px 0 oklch(1 0 0 / 0.55)); }
+  :root[data-skin='goo'] .qsheet .qform__title { font: 400 11px/1.5 var(--font-display); letter-spacing: 0.18em; color: var(--goo-amber); text-shadow: 0 1px 0 oklch(0 0 0 / 0.6); }
+  :root[data-skin='goo'] .qsheet__count { padding: 3px 10px; font: 400 9.5px/1.4 var(--font-display); letter-spacing: 0.16em; color: var(--fg-muted); background: #0b0b0f; border-radius: 999px; box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.7); }
+  /* Pasos: un tubo de cromo por pregunta; el actual lleva luz de lente, los resueltos se llenan de mercurio; el número es una perla. */
+  :root[data-skin='goo'] .qsheet__steps { gap: 10px; padding: 0 var(--space-5) 6px; }
+  :root[data-skin='goo'] .qsheet__step { position: relative; gap: 8px; padding-top: 12px; border-top: 0; }
+  :root[data-skin='goo'] .qsheet__step::before { content: ''; position: absolute; inset: 0 0 auto; height: 8px; border-radius: 999px; background: #0b0b0f; box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.75), 0 1px 0 oklch(1 0 0 / 0.07); }
+  :root[data-skin='goo'] .qsheet__step[data-done='true']::before { background: linear-gradient(180deg, oklch(0.97 0.01 250), oklch(0.74 0.02 270) 45%, oklch(0.42 0.02 280)); box-shadow: inset 0 -1px 2px oklch(0 0 0 / 0.4), 0 0 8px oklch(0.94 0.01 270 / 0.25); }
+  :root[data-skin='goo'] .qsheet__step[aria-current='step']::before { background: linear-gradient(180deg, color-mix(in oklch, var(--goo-lens) 50%, white), var(--goo-lens) 45%, oklch(0.5 0.08 215)); box-shadow: 0 0 12px oklch(0.83 0.115 205 / 0.55); }
+  :root[data-skin='goo'] .qsheet__step-n { --tint: oklch(0.5 0.02 275); width: 20px; height: 20px; color: oklch(0.15 0.02 270); font-family: var(--font-ui); box-shadow: 0 2px 4px oklch(0 0 0 / 0.55); }
+  :root[data-skin='goo'] .qsheet__step[aria-current='step'] .qsheet__step-n { --tint: var(--goo-lens); color: var(--accent-fg); box-shadow: 0 2px 4px oklch(0 0 0 / 0.55), 0 0 10px oklch(0.83 0.115 205 / 0.6); }
+  :root[data-skin='goo'] .qsheet__step[data-done='true'] .qsheet__step-n { --tint: var(--goo-green); color: oklch(0.18 0.04 155); }
+  :root[data-skin='goo'] .qsheet__body { padding: 8px var(--space-5); border-top: 1px solid oklch(0 0 0 / 0.4); background: linear-gradient(180deg, oklch(0 0 0 / 0.2), transparent 28px); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.05); }
+  :root[data-skin='goo'] .opt { position: relative; padding: 7px 16px 7px 9px; border: 1px solid oklch(1 0 0 / 0.07); border-radius: 28px 18px 28px 18px / 18px 28px 18px 28px; background: radial-gradient(ellipse 50% 60% at 0% 0%, oklch(1 0 0 / 0.06), transparent 70%), linear-gradient(160deg, oklch(0.29 0.014 285), oklch(0.225 0.012 285)); box-shadow: var(--elev-1), var(--hl); transition: transform var(--dur-base) var(--ease-enter); }
+  :root[data-skin='goo'] .opt:hover { border-color: oklch(0.83 0.115 205 / 0.45); transform: translateY(-1px); }
+  :root[data-skin='goo'] .opt:has(input:checked) { border-color: oklch(0.83 0.115 205 / 0.75); background: radial-gradient(60% 150% at 0% 50%, oklch(0.83 0.115 205 / 0.24), transparent 72%), linear-gradient(160deg, oklch(0.34 0.035 225), oklch(0.26 0.025 230)); box-shadow: 0 0 0 3px oklch(0.83 0.115 205 / 0.14), 0 0 22px oklch(0.83 0.115 205 / 0.22), var(--hl); }
+  :root[data-skin='goo'] .opt__key { --tint: var(--goo-metal-2); width: 26px; height: 26px; color: oklch(0.16 0.02 270); font: 700 11.5px/1 var(--font-ui); box-shadow: 0 4px 7px -1px oklch(0 0 0 / 0.6), inset 0 -2px 3px oklch(0 0 0 / 0.25); }
+  :root[data-skin='goo'] .opt:has(input:checked) .opt__key { --tint: var(--goo-lens); color: var(--accent-fg); box-shadow: 0 4px 7px -1px oklch(0 0 0 / 0.6), 0 0 0 2px oklch(0.25 0.025 230), 0 0 0 3.5px oklch(0.83 0.115 205 / 0.8), 0 0 14px oklch(0.83 0.115 205 / 0.6); }
+  :root[data-skin='goo'] .opt__label { font-weight: 600; }
+  :root[data-skin='goo'] .opt input { accent-color: var(--goo-lens); }
+  :root[data-skin='goo'] .other { gap: 4px; padding: 7px 16px 8px; border: 0; border-radius: 26px 20px 26px 20px / 20px 26px 20px 26px; background: #0b0b0f; box-shadow: inset 0 3px 8px oklch(0 0 0 / 0.65), 0 1px 0 oklch(1 0 0 / 0.07); }
+  :root[data-skin='goo'] .other__label { font: 400 9.5px/1.5 var(--font-display); letter-spacing: 0.2em; text-transform: uppercase; }
+  :root[data-skin='goo'] .other .field { border-radius: 999px; }
+  :root[data-skin='goo'] .qsheet__preview { border: 0; border-radius: 18px; color: var(--goo-metal-1); background: #0b0b0f; box-shadow: inset 0 3px 8px oklch(0 0 0 / 0.7); }
+  :root[data-skin='goo'] .qsheet__review-row { border-color: transparent; border-radius: 20px; background: oklch(0.2 0.011 285); box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.45); }
+  :root[data-skin='goo'] .qsheet__review-row[data-done='false'] { box-shadow: inset 0 2px 4px oklch(0 0 0 / 0.45), 0 0 0 1px oklch(0.83 0.14 78 / 0.55); }
+  :root[data-skin='goo'] .qsheet .qform__actions { padding: 7px var(--space-5) 8px; border-top: 1px solid oklch(0 0 0 / 0.45); background: linear-gradient(180deg, oklch(0.21 0.011 285), oklch(0.175 0.01 285)); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.06); }
+  :root[data-skin='goo'] :is(.qform__hint, .qform__keys) { color: var(--fg-subtle); }
+  /* Minimizada: un guijarro ámbar con su esfera suspendida. */
+  :root[data-skin='goo'] .qsheet--min { gap: var(--space-3); padding: 8px 14px 8px 10px; color: var(--goo-amber); border: 1px solid oklch(0.83 0.14 78 / 0.45); border-radius: 999px; background: radial-gradient(40% 180% at 0% 50%, oklch(0.83 0.14 78 / 0.18), transparent 70%), linear-gradient(160deg, oklch(0.28 0.014 285), oklch(0.22 0.012 285)); box-shadow: var(--elev-2), var(--hl); }
+  :root[data-skin='goo'] .qsheet--min::before { --tint: var(--goo-amber); content: ''; flex: none; width: 18px; height: 18px; box-shadow: 0 3px 5px oklch(0 0 0 / 0.55), 0 0 12px oklch(0.83 0.14 78 / 0.55); }
+  :root[data-skin='goo'] .qsheet--min > svg { display: none; }
+
+  /* ---------- Tablero de subagentes: una bandeja de piedra hundida con lentes; cada subagente es una esfera de cromo ---------- */
+  :root[data-skin='goo'] .slive { border-color: oklch(0.83 0.115 205 / 0.35); border-radius: 28px 20px 28px 20px / 20px 28px 20px 28px; background: radial-gradient(60% 120% at 0% 0%, oklch(0.83 0.115 205 / 0.1), transparent 70%), linear-gradient(160deg, oklch(0.27 0.014 285), oklch(0.21 0.011 285)); box-shadow: var(--elev-2), var(--hl); }
+  :root[data-skin='goo'] .slive[data-failed='true'] { border-color: oklch(0.6 0.08 50 / 0.6); background: radial-gradient(60% 120% at 0% 0%, oklch(0.52 0.075 52 / 0.2), transparent 70%), linear-gradient(160deg, oklch(0.27 0.014 285), oklch(0.21 0.011 285)); }
+  :root[data-skin='goo'] .slive__bar { padding: 8px var(--space-4) 8px var(--space-3); }
+  :root[data-skin='goo'] .slive__toggle:hover { background: oklch(1 0 0 / 0.05); }
+  :root[data-skin='goo'] .slive__who { font: 400 10px/1.4 var(--font-display); letter-spacing: 0.18em; color: var(--goo-lens); }
+  :root[data-skin='goo'] .slive__count { font-weight: 700; }
+  /* Las perlas de la barra van en fila, sin solaparse: cada una deja ver su sigla y su anillo de lente. */
+  :root[data-skin='goo'] .slive__avatars { gap: 7px; padding-left: 4px; }
+  :root[data-skin='goo'] .slive__avatars .slive__av { margin-left: 0; letter-spacing: 0; }
+  :root[data-skin='goo'] .slive__av { --tint: var(--goo-metal-2); color: oklch(0.16 0.02 270); font-family: var(--font-ui); box-shadow: 0 3px 6px oklch(0 0 0 / 0.55), 0 0 0 2px oklch(0.22 0.012 285); }
+  /* El anillo que gira es una lente: un arco de luz fría sobre un aro de cristal. */
+  :root[data-skin='goo'] .slive__av::before { inset: -3px; border: 1.5px solid oklch(0.83 0.115 205 / 0.18); border-top-color: var(--goo-lens); border-right-color: oklch(0.83 0.115 205 / 0.55); }
+  :root[data-skin='goo'] .slive__av[data-state='live'] { --tint: color-mix(in oklch, var(--goo-lens) 45%, var(--goo-metal-2)); }
+  :root[data-skin='goo'] .slive__av[data-state='failed'] { color: oklch(0.95 0.02 60); background-image: var(--crack), radial-gradient(circle at 42% 34%, oklch(0.62 0.07 55), var(--goo-clay) 46%, oklch(0.3 0.05 50) 100%); background-size: 260% auto, auto; background-position: 40% 50%, 0 0; background-repeat: no-repeat; }
+  :root[data-skin='goo'] .slive__av[data-state='failed']::before { border-color: oklch(0.75 0.15 28 / 0.7); }
+  :root[data-skin='goo'] .slive__av[data-lit='true'] { --tint: var(--goo-lens); color: var(--accent-fg); box-shadow: 0 3px 6px oklch(0 0 0 / 0.55), 0 0 14px oklch(0.83 0.115 205 / 0.7); }
+  :root[data-skin='goo'] .slive__more { font: 400 10px/1 var(--font-display); letter-spacing: 0.12em; }
+  :root[data-skin='goo'] .slive__ticker code { color: var(--goo-lens); }
+  :root[data-skin='goo'] .slive__body { border-top-color: oklch(0 0 0 / 0.45); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.05); }
+  :root[data-skin='goo'] .slive__orch { padding: 10px var(--space-4); background: radial-gradient(45% 170% at 0% 50%, oklch(0.83 0.115 205 / 0.16), transparent 70%), oklch(0.19 0.011 285); }
+  :root[data-skin='goo'] .slive__orch strong { color: var(--fg); font-weight: 600; }
+  :root[data-skin='goo'] .slive__diamond { --tint: var(--goo-lens); width: 14px; height: 14px; align-self: center; transform: none; box-shadow: 0 2px 4px oklch(0 0 0 / 0.55), 0 0 10px oklch(0.83 0.115 205 / 0.7); }
+  :root[data-skin='goo'] .slive__role { font: 400 9.5px/1.5 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; }
+  :root[data-skin='goo'] .slive__board { gap: 12px; padding: 12px var(--space-4) var(--space-4); background: radial-gradient(ellipse 70% 40% at 50% 0%, oklch(0.83 0.115 205 / 0.08), transparent 70%), #101015; box-shadow: inset 0 6px 14px oklch(0 0 0 / 0.6), inset 0 -1px 0 oklch(1 0 0 / 0.05); }
+  :root[data-skin='goo'] .slive__card { --av: 28px; padding: 10px 14px 10px 10px; border: 1px solid oklch(1 0 0 / 0.08); border-radius: 26px 18px 26px 18px / 18px 26px 18px 26px; background: radial-gradient(ellipse 55% 40% at 20% 0%, oklch(1 0 0 / 0.08), transparent 70%), linear-gradient(160deg, oklch(0.29 0.015 285), oklch(0.22 0.012 285)); box-shadow: var(--elev-2), var(--hl); }
+  :root[data-skin='goo'] .slive__card[data-state='live'] { border-color: oklch(0.83 0.115 205 / 0.45); box-shadow: var(--elev-2), var(--hl), 0 0 18px oklch(0.83 0.115 205 / 0.16); }
+  /* El barrido es una gota de mercurio que corre por el filo de la lente. */
+  :root[data-skin='goo'] .slive__card[data-state='live']::after { inset: 1px auto auto 10%; inline-size: 28%; block-size: 3px; border-radius: 999px; background: linear-gradient(90deg, transparent, oklch(0.97 0.01 250), var(--goo-lens) 70%, transparent); box-shadow: 0 0 8px oklch(0.83 0.115 205 / 0.8); }
+  :root[data-skin='goo'] .slive__card[data-state='failed'] { border-color: oklch(0.6 0.08 50 / 0.55); background: var(--crack) 100% 135% / 150px auto no-repeat, linear-gradient(160deg, oklch(0.3 0.045 50), oklch(0.22 0.03 45)); }
+  :root[data-skin='goo'] .slive__card[data-lit='true'] { border-color: var(--goo-lens); box-shadow: 0 0 0 3px oklch(0.83 0.115 205 / 0.16), 0 0 24px oklch(0.83 0.115 205 / 0.28), var(--elev-2), var(--hl); }
+  :root[data-skin='goo'] .slive__title b { font-weight: 600; }
+  :root[data-skin='goo'] .slive__now { color: var(--goo-lens); }
+  :root[data-skin='goo'] .slive__card[data-state='failed'] .slive__now { color: var(--danger); }
+  :root[data-skin='goo'] .slive__time { padding: 1px 8px; border-radius: 999px; background: #0b0b0f; box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.6); }
+  :root[data-skin='goo'] .slive__step-mark { --tint: oklch(0.45 0.015 280); width: 8px; height: 8px; align-self: center; }
+  :root[data-skin='goo'] .slive__step[data-status='done'] .slive__step-mark { --tint: var(--goo-green); }
+  :root[data-skin='goo'] .slive__step[data-status='failed'] .slive__step-mark { --tint: var(--goo-clay); }
+  :root[data-skin='goo'] .slive__step[data-status='running'] .slive__step-mark { --tint: var(--goo-lens); box-shadow: 0 0 8px oklch(0.83 0.115 205 / 0.8); }
+  :root[data-skin='goo'] .slive__step[data-status='note'] .slive__step-mark { background: transparent; box-shadow: inset 0 0 0 1px var(--fg-subtle); }
+  :root[data-skin='goo'] .slive__acts .btn { border-radius: 999px; }
+
+  /* ---------- Chat completo del Mundo: losa de piedra pulida que flota sobre el taller, con bisel de cromo y filo de lente ---------- */
+  :root[data-skin='goo'] .shell[data-world='true'][data-layout='full'] .center {
+    padding: 8px;
+    border: 1px solid oklch(1 0 0 / 0.16);
+    background: radial-gradient(60% 34% at 0% 0%, oklch(0.83 0.115 205 / 0.09), transparent 70%), radial-gradient(50% 40% at 100% 100%, oklch(0.27 0.045 200 / 0.3), transparent 72%), linear-gradient(150deg, oklch(0.255 0.014 285), oklch(0.205 0.011 285) 50%, oklch(0.17 0.01 285));
+    backdrop-filter: none;
+    box-shadow:
+      inset 0 0 0 1px oklch(0 0 0 / 0.55),
+      inset 1px 1px 0 3px oklch(0.86 0.012 270),
+      inset 0 0 0 4px oklch(0.48 0.018 275),
+      inset 0 0 0 5px oklch(0.15 0.01 285),
+      inset 0 0 0 6px oklch(0.83 0.115 205 / 0.55),
+      inset 0 0 30px 8px oklch(0 0 0 / 0.35),
+      0 0 0 1px oklch(0 0 0 / 0.6),
+      0 0 40px oklch(0.83 0.115 205 / 0.14),
+      0 26px 64px oklch(0 0 0 / 0.7);
+  }
+  /* Menisco: un hilo de mercurio con luz de lente a lo largo del borde superior. */
+  :root[data-skin='goo'] .shell[data-world='true'][data-layout='full'] .center::before {
+    content: ''; position: absolute; top: 2px; left: 14%; right: 14%; z-index: 2; height: 2px; border-radius: 999px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, oklch(0.97 0.01 250 / 0.9) 30%, var(--goo-lens) 62%, transparent);
+    box-shadow: 0 0 10px oklch(0.83 0.115 205 / 0.6);
+  }
+  /* Destello de lente en la esquina, donde la luz fría del taller golpea la losa. */
+  :root[data-skin='goo'] .shell[data-world='true'][data-layout='full'] .center::after {
+    content: ''; position: absolute; top: -10px; left: -10px; z-index: 2; inline-size: 64px; block-size: 26px; pointer-events: none;
+    background: radial-gradient(closest-side, oklch(1 0 0 / 0.9), oklch(0.83 0.115 205 / 0.35) 35%, transparent), linear-gradient(90deg, transparent, oklch(0.9 0.06 205 / 0.55), transparent) 0 50% / 100% 1px no-repeat;
+  }
 
   /* ---------- Compositor: un cuenco tallado en la piedra ---------- */
   :root[data-skin='goo'] .composer { padding: var(--space-3) var(--space-5) var(--space-5); }
+  /* Con una pregunta abierta el cuenco cede su repisa inferior para que la hoja quepa entera. */
+  :root[data-skin='goo'] .chat:has(.chat__dock[data-kind='question']) .composer { padding-bottom: var(--space-3); }
   :root[data-skin='goo'] .composer__box { padding: 8px 10px 8px 20px; border-radius: 30px; box-shadow: inset 0 3px 8px oklch(0 0 0 / 0.65), 0 1px 0 oklch(1 0 0 / 0.07); }
   :root[data-skin='goo'] .composer__prompt { color: var(--goo-lens); }
   :root[data-skin='goo'] .composer__box:focus-within { outline-color: var(--goo-lens); outline-offset: 3px; box-shadow: inset 0 3px 8px oklch(0 0 0 / 0.65), 0 0 24px oklch(0.83 0.115 205 / 0.2); }
@@ -219,6 +326,12 @@
     &[data-mood='waiting'] .abar::before { animation: goo-bob 2.4s ease-in-out infinite; }
     &[data-mood='ok'] .abar::before { animation: goo-orb-settle 0.9s var(--ease-enter) 1; }
     &[data-mood='error'] .abar::before { animation: goo-orb-crumble 0.7s ease-out 1; }
+    & .qsheet__mark { animation: goo-bob 2.4s ease-in-out infinite; }
+    & .qsheet--min::before { animation: goo-bob 2.2s ease-in-out infinite; }
+    & .qsheet__step[aria-current='step'] .qsheet__step-n { animation: goo-wobble 1.6s ease-in-out infinite; }
+    & .slive__diamond { animation: goo-wobble var(--pace) ease-in-out infinite; }
+    & .slive__step[data-status='running'] .slive__step-mark { animation: goo-wobble 1.1s ease-in-out infinite; }
+    & .shell[data-world='true'][data-layout='full'] .center::before { animation: goo-meniscus 6s ease-in-out infinite; }
   }
 
   @keyframes goo-wobble { 0%, 100% { transform: scale(1.18, 0.85); } 50% { transform: scale(0.88, 1.16); } }
@@ -227,4 +340,5 @@
   @keyframes goo-orb-squash { 0%, 100% { transform: scale(1.12, 0.9); } 25% { transform: scale(0.92, 1.1) skewX(4deg); } 50% { transform: scale(1.08, 0.94) skewX(-3deg); } 75% { transform: scale(0.96, 1.07) skewX(2deg); } }
   @keyframes goo-orb-settle { 0% { transform: scale(0.84, 1.14); } 40% { transform: scale(1.1, 0.92); } 70% { transform: scale(0.97, 1.03); } 100% { transform: none; } }
   @keyframes goo-orb-crumble { 0% { transform: none; } 35% { transform: scale(1.1, 0.88); } 100% { transform: scale(1.05, 0.95); } }
+  @keyframes goo-meniscus { 0%, 100% { opacity: 0.55; transform: scaleX(0.92); } 50% { opacity: 1; transform: scaleX(1); } }
 }

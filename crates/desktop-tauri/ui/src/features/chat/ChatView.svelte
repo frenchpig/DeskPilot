@@ -18,7 +18,10 @@
   import SwarmLive from './SwarmLive.svelte';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
-  import QuestionForm from './QuestionForm.svelte';
+  import QuestionSheet from './QuestionSheet.svelte';
+  import { agentKey } from '../panels/model.ts';
+  import { swarmDismissed } from './swarm-focus.svelte.ts';
+  import { pinnedFailures } from './swarm-summary.ts';
   import { feed } from '../panels/feed.svelte.ts';
   import QueueStrip from './QueueStrip.svelte';
   import SearchBar from './SearchBar.svelte';
@@ -57,7 +60,10 @@
   /** Lo que hace el agente ahora (herramienta en curso, escritura, espera de la persona), derivado del chat. */
   const activity = $derived(liveActivity(session));
   const orchText = $derived(turnAssistant(slice.entries, slice.streaming));
-  const swarmWorking = $derived(feed.entry(session)?.data.agents.filter((a) => a.done === null) ?? []);
+  const swarmAgents = $derived(feed.entry(session)?.data.agents ?? []);
+  const swarmWorking = $derived(swarmAgents.filter((a) => a.done === null));
+  /** Los fallidos no desaparecen al terminar: quedan fijados en el swarm hasta que la persona los quita. */
+  const swarmFailed = $derived(pinnedFailures(swarmAgents, swarmDismissed, agentKey));
   /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
   const working = $derived(activity !== null && !hasStream && !hasThink);
   const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
@@ -215,22 +221,22 @@
     {/key}
   {/if}
   {#if head && session !== null && summary}
-    <div class="chat__dock" data-card-scope bind:this={dock} tabindex="-1" role="group" aria-label="Acción pendiente del agente">
+    <div class="chat__dock" data-card-scope data-kind={head.kind} bind:this={dock} tabindex="-1" role="group" aria-label="Acción pendiente del agente">
       {#key head.id}
         {#if head.kind === 'permission'}
           <PermissionCard interaction={head} pending={interactions.list(session).length} />
         {:else if head.kind === 'plan'}
           <PlanApprovalCard interaction={head} {session} agent={summary.agent} pending={interactions.list(session).length} />
         {:else}
-          <QuestionForm interaction={head} pending={interactions.list(session).length} />
+          <QuestionSheet interaction={head} pending={interactions.list(session).length} />
         {/if}
       {/key}
     </div>
   {/if}
   {#if session !== null && summary}
-    {#if swarmWorking.length > 0}
+    {#if swarmWorking.length > 0 || swarmFailed.length > 0}
       <div class="chat__orch">
-        <SwarmLive agents={swarmWorking} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
+        <SwarmLive agents={swarmWorking} failed={swarmFailed} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
       </div>
     {:else if busy}
       <div class="chat__orch">
@@ -267,6 +273,16 @@
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
     /* El dock es la única región con scroll de la tarjeta pendiente: nunca se encoge (la conversación cede antes) y, si la tarjeta lo supera, hace scroll interno con las acciones fijas. */
     .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 160px), 33%); max-height: 30%; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    /* Una pregunta es una hoja sobre la conversación: toma todo el alto libre (la charla se oculta hasta responder o minimizar) para que quepa sin scroll; minimizada, vuelve a ser una línea. */
+    .chat__dock[data-kind='question'] { flex: 1 1 auto; display: flex; flex-direction: column; max-height: none; overflow: hidden; padding-top: var(--space-2); border-top: 0; }
+    .chat__dock[data-kind='question'] > :global(.qsheet) { flex: 1 1 auto; min-height: 0; }
+    .chat:has(.chat__dock[data-kind='question']):not(:has(:global(.qsheet--min))) :global(.vwrap) { flex: 0 0 0; min-height: 0; overflow: hidden; }
+    .chat__dock[data-kind='question']:has(:global(.qsheet--min)) { flex: none; min-height: 0; }
+    /* Swarm desplegado = tablero: toma el alto de la conversación (que vuelve al plegarlo). */
+    .chat__orch:has(:global(.slive[data-open='true'])) { flex: 1 1 auto; display: flex; flex-direction: column; max-height: none; overflow: hidden; }
+    .chat:has(:global(.slive[data-open='true'])) :global(.vwrap) { flex: 0 0 0; min-height: 0; overflow: hidden; }
+    /* Con la hoja abierta el swarm va plegado (una línea): no cede alto, la hoja sí. */
+    .chat:has(.chat__dock[data-kind='question']) .chat__orch { flex: none; max-height: none; }
     /* Orquestador y swarm ceden alto antes que el compositor (flex: none) y hacen scroll interno; el tope es relativo al alto del chat, no de la ventana. */
     .chat__orch { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; }
     /* La cabecera de la tarjeta se queda arriba (con el fondo de la propia tarjeta) para que el texto que se desplaza no la recorte. */

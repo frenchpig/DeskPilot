@@ -229,10 +229,23 @@ export function swarmAgents(n: number): Record<string, unknown>[] {
     const kind = SWARM_KINDS[i % SWARM_KINDS.length];
     const done = swarmDone(i);
     return {
-      id: `sw${i}`, label: `${SWARM_NAMES[i % SWARM_NAMES.length]} ${i + 1}`, kind, done, tools: 2 + i, tokens: 3_000 + i * 700, summary: '',
-      elapsed_ms: 20_000 + i * 4_000, last_tool: done ? '' : 'Bash cargo test', last_kind: 'Shell',
+      id: `sw${i}`, label: `${SWARM_NAMES[i % SWARM_NAMES.length]} ${i + 1}`, kind, done, tools: 2 + i, tokens: 3_000 + i * 700,
+      summary: done === 'failed' ? 'cargo test: 2 pruebas fallaron en supervisor::cortes' : done ? 'Sin usos fuera del supervisor.' : '',
+      elapsed_ms: 20_000 + i * 4_000, last_tool: done ? '' : 'Bash cargo test', last_kind: 'Shell', trace: swarmTrace(i, done),
     };
   });
+}
+
+/** Pasos simulados de un subagente: lecturas y búsquedas hechas, una nota y el paso en curso (o el desenlace). */
+function swarmTrace(i: number, done: string | null): Record<string, unknown>[] {
+  const steps: Record<string, unknown>[] = [
+    { type: 'tool', label: `Read crates/service/src/supervisor.rs:${40 + i * 12}`, status: 'done' },
+    { type: 'tool', label: `Grep «retry_budget» en crates/ (${3 + i} coincidencias)`, status: 'done' },
+    { type: 'text', text: 'El presupuesto de reintentos se comparte entre los tres caminos.' },
+    { type: 'tool', label: 'Read crates/service/src/transport.rs', status: 'done' },
+  ];
+  steps.push({ type: 'tool', label: 'Bash cargo test -p service supervisor', status: done === 'failed' ? 'failed' : done ? 'done' : 'running' });
+  return steps.slice(i % 2);
 }
 
 /**

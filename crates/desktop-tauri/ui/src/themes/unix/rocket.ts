@@ -5,13 +5,53 @@
  */
 import type * as ThreeNs from 'three';
 import type { ShipPhase } from '../../features/chat/ship.ts';
+import { createAeroRocketFx } from '../aero/rocket.ts';
+import { createBitacoraRocketFx } from '../bitacora/rocket.ts';
+import { createConsejoRocketFx } from '../consejo/rocket.ts';
+import { createCrtRocketFx } from '../crt/rocket.ts';
+import { createExpedienteRocketFx } from '../expediente/rocket.ts';
+import { createGlassRocketFx } from '../glass/rocket.ts';
+import { createGolpeRocketFx } from '../golpe/rocket.ts';
+import { createGooRocketFx } from '../goo/rocket.ts';
+import { createGuruRocketFx } from '../guru/rocket.ts';
+import { createLlamaRocketFx } from '../llama/rocket.ts';
+import { createManivelaRocketFx } from '../manivela/rocket.ts';
+import { createPestanaRocketFx } from '../pestana/rocket.ts';
+import { createTuiRocketFx } from '../tui/rocket.ts';
+import { createTurboRocketFx } from '../turbo/rocket.ts';
+import { createVerbosRocketFx } from '../verbos/rocket.ts';
+import { createUnixRocketFx } from './rocket-unix.ts';
+import type { WorldForm } from './world-palette.ts';
 
 type Three = typeof ThreeNs;
+type RocketFactory = (THREE: Three, parent: ThreeNs.Object3D) => RocketFx;
+
+/** Cohete propio de cada idioma de formas; las que faltan usan el genérico. */
+const ROCKETS: Partial<Record<WorldForm, RocketFactory>> = {
+  fsn: createUnixRocketFx,
+  crt: createCrtRocketFx,
+  tui: createTuiRocketFx,
+  glass: createGlassRocketFx,
+  aero: createAeroRocketFx,
+  expediente: createExpedienteRocketFx,
+  bitacora: createBitacoraRocketFx,
+  manivela: createManivelaRocketFx,
+  golpe: createGolpeRocketFx,
+  llama: createLlamaRocketFx,
+  pestana: createPestanaRocketFx,
+  guru: createGuruRocketFx,
+  verbos: createVerbosRocketFx,
+  turbo: createTurboRocketFx,
+  consejo: createConsejoRocketFx,
+  goo: createGooRocketFx,
+};
 
 /** Fase visual: `idle` = oculto; el resto copia `ShipPhase`. */
 export type RocketPhase = ShipPhase | 'idle';
 
 export interface RocketFx {
+  /** Altura sobre el techo de la torre que libra todo el conjunto (para la marca «?»); por defecto la de la escena. */
+  readonly clearance?: number;
   /** Coloca el cohete en la torre o lo apaga (`null`). */
   set(opts: { phase: RocketPhase; x: number; y: number; z: number } | null): void;
   /** Avanza animación `dt` segundos. */
@@ -29,12 +69,24 @@ const PAD = 0x2a4a8a;
 const SCALE = 1.65;
 
 /**
- * Monta el cohete en el grafo de la escena.
+ * Monta el cohete de la piel: las que tienen uno propio lo usan; el resto, el genérico.
+ *
+ * @param THREE módulo three.
+ * @param parent grupo dinámico del paisaje.
+ * @param form idioma de formas del mundo de la piel.
+ * @returns control del cohete.
+ */
+export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D, form?: WorldForm): RocketFx {
+  return (form && ROCKETS[form] ? ROCKETS[form] : createGenericRocketFx)(THREE, parent);
+}
+
+/**
+ * Monta el cohete genérico en el grafo de la escena.
  *
  * @param THREE módulo three.
  * @param parent grupo dinámico del paisaje.
  */
-export function createRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx {
+function createGenericRocketFx(THREE: Three, parent: ThreeNs.Object3D): RocketFx {
   const bag: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(o: T): T => {
     bag.push(o);

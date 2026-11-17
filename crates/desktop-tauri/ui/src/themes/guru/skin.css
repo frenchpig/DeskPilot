@@ -26,7 +26,8 @@
   }
 
   /* ---------- Ventanas: borde blanco, barra de título y gadget de tamaño en el borde inferior ---------- */
-  :root[data-skin='guru'] .pane {
+  /* La hoja de preguntas y el tablero de subagentes desplegado son ventanas del mismo Workbench (`:where` no sube la especificidad). */
+  :root[data-skin='guru'] :is(.pane, :where(.qsheet:not(.qsheet--min), .slive[data-open='true'])) {
     --pane-fill: var(--ami-blue);
     border: 3px solid transparent;
     border-top-width: 0;
@@ -39,17 +40,17 @@
       linear-gradient(var(--ami-white), var(--ami-white)) border-box;
   }
   :root[data-skin='guru'] .center { --pane-fill: var(--ami-black); }
-  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__title) {
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__title, .qsheet__head, .slive__bar) {
     flex: none; align-items: center; gap: var(--space-2); min-height: 34px; margin: 0 -3px; padding: 0 var(--space-2);
     color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black);
   }
   :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__title) :is(span, svg) { color: var(--ami-black); }
   /* Gadget de cierre (izquierda) y de profundidad (derecha, dos ventanas superpuestas). */
-  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__toggle)::before {
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .side .box__toggle, .qsheet__head, .qsheet--min, .slive__bar)::before {
     content: ''; flex: none; width: 20px; height: 20px; border: 2px solid var(--ami-black);
     background: linear-gradient(var(--ami-black), var(--ami-black)) center / 6px 6px no-repeat, var(--ami-white);
   }
-  :root[data-skin='guru'] :is(.tree__brand, .tabs)::after {
+  :root[data-skin='guru'] :is(.tree__brand, .tabs, .qsheet__head, .qsheet--min, .slive__bar)::after {
     content: ''; flex: none; align-self: center; margin: 0 6px 0 auto; width: 12px; height: 10px; border: 2px solid var(--ami-black); background: var(--ami-white);
     box-shadow: -6px -5px 0 0 var(--ami-white), -6px -5px 0 2px var(--ami-black);
   }
@@ -256,13 +257,119 @@
   :root[data-skin='guru'] .suggest__row[data-active='true'] { color: var(--ami-black); background: var(--ami-orange); }
   :root[data-skin='guru'] .suggest__row[data-active='true'] .suggest__detail { color: var(--ami-black); opacity: 1; }
 
-  /* ---------- Enjambre vivo del chat: un cajón negro con los procesos ---------- */
-  :root[data-skin='guru'] .slive { background: var(--ami-black); border: 2px solid var(--ami-white); border-radius: 0; }
-  :root[data-skin='guru'] .slive__who { color: var(--ami-orange); font-weight: 400; }
-  :root[data-skin='guru'] .slive__toggle { color: var(--ami-white); }
-  :root[data-skin='guru'] .slive__toggle:hover { color: var(--ami-black); background: var(--ami-white); }
-  :root[data-skin='guru'] .slive__tool + .slive__tool::before { color: var(--ami-white); }
-  :root[data-skin='guru'] .slive__said { font-size: 20px; }
+  /* ---------- Hoja de preguntas = requester del Workbench: ventana azul, gadgets booleanos y un gadget de texto ---------- */
+  /* Intuition resalta un gadget con GADGHCOMP: complementa la paleta (azul↔naranja, blanco↔negro). Esa es la opción elegida. */
+  :root[data-skin='guru'] .qsheet { color: var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .qsheet__head { padding-right: 0; }
+  :root[data-skin='guru'] .qsheet__mark { display: none; }
+  :root[data-skin='guru'] .qsheet .qform__title { color: var(--ami-black); font: 24px/1 var(--font-ui); }
+  :root[data-skin='guru'] .qsheet__count { padding: 0 6px; color: var(--ami-white); background: var(--ami-black); font: 19px/1.2 var(--font-mono); }
+  :root[data-skin='guru'] .qsheet__head .chip { color: var(--ami-orange); background: var(--ami-black); border-color: var(--ami-black); font-size: 17px; }
+  :root[data-skin='guru'] .qsheet__minimize { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .qsheet__minimize:hover .kbd { box-shadow: inset 0 0 0 1px var(--ami-white); }
+  /* Pasos: la barra de pistas de DiskCopy; hecha = bloque blanco, actual = naranja, pendiente = hueco. */
+  :root[data-skin='guru'] .qsheet__steps { gap: 4px; padding: var(--space-3) var(--space-3) var(--space-2); }
+  :root[data-skin='guru'] .qsheet__step { padding: 2px 6px 2px 2px; color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-white); font-size: 19px; }
+  :root[data-skin='guru'] .qsheet__step[data-done='true'] { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .qsheet__step[aria-current='step'] { color: var(--ami-black); background: var(--ami-orange); border-color: var(--ami-black); font-weight: 400; }
+  :root[data-skin='guru'] .qsheet__step-n { inline-size: 22px; block-size: 22px; border-radius: 0; color: var(--ami-white); background: var(--ami-black); font: 18px/1 var(--font-mono); }
+  :root[data-skin='guru'] .qsheet__step:is([data-done='true'], [aria-current='step']) .qsheet__step-n { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .qsheet__body { border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .qsheet .q__text { color: var(--ami-white); font-size: 26px; font-weight: 400; line-height: 1.1; }
+  :root[data-skin='guru'] .qsheet .q__help { color: var(--ami-white); font-size: 18px; }
+  :root[data-skin='guru'] .qsheet .q__tag { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .opt { color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; box-shadow: inset 0 0 0 2px var(--ami-blue), inset 0 0 0 3px var(--ami-black); }
+  :root[data-skin='guru'] .opt :is(.opt__label, .opt__desc) { color: inherit; }
+  :root[data-skin='guru'] .opt__label { font-size: 22px; font-weight: 400; }
+  :root[data-skin='guru'] .opt__desc { font-size: 18px; line-height: 1.15; }
+  :root[data-skin='guru'] .opt:hover { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-white); box-shadow: inset 0 0 0 2px var(--ami-white), inset 0 0 0 3px var(--ami-black); }
+  :root[data-skin='guru'] .opt:has(input:checked) { color: var(--ami-black); background: var(--ami-orange); border-color: var(--ami-black); box-shadow: none; outline: 2px solid var(--ami-white); outline-offset: 0; }
+  :root[data-skin='guru'] .opt input { accent-color: var(--ami-orange); }
+  /* La tecla es una etiqueta de disco: número blanco sobre negro, con la muesca de protección arriba a la derecha. */
+  :root[data-skin='guru'] .opt__key {
+    inline-size: 28px; block-size: 28px; color: var(--ami-white); border: 2px solid var(--ami-black); border-radius: 0; font: 22px/1 var(--font-mono);
+    background: linear-gradient(var(--ami-white), var(--ami-white)) right 2px top 2px / 5px 5px no-repeat, var(--ami-black);
+  }
+  :root[data-skin='guru'] .opt:has(input:checked) .opt__key { color: var(--ami-orange); border-color: var(--ami-black); background: linear-gradient(var(--ami-orange), var(--ami-orange)) right 2px top 2px / 5px 5px no-repeat, var(--ami-black); }
+  /* «Otra» es un gadget de texto: el doble marco del StringGadget de Intuition. */
+  :root[data-skin='guru'] .other { border: 2px solid var(--ami-white); border-radius: 0; box-shadow: inset 0 0 0 3px var(--ami-blue), inset 0 0 0 5px var(--ami-white); padding: var(--space-2) var(--space-3) var(--space-3); }
+  :root[data-skin='guru'] .other__label { color: var(--ami-white); font-size: 19px; }
+  :root[data-skin='guru'] .qsheet__preview { color: var(--ami-white); background: var(--ami-black); border: 2px solid var(--ami-white); border-radius: 0; font: 19px/1.15 var(--font-mono); }
+  :root[data-skin='guru'] .qsheet__review-row { color: var(--ami-white); background: var(--ami-black); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .qsheet__review-row[data-done='false'] { border-color: var(--ami-orange); }
+  :root[data-skin='guru'] .qsheet__review-row dt { color: var(--ami-white); }
+  :root[data-skin='guru'] .qsheet .qform__actions { background: var(--ami-blue); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .qsheet :is(.qform__hint, .qform__keys) { color: var(--ami-white); font-size: 18px; }
+  :root[data-skin='guru'] .qsheet .qform__actions .btn--ghost { color: var(--ami-white); background: var(--ami-blue); border-color: var(--ami-white); }
+  :root[data-skin='guru'] .qsheet .qform__actions [data-tone='danger'] { color: var(--ami-black); background: var(--ami-orange); border-color: var(--ami-black); }
+  /* Minimizada = ventana con el gadget de zoom pulsado: solo queda su barra de título. */
+  :root[data-skin='guru'] .qsheet--min { gap: var(--space-2); min-height: 38px; padding: 0 0 0 var(--space-2); color: var(--ami-black); background: var(--ami-white); border: 2px solid var(--ami-black); outline: 2px solid var(--ami-white); outline-offset: 0; border-radius: 0; }
+  :root[data-skin='guru'] .qsheet__min-text, :root[data-skin='guru'] .qsheet__min-text strong { color: var(--ami-black); font-size: 20px; font-weight: 400; }
+  :root[data-skin='guru'] .qsheet--min .chip { color: var(--ami-orange); background: var(--ami-black); border-color: var(--ami-black); }
+
+  /* ---------- Enjambre vivo = ventana «Status» del CLI: cada subagente es una ventanita con el LED de su disquetera ---------- */
+  :root[data-skin='guru'] .slive { --pane-fill: var(--ami-blue); color: var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .slive:not([data-open='true']) { background: var(--ami-white); border: 3px solid var(--ami-white); border-top-width: 0; box-shadow: 0 0 0 1px var(--ami-black); }
+  /* Con un subagente caído el marco pasa al rojo del Guru (por dentro: no invade la ventana del chat). */
+  :root[data-skin='guru'] .slive[data-failed='true'] { outline: 3px solid var(--ami-red); outline-offset: -3px; }
+  :root[data-skin='guru'] .slive__bar { padding-right: 0; font-size: 19px; }
+  :root[data-skin='guru'] .slive__toggle { color: var(--ami-black); border-radius: 0; }
+  :root[data-skin='guru'] .slive__toggle:hover { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .slive__toggle :is(.slive__who, .slive__ticker, .slive__ticker b, .slive__ticker code, .slive__more, .slive__caret) { color: inherit; }
+  :root[data-skin='guru'] .slive__who { font-size: 21px; font-weight: 400; }
+  :root[data-skin='guru'] .slive__count { padding: 0 5px; color: var(--ami-white); background: var(--ami-black); font: 19px/1.15 var(--font-mono); }
+  :root[data-skin='guru'] .slive__toggle:hover .slive__count { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .slive__ticker { font-family: var(--font-mono); font-size: 18px; }
+  :root[data-skin='guru'] .slive__all { color: var(--ami-black); background: var(--ami-white); border-color: var(--ami-black); }
+  /* Avatar = icono de disco: cuadro azul con su etiqueta y el LED de la unidad en la esquina (encendido mientras trabaja). */
+  :root[data-skin='guru'] .slive__avatars { gap: 3px; padding-left: 0; }
+  :root[data-skin='guru'] .slive__av { margin-left: 0; color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-black); border-radius: 0; font: 16px/1 var(--font-mono); }
+  :root[data-skin='guru'] .slive__av::before { inset: auto 2px 2px auto; inline-size: 7px; block-size: 4px; border: 0; border-radius: 0; background: var(--ami-orange); animation: none; }
+  :root[data-skin='guru'] .slive__av[data-state='failed'] { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); }
+  :root[data-skin='guru'] .slive__av[data-state='failed']::before { background: var(--ami-red); }
+  :root[data-skin='guru'] .slive__av[data-lit='true'] { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .slive__av[data-lit='true']::before { background: var(--ami-black); }
+  :root[data-skin='guru'] .slive__body { border-top: 2px solid var(--ami-black); }
+  /* El orquestador habla desde la consola negra (prompt `1>` del CLI). */
+  :root[data-skin='guru'] .slive__orch { color: var(--ami-white); background: var(--ami-black); border-bottom: 2px solid var(--ami-white); font-family: var(--font-mono); }
+  :root[data-skin='guru'] .slive__orch strong { color: var(--ami-orange); font-weight: 400; font-size: 20px; }
+  :root[data-skin='guru'] .slive__diamond { inline-size: 12px; block-size: 12px; background: var(--ami-orange); border: 2px solid var(--ami-white); transform: none; }
+  :root[data-skin='guru'] .slive__role { color: var(--ami-white); font-size: 17px; }
+  :root[data-skin='guru'] .slive__said { color: var(--ami-white); font-size: 19px; }
+  :root[data-skin='guru'] .slive__board { gap: var(--space-3); padding: var(--space-3); }
+  :root[data-skin='guru'] .slive__card { padding: 0 var(--space-2) var(--space-2); color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; box-shadow: 0 0 0 1px var(--ami-black); }
+  :root[data-skin='guru'] .slive__card-head { position: relative; margin: 0 calc(var(--space-2) * -1); padding: 2px 28px 2px var(--space-2); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); }
+  :root[data-skin='guru'] .slive__card-head :is(.slive__title b, .slive__role, .slive__time) { color: var(--ami-black); }
+  :root[data-skin='guru'] .slive__title b { font-size: 21px; font-weight: 400; }
+  :root[data-skin='guru'] .slive__time { font: 18px var(--font-mono); }
+  /* LED de la disquetera de cada ventanita, en la esquina de su barra de título. */
+  :root[data-skin='guru'] .slive__card::after { content: ''; position: absolute; inset: 11px 8px auto auto; inline-size: 14px; block-size: 6px; background: var(--ami-black); border: 0; animation: none; }
+  :root[data-skin='guru'] .slive__card[data-state='live']::after { background: var(--ami-orange); box-shadow: 0 0 0 2px var(--ami-black); }
+  :root[data-skin='guru'] .slive__card[data-state='failed'] { background: var(--ami-black); border-color: var(--ami-red); }
+  :root[data-skin='guru'] .slive__card[data-state='failed']::after { background: var(--ami-red); box-shadow: 0 0 0 2px var(--ami-black); }
+  :root[data-skin='guru'] .slive__card[data-lit='true'] { outline: 3px solid var(--ami-orange); outline-offset: 0; }
+  :root[data-skin='guru'] .slive__card[data-lit='true'] .slive__card-head { background: var(--ami-orange); }
+  :root[data-skin='guru'] .slive__now { color: var(--ami-white); font: 19px var(--font-mono); }
+  :root[data-skin='guru'] .slive__card[data-state='failed'] .slive__now { color: var(--ami-red); }
+  :root[data-skin='guru'] .slive__step { color: var(--ami-white); font: 18px/1.15 var(--font-mono); animation-timing-function: steps(2, end); }
+  :root[data-skin='guru'] .slive__step[data-kind='text'] { font-style: normal; }
+  :root[data-skin='guru'] .slive__step[data-status='running'] { color: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .slive__step[data-status='failed'] { color: var(--ami-red); }
+  :root[data-skin='guru'] .slive__step-mark { inline-size: 8px; block-size: 8px; background: var(--ami-white); }
+  :root[data-skin='guru'] .slive__step[data-status='note'] .slive__step-mark { background: transparent; border: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .slive__step[data-status='done'] .slive__step-mark { background: var(--ami-white); }
+  :root[data-skin='guru'] .slive__step[data-status='running'] .slive__step-mark { background: var(--ami-orange); }
+  :root[data-skin='guru'] .slive__step[data-status='failed'] .slive__step-mark { background: var(--ami-red); }
+  :root[data-skin='guru'] .slive__meta { color: var(--ami-white); font: 17px var(--font-mono); }
+  :root[data-skin='guru'] .slive__acts .btn { height: 26px; font-size: 18px; }
+
+  /* ---------- Chat completo del Mundo: la ventana activa del Workbench, con otra detrás (el gadget de profundidad hecho visible) ---------- */
+  :root[data-skin='guru'] .shell[data-world='true'][data-layout='full'] .center {
+    --pane-fill: var(--ami-black);
+    backdrop-filter: none;
+    /* La de detrás asoma arriba a la izquierda: a la derecha y abajo el chat llega al borde y no se vería. */
+    box-shadow: 0 0 0 1px var(--ami-black), -16px -16px 0 0 var(--ami-blue), -16px -16px 0 2px var(--ami-white), -16px -16px 0 3px var(--ami-black);
+  }
 
   /* ---------- Panel lateral: cada caja es una barra de título con su cajón ---------- */
   :root[data-skin='guru'] .side .box + .box { border-top: 0; margin-top: var(--space-3); }
@@ -322,6 +429,7 @@
     & .err::after { animation: gu-guru 1.8s steps(1, end) infinite; }
     & .err { animation: gu-appear 0.45s steps(3, end) 1; }
     & .tab[data-active='true'] { animation: gu-appear 0.3s steps(3, end) 1 both; }
+    & .slive__card[data-state='live']::after, & .slive__av[data-state='live']::before { animation: gu-led calc(1s * var(--k)) steps(1, end) infinite; }
   }
 
   @keyframes gu-led { 50% { opacity: 0.12; } }

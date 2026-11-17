@@ -136,18 +136,124 @@
   :root[data-skin='expediente'] .sa__head { color: var(--voz); }
   :root[data-skin='expediente'] .sa__act { color: var(--fg-muted); }
   :root[data-skin='expediente'] .box__empty { font-style: italic; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 1) { --voz: var(--voz-1); --voz-n: 'LÓGICA'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 2) { --voz: var(--voz-2); --voz-n: 'DRAMA'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 3) { --voz: var(--voz-3); --voz-n: 'ENCICLOPEDIA'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 4) { --voz: var(--voz-4); --voz-n: 'PERCEPCIÓN'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 5) { --voz: var(--voz-5); --voz-n: 'VOLICIÓN'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 6) { --voz: var(--voz-6); --voz-n: 'EMPATÍA'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 7) { --voz: var(--voz-7); --voz-n: 'RETÓRICA'; }
-  :root[data-skin='expediente'] :is(.active, .tool__live, .slive__list) > li:nth-child(8n + 8) { --voz: var(--voz-8); --voz-n: 'REFLEJOS'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 1) { --voz: var(--voz-1); --voz-n: 'LÓGICA'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 2) { --voz: var(--voz-2); --voz-n: 'DRAMA'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 3) { --voz: var(--voz-3); --voz-n: 'ENCICLOPEDIA'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 4) { --voz: var(--voz-4); --voz-n: 'PERCEPCIÓN'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 5) { --voz: var(--voz-5); --voz-n: 'VOLICIÓN'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 6) { --voz: var(--voz-6); --voz-n: 'EMPATÍA'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 7) { --voz: var(--voz-7); --voz-n: 'RETÓRICA'; }
+  :root[data-skin='expediente'] :is(.active > li, .tool__live > li, .slive__board > li, .slive__avatars > .slive__av):nth-child(8n + 8) { --voz: var(--voz-8); --voz-n: 'REFLEJOS'; }
 
-  /* Swarm vivo del chat: la tarjeta es la mesa de voces. */
-  :root[data-skin='expediente'] .slive { border-radius: 1px; border-left: 5px double var(--ex-ochre); background: linear-gradient(90deg, oklch(0.79 0.135 80 / 0.1), transparent 60%), var(--surface-2); box-shadow: 3px 3px 0 oklch(0.07 0.02 250 / 0.45); }
-  :root[data-skin='expediente'] .slive__who { font: 800 11.5px/1.4 var(--font-display); color: var(--ex-ochre); }
+  /* ---------- Hoja de preguntas = un check blanco: la pregunta es el diálogo y cada opción una réplica numerada ---------- */
+  :root[data-skin='expediente'] .qsheet { border: 1px solid var(--line-strong); border-top: 4px double var(--ex-ochre); border-radius: 1px; background: radial-gradient(110% 60% at 0% 0%, oklch(0.42 0.08 68 / 0.22), transparent 62%), radial-gradient(80% 60% at 100% 100%, oklch(0.4 0.07 205 / 0.18), transparent 70%), var(--surface-2); box-shadow: 5px 5px 0 oklch(0.07 0.02 250 / 0.5); }
+  :root[data-skin='expediente'] .qsheet__head { padding-block: 10px 8px; border-bottom: 3px double oklch(0.82 0.08 85 / 0.26); background: linear-gradient(90deg, oklch(0.42 0.085 70 / 0.4), transparent 80%); }
+  :root[data-skin='expediente'] .qsheet__mark { width: 24px; height: 24px; color: var(--ex-ink); background: var(--ex-paper); border-radius: 4px; box-shadow: 1px 2px 0 oklch(0.07 0.02 250 / 0.8), inset 0 -2px 0 var(--ex-paper-shade); transform: rotate(-8deg); }
+  :root[data-skin='expediente'] .qsheet .qform__title { font: italic 700 19px/1.2 var(--font-display); text-transform: none; letter-spacing: 0; color: var(--ex-ochre); text-shadow: 1px 1px 0 oklch(0.1 0.02 250 / 0.8); }
+  :root[data-skin='expediente'] .qsheet__count { padding: 0 7px; font: 700 12px/1.6 var(--font-mono); color: var(--ex-ink); background: var(--ex-paper); border-radius: 1px; box-shadow: 1px 1px 0 oklch(0.07 0.02 250 / 0.8); transform: rotate(2deg); }
+  :root[data-skin='expediente'] .qsheet__minimize { font-style: italic; }
+  :root[data-skin='expediente'] .qsheet__steps { gap: 4px; padding-top: 8px; }
+  :root[data-skin='expediente'] .qsheet__step { padding: 5px 8px 4px; border: 1px solid var(--line); border-bottom: 0; border-radius: 5px 11px 0 0 / 5px 14px 0 0; background: oklch(0.2 0.03 245 / 0.75); font: italic 13px var(--font-ui); }
+  :root[data-skin='expediente'] .qsheet__step[data-done='true'] { border-color: oklch(0.78 0.12 150 / 0.45); background: linear-gradient(180deg, oklch(0.4 0.07 150 / 0.4), oklch(0.2 0.03 245 / 0.75)); }
+  :root[data-skin='expediente'] .qsheet__step[aria-current='step'] { color: var(--ex-parch); border-color: oklch(0.79 0.135 80 / 0.6); background: linear-gradient(180deg, oklch(0.4 0.08 72 / 0.9), oklch(0.33 0.06 72 / 0.9)); box-shadow: inset 0 2px 0 var(--ex-ochre); font-weight: 600; }
+  :root[data-skin='expediente'] .qsheet__step-n { border-radius: 3px; color: var(--ex-ink); background: var(--ex-paper); font: 700 10px var(--font-mono); box-shadow: inset 0 -1.5px 0 var(--ex-paper-shade); }
+  :root[data-skin='expediente'] .qsheet__step[data-done='true'] .qsheet__step-n { color: var(--ex-ink); background: var(--ex-green); }
+  :root[data-skin='expediente'] .qsheet__step[aria-current='step'] .qsheet__step-n { color: var(--ex-ink); background: var(--ex-ochre); }
+  :root[data-skin='expediente'] .qsheet__body { border-top: 1px solid var(--line-strong); background: oklch(0.15 0.025 248 / 0.45); }
+  :root[data-skin='expediente'] .qsheet .q__text { font: italic 600 20px/1.3 var(--font-display); color: var(--ex-parch); text-wrap: pretty; }
+  :root[data-skin='expediente'] .qsheet .q__text::before { content: '«'; margin-right: 3px; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .qsheet .q__text::after { content: '»'; margin-left: 3px; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .qsheet .q__help { font-style: italic; }
+  :root[data-skin='expediente'] .q__tag { font: 800 10.5px var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; }
+  :root[data-skin='expediente'] .opt { position: relative; border: 0; border-bottom: 1px dotted var(--line-strong); border-radius: 0; background: transparent; }
+  :root[data-skin='expediente'] .opt:hover { background: linear-gradient(90deg, oklch(0.79 0.135 80 / 0.16), transparent 75%); }
+  :root[data-skin='expediente'] .opt__key { width: 22px; height: 22px; color: var(--ex-ink); background: var(--ex-paper); border: 0; border-radius: 4px; font: 700 12px var(--font-mono); box-shadow: 1px 2px 0 oklch(0.07 0.02 250 / 0.8), inset 0 -2px 0 var(--ex-paper-shade); transform: rotate(-5deg); }
+  :root[data-skin='expediente'] .opt:nth-child(even) .opt__key { transform: rotate(4deg); }
+  :root[data-skin='expediente'] .opt__label { font: 600 15.5px/1.35 var(--font-ui); color: var(--accent-text); }
+  :root[data-skin='expediente'] .opt__label::before { content: '— '; color: var(--fg-subtle); }
+  :root[data-skin='expediente'] .opt__desc { font-style: italic; }
+  /* Elegida: la réplica queda escrita en un papel pegado, con su dado en rojo. */
+  :root[data-skin='expediente'] .opt:has(input:checked) { --fg-muted: var(--ex-ink-soft); --fg-subtle: var(--ex-ink-soft); color: var(--ex-ink); background: radial-gradient(120% 90% at 0% 0%, oklch(0.95 0.04 90), transparent 70%), var(--ex-paper); border-bottom-color: transparent; box-shadow: 3px 3px 0 oklch(0.07 0.02 250 / 0.6); transform: rotate(-0.6deg); }
+  :root[data-skin='expediente'] .opt:has(input:checked) .opt__label { color: var(--ex-ink); text-decoration: underline 2px var(--ex-wine); text-underline-offset: 3px; }
+  :root[data-skin='expediente'] .opt:has(input:checked) .opt__key { color: var(--ex-parch); background: var(--ex-wine); box-shadow: 1px 2px 0 oklch(0.2 0.05 27), inset 0 -2px 0 oklch(0.42 0.14 27); }
+  :root[data-skin='expediente'] .other { border: 0; border-bottom: 2px dashed oklch(0.79 0.135 80 / 0.55); border-radius: 0; }
+  :root[data-skin='expediente'] .other__label { font: 700 10.5px var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+  :root[data-skin='expediente'] .other__input { font: italic 15px var(--font-ui); }
+  :root[data-skin='expediente'] .qsheet__preview { color: var(--ex-ink); background: radial-gradient(120% 90% at 0% 0%, oklch(0.95 0.04 90), transparent 70%), var(--ex-paper); border: 0; border-left: 4px double var(--ex-wine); border-radius: 1px; box-shadow: 3px 3px 0 oklch(0.07 0.02 250 / 0.55); }
+  :root[data-skin='expediente'] .qsheet__review-row { border-radius: 1px; border-left: 3px solid var(--ex-green); background: oklch(0.2 0.03 245 / 0.8); }
+  :root[data-skin='expediente'] .qsheet__review-row[data-done='false'] { border-left-color: var(--ex-amber); }
+  :root[data-skin='expediente'] .qsheet .qform__actions { border-top: 3px double oklch(0.82 0.08 85 / 0.26); background: oklch(0.15 0.025 248 / 0.75); }
+  :root[data-skin='expediente'] .qsheet .qform__hint { font-style: italic; }
+  /* Minimizada: una pestaña de carpeta con un dado esperando a ser lanzado. */
+  :root[data-skin='expediente'] .qsheet--min { border-top: 1px solid var(--line-strong); border-left: 5px double var(--ex-ochre); background: linear-gradient(90deg, oklch(0.42 0.085 70 / 0.45), transparent 70%), var(--surface-2); }
+  :root[data-skin='expediente'] .qsheet--min::before { content: ''; flex: none; width: 15px; height: 15px; border-radius: 3px; background: radial-gradient(circle, var(--ex-ink) 1.6px, transparent 2.1px), var(--ex-paper); box-shadow: 1px 1px 0 oklch(0.07 0.02 250 / 0.8), inset 0 -2px 0 var(--ex-paper-shade); transform: rotate(-10deg); }
+  :root[data-skin='expediente'] .qsheet__min-text strong { font: italic 700 15px var(--font-display); color: var(--ex-ochre); }
+
+  /* ---------- Enjambre vivo: la mesa de voces y, desplegado, el tablero de pistas del detective ---------- */
+  :root[data-skin='expediente'] .slive { border: 1px solid var(--line); border-left: 5px double var(--ex-ochre); border-radius: 1px; background: linear-gradient(90deg, oklch(0.79 0.135 80 / 0.1), transparent 60%), var(--surface-2); box-shadow: 3px 3px 0 oklch(0.07 0.02 250 / 0.45); }
+  :root[data-skin='expediente'] .slive[data-failed='true'] { border-left-color: var(--danger); }
+  :root[data-skin='expediente'] .slive__who { font: 800 11.5px/1.4 var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .slive__who::after { content: ' —'; }
+  :root[data-skin='expediente'] .slive__count { font: italic 700 15px var(--font-display); color: var(--ex-parch); }
+  :root[data-skin='expediente'] .slive__ticker { font-style: italic; }
+  :root[data-skin='expediente'] .slive__ticker code { font-style: normal; }
+  :root[data-skin='expediente'] .slive__avatars { gap: 4px; padding-left: 2px; }
+  /* Cada subagente es un dado teñido con la tinta de su voz; el punto de la esquina late mientras habla. */
+  :root[data-skin='expediente'] .slive__av { margin-left: 0; border-radius: 4px; color: var(--ex-ink); background: radial-gradient(110% 90% at 20% 10%, oklch(0.97 0.03 90 / 0.7), transparent 60%), color-mix(in oklch, var(--voz) 42%, var(--ex-paper)); font-family: var(--font-mono); box-shadow: 1px 2px 0 oklch(0.07 0.02 250 / 0.8), inset 0 -2px 0 oklch(0.3 0.03 55 / 0.25); rotate: -4deg; }
+  :root[data-skin='expediente'] .slive__av:nth-child(even) { rotate: 3deg; }
+  :root[data-skin='expediente'] .slive__av::before { inset: 3px 3px auto auto; width: 4px; height: 4px; border: 0; border-radius: 50%; background: var(--ex-ink); animation: none; }
+  :root[data-skin='expediente'] .slive__av[data-state='failed'] { color: var(--ex-parch); background: var(--ex-wine); }
+  :root[data-skin='expediente'] .slive__av[data-state='failed']::before { background: var(--ex-parch); }
+  :root[data-skin='expediente'] .slive__av[data-lit='true'] { color: var(--ex-ink); background: var(--ex-ochre); box-shadow: 0 0 0 2px var(--ex-parch), 2px 3px 0 oklch(0.07 0.02 250 / 0.8); rotate: 0deg; }
+  :root[data-skin='expediente'] .slive__more { font-family: var(--font-mono); }
+  :root[data-skin='expediente'] .slive__body { border-top: 3px double oklch(0.82 0.08 85 / 0.26); }
+  :root[data-skin='expediente'] .slive__orch { background: linear-gradient(90deg, oklch(0.42 0.085 70 / 0.35), transparent 75%); }
+  :root[data-skin='expediente'] .slive__orch strong { font: 800 11.5px var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .slive__diamond { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, oklch(0.75 0.14 30), var(--ex-wine) 70%); box-shadow: 0 0 0 2px oklch(0.42 0.14 27 / 0.6), 1px 1px 0 2px oklch(0.07 0.02 250 / 0.6); }
+  :root[data-skin='expediente'] .slive__orch .slive__role { font-style: italic; }
+  :root[data-skin='expediente'] .slive__said { font-style: italic; }
+  /* El tablero: corcho con hilos rojos cruzados detrás de las notas. */
+  :root[data-skin='expediente'] .slive__board {
+    gap: 12px; padding: 14px 16px 16px;
+    background:
+      linear-gradient(14deg, transparent calc(50% - 1px), oklch(0.6 0.17 27 / 0.6) calc(50% - 1px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+      linear-gradient(-22deg, transparent calc(46% - 1px), oklch(0.6 0.17 27 / 0.45) calc(46% - 1px) calc(46% + 0.5px), transparent calc(46% + 0.5px)),
+      radial-gradient(120% 90% at 50% 40%, transparent 55%, oklch(0.1 0.02 250 / 0.55)),
+      var(--grain),
+      oklch(0.34 0.045 62);
+  }
+  /* Cada subagente es una nota de papel clavada con la chincheta de su voz; la tinta pasa a ser la del papel. */
+  :root[data-skin='expediente'] .slive__card {
+    --fg: var(--ex-ink); --fg-muted: var(--ex-ink-soft); --fg-subtle: var(--ex-ink-soft); --accent: var(--ex-wine); --accent-text: oklch(0.42 0.13 38);
+    --ok: oklch(0.5 0.12 150); --danger: oklch(0.5 0.19 27); --line: oklch(0.45 0.05 60 / 0.3); --line-strong: oklch(0.42 0.06 60 / 0.55);
+    padding-top: 14px; color: var(--ex-ink); border: 0; border-top: 3px solid color-mix(in oklch, var(--voz) 70%, var(--ex-ink)); border-radius: 1px;
+    background: radial-gradient(120% 80% at 0% 0%, oklch(0.96 0.035 90), transparent 70%), var(--ex-paper);
+    box-shadow: 2px 4px 0 oklch(0.08 0.02 250 / 0.55), 0 10px 18px oklch(0.05 0.02 250 / 0.35); rotate: -0.8deg;
+  }
+  :root[data-skin='expediente'] .slive__card:nth-child(even) { rotate: 0.7deg; }
+  :root[data-skin='expediente'] .slive__card:nth-child(3n) { rotate: -0.3deg; }
+  :root[data-skin='expediente'] .slive__card::before { content: ''; position: absolute; top: 3px; left: calc(50% - 5px); width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, oklch(0.97 0.02 90), var(--voz) 45%, color-mix(in oklch, var(--voz) 55%, black)); box-shadow: 1px 2px 1px oklch(0.1 0.02 250 / 0.55); }
+  :root[data-skin='expediente'] .slive__card[data-state='live']::after { block-size: 3px; background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--voz) 65%, var(--ex-ink)), transparent); }
+  :root[data-skin='expediente'] .slive__card[data-state='failed'] { background: radial-gradient(90% 70% at 100% 100%, oklch(0.72 0.17 27 / 0.28), transparent 70%), var(--ex-paper); border-top-color: var(--ex-wine); }
+  :root[data-skin='expediente'] .slive__card[data-state='failed']::after { content: 'FALLIDO'; position: absolute; right: 10px; bottom: 9px; padding: 0 7px; font: 900 11px/1.5 var(--font-display); letter-spacing: 0.2em; color: oklch(0.5 0.19 27); border: 2px solid currentColor; border-radius: 2px; opacity: 0.75; transform: rotate(-9deg); pointer-events: none; }
+  :root[data-skin='expediente'] .slive__card[data-lit='true'] { box-shadow: 0 0 0 2px var(--ex-ochre), 3px 6px 0 oklch(0.08 0.02 250 / 0.6); rotate: 0deg; }
+  :root[data-skin='expediente'] .slive__card .slive__av { box-shadow: 1px 1px 0 oklch(0.3 0.03 55 / 0.55), inset 0 -2px 0 oklch(0.3 0.03 55 / 0.25); }
+  :root[data-skin='expediente'] .slive__title::before { content: var(--voz-n); font: 800 9.5px/1.3 var(--font-display); letter-spacing: 0.16em; color: color-mix(in oklch, var(--voz) 40%, var(--ex-ink)); }
+  :root[data-skin='expediente'] .slive__title b { font: 700 14.5px/1.25 var(--font-display); }
+  :root[data-skin='expediente'] .slive__card .slive__role { font-style: italic; }
+  :root[data-skin='expediente'] .slive__now { font-weight: 700; }
+  :root[data-skin='expediente'] .slive__step-mark { border-radius: 1px; }
+  :root[data-skin='expediente'] .slive__card-foot { padding-top: 4px; border-top: 1px dashed var(--line-strong); }
+
+  /* ---------- Chat completo del Mundo: la carpeta del caso abierta sobre la ciudad (canto manila, filete ocre, esquina doblada) ---------- */
+  :root[data-skin='expediente'] .shell[data-world='true'][data-layout='full'] .center {
+    padding: 11px; border: 1px solid oklch(0.1 0.02 250 / 0.9); border-radius: 2px 6px 3px 5px / 5px 2px 6px 3px;
+    background: radial-gradient(110% 45% at 0% 0%, oklch(0.45 0.09 70 / 0.24), transparent 62%), radial-gradient(90% 50% at 100% 100%, oklch(0.4 0.07 205 / 0.22), transparent 68%), color-mix(in srgb, var(--surface-1) 94%, transparent);
+    box-shadow:
+      inset 0 0 0 5px oklch(0.6 0.09 75), inset 0 0 0 6px oklch(0.32 0.06 65), inset 0 0 0 8px var(--surface-1), inset 0 0 0 9px oklch(0.79 0.135 80 / 0.6),
+      8px 9px 0 oklch(0.06 0.02 250 / 0.6), 0 26px 60px oklch(0 0 0 / 0.55);
+  }
+  :root[data-skin='expediente'] .shell[data-world='true'][data-layout='full'] .center::after { content: ''; position: absolute; right: 0; bottom: 0; z-index: 5; width: 30px; height: 30px; pointer-events: none; background: linear-gradient(135deg, oklch(0.72 0.08 80) 0 48%, oklch(0.5 0.07 70) 50%, var(--ex-night-1) 50%); }
 
   :root[data-skin='expediente'] .gauge__label { font-style: italic; }
   :root[data-skin='expediente'] .gauge__track { border: 1px solid var(--line-strong); border-radius: 1px; }
@@ -163,6 +269,8 @@
     & .status__dots { animation: ex-tumble 1.4s steps(1, end) infinite; }
     & .status[data-s='waiting'] .status__mark { animation: ex-pulse 1.6s ease-in-out infinite; }
     & .caret { animation-timing-function: steps(1); }
+    & .slive__av[data-state='live']::before { animation: ex-pulse 1.2s steps(2, jump-none) infinite; }
+    & .qsheet--min::before { animation: ex-tumble 2.6s steps(1, end) infinite; }
     &[data-mood='waiting'] .main::after { content: ''; position: absolute; inset: -20% -10% 30% 30%; z-index: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 70%, oklch(0.85 0.03 85 / 0.1), transparent 65%); animation: ex-haze 9s ease-in-out infinite alternate; }
   }
 

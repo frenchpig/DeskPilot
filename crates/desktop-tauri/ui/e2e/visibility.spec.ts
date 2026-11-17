@@ -40,7 +40,7 @@ test.describe('actividad en vivo', () => {
     await page.locator('.chat__dock').getByRole('button', { name: /^Permitir/ }).first().click();
     // Tras el permiso queda la pregunta del mock: mientras siga pendiente la píldora sigue esperando a la persona.
     await expect(pill).toContainText('Esperando tu respuesta');
-    await page.locator('.chat__dock').getByRole('button', { name: /^Cancelar/ }).click();
+    await page.locator('.chat__dock').getByRole('button', { name: /^Descartar/ }).click();
     await expect(page.locator('.chat__dock')).toHaveCount(0);
     await expect(pill).toContainText('Ejecutando');
     await expect(pill).toContainText('cargo test -p desktop-tauri supervisor');

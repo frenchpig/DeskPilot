@@ -100,6 +100,8 @@ const breath = (t: number, lo: number, hi: number): number => lo + (hi - lo) * (
 
 const MAX_DPR = 1.5;
 const MARK_TEXT: Readonly<Record<string, string>> = { waiting: '?', ok: '✓', error: '×' };
+/** Altura de la marca sobre la torre cuando hay cohete Ship it (libra plataforma, torre de servicio y ojiva). */
+const MARK_OVER_ROCKET = 2.4;
 const CAM = { dist: 8.6, height: 6.6, azimuth: 0.32, drift: 0.16, intro: { dist: 30, height: 20 } };
 const ERROR_OFFSETS: readonly (readonly number[])[] = [[0, 0, 0, 0], [0.28, 0.06, 0.1, 0.32], [-0.5, -0.18, -0.2, -0.62]];
 /** Extra de altura cuando la torre está activa y trabajando (crece, no se desarma). */
@@ -148,6 +150,18 @@ export interface Scene {
   setMood(mood: string): void;
   /** Fija los subagentes de la torre activa (casillas ya repartidas por `assignSlots`). */
   setSwarm(swarm: Assignment): void;
+  /**
+   * Resalta el bloque de un subagente (brillo, cable y etiqueta) mientras la persona lo señala en el chat.
+   * @param key clave `agentKey` del subagente, o `null` para quitar el resalte.
+   */
+  setHighlight(key: string | null): void;
+  /**
+   * Encuadre del modo Mundo cuando un panel tapa parte del lienzo: la escena sigue ocupando todo, pero lo que la cámara
+   * mira se dibuja centrado en la franja libre.
+   * @param center centro horizontal de la franja libre, en fracción del ancho (0.5 = centro del lienzo).
+   * @param span ancho de la franja libre, en fracción del ancho (1 = todo el lienzo).
+   */
+  setFrame(center: number, span: number): void;
   /**
    * En modo Mundo: acerca la cámara a la torre activa (`true`) o vuelve a la vista general.
    * La torre permanece intacta (estilo FSN); solo el fallo rojo la desarma.
@@ -322,7 +336,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   const dynamic = new THREE.Group();
   world.add(treeGroup);
   scene.add(world, dynamic);
-  const rocket: RocketFx | null = worldMode ? createRocketFx(THREE, dynamic) : null;
+  const rocket: RocketFx | null = worldMode ? createRocketFx(THREE, dynamic, pal.form) : null;
   /** Sesión cuyo cohete Ship it está en juego (solo mundo). */
   let shipSession: string | null = null;
   let shipPhase: RocketPhase = 'idle';
@@ -559,6 +573,10 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   let swarm: Assignment = EMPTY_ASSIGNMENT;
   let swarmRows = 0;
   let swarmLive = false;
+  /** Subagente que la persona señala desde el chat (clave de `agentKey`); su bloque brilla y lleva la etiqueta. */
+  let highlightKey: string | null = null;
+  /** Ranura visible del subagente resaltado, o `-1`. */
+  const litSlot = (): number => highlightKey === null ? -1 : views.findIndex((v, i) => i < MORE_SLOT && v.present && v.key === highlightKey);
   const worldBounds = { extent: 2.5, back: -4.6, front: 4.4 };
   let clock = 0;
   const pointer = { x: 0, y: 0, inside: false };
@@ -609,6 +627,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     : own(new THREE.MeshLambertMaterial({ color: pal.file }));
   /** Último tamaño aplicado al renderer (0 hasta el primer `resize`). */
   let applied = { w: 0, h: 0 };
+  /** Franja libre del lienzo (centro y ancho en fracción): ver `setFrame`. */
+  const view = { center: 0.5, span: 1 };
   let disposed = false;
   const tmp = v3(0, 0, 0);
 
@@ -1224,7 +1244,24 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     size = { w, h };
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    applyView();
+  }
+
+  /** Desplaza el frustum para que el punto mirado caiga en el centro de la franja libre (sin recortar el lienzo). */
+  function applyView(): void {
+    const { w, h } = applied;
+    if (w > 0 && view.center !== 0.5) camera.setViewOffset(w, h, (0.5 - view.center) * w, 0, w, h);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
+  }
+
+  function setFrame(center: number, span: number): void {
+    const c = Number.isFinite(center) ? Math.min(0.9, Math.max(0.1, center)) : 0.5;
+    const s = Number.isFinite(span) ? Math.min(1, Math.max(0.15, span)) : 1;
+    if (c === view.center && s === view.span) return;
+    view.center = c;
+    view.span = s;
+    applyView();
   }
 
   /** Coloca (con suavizado exponencial) la cámara orbitando ligeramente alrededor de la torre activa. */
@@ -1272,12 +1309,16 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
     if (focused && activeTower) {
       const { x, z } = activeTower.t;
       target = v3(x, Math.max(0.55, activeTower.h * 0.45), z + (swarmRows > 0 ? (AGENT_Z0 + swarmRows * AGENT_PITCH.z) * 0.25 : 0.2));
-      if (swarm.newest >= 0) {
-        const off = slotOffset(swarm.newest);
-        target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND * 0.6);
+      const lit = litSlot();
+      const slot = lit >= 0 ? lit : swarm.newest;
+      if (slot >= 0) {
+        const off = slotOffset(slot);
+        target.lerp(v3(x + off.dx, 0.55, z + off.dz), FOCUS_BLEND * (lit >= 0 ? 1.4 : 0.6));
       }
       const close = swarmRows > 0 ? SWARM_CLOSE : 0.72;
-      dist = (CAM.dist * close + swarmRows * 0.28 + 1.2) * zoom;
+      // Una franja libre estrecha (chat completo) recorta la plaza a los lados: se aleja en proporción.
+      const narrow = Math.max(1, Math.sqrt(1.15 / Math.max(0.3, camera.aspect * view.span)));
+      dist = (CAM.dist * close + swarmRows * 0.28 + 1.2) * zoom * narrow;
     } else {
       const { extent, back, front } = worldBounds;
       const halfDepth = (front - back) / 2;
@@ -1337,8 +1378,8 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       rocket.set(null);
       return;
     }
-    // Techo armado: pad del cohete sobre la tapa (torre intacta).
-    rocket.set({ phase: shipPhase, x: tw.t.x, y: tw.h + 0.12, z: tw.t.z });
+    // Techo armado: pad del cohete sobre la cara superior de la tapa (torre intacta; el grupo de la torre va a 0,1).
+    rocket.set({ phase: shipPhase, x: tw.t.x, y: Math.max(tw.h + 0.12, tw.cap.position.y + 0.1 + 0.06), z: tw.t.z });
   }
 
   function updateTowers(dt: number, t: number): void {
@@ -1587,7 +1628,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       v.body.lerp(tint.setHex(more ? pal.moreBody : pal.agentBody[v.state]), dye);
       const fade = v.present ? 1 : Math.min(1, v.h / 0.3);
       tint.setHex(more ? pal.moreCap : pal.agentCap[v.state]).multiplyScalar(capLevel(v, i, t) * fade);
-      v.cap.copy(tint).lerp(white, Math.max(0, 1 - (t - v.born) / SPAWN_FLASH) * 0.8);
+      const lit = !more && v.present && v.key === highlightKey;
+      const flash = Math.max(0, 1 - (t - v.born) / SPAWN_FLASH) * 0.8;
+      v.cap.copy(tint).lerp(white, lit ? 0.55 + 0.25 * Math.sin(t * 8) : flash);
       if (more) {
         m4.makeScale(0, 0, 0);
         for (let part = 1; part < PART_COUNT; part += 1) agentBodies.setMatrixAt(i * PART_COUNT + part, m4);
@@ -1606,7 +1649,7 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
       scl.setScalar(flowing ? 1 : 0);
       agentPackets.setMatrixAt(i, m4.compose(pos, quat, scl));
       const o = i * 6;
-      const glow = more ? 0 : v.present && isLive(v.state) ? 0.5 : 0.14;
+      const glow = more ? 0 : lit ? 1 : v.present && isLive(v.state) ? 0.5 : 0.14;
       lp[o] = x;
       lp[o + 1] = 0.07;
       lp[o + 2] = z;
@@ -1779,7 +1822,9 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
    */
   function updateAgentLabels(): void {
     let focus = swarm.newest;
-    if (pointer.inside) {
+    const lit = litSlot();
+    if (lit >= 0) focus = lit;
+    else if (pointer.inside) {
       let best = HOVER_PX * HOVER_PX;
       for (let i = 0; i < MORE_SLOT; i += 1) {
         const v = views[i];
@@ -1819,8 +1864,12 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   function updateLabels(): void {
     for (const l of labels) if (l !== mark) anchorLabel(l);
     if (mark && activeTower && !mark.el.hidden) {
-      mark.anchor.set(activeTower.t.x, 0.1 + activeTower.t.h + 0.8, activeTower.t.z);
+      // Con Ship it en esta torre la marca sube por encima de la plataforma, la torre de servicio y el cohete.
+      const rocketHere = shipPhase !== 'idle' && shipSession === activeTower.t.id;
+      mark.anchor.set(activeTower.t.x, 0.1 + activeTower.t.h + (rocketHere ? rocket?.clearance ?? MARK_OVER_ROCKET : 0.8), activeTower.t.z);
       anchorLabel(mark);
+      // En el desenlace lo lanzado sube a través de la marca: se oculta mientras dura.
+      if (rocketHere && (shipPhase === 'success' || shipPhase === 'failure')) mark.el.style.visibility = 'hidden';
     }
     updateAgentLabels();
   }
@@ -1967,5 +2016,5 @@ export function createScene(THREE: Three, host: HTMLElement, hooks: SceneHooks):
   host.addEventListener('pointerleave', onPointerLeave);
   setSwarm(EMPTY_ASSIGNMENT);
   resize();
-  return { setModel, setMood, setSwarm, setFocus, setShip, resetView, frame, resize, dispose };
+  return { setModel, setMood, setSwarm, setHighlight: (key) => { highlightKey = key; }, setFrame, setFocus, setShip, resetView, frame, resize, dispose };
 }

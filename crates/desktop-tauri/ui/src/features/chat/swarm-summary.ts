@@ -10,8 +10,6 @@ export interface ShortText {
   full: string;
 }
 
-/** Cuántas filas de subagentes se ven sin desplazar la lista. */
-export const SWARM_VISIBLE_ROWS = 3;
 /** Cuántas herramientas recientes caben en la línea resumen. */
 export const SWARM_RECENT_TOOLS = 3;
 
@@ -97,4 +95,44 @@ export function recentTools(agents: readonly SwarmAgent[], max = SWARM_RECENT_TO
  */
 export function workingText(count: number): string {
   return `${count} trabajando`;
+}
+
+/**
+ * Iniciales del avatar de un subagente: dos letras de su tipo (o de su título si no tiene tipo útil).
+ *
+ * @param agent subagente.
+ * @returns dos letras en mayúscula; `'?'` si no hay texto.
+ */
+export function agentInitials(agent: Pick<SwarmAgent, 'kind' | 'label'>): string {
+  const source = agent.kind && agent.kind !== 'general-purpose' ? agent.kind : agent.label;
+  const [first, second] = source.match(/\p{L}+/gu) ?? [];
+  if (!first) return '?';
+  return (second ? first.charAt(0) + second.charAt(0) : first.slice(0, 2)).toUpperCase();
+}
+
+/** El subagente terminó sin completar (`failed`, `killed`...). */
+export function isFailed(agent: SwarmAgent): boolean {
+  return agent.done !== null && agent.done !== 'completed';
+}
+
+/**
+ * Subagentes fallidos que siguen a la vista en el chat: no desaparecen al terminar, hasta que la persona los quita.
+ *
+ * @param agents subagentes de la sesión.
+ * @param dismissed claves (`agentKey`) ya quitadas.
+ * @param keyOf clave de identidad de un subagente.
+ */
+export function pinnedFailures(agents: readonly SwarmAgent[], dismissed: ReadonlySet<string>, keyOf: (agent: SwarmAgent) => string): SwarmAgent[] {
+  return agents.filter((agent) => isFailed(agent) && !dismissed.has(keyOf(agent)));
+}
+
+/**
+ * Duración legible de un subagente: «8 s», «2 min 05 s».
+ *
+ * @param ms milisegundos; un valor no finito o negativo cuenta como 0.
+ */
+export function elapsedText(ms: number): string {
+  const s = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) : 0;
+  if (s < 60) return `${s} s`;
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
 }

@@ -62,7 +62,7 @@ describe('preguntas', () => {
     const qs = questionViews(form);
     expect(qs).toHaveLength(3);
     expect(qs[0]).toMatchObject({ key: 'color', header: 'Color', multi: false, secret: false });
-    expect(qs[0].options).toEqual([{ label: 'Rojo', description: 'cálido' }, { label: 'Azul', description: '' }]);
+    expect(qs[0].options).toEqual([{ label: 'Rojo', description: 'cálido', preview: '' }, { label: 'Azul', description: '', preview: '' }]);
     expect(qs[1]).toMatchObject({ key: '¿Cuáles?', multi: true, secret: true });
     expect(qs[2].question).toBe('Sin pregunta');
     expect(questionViews(interaction('question', null))).toEqual([]);
