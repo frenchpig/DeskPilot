@@ -20,6 +20,10 @@ export function commands(): Command[] {
       if (active) dialogs.open('launcher', { project: { path: active.cwd, name: active.project } });
       else dialogs.open('projects');
     } },
+    { id: 'analysis.open', title: 'Buscar mejoras o auditar…', group: 'Sesión', run: () => {
+      const active = sessions.active ?? sessions.list[0];
+      dialogs.open('analysis', active ? { project: { path: active.cwd, name: active.project } } : {});
+    } },
     { id: 'project.open', title: 'Elegir proyecto', group: 'Sesión', run: () => dialogs.open('projects') },
     { id: 'project.add', title: 'Añadir carpeta como proyecto', group: 'Sesión', run: () => { dialogs.open('projects'); dialogs.push('path'); } },
     { id: 'project.github', title: 'Clonar un repositorio de GitHub', group: 'Sesión', run: () => { dialogs.open('projects'); dialogs.push('github'); } },
