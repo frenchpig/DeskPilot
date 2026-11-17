@@ -148,6 +148,10 @@ scripts/desktop/dev-windows.sh --cdp      # además abre el depurador remoto de 
 - **Qué no toca.** Nunca para ni reinicia el servicio habitual: lo único que cierra es el proceso del exe dev.
 - **Si `localhost` no llega desde Windows.** Hace falta `localhostForwarding` de WSL2 (el script lo comprueba y falla con ese motivo).
 
+## Buscar mejoras o auditar
+
+«Buscar mejoras o auditar…» (paleta Ctrl+K) abre un formulario que lanza una sesión de Claude en el proyecto elegido con `/equipo-mejoras` o `/auditoria-suite` como primer mensaje. Cada tipo y modo trae su explicación. Los campos son: tipo, modo (o qué se audita y si es rápida), enfoque (lentes o frentes), qué se quiere mejorar, alcance y exhaustivo. Una vista previa muestra el comando exacto antes de lanzarlo. Si el envío falla, el comando queda como borrador de la sesión nueva. El catálogo y la sintaxis están en `features/analysis/prompt.ts` y deben coincidir con los `argument-hint` de ambas skills.
+
 ## Mascotas por piel
 
 Cada piel declara su mascota en el manifiesto (`mascot`) y `features/shell/Mascot.svelte` la carga bajo demanda:

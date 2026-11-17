@@ -14,6 +14,7 @@
     {:else if top.id === 'path'}{#await import('./PathPickerDialog.svelte') then m}<m.default />{/await}
     {:else if top.id === 'github'}{#await import('./GithubImportDialog.svelte') then m}<m.default />{/await}
     {:else if top.id === 'launcher'}{#await import('./SessionLauncher.svelte') then m}<m.default project={top.props.project as { path: string; name: string }} />{/await}
+    {:else if top.id === 'analysis'}{#await import('../analysis/AnalysisLauncher.svelte') then m}<m.default project={top.props.project as { path: string; name: string } | undefined} />{/await}
     {:else if top.id === 'rename'}{#await import('./RenameDialog.svelte') then m}<m.default session={top.props.session as string} />{/await}
     {:else if top.id === 'close'}{#await import('./CloseDialog.svelte') then m}<m.default session={top.props.session as string} />{/await}
     {:else if top.id === 'quit'}{#await import('./QuitDialog.svelte') then m}<m.default />{/await}

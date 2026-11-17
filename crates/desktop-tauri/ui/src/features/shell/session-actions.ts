@@ -21,6 +21,8 @@ export interface CreateOptions {
   options?: Partial<AgentCfg>;
   /** Recibe el error en lugar del aviso global (p. ej. para mostrarlo dentro del diálogo modal, que tapa los avisos). */
   onError?: (error: CreateError) => void;
+  /** `false` crea la sesión sin abrir su pestaña (quien llama la abre después con `sessions.open`). */
+  open?: boolean;
 }
 
 /** El sistema no encontró el ejecutable del agente (ENOENT, «program not found», «command not found»). */
@@ -82,7 +84,7 @@ export async function createSession(agent: AgentKind, cwd: string, opts: CreateO
     const list = await ipc.call('sessions_list');
     sessions.set(list);
     const id = createdId(result) ?? list.find((s) => !before.has(s.id))?.id ?? null;
-    if (id) sessions.open(id);
+    if (id && opts.open !== false) sessions.open(id);
     return id;
   } catch (e) {
     const error = describeCreateError(agent, toIpcError(e).message);
