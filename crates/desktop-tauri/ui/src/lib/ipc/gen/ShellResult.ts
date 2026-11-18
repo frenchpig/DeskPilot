@@ -3,15 +3,4 @@
 /**
  * Resultado de un disparo (también si se canceló o se agotó el plazo).
  */
-export type ShellResult = {
-  job: string,
-  cwd: string,
-  command: string,
-  stdout: string,
-  stderr: string,
-  exit_code: number | null,
-  canceled: boolean,
-  timed_out: boolean,
-  truncated: boolean,
-  duration_ms: number,
-};
+export type ShellResult = { job: string, cwd: string, command: string, stdout: string, stderr: string, exit_code: number | null, canceled: boolean, timed_out: boolean, truncated: boolean, duration_ms: number, };

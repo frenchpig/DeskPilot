@@ -1,8 +1,9 @@
 //! Estado del reinicio gracioso del servicio (`drain_v1`) tal como lo ve la UI.
 //!
 //! El servicio anuncia en `status` los campos `draining` y `drain_busy`; al terminar el drenaje se cierra y
-//! el supervisor reconecta solo. `ServiceWatch` resume esa secuencia en cuatro fases (`ServicePhase`) a partir
-//! de observaciones puntuales, sin relojes propios: el llamador pasa `now`.
+//! el supervisor reconecta solo. Al arrancar anuncia además `start_cause` (cómo terminó la instancia anterior)
+//! e `interrupted_on_start` (sesiones que quedaron cortadas). `ServiceWatch` resume esa secuencia en fases
+//! (`ServicePhase`) a partir de observaciones puntuales, sin relojes propios: el llamador pasa `now`.
 
 use std::time::Duration;
 
@@ -24,8 +25,10 @@ pub enum ServicePhase {
     Draining,
     /// El enlace cayó tras el drenaje: el servicio se está relanzando y el cliente reconecta.
     Restarting,
-    /// El servicio volvió con otra instancia; las sesiones vivas se reanudan solas.
+    /// El servicio volvió tras un reinicio ordenado; las sesiones vivas se reanudan solas.
     Updated,
+    /// El servicio volvió tras una caída: nada se reanuda solo y las sesiones que estaban vivas quedaron interrumpidas.
+    Recovered,
 }
 
 /// Mensaje hacia la UI con la fase vigente.
@@ -34,13 +37,44 @@ pub struct ServiceNotice {
     pub phase: ServicePhase,
     /// Turnos que faltan por terminar (solo en `Draining`).
     pub busy: Option<u32>,
+    /// Sesiones que quedaron interrumpidas por la caída, si el servicio lo informa (solo en `Recovered`).
+    pub interrupted: Option<u32>,
+}
+
+impl ServiceNotice {
+    fn in_phase(phase: ServicePhase) -> Self {
+        Self { phase, busy: None, interrupted: None }
+    }
+}
+
+/// Cómo terminó la instancia anterior del servicio (`start_cause` de `status`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartCause {
+    /// Reinicio ordenado: el servicio guardó el plan para reanudar las sesiones.
+    GracefulRestart,
+    /// La instancia anterior murió sin avisar: no se reanuda nada.
+    AfterCrash,
+    /// Arranque limpio, sin instancia anterior de la que recuperar nada.
+    Fresh,
+}
+
+impl StartCause {
+    /// Interpreta el valor de `status`; los desconocidos se tratan como ausentes (servicio más nuevo o antiguo).
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "graceful_restart" => Some(Self::GracefulRestart),
+            "after_crash" => Some(Self::AfterCrash),
+            "fresh" => Some(Self::Fresh),
+            _ => None,
+        }
+    }
 }
 
 /// Lo que el vigía observó del servicio en un sondeo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Observation {
-    /// Respuesta de `status` de un servicio con `drain_v1`.
-    Status { instance: String, draining: bool, busy: u32 },
+    /// Respuesta de `status` de un servicio con `drain_v1`. `start_cause` e `interrupted` faltan con un servicio antiguo.
+    Status { instance: String, draining: bool, busy: u32, start_cause: Option<StartCause>, interrupted: Option<u32> },
     /// El enlace está caído o el servicio no respondió.
     Down,
     /// Conectado a un servicio sin `drain_v1`: no puede drenar ni se puede seguir su instancia.
@@ -63,10 +97,12 @@ impl ServiceWatch {
     pub fn observe(&mut self, observation: Observation, now: Instant, ttl: Duration) -> Option<ServiceNotice> {
         let before = self.notice;
         match observation {
-            Observation::Status { instance, draining, busy } => self.on_status(instance, draining, busy, now),
+            Observation::Status { instance, draining, busy, start_cause, interrupted } => {
+                self.on_status(instance, draining, busy, (start_cause, interrupted), now);
+            }
             Observation::Down => {
                 if self.notice.phase == ServicePhase::Draining {
-                    self.notice = ServiceNotice { phase: ServicePhase::Restarting, busy: None };
+                    self.notice = ServiceNotice::in_phase(ServicePhase::Restarting);
                 }
             }
             Observation::NoDrain => {
@@ -76,27 +112,44 @@ impl ServiceWatch {
                 }
             }
         }
-        if self.notice.phase == ServicePhase::Updated && self.updated_at.is_some_and(|at| now.duration_since(at) >= ttl) {
+        let expiring = matches!(self.notice.phase, ServicePhase::Updated | ServicePhase::Recovered);
+        if expiring && self.updated_at.is_some_and(|at| now.duration_since(at) >= ttl) {
             self.notice = ServiceNotice::default();
             self.updated_at = None;
         }
         (self.notice != before).then_some(self.notice)
     }
 
-    fn on_status(&mut self, instance: String, draining: bool, busy: u32, now: Instant) {
+    /// Una respuesta de `status`. Con otra instancia, solo `graceful_restart` (o un servicio antiguo que acabamos de ver
+    /// drenar) promete reanudar sesiones; tras `after_crash` se avisa de las que quedaron interrumpidas.
+    fn on_status(&mut self, instance: String, draining: bool, busy: u32, start: (Option<StartCause>, Option<u32>), now: Instant) {
         let changed = self.instance.as_ref().is_some_and(|known| *known != instance);
+        let was_restarting = matches!(self.notice.phase, ServicePhase::Draining | ServicePhase::Restarting);
         self.instance = Some(instance);
         if draining {
-            self.notice = ServiceNotice { phase: ServicePhase::Draining, busy: Some(busy) };
+            self.notice = ServiceNotice { phase: ServicePhase::Draining, busy: Some(busy), interrupted: None };
         } else if changed {
-            self.set_updated(now);
-        } else if matches!(self.notice.phase, ServicePhase::Draining | ServicePhase::Restarting) {
+            self.on_new_instance(start, was_restarting, now);
+        } else if was_restarting {
             self.notice = ServiceNotice::default();
         }
     }
 
+    fn on_new_instance(&mut self, (cause, interrupted): (Option<StartCause>, Option<u32>), was_restarting: bool, now: Instant) {
+        match cause {
+            Some(StartCause::GracefulRestart) => self.set_updated(now),
+            Some(StartCause::AfterCrash) => {
+                self.notice = ServiceNotice { phase: ServicePhase::Recovered, busy: None, interrupted };
+                self.updated_at = Some(now);
+            }
+            Some(StartCause::Fresh) => self.notice = ServiceNotice::default(),
+            None if was_restarting => self.set_updated(now),
+            None => self.notice = ServiceNotice::default(),
+        }
+    }
+
     fn set_updated(&mut self, now: Instant) {
-        self.notice = ServiceNotice { phase: ServicePhase::Updated, busy: None };
+        self.notice = ServiceNotice::in_phase(ServicePhase::Updated);
         self.updated_at = Some(now);
     }
 }
@@ -108,7 +161,11 @@ mod tests {
     const TTL: Duration = Duration::from_secs(8);
 
     fn status(instance: &str, draining: bool, busy: u32) -> Observation {
-        Observation::Status { instance: instance.into(), draining, busy }
+        Observation::Status { instance: instance.into(), draining, busy, start_cause: None, interrupted: None }
+    }
+
+    fn started(instance: &str, cause: StartCause, interrupted: Option<u32>) -> Observation {
+        Observation::Status { instance: instance.into(), draining: false, busy: 0, start_cause: Some(cause), interrupted }
     }
 
     fn phase(notice: Option<ServiceNotice>) -> Option<ServicePhase> {
@@ -127,7 +184,7 @@ mod tests {
     fn el_drenaje_sigue_los_turnos_pendientes_y_el_reinicio_termina_en_actualizado() {
         let (mut watch, now) = (ServiceWatch::default(), Instant::now());
         watch.observe(status("a", false, 0), now, TTL);
-        assert_eq!(watch.observe(status("a", true, 3), now, TTL), Some(ServiceNotice { phase: ServicePhase::Draining, busy: Some(3) }));
+        assert_eq!(watch.observe(status("a", true, 3), now, TTL), Some(ServiceNotice { phase: ServicePhase::Draining, busy: Some(3), interrupted: None }));
         assert_eq!(watch.observe(status("a", true, 3), now, TTL), None, "sin cambios no repite");
         assert_eq!(watch.observe(status("a", true, 1), now, TTL).and_then(|n| n.busy), Some(1));
         assert_eq!(phase(watch.observe(Observation::Down, now, TTL)), Some(ServicePhase::Restarting));
@@ -138,10 +195,48 @@ mod tests {
     }
 
     #[test]
-    fn un_cambio_de_instancia_sin_drenaje_tambien_avisa() {
+    fn un_reinicio_gracioso_anunciado_por_el_servicio_avisa_de_la_reanudacion_sin_haber_visto_el_drenaje() {
         let (mut watch, now) = (ServiceWatch::default(), Instant::now());
         watch.observe(status("a", false, 0), now, TTL);
-        assert_eq!(phase(watch.observe(status("b", false, 0), now, TTL)), Some(ServicePhase::Updated));
+        assert_eq!(phase(watch.observe(started("b", StartCause::GracefulRestart, Some(0)), now, TTL)), Some(ServicePhase::Updated));
+    }
+
+    #[test]
+    fn tras_una_caida_no_se_promete_reanudar_y_se_cuentan_las_sesiones_interrumpidas() {
+        let (mut watch, now) = (ServiceWatch::default(), Instant::now());
+        watch.observe(status("a", false, 0), now, TTL);
+        let notice = watch.observe(started("b", StartCause::AfterCrash, Some(3)), now, TTL).expect("avisa de la caída");
+        assert_eq!(notice, ServiceNotice { phase: ServicePhase::Recovered, busy: None, interrupted: Some(3) });
+        assert_eq!(watch.observe(started("b", StartCause::AfterCrash, Some(3)), now + Duration::from_secs(7), TTL), None);
+        assert_eq!(phase(watch.observe(started("b", StartCause::AfterCrash, Some(3)), now + TTL, TTL)), Some(ServicePhase::Normal));
+    }
+
+    #[test]
+    fn una_caida_durante_el_drenaje_sigue_siendo_una_caida() {
+        let (mut watch, now) = (ServiceWatch::default(), Instant::now());
+        watch.observe(status("a", true, 1), now, TTL);
+        watch.observe(Observation::Down, now, TTL);
+        assert_eq!(phase(watch.observe(started("b", StartCause::AfterCrash, None), now, TTL)), Some(ServicePhase::Recovered));
+    }
+
+    #[test]
+    fn un_cambio_de_instancia_de_un_servicio_antiguo_sin_drenaje_visto_no_avisa() {
+        let (mut watch, now) = (ServiceWatch::default(), Instant::now());
+        watch.observe(status("a", false, 0), now, TTL);
+        assert_eq!(watch.observe(status("b", false, 0), now, TTL), None, "sin start_cause ni drenaje no se puede afirmar que se reanude");
+    }
+
+    #[test]
+    fn un_arranque_limpio_no_avisa() {
+        let (mut watch, now) = (ServiceWatch::default(), Instant::now());
+        watch.observe(status("a", false, 0), now, TTL);
+        assert_eq!(watch.observe(started("b", StartCause::Fresh, Some(0)), now, TTL), None);
+    }
+
+    #[test]
+    fn start_cause_desconocido_se_trata_como_ausente() {
+        assert_eq!(StartCause::parse("after_crash"), Some(StartCause::AfterCrash));
+        assert_eq!(StartCause::parse("otra_cosa"), None);
     }
 
     #[test]

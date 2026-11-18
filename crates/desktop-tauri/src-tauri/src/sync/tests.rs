@@ -41,6 +41,9 @@ impl Model {
             agent: BackendKind::Claude,
             status: self.status.clone(),
             active_agents: 0,
+            end_reason: None,
+            end_detail: None,
+            silent_since: None,
             revision: self.rev,
             capabilities: AgentCapabilities::default(),
         }
@@ -76,6 +79,8 @@ struct Fake {
     drain: Mutex<Option<u32>>,
     /// El servicio no responde a `status` (se está reiniciando).
     status_down: AtomicBool,
+    /// `Some((causa, sesiones))`: `status` anuncia cómo arrancó esta instancia y cuántas sesiones quedaron cortadas.
+    start: Mutex<Option<(&'static str, u32)>>,
     features: Vec<String>,
     snapshot_gate: Mutex<Option<Arc<SnapshotGate>>>,
 }
@@ -111,6 +116,7 @@ impl Fake {
             snapshot_error: Mutex::new(None),
             drain: Mutex::new(None),
             status_down: AtomicBool::new(false),
+            start: Mutex::new(None),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
             snapshot_gate: Mutex::new(None),
         })
@@ -183,7 +189,12 @@ impl Fake {
             "status" => {
                 let busy = *self.drain.lock().unwrap();
                 let instance = self.model.lock().unwrap().instance.clone();
-                Ok(json!({"instance": instance, "features": self.features, "draining": busy.is_some(), "drain_busy": busy.unwrap_or(0)}))
+                let mut status = json!({"instance": instance, "features": self.features, "draining": busy.is_some(), "drain_busy": busy.unwrap_or(0)});
+                if let Some((cause, interrupted)) = *self.start.lock().unwrap() {
+                    status["start_cause"] = json!(cause);
+                    status["interrupted_on_start"] = json!(interrupted);
+                }
+                Ok(status)
             }
             "sessions_watch" => self.watch(params).await,
             "sessions_snapshot" => {
@@ -553,6 +564,21 @@ async fn el_tablero_espera_y_solo_emite_cuando_cambia() {
     assert_eq!(changed.iter().filter(|m| matches!(m, SyncMsg::Missions(board) if board.revision == 2)).count(), 1);
     let revisions: Vec<_> = h.fake.calls_of("mission_board").into_iter().map(|(p, _)| p["revision"].clone()).collect();
     assert_eq!(revisions.last().unwrap(), &json!(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn el_tablero_descarta_su_cursor_cuando_el_servicio_cambia_de_instancia() {
+    let mut h = harness(&all_features());
+    h.run(Duration::from_secs(5)).await;
+    let before = h.fake.calls_of("mission_board");
+    assert!(before.last().is_some_and(|(p, _)| p.get("revision").is_some()), "antes del reinicio el tablero espera con su cursor");
+    h.fake.restart();
+    h.run(Duration::from_secs(3)).await;
+    let after = h.fake.calls_of("mission_board");
+    assert!(
+        after[before.len()..].iter().any(|(p, _)| p.get("revision").is_none()),
+        "el cursor de la instancia anterior engañaría al servicio nuevo: tras el reinicio hace falta una consulta sin cursor",
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -929,6 +955,17 @@ async fn el_reinicio_gracioso_se_propaga_como_drenaje_reinicio_y_actualizado() {
     h.fake.restart();
     assert_eq!(service_phases(&h.run(Duration::from_secs(3)).await), [(ServicePhase::Updated, None)]);
     assert_eq!(service_phases(&h.run(Duration::from_secs(10)).await), [(ServicePhase::Normal, None)], "el aviso se apaga solo");
+}
+
+#[tokio::test(start_paused = true)]
+async fn tras_una_caida_el_aviso_cuenta_las_sesiones_interrumpidas_en_vez_de_prometer_reanudar() {
+    let mut h = harness(&drain_features());
+    h.run(Duration::from_secs(5)).await;
+    *h.fake.start.lock().unwrap() = Some(("after_crash", 2));
+    h.fake.restart();
+    let notices: Vec<_> = h.run(Duration::from_secs(3)).await.into_iter().filter_map(|m| if let SyncMsg::Service(n) = m { Some(n) } else { None }).collect();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!((notices[0].phase, notices[0].interrupted), (ServicePhase::Recovered, Some(2)));
 }
 
 #[tokio::test(start_paused = true)]

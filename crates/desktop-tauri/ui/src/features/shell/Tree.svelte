@@ -15,7 +15,7 @@
   import { dialogs } from './dialogs.svelte.ts';
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
-  import { phaseOf, sessionPending } from './phase.ts';
+  import { sessionPending, shownPhase } from './phase.ts';
   import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
@@ -49,7 +49,7 @@
     const slice = chat.has(s.id) ? chat.slice(s.id) : null;
     return sessionLine({
       entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id),
+      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id), end: s,
     });
   }
 
@@ -58,7 +58,7 @@
 {#snippet sessionRow(s: SessionSummary)}
   {@const line = lineOf(s)}
   {@const pending = sessionPending(s.id, s.status)}
-  {@const phase = phaseOf(s.status, pending)}
+  {@const phase = shownPhase(s.id, s.status)}
   {@const ready = pending === 0 && unseen.has(s.id)}
   <li class="sess-item" data-unseen={ready} data-pending={pending > 0}>
     <button
@@ -73,9 +73,9 @@
         <span class="sess__label">{s.label}</span>
         {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
       </span>
-      {#if ready}<span class="chip" data-tone="ok">Listo</span>{/if}
+      {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
       <PendingBadge count={pending} />
-      <StatusMark status={phase} agents={s.active_agents} compact />
+      <StatusMark status={phase} agents={s.active_agents} end={s} compact />
     </button>
     <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
       <PencilSimple size={12} aria-hidden="true" />

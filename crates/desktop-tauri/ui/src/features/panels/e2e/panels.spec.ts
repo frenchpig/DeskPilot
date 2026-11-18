@@ -268,7 +268,7 @@ test.describe('comportamiento', () => {
     await expect(dock.locator('.slive__who')).toHaveText('Orquestador');
     await expect(dock.locator('.slive__fig svg, .slive__fig .ca-cq')).toBeVisible();
     await expect(dock.locator('.slive__toggle')).toBeDisabled();
-    await expect(dock.locator('.chip')).toContainText('2');
+    await expect(dock.locator('.slive__count')).toContainText('2');
     await expect(page.locator('[data-box="swarm"] .sa[data-live="true"]')).toHaveCount(2);
     await expect(page.locator('[data-box="said"] .box__name')).toContainText('Última respuesta');
     await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'plain');

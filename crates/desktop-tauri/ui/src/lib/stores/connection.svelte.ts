@@ -3,16 +3,31 @@ import type { ConnectionStatus, ServiceNotice } from '../ipc/types.ts';
 const INITIAL: ConnectionStatus = { state: 'connecting', transport: 'mock', features: [], latency_ms: null, attempt: 0, message: null };
 
 /** Sin reinicio del servicio en curso (también lo que ve la UI con un servicio sin `drain_v1`, que nunca emite el mensaje). */
-const IDLE_SERVICE: ServiceNotice = { phase: 'normal', busy: null };
+const IDLE_SERVICE: ServiceNotice = { phase: 'normal', busy: null, interrupted: null };
 
 /** Textos del reinicio gracioso del servicio. */
 export const SERVICE_COPY = {
   draining: 'Reiniciando el servicio para actualizar…',
   restarting: 'Reconectando… el servicio se está reiniciando.',
-  updated: 'Servicio actualizado; reanudando sesiones.',
+  /** Solo tras un reinicio ordenado (`start_cause: graceful_restart`): ahí sí se reanudan solas. */
+  updated: 'Servicio reiniciado; reanudando las sesiones que estaban en marcha.',
+  /** Tras una caída: nada se reanuda solo. */
+  recovered: 'El servicio se reinició tras una caída',
   /** Rechazo de crear o reabrir una sesión mientras el servicio drena. */
   retry: 'El servicio se está reiniciando; reintenta en unos segundos.',
 } as const;
+
+/**
+ * Aviso tras una caída del servicio.
+ *
+ * @param interrupted sesiones que quedaron interrumpidas, o `null` si el servicio no lo informa.
+ * @returns «El servicio se reinició tras una caída; 2 sesiones quedaron interrumpidas.»
+ */
+export function recoveredText(interrupted: number | null): string {
+  if (!interrupted) return `${SERVICE_COPY.recovered}.`;
+  const what = interrupted === 1 ? '1 sesión quedó interrumpida' : `${interrupted} sesiones quedaron interrumpidas`;
+  return `${SERVICE_COPY.recovered}; ${what}.`;
+}
 
 /** «esperando 1 turno» / «esperando 3 turnos»; vacío si no se sabe o ya no falta ninguno. */
 function waitingFor(busy: number | null): string {
@@ -64,6 +79,11 @@ export class ConnectionStore {
     return this.status.state === 'connected' || this.status.state === 'degraded';
   }
 
+  /** El enlace está en `reconnecting` u `offline`: lo último que se vio de las sesiones ya no está confirmado. */
+  get linkLost(): boolean {
+    return this.status.state === 'reconnecting' || this.status.state === 'offline';
+  }
+
   /** Servicio antiguo sin `snapshot_delta_v1`: modo degradado con aviso no intrusivo. */
   get legacy(): boolean {
     return this.online && !this.status.features.includes(DELTA_FEATURE);
@@ -91,6 +111,9 @@ export class ConnectionStore {
     if (s.state === 'connecting') return { tone: 'info', text: 'Conectando con el servicio...' };
     if (s.state === 'reconnecting') return { tone: 'warn', text: `Reconectando${s.attempt > 0 ? ` (intento ${s.attempt})` : ''}...` };
     if (phase === 'updated') return { tone: 'info', text: SERVICE_COPY.updated };
+    if (phase === 'recovered') {
+      return { tone: 'warn', text: recoveredText(this.service.interrupted), detail: 'Reanuda cada sesión desde su pestaña cuando quieras.' };
+    }
     if (this.noSessions) {
       return { tone: 'warn', text: 'Servicio antiguo: no puede alojar chats.', detail: `${UPDATE} Mientras tanto, las misiones siguen funcionando.` };
     }

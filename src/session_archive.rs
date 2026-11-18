@@ -63,6 +63,21 @@ pub fn load(directory: &Path, id: &SessionId) -> Result<Vec<ChatEntry>, String> 
     Ok(entries)
 }
 
+/// Aparta un historial ilegible a `history-<id>.jsonl.corrupt` para conservarlo sin que bloquee la sesión.
+/// No hace nada si el archivo no existe.
+///
+/// @throws si el identificador no es válido o no se pudo renombrar.
+pub fn quarantine(directory: &Path, id: &SessionId) -> Result<(), String> {
+    let archive = path(directory, id)?;
+    let mut target = archive.clone().into_os_string();
+    target.push(".corrupt");
+    match fs::rename(&archive, PathBuf::from(target)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Escribe únicamente los mensajes cambiados y sincroniza antes de confirmar la operación.
 pub fn append<'a>(directory: &Path, id: &SessionId, entries: impl IntoIterator<Item = &'a ChatEntry>) -> Result<(), String> {
     let path = path(directory, id)?;

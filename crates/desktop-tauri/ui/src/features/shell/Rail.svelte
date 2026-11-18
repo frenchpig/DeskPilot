@@ -11,6 +11,7 @@
   import { railMascotSize, splitRailViews } from './rail.ts';
   import { sessionPhase } from './phase.ts';
   import { allViews, navigate } from './registry.ts';
+  import { endTone } from './session-end.ts';
 
   /** Vistas de trabajo arriba; ajustes y apariencia al pie, junto a la paleta. */
   const groups = splitRailViews(allViews().filter((v) => v.nav !== false));
@@ -18,7 +19,9 @@
   let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
   const mascotSize = $derived(railMascotSize(viewportHeight));
   /** Estado de la mascota: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
-  const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
+  const mascot = $derived(mascotState(
+    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
+  ));
   /** Pose de la herramienta en curso; solo la usan las figuras que la narran (la pinza). */
   const pose = $derived(
     narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,

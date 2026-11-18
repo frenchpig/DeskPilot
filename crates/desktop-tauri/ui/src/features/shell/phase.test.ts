@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { pendingCount, phaseOf } from './phase.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ConnectionStatus } from '../../lib/ipc/types.ts';
+import { connection } from '../../lib/stores/index.ts';
+import { pendingCount, phaseOf, shownPhase } from './phase.ts';
 
 describe('fase de la sesión', () => {
   it('con algo pendiente una sesión ocupada o inactiva espera', () => {
@@ -27,5 +29,27 @@ describe('fase de la sesión', () => {
     expect(pendingCount(0, 'busy')).toBe(0);
     expect(pendingCount(0, undefined)).toBe(0);
     expect(pendingCount(3, 'busy')).toBe(3);
+  });
+});
+
+describe('fase mostrada con el enlace', () => {
+  const link = (state: ConnectionStatus['state']): ConnectionStatus => ({ state, transport: 'mock', features: [], latency_ms: null, attempt: 0, message: null });
+  afterEach(() => connection.set(link('connected')));
+
+  it('con el enlace caído lo vivo se atenúa como unknown y lo terminado se conserva', () => {
+    connection.set(link('reconnecting'));
+    expect(shownPhase('s1', 'busy')).toBe('unknown');
+    expect(shownPhase('s1', 'ended')).toBe('ended');
+    connection.set(link('offline'));
+    expect(shownPhase('s1', 'busy')).toBe('unknown');
+    expect(shownPhase('s1', 'interrupted')).toBe('interrupted');
+  });
+
+  it('conectado no cambia la fase y al volver el enlace la confirma', () => {
+    connection.set(link('connected'));
+    expect(shownPhase('s1', 'busy')).toBe('busy');
+    connection.set(link('reconnecting'));
+    connection.set(link('connected'));
+    expect(shownPhase('s1', 'busy')).toBe('busy');
   });
 });

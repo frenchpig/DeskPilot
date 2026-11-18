@@ -10,11 +10,12 @@
   import Stop from 'phosphor-svelte/lib/Stop';
   import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { untrack } from 'svelte';
-  import { rt, settings } from '../../lib/stores/index.ts';
+  import { connection, rt, settings } from '../../lib/stores/index.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { phaseOf, sessionPending } from '../shell/phase.ts';
+  import { confirmedPhase, isSilent } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
   import ActionMenu, { type ActionItem } from './ActionMenu.svelte';
@@ -42,7 +43,11 @@
   const collabs = $derived<MenuItem[]>(Object.entries(COLLAB_LABELS).map(([id, label]) => ({ id, label })));
   /** Con un permiso o una pregunta pendientes la barra dice «esperando», no «trabajando». */
   const phase = $derived(phaseOf(busy ? 'busy' : summary.status, sessionPending(summary.id, summary.status)));
-  const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted');
+  /** Lo que se pinta: igual que `phase`, salvo `unknown` mientras el enlace con el servicio está caído. */
+  const shown = $derived(confirmedPhase(phase, !connection.linkLost));
+  /** Ocupada pero sin señales: el agente puede estar colgado, así que también se ofrece reiniciarlo. */
+  const silent = $derived(isSilent(shown, summary.silent_since));
+  const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted' || silent);
   const hint = (cmd: 'model' | 'perm_mode' | 'search' | 'chat_mode' | 'restart' | 'interrupt'): string => settings.keymap.label(cmd);
   const interrupting = $derived(chatView.interrupting.has(summary.id));
   /** Acciones de uso menos frecuente, agrupadas para que la barra quepa en una sola fila. */
@@ -63,7 +68,7 @@
   <div class="abar__id">
     <div class="abar__line">
       <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
-      <StatusMark status={phase} agents={summary.active_agents} />
+      <StatusMark status={shown} agents={summary.active_agents} end={summary} />
     </div>
     <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
   </div>

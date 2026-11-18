@@ -4,6 +4,7 @@
  */
 import { mascotState, type MascotState } from '../../features/shell/mascot.ts';
 import { phaseOf, sessionPending } from '../../features/shell/phase.ts';
+import { endTone, type EndTone } from '../../features/shell/session-end.ts';
 import { connection, sessions } from '../stores/index.ts';
 import type { SessionStatus } from '../types.ts';
 
@@ -20,6 +21,8 @@ export interface VisibleSession {
   pending: number;
   /** Subagentes activos (`active_agents`). */
   agents: number;
+  /** Gravedad del fin de la sesión; sin dato (servicio antiguo) cuenta como pausa, no como fallo. */
+  end?: EndTone;
 }
 
 /**
@@ -32,7 +35,7 @@ export interface VisibleSession {
 export function deriveRootState(session: VisibleSession | undefined, online: boolean): RootState {
   const phase = session ? phaseOf(session.status, session.pending) : undefined;
   const agents = session && Number.isFinite(session.agents) ? Math.max(0, Math.trunc(session.agents)) : 0;
-  return { mood: mascotState(phase, online), subagents: agents };
+  return { mood: mascotState(phase, online, session?.end), subagents: agents };
 }
 
 /**
@@ -64,7 +67,7 @@ export function startRootState(root: HTMLElement): () => void {
   const stop = $effect.root(() => {
     $effect(() => {
       const s = sessions.active;
-      const visible = s ? { status: s.status, pending: sessionPending(s.id, s.status), agents: s.active_agents } : undefined;
+      const visible = s ? { status: s.status, pending: sessionPending(s.id, s.status), agents: s.active_agents, end: endTone(s.end_reason) } : undefined;
       applyRootState(root, deriveRootState(visible, connection.online));
     });
   });

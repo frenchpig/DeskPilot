@@ -372,6 +372,29 @@ fn se_retira_solo_cuando_aparece_un_motivo() {
     bridge.close().unwrap();
 }
 
+#[test]
+fn un_chequeo_de_retiro_lento_no_corta_los_pings() {
+    let dir = temp_dir("ping-lento");
+    let service = FakeService::start(dir.join("service.sock"));
+    let mut config = settings(&dir);
+    config.ping_interval = Duration::from_millis(40);
+    config.retire = Some(Retire {
+        reason: Box::new(|| {
+            thread::sleep(Duration::from_millis(800));
+            None
+        }),
+        exit: Box::new(|| {}),
+    });
+    let mut bridge = Harness::start(Arc::new(UnixTransport::new(service.socket.clone())), Box::new(|| Ok(())), config);
+    bridge.recv();
+    let started = Instant::now();
+    for _ in 0..4 {
+        assert!(matches!(bridge.recv(), BridgeFrame::Ping { .. }));
+    }
+    assert!(started.elapsed() < Duration::from_millis(700), "los pings no esperan al chequeo de retiro: {:?}", started.elapsed());
+    bridge.close().unwrap();
+}
+
 /// Servicio mínimo cuyo `status` anuncia siempre la misma `instance`.
 fn serve_instance(socket: PathBuf, instance: &'static str) {
     let listener = UnixListener::bind(socket).unwrap();

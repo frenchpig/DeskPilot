@@ -19,7 +19,7 @@ describe('puntos de extensión del arranque', () => {
       '/src/features/a/mock.ts': loader({ sessions_list: async (_a, _c, next) => { order.push('a'); return next(); } }),
     });
     order.length = 0;
-    expect(((await ipc.call('sessions_list')) as unknown[]).length).toBe(6);
+    expect(((await ipc.call('sessions_list')) as unknown[]).length).toBe(8);
     expect(order).toEqual(['a', 'b']);
   });
 

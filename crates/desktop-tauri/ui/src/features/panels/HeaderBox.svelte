@@ -5,7 +5,8 @@
   import { liveActivity } from '../chat/live-activity.ts';
   import Mascot from '../shell/Mascot.svelte';
   import { mascotState } from '../shell/mascot.ts';
-  import { sessionPhase } from '../shell/phase.ts';
+  import { sessionPhase, shownPhase } from '../shell/phase.ts';
+  import { endTone } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import Box from './Box.svelte';
   import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, usd, windowRow } from './calc.ts';
@@ -19,9 +20,11 @@
   const meta = $derived(session ? sessions.meta[session.id] : undefined);
   /** Fase mostrable: con un permiso o una pregunta pendientes la sesión espera, no trabaja (igual que la TUI). */
   const phase = $derived(session ? sessionPhase(session.id, session.status) : 'starting');
-  const live = $derived(phase === 'busy');
-  /** Mascota con la pose de la herramienta en curso. */
-  const mood = $derived(mascotState(session ? phase : undefined, connection.online));
+  /** Lo que se pinta: igual que `phase`, salvo `unknown` mientras el enlace con el servicio está caído. */
+  const shown = $derived(session ? shownPhase(session.id, session.status) : 'starting');
+  const live = $derived(shown === 'busy');
+  /** Mascota con la pose de la herramienta en curso; solo un fallo real del agente la deja «detenida». */
+  const mood = $derived(mascotState(session ? phase : undefined, connection.online, endTone(session?.end_reason)));
   const pose = $derived(liveActivity(session?.id ?? null)?.pose ?? null);
   const model = $derived(meta?.model ? meta.model.replace(/^claude-/, '') : 'iniciando…');
   const mode = $derived(meta?.permissionMode || '…');
@@ -67,7 +70,7 @@
 <Box id="header" title="Agente" meta={model} tone={live ? 'live' : 'plain'}>
   <div class="head">
     <div class="head__fig"><Mascot {mood} {pose} size="xs" /></div>
-    <StatusMark status={phase} agents={session?.active_agents ?? 0} {mood} />
+    <StatusMark status={shown} agents={session?.active_agents ?? 0} {mood} end={session ?? undefined} />
     {#if session}<span class="head__mode chip" data-tone={mode === 'plan' ? 'info' : mode === 'force' ? 'danger' : 'accent'} title="Modo de permisos: {mode} · {session.cwd}">{mode}</span>{/if}
     {#if session?.capabilities.compact}
       <button class="btn btn--icon head__compact" type="button" aria-label="Compactar el contexto" title="Compactar el contexto" onclick={() => void rt().actions.compact()}>

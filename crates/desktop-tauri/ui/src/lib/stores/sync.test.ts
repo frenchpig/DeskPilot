@@ -53,7 +53,7 @@ describe('SyncController con el servidor simulado', () => {
 
   it('start deja la conexión, las sesiones y las misiones en sus stores', () => {
     expect(stores.connection.online).toBe(true);
-    expect(stores.sessions.list.length).toBe(6);
+    expect(stores.sessions.list.length).toBe(8);
     expect(stores.sessions.activeId).toBe('s1');
     expect(stores.missions.board?.missions.length).toBeGreaterThan(0);
   });
@@ -739,14 +739,14 @@ describe('Actions', () => {
   });
 
   it('el mensaje de servicio actualiza la fase del reinicio en el store', () => {
-    sync.handle({ type: 'service', data: { phase: 'draining', busy: 2 } });
-    expect(stores.connection.service).toEqual({ phase: 'draining', busy: 2 });
-    sync.handle({ type: 'service', data: { phase: 'normal', busy: null } });
+    sync.handle({ type: 'service', data: { phase: 'draining', busy: 2, interrupted: null } });
+    expect(stores.connection.service).toEqual({ phase: 'draining', busy: 2, interrupted: null });
+    sync.handle({ type: 'service', data: { phase: 'normal', busy: null, interrupted: null } });
     expect(stores.connection.restartInProgress).toBe(false);
   });
 
   it('durante el drenaje el envío se acepta (queda en cola) y crear se rechaza con un aviso claro, no de error', async () => {
-    sync.handle({ type: 'service', data: { phase: 'draining', busy: 1 } });
+    sync.handle({ type: 'service', data: { phase: 'draining', busy: 1, interrupted: null } });
     expect(await actions.send('sigue')).toBe(true);
     expect(actions.lastError).toBeNull();
     const call = vi.spyOn(ipc, 'call').mockRejectedValue(new IpcError('conflict', 'el servicio se está reiniciando; reintenta en unos segundos'));

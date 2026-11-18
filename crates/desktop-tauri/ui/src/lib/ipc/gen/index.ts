@@ -15,6 +15,7 @@ export type { ConnectionStatus } from './ConnectionStatus';
 export type { Cursor } from './Cursor';
 export type { DeltaMsg } from './DeltaMsg';
 export type { DirListing } from './DirListing';
+export type { EndReason } from './EndReason';
 export type { ErrorCode } from './ErrorCode';
 export type { EventEnvelope } from './EventEnvelope';
 export type { GithubRepos } from './GithubRepos';

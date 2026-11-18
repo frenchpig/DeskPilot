@@ -23,7 +23,7 @@ describe('mascotas ASCII (mascot.rs)', () => {
 
   it('el robot sigue ROBOT.status: terminada = Completed, interrumpida = Killed, error = Failed', () => {
     expect(asciiFrames('robot', mascotState('ended', true), null).every((f) => f.includes('[^_^]') && f.includes('✓'))).toBe(true);
-    expect(asciiFrames('robot', mascotState('interrupted', true), null)).toEqual([' [;_;] \n /|▓|\\ \n_■_____']);
+    expect(asciiFrames('robot', mascotState('interrupted', true, 'fail'), null)).toEqual([' [;_;] \n /|▓|\\ \n_■_____']);
     expect(asciiFrames('robot', mascotState('busy', false), null)).toEqual([' [x_x] \n /|▓|\\ \n_✗_____']);
     expect(asciiFrames('robot', 'waiting', null)).toEqual([' [o_o]?\n /|▓|\\ \n_⏳_____']);
   });

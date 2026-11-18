@@ -3,7 +3,7 @@
 //! Un hilo lee stdout y manda líneas por un canal; la app escribe mensajes de usuario,
 //! interrupciones y respuestas de permiso por stdin. El argv se arma sin shell.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::process::{ChildStdin, Command};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -11,7 +11,8 @@ use std::thread;
 use serde_json::json;
 
 use crate::attach::Attachment;
-use crate::backend::{ChildProc, forward_stderr_then, spawn_owned};
+use crate::backend::{ChildProc, exit_reporter, forward_stderr_then, spawn_owned};
+use crate::bridge::{MAX_PROVIDER_LINE_BYTES, for_each_bounded_line};
 use crate::event::{Event, parse_line};
 use crate::model::PermissionReply;
 
@@ -21,9 +22,6 @@ pub const ENV_SESSION_ID: &str = "AGENT_TEAM_SESSION_ID";
 /// ni al servicio, o una CLI lanzada desde ellos se creería ese proceso.
 pub const ENV_RESTART_CHILD: &str = "AGENT_TEAM_RESTART_CHILD";
 
-/// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
-const STDERR_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
-
 /// Lo que el hilo lector entrega a la app.
 #[derive(Debug)]
 pub enum HostMsg {
@@ -31,7 +29,15 @@ pub enum HostMsg {
     Events(Vec<Event>),
     /// Una línea de stderr (sirve para explicar por qué terminó `claude`).
     Stderr(String),
-    Exited,
+    /// El proceso terminó; trae cómo, si se pudo recoger a tiempo.
+    Exited {
+        /// Código de salida; `None` si murió por una señal o no se llegó a recoger.
+        code: Option<i32>,
+        /// Señal que lo mató; `None` si salió por su cuenta o no se llegó a recoger.
+        signal: Option<i32>,
+        /// Última línea no vacía de su stderr.
+        stderr_tail: Option<String>,
+    },
 }
 
 /// Cómo se lanza `claude`.
@@ -80,6 +86,33 @@ impl HostConfig {
             collaboration_mode: agent.collaboration_mode,
             reasoning_effort: agent.reasoning_effort,
         }
+    }
+}
+
+/// Hilo lector de stdout: traduce cada línea y, al cerrarse, avisa del fin con su causa.
+///
+/// Lee con líneas acotadas y tolera bytes que no son UTF-8 (se sustituyen), de modo que una línea
+/// rara no corta la lectura en silencio ni deja la sesión sin aviso de fin.
+///
+/// @param stdout salida del hijo.
+/// @param tx canal hacia la app.
+/// @param finish produce el `HostMsg::Exited` una vez cerrado el stdout (ver `exit_reporter`).
+fn read_stdout(stdout: impl std::io::Read, tx: &mpsc::Sender<HostMsg>, finish: impl FnOnce() -> HostMsg) {
+    let mut receiver_gone = false;
+    for_each_bounded_line(
+        &mut BufReader::new(stdout),
+        MAX_PROVIDER_LINE_BYTES,
+        |line| {
+            let events = parse_line(&String::from_utf8_lossy(line));
+            receiver_gone = !events.is_empty() && tx.send(HostMsg::Events(events)).is_err();
+            !receiver_gone
+        },
+        || {
+            let _ = tx.send(HostMsg::Stderr(format!("línea de Claude descartada: supera {MAX_PROVIDER_LINE_BYTES} bytes")));
+        },
+    );
+    if !receiver_gone {
+        let _ = tx.send(finish());
     }
 }
 
@@ -170,24 +203,19 @@ impl Host {
         let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
         let (err_done_tx, err_done) = mpsc::channel::<()>();
-        forward_stderr_then(stderr, tx.clone(), Some(err_done_tx));
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let events = parse_line(&line);
-                if !events.is_empty() && tx.send(HostMsg::Events(events)).is_err() {
-                    return;
-                }
-            }
-            // Espera el stderr para que el motivo llegue antes que el aviso, pero no para siempre:
-            // un nieto que herede el stderr lo mantendría abierto.
-            let _ = err_done.recv_timeout(STDERR_GRACE);
-            let _ = tx.send(HostMsg::Exited);
-        });
+        let tail = forward_stderr_then(stderr, tx.clone(), Some(err_done_tx));
+        let finish = exit_reporter(&child, tail, err_done);
+        thread::spawn(move || read_stdout(stdout, &tx, finish));
         let mut host = Host { _child: child, stdin, next_id: 0 };
         // Pide la lista de comandos y el modo vigente sin esperar al primer mensaje. Si el hijo ya murió,
         // la escritura falla y el motivo llega por stderr y `Exited`: no es un error de arranque.
         let _ = host.control(json!({ "subtype": "initialize" }));
         Ok((host, rx))
+    }
+
+    /// Estado de salida si el proceso ya terminó, sin esperar.
+    pub fn poll_exit(&self) -> Option<std::process::ExitStatus> {
+        self._child.poll_exit()
     }
 
     fn send(&mut self, value: serde_json::Value) -> std::io::Result<()> {
@@ -314,6 +342,65 @@ mod tests {
         c.session_id = None;
         configure_mission_env(&mut other, &c);
         assert_eq!(env_of(&other, ENV_SESSION_ID), Some(None), "sin sesión se quita la heredada");
+    }
+
+    fn script_cfg(name: &str, body: &str) -> (HostConfig, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("host-exit-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("agent.sh");
+        std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut c = cfg();
+        c.bin = script.to_string_lossy().into_owned();
+        c.resume = None;
+        (c, dir)
+    }
+
+    fn wait_exit(rx: &Receiver<HostMsg>) -> HostMsg {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+                Ok(exited @ HostMsg::Exited { .. }) => return exited,
+                Ok(_) => {}
+                Err(error) => panic!("no llegó Exited: {error}"),
+            }
+        }
+    }
+
+    #[test]
+    fn la_salida_lleva_el_codigo_y_la_ultima_linea_de_stderr() {
+        let (c, dir) = script_cfg("code", "echo 'primera' >&2\necho 'sin red' >&2\nexit 3");
+        let (_host, rx) = Host::spawn(&c).unwrap();
+        match wait_exit(&rx) {
+            HostMsg::Exited { code, signal, stderr_tail } => {
+                assert_eq!((code, signal), (Some(3), None));
+                assert_eq!(stderr_tail.as_deref(), Some("sin red"));
+            }
+            other => panic!("{other:?}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn la_salida_por_senal_informa_la_senal() {
+        let (c, dir) = script_cfg("signal", "kill -9 $$");
+        let (_host, rx) = Host::spawn(&c).unwrap();
+        match wait_exit(&rx) {
+            HostMsg::Exited { code, signal, .. } => assert_eq!((code, signal), (None, Some(9))),
+            other => panic!("{other:?}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bytes_que_no_son_utf8_no_cortan_la_lectura_y_el_fin_se_informa() {
+        let (tx, rx) = mpsc::channel();
+        let input = b"\xff\xfe\n{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"m\"}\n".to_vec();
+        read_stdout(std::io::Cursor::new(input), &tx, || HostMsg::Exited { code: Some(0), signal: None, stderr_tail: None });
+        let messages: Vec<HostMsg> = rx.try_iter().collect();
+        assert!(messages.iter().any(|m| matches!(m, HostMsg::Events(_))), "la línea válida posterior llega: {messages:?}");
+        assert!(matches!(messages.last(), Some(HostMsg::Exited { code: Some(0), .. })));
     }
 
     #[test]

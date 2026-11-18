@@ -5,7 +5,7 @@
 import type { ChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
 
 export type {
-  AgentCapabilities, AgentKind, ChatEntry, ChatItem, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
+  AgentCapabilities, AgentKind, ChatEntry, ChatItem, EndReason, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
   SessionSummary, ToolKind, ToolStatus,
 } from './ipc/gen/index.ts';
 

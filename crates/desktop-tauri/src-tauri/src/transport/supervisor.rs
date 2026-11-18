@@ -13,7 +13,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
-use super::{Connection, LinkState, Transport};
+use super::{Connection, LinkState, Transport, is_suspend_close};
 use crate::error::CallError;
 use crate::perf::Perf;
 
@@ -260,6 +260,12 @@ async fn run(inner: Arc<Inner>) {
             }
             Err(error) => error.to_string(),
         };
+        if is_suspend_close(&reason) {
+            // El equipo estuvo suspendido: no es una caída del servicio. Se reconecta ya, sin contar el intento.
+            attempt = 0;
+            inner.state.send_replace(LinkState::Reconnecting { attempt, retry_in_ms: 0, reason });
+            continue;
+        }
         attempt += 1;
         let delay = inner.cfg.backoff.delay(attempt, next_unit(&inner.seed));
         let retry_in_ms = delay.as_millis() as u64;

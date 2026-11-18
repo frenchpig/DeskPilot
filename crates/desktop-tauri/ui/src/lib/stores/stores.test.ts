@@ -5,7 +5,7 @@ import { DEFAULT_KEYS } from '../keys/config.ts';
 import type { ChatEntry, SessionSummary } from '../types.ts';
 import { LEGACY_INSTANCE, MAX_SESSIONS, ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
-import { ConnectionStore } from './connection.svelte.ts';
+import { ConnectionStore, SERVICE_COPY, recoveredText } from './connection.svelte.ts';
 import { LibraryStore } from './library.svelte.ts';
 import { MAX_ENTRIES, capEntries, prependEntries, upsertEntries } from './merge.ts';
 import { NOTICE_MS, PaletteStore } from './palette.svelte.ts';
@@ -20,6 +20,7 @@ const seqs = (entries: readonly ChatEntry[]): number[] => entries.map((e) => e.s
 const summary = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   id, label: id, project: 'p1', cwd: `/w/${id}`, agent: 'claude', status: 'idle', active_agents: 0, revision: 1,
   capabilities: { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true },
+  end_reason: null, end_detail: null, silent_since: null,
   ...over,
 });
 
@@ -353,29 +354,47 @@ describe('ConnectionStore', () => {
     const c = new ConnectionStore();
     c.set(status({ features: ['shared_sessions_v1', 'snapshot_delta_v1', 'library_v1', 'models_v1', 'panel_data_v2', 'drain_v1'] }));
     expect(c.banner).toBeNull();
-    c.setService({ phase: 'draining', busy: 3 });
+    c.setService({ phase: 'draining', busy: 3, interrupted: null });
     expect(c.draining && c.restartInProgress).toBe(true);
     expect(c.banner).toEqual({ tone: 'info', text: 'Reiniciando el servicio para actualizar… esperando 3 turnos' });
-    c.setService({ phase: 'draining', busy: 1 });
+    c.setService({ phase: 'draining', busy: 1, interrupted: null });
     expect(c.banner?.text).toMatch(/esperando 1 turno$/);
-    c.setService({ phase: 'draining', busy: 0 });
+    c.setService({ phase: 'draining', busy: 0, interrupted: null });
     expect(c.banner?.text).toBe('Reiniciando el servicio para actualizar…');
-    c.setService({ phase: 'restarting', busy: null });
+    c.setService({ phase: 'restarting', busy: null, interrupted: null });
     c.set(status({ state: 'reconnecting', attempt: 1 }));
     expect(c.banner).toMatchObject({ tone: 'warn', text: expect.stringContaining('se está reiniciando') });
     expect(c.banner?.text).not.toMatch(/intento/);
     c.set(status({}));
-    c.setService({ phase: 'updated', busy: null });
-    expect(c.banner).toEqual({ tone: 'info', text: 'Servicio actualizado; reanudando sesiones.' });
-    c.setService({ phase: 'normal', busy: null });
+    c.setService({ phase: 'updated', busy: null, interrupted: null });
+    expect(c.banner).toEqual({ tone: 'info', text: SERVICE_COPY.updated });
+    c.setService({ phase: 'normal', busy: null, interrupted: null });
     expect(c.banner).toBeNull();
     expect(c.restartInProgress).toBe(false);
+  });
+
+  it('tras una caída el aviso cuenta las sesiones interrumpidas y no promete reanudar', () => {
+    const c = new ConnectionStore();
+    c.set(status({}));
+    c.setService({ phase: 'recovered', busy: null, interrupted: 3 });
+    expect(c.banner).toMatchObject({ tone: 'warn', text: 'El servicio se reinició tras una caída; 3 sesiones quedaron interrumpidas.' });
+    expect(c.banner?.text).not.toMatch(/reanudando/);
+    c.setService({ phase: 'recovered', busy: null, interrupted: 1 });
+    expect(c.banner?.text).toBe('El servicio se reinició tras una caída; 1 sesión quedó interrumpida.');
+    for (const none of [0, null]) expect(recoveredText(none)).toBe('El servicio se reinició tras una caída.');
+  });
+
+  it('linkLost solo es cierto con el enlace en reconnecting u offline', () => {
+    const c = new ConnectionStore();
+    const lost = (state: ConnectionStatus['state']) => { c.set(status({ state })); return c.linkLost; };
+    expect(['connecting', 'connected', 'degraded'].map((s) => lost(s as ConnectionStatus['state']))).toEqual([false, false, false]);
+    expect([lost('reconnecting'), lost('offline')]).toEqual([true, true]);
   });
 
   it('si el servicio nunca vuelve, manda el aviso de sin conexión sobre el de reinicio', () => {
     const c = new ConnectionStore();
     c.set(status({}));
-    c.setService({ phase: 'restarting', busy: null });
+    c.setService({ phase: 'restarting', busy: null, interrupted: null });
     c.set(status({ state: 'offline', message: 'sin servicio' }));
     expect(c.banner).toEqual({ tone: 'danger', text: 'sin servicio' });
   });
@@ -383,7 +402,7 @@ describe('ConnectionStore', () => {
   it('un servicio sin drain_v1 no emite fase y no muestra nada de reinicio', () => {
     const c = new ConnectionStore();
     c.set(status({}));
-    expect(c.service).toEqual({ phase: 'normal', busy: null });
+    expect(c.service).toEqual({ phase: 'normal', busy: null, interrupted: null });
     expect(c.draining || c.restartInProgress || c.banner !== null).toBe(false);
   });
 

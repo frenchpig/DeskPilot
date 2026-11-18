@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
+  import { installCloseGuard } from './features/shell/close-guard.ts';
   import DialogHost from './features/shell/DialogHost.svelte';
   import { guardKeyboard } from './features/shell/keyboard-guard.ts';
   import { allViews, findView } from './features/shell/registry.ts';
@@ -91,7 +92,9 @@
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
     const stopRootState = startRootState(document.documentElement);
+    const closeGuard = installCloseGuard();
     return () => {
+      void closeGuard.then((stop) => stop());
       stopRootState();
       stopKeyboard?.();
       query.removeEventListener('change', track);

@@ -571,7 +571,7 @@ fn apply_messages(
                 }
             }
             HostMsg::Stderr(text) => note_stderr(run, &text),
-            HostMsg::Exited => {
+            HostMsg::Exited { .. } => {
                 let why = match run.turn_error.take() {
                     Some(text) => BlockReason::TurnError { text },
                     None => BlockReason::Exited { text: stderr_tail(run) },

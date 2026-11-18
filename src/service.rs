@@ -2,6 +2,7 @@
 use crate::mission_runtime::Runtime;
 use crate::missions::*;
 use crate::shared_sessions::Sessions;
+use agent_team_protocol::EndReason;
 #[path = "service_library.rs"]
 mod service_library;
 #[path = "service_path.rs"]
@@ -214,6 +215,20 @@ fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Pat
     command
 }
 
+/// Tamaño a partir del cual `service.log` pasa a `service.log.1` al arrancar el servicio.
+const SERVICE_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Rota el registro del servicio a `<archivo>.1` (sustituyendo el anterior) si supera `max_bytes`.
+///
+/// Es de mejor esfuerzo: si no se puede renombrar, el registro sigue creciendo y el arranque no se detiene.
+fn rotate_log(path: &std::path::Path, max_bytes: u64) {
+    if fs::metadata(path).is_ok_and(|meta| meta.len() > max_bytes) {
+        let mut rotated = path.as_os_str().to_owned();
+        rotated.push(".1");
+        let _ = fs::rename(path, PathBuf::from(rotated));
+    }
+}
+
 /// Arranca el servicio que vive en `dir` si no responde; nunca lo detiene ni lo reinicia.
 fn ensure_at(dir: &std::path::Path) -> Result<()> {
     let call = |method: &str, params: Value| call_at(dir, method, params);
@@ -222,6 +237,7 @@ fn ensure_at(dir: &std::path::Path) -> Result<()> {
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    rotate_log(&dir.join("service.log"), SERVICE_LOG_MAX_BYTES);
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -402,10 +418,15 @@ fn serve() -> Result<()> {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
-    recover_missions(&mut store, service_restart::take_graceful(&dir))?;
+    let graceful_start = service_restart::take_graceful(&dir);
+    recover_missions(&mut store, graceful_start)?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
+    let interrupted_on_start = sessions.interrupted_on_start();
+    // Un SIGTERM/SIGHUP no deja la marca de las misiones, pero sí sesiones por reanudar: también es cierre ordenado.
+    let start_cause = start_cause(graceful_start || sessions.has_pending_resumes(), interrupted_on_start);
+    crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start}", std::process::id()));
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
     let closing = Arc::new(AtomicBool::new(false));
@@ -417,6 +438,7 @@ fn serve() -> Result<()> {
     let mut stop = false;
     let mut drain: Option<service_restart::Drain> = None;
     let mut graceful_exit = false;
+    let mut shutdown = ShutdownKind::Stop;
     let mut library = service_library::Library::default();
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
@@ -425,7 +447,10 @@ fn serve() -> Result<()> {
         if acceptor.is_finished() {
             return Err("el aceptador de conexiones terminó".into());
         }
-        stop |= STOP_SIGNALED.load(Ordering::SeqCst);
+        if STOP_SIGNALED.load(Ordering::SeqCst) && !stop {
+            stop = true;
+            shutdown = ShutdownKind::Signal;
+        }
         for req in woken.take().into_iter().chain(rx.try_iter().take(64)) {
             if parkable(&req, &store, &runtime, &sessions) {
                 let is_session = req.method == "sessions_watch";
@@ -447,7 +472,7 @@ fn serve() -> Result<()> {
             }
             let result = if req.method == "status" {
                 let busy = sessions.active_turns() + runtime.running_count();
-                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy}))
+                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start}))
             } else if req.method == "drain" {
                 start_drain(&req.params, &mut drain, &mut sessions, &mut runtime)
             } else if req.method == "stop" {
@@ -473,12 +498,9 @@ fn serve() -> Result<()> {
         if let Some(active) = drain.as_ref().filter(|_| !stop) {
             let busy = sessions.active_turns() + runtime.running_count();
             if active.finished(busy, Instant::now()) {
-                sessions.mark_resume_on_start().map_err(|e| e.to_string())?;
-                match service_restart::mark_graceful(&dir) {
-                    Ok(()) => graceful_exit = true,
-                    Err(error) => eprintln!("no se pudo marcar el reinicio ordenado; las misiones quedarán en pausa: {error}"),
-                }
+                graceful_exit = mark_graceful_exit(&dir);
                 stop = true;
+                shutdown = ShutdownKind::Drained;
             }
         }
         if !stop {
@@ -512,15 +534,54 @@ fn serve() -> Result<()> {
             woken = rx.recv_timeout(TICK).ok();
         }
     }
-    sessions.flush().map_err(|e| e.to_string())?;
+    crate::lifecycle::log(None, "service_stop", format_args!("kind={shutdown:?}"));
+    match shutdown {
+        ShutdownKind::Drained => sessions.mark_resume_on_start(),
+        ShutdownKind::Signal => sessions.close_orderly(EndReason::ServiceShutdown, true),
+        ShutdownKind::Stop => sessions.close_orderly(EndReason::ServiceShutdown, false),
+    }.map_err(|e| e.to_string())?;
     recover_missions(&mut store, graceful_exit)?;
     drop(runtime);
+    drop(sessions);
     closing.store(true, Ordering::SeqCst);
     let _ = UnixStream::connect(&socket);
     let _ = acceptor.join();
     fs::remove_file(socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())
+}
+
+/// Cómo termina el bucle del servicio; decide el motivo con el que quedan las sesiones vivas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShutdownKind {
+    /// Petición `stop` explícita: las sesiones no se reanudan solas.
+    Stop,
+    /// SIGTERM o SIGHUP (reinicio de la máquina, del gestor de servicios o cierre de la terminal).
+    Signal,
+    /// Reinicio gracioso (`drain`) completado.
+    Drained,
+}
+
+/// Deja la constancia de cierre ordenado que consume el siguiente arranque para las misiones.
+///
+/// @returns `true` si quedó escrita; si no, las misiones se pausarán como tras una caída.
+fn mark_graceful_exit(dir: &std::path::Path) -> bool {
+    match service_restart::mark_graceful(dir) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("no se pudo marcar el reinicio ordenado; las misiones quedarán en pausa: {error}");
+            false
+        }
+    }
+}
+
+/// Por qué arrancó este servicio: tras un reinicio gracioso, tras una caída (había sesiones vivas sin
+/// constancia de cierre) o desde cero.
+///
+/// @param graceful el servicio anterior dejó la constancia de cierre ordenado.
+/// @param interrupted_on_start sesiones que `Sessions::open` encontró vivas en disco sin cierre ordenado.
+fn start_cause(graceful: bool, interrupted_on_start: u32) -> &'static str {
+    if graceful { "graceful_restart" } else if interrupted_on_start > 0 { "after_crash" } else { "fresh" }
 }
 
 /// Concilia las misiones al arrancar y al cerrar.
@@ -1028,6 +1089,29 @@ mod tests {
         assert!(removed(crate::host::ENV_RESTART_CHILD), "una CLI lanzada por un agente no debe creerse el hijo del reinicio");
         assert!(removed(crate::host::ENV_SESSION_ID));
         assert!(command.get_envs().any(|(k, v)| k == "AGENT_TEAM_SERVICE_DIR" && v == Some(std::ffi::OsStr::new("/tmp/svc"))));
+    }
+
+    #[test]
+    fn start_cause_distinguishes_a_graceful_restart_a_crash_and_a_fresh_start() {
+        assert_eq!(start_cause(true, 0), "graceful_restart");
+        assert_eq!(start_cause(true, 2), "graceful_restart", "la constancia de cierre ordenado manda");
+        assert_eq!(start_cause(false, 2), "after_crash");
+        assert_eq!(start_cause(false, 0), "fresh");
+    }
+
+    #[test]
+    fn the_service_log_rotates_to_dot_one_only_past_the_limit() {
+        let dir = std::env::temp_dir().join(format!("service-log-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("service.log");
+        fs::write(&log, "0123456789").unwrap();
+        rotate_log(&log, 10);
+        assert!(log.exists(), "en el límite no rota");
+        fs::write(&log, "0123456789x").unwrap();
+        rotate_log(&log, 10);
+        assert!(!log.exists());
+        assert_eq!(fs::read_to_string(dir.join("service.log.1")).unwrap(), "0123456789x");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     struct Fixture {

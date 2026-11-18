@@ -188,11 +188,11 @@ export class MockIpc implements IpcClient {
     const wait = (ms: number): Promise<boolean> => new Promise((resolve) => setTimeout(() => resolve(gen === this.restartGen), ms));
     this.draining = true;
     for (let left = busy; left >= 0; left--) {
-      this.emit({ type: 'service', data: { phase: 'draining', busy: left } });
+      this.emit({ type: 'service', data: { phase: 'draining', busy: left, interrupted: null } });
       if (left > 0 && !(await wait(stepMs))) return;
     }
     if (!(await wait(stepMs))) return;
-    this.emit({ type: 'service', data: { phase: 'restarting', busy: null } });
+    this.emit({ type: 'service', data: { phase: 'restarting', busy: null, interrupted: null } });
     this.emit({ type: 'status', data: this.status('reconnecting', 1) });
     if (!(await wait(downMs))) return;
     this.instanceCounter += 1;
@@ -200,8 +200,8 @@ export class MockIpc implements IpcClient {
     this.draining = false;
     this.emit({ type: 'status', data: this.status('connected') });
     this.resyncAll('el servicio se reinició');
-    this.emit({ type: 'service', data: { phase: 'updated', busy: null } });
-    if (await wait(updatedMs)) this.emit({ type: 'service', data: { phase: 'normal', busy: null } });
+    this.emit({ type: 'service', data: { phase: 'updated', busy: null, interrupted: null } });
+    if (await wait(updatedMs)) this.emit({ type: 'service', data: { phase: 'normal', busy: null, interrupted: null } });
   }
 
   /** Como el núcleo real: un resync por sesión y, para la visible, la copia completa que le sigue. */
@@ -419,6 +419,7 @@ export class MockIpc implements IpcClient {
     const summary: SessionSummary = {
       id, label: 'sesión nueva', project, cwd: data.cwd, agent: data.agent as SessionSummary['agent'], status: 'idle',
       active_agents: 0, revision: 1, capabilities: (this.sessions[0] ?? PROJECTS[0].sessions[0]).capabilities,
+      end_reason: null, end_detail: null, silent_since: null,
     };
     this.sessions = [...this.sessions, summary];
     this.data.set(id, { ...this.createData(summary), transcript: [], rev: 0 });

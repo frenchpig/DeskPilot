@@ -16,6 +16,7 @@ mod history;
 mod host;
 mod input;
 mod keys;
+mod lifecycle;
 mod markdown;
 mod mcp;
 mod missions;

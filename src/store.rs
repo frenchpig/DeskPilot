@@ -134,7 +134,47 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError
     file.write_all(contents.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(|e| io_err(format!("escribir {}", tmp.display()), e))?;
-    fs::rename(&tmp, path).map_err(|e| io_err(format!("renombrar a {}", path.display()), e))
+    fs::rename(&tmp, path).map_err(|e| io_err(format!("renombrar a {}", path.display()), e))?;
+    sync_parent_dir(path);
+    Ok(())
+}
+
+/// Sincroniza el directorio que contiene `path` para que el `rename` sobreviva a un corte de energía.
+///
+/// Es de mejor esfuerzo: algunos sistemas de archivos (p. ej. los montajes de Windows en WSL) no admiten
+/// `fsync` de directorios y el archivo ya está escrito y renombrado.
+fn sync_parent_dir(path: &Path) {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let _ = File::open(parent).and_then(|dir| dir.sync_all());
+    }
+}
+
+/// Borra los temporales `<path>.<pid>.tmp` que dejó un proceso que murió antes de su `rename`.
+///
+/// Respeta los de un proceso que sigue vivo (el nuestro incluido).
+///
+/// @returns cuántos temporales se borraron.
+pub(crate) fn remove_stale_tmp(path: &Path) -> usize {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return 0 };
+    let Ok(entries) = fs::read_dir(parent) else { return 0 };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().and_then(|file| tmp_owner(file, name)).is_some_and(|pid| !process_alive(pid)))
+        .filter(|entry| fs::remove_file(entry.path()).is_ok())
+        .count()
+}
+
+/// Pid que figura en un temporal `<base>.<pid>.tmp`; `None` si `file` no sigue esa forma.
+fn tmp_owner(file: &str, base: &str) -> Option<u32> {
+    file.strip_prefix(base)?.strip_prefix('.')?.strip_suffix(".tmp")?.parse().ok()
+}
+
+/// `true` si existe un proceso con ese pid.
+fn process_alive(pid: u32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else { return true };
+    // SAFETY: la señal 0 solo comprueba la existencia del proceso; no envía nada.
+    let found = unsafe { libc::kill(pid, 0) } == 0;
+    found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Serializa `value` a TOML y lo escribe atómicamente en `path`.

@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufReader, Write};
 use std::process::{Child, Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -759,19 +759,35 @@ pub struct CursorHost {
     system_prompt_sent: bool,
     /// Generación del hijo en el slot: el lector solo reaps el que lanzó.
     turn_gen: u64,
+    /// Última generación lanzada, compartida con los lectores para que uno viejo no cierre el turno nuevo.
+    latest_gen: Arc<AtomicU64>,
     /// `respond` corta el turno para reenviar; el lector cierra con `reanudando`.
     resuming: Arc<AtomicBool>,
 }
 
+/// Generación de un turno frente a la última lanzada, para que un lector viejo sepa que ya fue reemplazado.
+struct TurnGen {
+    mine: u64,
+    latest: Arc<AtomicU64>,
+}
+
+impl TurnGen {
+    /// Ya se lanzó un turno posterior a este.
+    fn superseded(&self) -> bool {
+        self.latest.load(Ordering::SeqCst) != self.mine
+    }
+}
+
 /// Hilo lector de un turno: traduce, recuerda la sesión y cierra el turno si se cortó.
 ///
-/// Solo espera el hijo de `my_gen`. Si `respond` ya puso otro proceso, lo deja.
+/// Solo espera el hijo de su generación. Si `respond` ya puso otro proceso, lo deja. Un lector cuyo turno
+/// ya fue reemplazado por otro no emite nada: cerraría el turno nuevo.
 fn read_turn(
     stdout: impl io::Read,
     mut t: Translator,
     session: Arc<Mutex<Option<String>>>,
     child: Arc<Mutex<Option<(u64, Child)>>>,
-    my_gen: u64,
+    turn: TurnGen,
     resuming: Arc<AtomicBool>,
     tx: Sender<HostMsg>,
 ) {
@@ -795,17 +811,45 @@ fn read_turn(
             let _ = tx.send(HostMsg::Stderr(format!("línea de Cursor descartada: supera {MAX_PROVIDER_LINE_BYTES} bytes")));
         },
     );
-    if let Ok(mut slot) = child.lock() {
-        match slot.take() {
-            Some((g, mut c)) if g == my_gen => {
-                let _ = c.wait();
-            }
-            Some(other) => *slot = Some(other),
-            None => {}
-        }
-    }
+    let status = take_own_child(&child, turn.mine).and_then(|mut c| c.wait().ok());
     let resume = resuming.swap(false, Ordering::SeqCst);
-    emit(&tx, t.cut_short(resume).into_iter().collect());
+    if turn.superseded() {
+        return;
+    }
+    let cut = t.cut_short(resume);
+    if cut.is_some()
+        && let Some(note) = status.and_then(exit_note)
+    {
+        let _ = tx.send(HostMsg::Stderr(note));
+    }
+    emit(&tx, cut.into_iter().collect());
+}
+
+/// Saca del slot el hijo de la generación `my_gen`; deja el slot intacto si es de otra o está vacío.
+///
+/// El `lock` se suelta al volver para que quien espere al hijo no bloquee `busy`, `interrupt` ni
+/// `send_user` mientras tanto.
+fn take_own_child(child: &Mutex<Option<(u64, Child)>>, my_gen: u64) -> Option<Child> {
+    let mut slot = child.lock().ok()?;
+    match slot.take() {
+        Some((g, c)) if g == my_gen => Some(c),
+        Some(other) => {
+            *slot = Some(other);
+            None
+        }
+        None => None,
+    }
+}
+
+/// Aviso legible cuando un proceso de Cursor terminó por su cuenta con error o por una señal.
+fn exit_note(status: std::process::ExitStatus) -> Option<String> {
+    use std::os::unix::process::ExitStatusExt;
+    match (status.code(), status.signal()) {
+        (Some(0), _) => None,
+        (Some(code), _) => Some(format!("Cursor terminó con código {code}")),
+        (None, Some(signal)) => Some(format!("Cursor terminó por la señal {signal}")),
+        (None, None) => None,
+    }
 }
 
 impl CursorHost {
@@ -825,6 +869,7 @@ impl CursorHost {
             next_control: 0,
             system_prompt_sent: false,
             turn_gen: 0,
+            latest_gen: Arc::new(AtomicU64::new(0)),
             resuming: Arc::new(AtomicBool::new(false)),
         };
         (host, rx)
@@ -868,12 +913,14 @@ impl CursorHost {
         forward_stderr(stderr, self.tx.clone());
         self.turn_gen = self.turn_gen.wrapping_add(1);
         let my_gen = self.turn_gen;
+        self.latest_gen.store(my_gen, Ordering::SeqCst);
         *self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))? = Some((my_gen, child));
         let model_id = if self.cfg.model.is_empty() { AUTO_MODEL.to_string() } else { self.cfg.model.clone() };
         let window = infer_context_window(&model_id, "");
         let t = Translator { mode: self.cfg.permission_mode.clone(), model_id, window, ..Translator::default() };
         let (session, slot, tx, resuming) = (Arc::clone(&self.session), Arc::clone(&self.child), self.tx.clone(), Arc::clone(&self.resuming));
-        thread::spawn(move || read_turn(stdout, t, session, slot, my_gen, resuming, tx));
+        let turn = TurnGen { mine: my_gen, latest: Arc::clone(&self.latest_gen) };
+        thread::spawn(move || read_turn(stdout, t, session, slot, turn, resuming, tx));
         Ok(())
     }
 
@@ -884,6 +931,7 @@ impl CursorHost {
         let Some((_, mut c)) = self.child.lock().map_err(|_| io::Error::other("estado de Cursor envenenado"))?.take() else {
             return Ok(());
         };
+        if self.cfg.managed_mission.is_some() || self.cfg.service_owned { crate::backend::kill_mission_group(c.id()); }
         // Si ya terminó por su cuenta, `kill` falla con InvalidInput: no es un error para el usuario.
         match c.kill() {
             Err(e) if e.kind() != io::ErrorKind::InvalidInput => return Err(e),
@@ -1029,10 +1077,50 @@ mod tests {
         let stream = format!("{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-1\",\"pad\":\"{big}\"}}\n{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-2\",\"model\":\"auto\"}}\n");
         let (tx, rx) = mpsc::channel();
         let session = Arc::new(Mutex::new(None));
-        read_turn(io::Cursor::new(stream.into_bytes()), Translator::default(), Arc::clone(&session), Arc::new(Mutex::new(None)), 1, Arc::new(AtomicBool::new(false)), tx);
+        read_turn(io::Cursor::new(stream.into_bytes()), Translator::default(), Arc::clone(&session), Arc::new(Mutex::new(None)), TurnGen { mine: 1, latest: Arc::new(AtomicU64::new(1)) }, Arc::new(AtomicBool::new(false)), tx);
         let msgs: Vec<HostMsg> = rx.try_iter().collect();
         assert!(msgs.iter().any(|m| matches!(m, HostMsg::Stderr(s) if s.contains("descartada"))), "{msgs:?}");
         assert_eq!(session.lock().unwrap().as_deref(), Some("s-2"));
+    }
+
+    #[test]
+    fn un_lector_de_un_turno_reemplazado_no_cierra_el_turno_nuevo() {
+        let run = |latest: u64| {
+            let (tx, rx) = mpsc::channel();
+            read_turn(io::Cursor::new(Vec::new()), Translator::default(), Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None)), TurnGen { mine: 1, latest: Arc::new(AtomicU64::new(latest)) }, Arc::new(AtomicBool::new(false)), tx);
+            rx.try_iter().count()
+        };
+        assert_eq!(run(2), 0, "con otro turno ya lanzado no emite nada");
+        assert_eq!(run(1), 1, "si sigue siendo el último, cierra su turno cortado");
+    }
+
+    #[test]
+    fn el_fin_de_un_proceso_no_cuelga_el_slot_mientras_se_espera() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cursor-slot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("close.sh");
+        std::fs::write(&script, "#!/bin/sh\ncat >/dev/null\nexec 1>&-\nexec sleep 2\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut cfg = HostConfig::from_agent(crate::config::Config::default().cursor(), Some(dir.to_string_lossy().into()), None);
+        cfg.bin = script.to_string_lossy().into();
+        let (mut host, _rx) = CursorHost::spawn(&cfg);
+        host.send_user("hola", &[]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        let busy = host.busy();
+        host.interrupt().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_millis(100), "el lector espera al hijo sin tener el lock: {:?}", started.elapsed());
+        assert!(!busy, "el hijo ya salió del slot");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn un_proceso_que_sale_con_error_deja_una_nota() {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(exit_note(std::process::ExitStatus::from_raw(3 << 8)).as_deref(), Some("Cursor terminó con código 3"));
+        assert_eq!(exit_note(std::process::ExitStatus::from_raw(9)).as_deref(), Some("Cursor terminó por la señal 9"));
+        assert_eq!(exit_note(std::process::ExitStatus::from_raw(0)), None);
     }
 
     #[test]

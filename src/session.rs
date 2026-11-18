@@ -409,7 +409,7 @@ impl Session {
                         }
                         self.stderr_tail.push_back(line);
                     }
-                    Ok(HostMsg::Exited) | Err(TryRecvError::Disconnected) => {
+                    Ok(HostMsg::Exited { .. }) | Err(TryRecvError::Disconnected) => {
                         self.mark_exited();
                         changed = true;
                         break;

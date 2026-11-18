@@ -7,6 +7,7 @@
   import { mascotState } from './mascot.ts';
   import { sessionPhase } from './phase.ts';
   import { navigate } from './registry.ts';
+  import { endTone } from './session-end.ts';
 
   const theme = $derived(themeById(prefs.skin));
   /** Conteos globales: la barra habla de todas las sesiones; lo de la sesión visible vive en su cabecera y en el inspector. */
@@ -18,7 +19,9 @@
   };
   const link = $derived(connection.status);
   /** Línea del ticker según el ánimo de la sesión visible; vacía (y sin elemento) en pieles sin `voice.ticker`. */
-  const ticker = $derived(tickerOf(activeVoice(), mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online)));
+  const ticker = $derived(tickerOf(activeVoice(), mascotState(
+    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
+  )));
 </script>
 
 <footer class="sbar" aria-label="Barra de estado">
