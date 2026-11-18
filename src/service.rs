@@ -424,8 +424,7 @@ fn serve() -> Result<()> {
     let mut runtime = Runtime::new(cfg);
     let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
     let interrupted_on_start = sessions.interrupted_on_start();
-    // Un SIGTERM/SIGHUP no deja la marca de las misiones, pero sí sesiones por reanudar: también es cierre ordenado.
-    let start_cause = start_cause(graceful_start || sessions.has_pending_resumes(), interrupted_on_start);
+    let start_cause = start_cause(graceful_start, interrupted_on_start);
     crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start}", std::process::id()));
     let instance = id()?;
     let (tx, rx) = mpsc::channel();

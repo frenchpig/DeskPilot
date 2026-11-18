@@ -556,11 +556,6 @@ impl Sessions {
         self.interrupted_on_start
     }
 
-    /// Indica si quedan sesiones por reanudar solas: el servicio anterior cerró en orden (drenaje o señal).
-    pub fn has_pending_resumes(&self) -> bool {
-        !self.resume_queue.is_empty()
-    }
-
     /// Entra en modo drenaje: lo nuevo se encola y los turnos en curso pueden terminar.
     ///
     /// @param caller sesión cuyo agente lanzó el reinicio, si lo hizo; se excluye de la espera.
@@ -602,12 +597,20 @@ impl Sessions {
     /// @throws si falla el guardado.
     pub fn close_orderly(&mut self, reason: EndReason, resume: bool) -> Result<usize> {
         let mut marked = 0;
+        if !resume {
+            // Un cierre sin reanudación anula también las marcas que quedaban de un reinicio anterior.
+            self.saved.values_mut().for_each(clear_resume_marks);
+        }
         for (id, live) in &self.live {
             let Some(saved) = self.saved.get_mut(id) else { continue };
             if resume {
                 saved.resume_on_start = true;
+                // Solo un reinicio por actualización retoma el turno cortado: tras cerrar la app o apagar el equipo
+                // la sesión se reabre, pero el agente no sigue trabajando sin que el usuario lo pida.
                 // La sesión que pidió el reinicio no recibe el aviso: no debe inducirla a relanzarlo.
-                saved.resume_turn_cut = Some(id) != self.drain_caller.as_ref() && Self::is_active(live);
+                saved.resume_turn_cut = reason == EndReason::ServiceRestart
+                    && Some(id) != self.drain_caller.as_ref()
+                    && Self::is_active(live);
             }
             capture_history(saved, live);
             settle_dead_session(saved);

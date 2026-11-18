@@ -113,6 +113,8 @@ fn tool_entry(v: &Value) -> Option<(&str, &Value)> {
 
 /// Tope del resumen de un subagente (el modelo vuelve a recortar al aplicar `TaskDone`).
 const TASK_SUMMARY_MAX: usize = 4_000;
+/// Intervalo con el que el lector sondea la salida del proceso de Cursor tras cerrar su stdout.
+const CHILD_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Nombre de herramienta de Claude equivalente, para reutilizar iconos y etiquetas.
 fn tool_name(key: &str, args: &Value) -> String {
@@ -811,7 +813,7 @@ fn read_turn(
             let _ = tx.send(HostMsg::Stderr(format!("línea de Cursor descartada: supera {MAX_PROVIDER_LINE_BYTES} bytes")));
         },
     );
-    let status = take_own_child(&child, turn.mine).and_then(|mut c| c.wait().ok());
+    let status = wait_own_child(&child, turn.mine);
     let resume = resuming.swap(false, Ordering::SeqCst);
     if turn.superseded() {
         return;
@@ -825,19 +827,25 @@ fn read_turn(
     emit(&tx, cut.into_iter().collect());
 }
 
-/// Saca del slot el hijo de la generación `my_gen`; deja el slot intacto si es de otra o está vacío.
+/// Espera a que termine el hijo de la generación `my_gen` y lo saca del slot al recogerlo.
 ///
-/// El `lock` se suelta al volver para que quien espere al hijo no bloquee `busy`, `interrupt` ni
-/// `send_user` mientras tanto.
-fn take_own_child(child: &Mutex<Option<(u64, Child)>>, my_gen: u64) -> Option<Child> {
-    let mut slot = child.lock().ok()?;
-    match slot.take() {
-        Some((g, c)) if g == my_gen => Some(c),
-        Some(other) => {
-            *slot = Some(other);
-            None
+/// Sondea con `try_wait` soltando el `lock` entre intentos: no bloquea `busy`, `interrupt` ni `send_user`, y el
+/// hijo sigue en el slot mientras vive para que `interrupt` y `Drop` puedan matarlo (y a su grupo) aunque ya
+/// haya cerrado stdout.
+///
+/// @returns el estado de salida, o `None` si el slot quedó vacío o pasó a otra generación.
+fn wait_own_child(child: &Mutex<Option<(u64, Child)>>, my_gen: u64) -> Option<std::process::ExitStatus> {
+    loop {
+        {
+            let mut slot = child.lock().ok()?;
+            let (g, c) = slot.as_mut()?;
+            if *g != my_gen { return None; }
+            if let Some(status) = c.try_wait().ok()? {
+                slot.take();
+                return Some(status);
+            }
         }
-        None => None,
+        std::thread::sleep(CHILD_POLL);
     }
 }
 
@@ -1111,7 +1119,10 @@ mod tests {
         let busy = host.busy();
         host.interrupt().unwrap();
         assert!(started.elapsed() < std::time::Duration::from_millis(100), "el lector espera al hijo sin tener el lock: {:?}", started.elapsed());
-        assert!(!busy, "el hijo ya salió del slot");
+        assert!(busy, "con stdout cerrado el proceso sigue vivo en el slot, así que interrupt aún puede matarlo");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while host.busy() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        assert!(!host.busy(), "tras interrumpir no queda proceso huérfano en el slot");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

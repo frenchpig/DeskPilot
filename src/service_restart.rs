@@ -225,24 +225,26 @@ fn run_detached(dir: &Path, args: &[String]) -> Result<Value> {
 struct Tail {
     file: fs::File,
     offset: u64,
-    pending: String,
+    /// Bytes leídos sin línea completa todavía: un trozo puede cortar un carácter UTF-8 por la mitad.
+    pending: Vec<u8>,
     last: Option<String>,
 }
 
 impl Tail {
     fn open(path: &Path) -> Result<Self> {
-        Ok(Self { file: fs::File::open(path).map_err(|e| e.to_string())?, offset: 0, pending: String::new(), last: None })
+        Ok(Self { file: fs::File::open(path).map_err(|e| e.to_string())?, offset: 0, pending: Vec::new(), last: None })
     }
 
     /// Imprime las líneas de progreso nuevas y recuerda la última que no lo es (el resultado).
     fn print_progress(&mut self) -> Result<()> {
         self.file.seek(SeekFrom::Start(self.offset)).map_err(|e| e.to_string())?;
-        let mut chunk = String::new();
-        self.file.read_to_string(&mut chunk).map_err(|e| e.to_string())?;
+        let mut chunk = Vec::new();
+        self.file.read_to_end(&mut chunk).map_err(|e| e.to_string())?;
         self.offset += chunk.len() as u64;
-        self.pending.push_str(&chunk);
-        while let Some(end) = self.pending.find('\n') {
-            let line: String = self.pending.drain(..=end).collect();
+        self.pending.extend_from_slice(&chunk);
+        while let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
+            let bytes: Vec<u8> = self.pending.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&bytes);
             let line = line.trim_end();
             if line.starts_with(PROGRESS) {
                 eprintln!("{line}");
