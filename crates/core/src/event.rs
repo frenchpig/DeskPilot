@@ -167,8 +167,18 @@ fn user(v: &Value) -> Vec<Event> {
         .collect()
 }
 
+/// Tipos de tarea (`task_type`) que son procesos en segundo plano y no subagentes: un comando lanzado en
+/// segundo plano (p. ej. un servidor de desarrollo) o un monitor pueden vivir indefinidamente tras el turno.
+const BACKGROUND_PROCESS_TASKS: [&str; 2] = ["local_bash", "monitor_mcp"];
+
 /// Eventos `system/*`: init, estado y tareas de subagentes.
+///
+/// Las tareas de procesos en segundo plano se descartan: no son trabajo del agente y, si contaran como
+/// subagentes, la sesión aparecería trabajando mientras el proceso siga vivo.
 fn system(v: &Value) -> Vec<Event> {
+    if v["task_type"].as_str().is_some_and(|t| BACKGROUND_PROCESS_TASKS.contains(&t)) {
+        return Vec::new();
+    }
     match v["subtype"].as_str() {
         Some("init") => {
             let commands = v["slash_commands"]
@@ -353,6 +363,19 @@ mod tests {
         assert!(parse_line("no es json").is_empty());
         assert!(parse_line(r#"{"type":"algo_nuevo"}"#).is_empty());
         assert!(parse_line("").is_empty());
+    }
+
+    #[test]
+    fn los_procesos_en_segundo_plano_no_son_subagentes() {
+        let line = |task_type: &str, subtype: &str| format!(r#"{{"type":"system","subtype":"{subtype}","task_id":"b1","tool_use_id":"tu-1","description":"Levantar servidor de desarrollo","task_type":"{task_type}","status":"completed"}}"#);
+        for task_type in ["local_bash", "monitor_mcp"] {
+            for subtype in ["task_started", "task_progress", "task_notification"] {
+                assert!(parse_line(&line(task_type, subtype)).is_empty(), "{task_type} {subtype}");
+            }
+        }
+        assert!(matches!(parse_line(&line("local_agent", "task_started")).as_slice(), [Event::TaskStarted { .. }]));
+        let sin_tipo = r#"{"type":"system","subtype":"task_started","task_id":"a1","description":"explorar","subagent_type":"Explore"}"#;
+        assert!(matches!(parse_line(sin_tipo).as_slice(), [Event::TaskStarted { .. }]));
     }
 
     #[test]
