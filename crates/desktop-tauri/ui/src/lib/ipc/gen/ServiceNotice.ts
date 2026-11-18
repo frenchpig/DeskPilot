@@ -8,4 +8,8 @@ export type ServiceNotice = { phase: ServicePhase,
 /**
  * Turnos que faltan por terminar (solo en `Draining`).
  */
-busy: number | null, };
+busy: number | null, 
+/**
+ * Sesiones que quedaron interrumpidas por la caída, si el servicio lo informa (solo en `Recovered`).
+ */
+interrupted: number | null, };

@@ -14,7 +14,7 @@ use std::thread;
 use serde_json::{Value, json};
 
 use crate::attach::Attachment;
-use crate::backend::{ChildProc, emit, forward_stderr, spawn_owned, write_images};
+use crate::backend::{ChildProc, emit, exit_reporter, forward_stderr_then, spawn_owned, write_images};
 use crate::bridge::{MAX_PROVIDER_LINE_BYTES, for_each_bounded_line};
 use crate::event::{Event, ToolUse, Usage};
 use crate::host::{HostConfig, HostMsg};
@@ -496,6 +496,13 @@ pub struct CodexHost {
     next_control: u64,
 }
 
+impl CodexHost {
+    /// Estado de salida si el proceso ya terminó, sin esperar.
+    pub fn poll_exit(&self) -> Option<std::process::ExitStatus> {
+        self._child.poll_exit()
+    }
+}
+
 impl Drop for CodexHost {
     fn drop(&mut self) {
         if let Ok(inner) = self.inner.lock() {
@@ -512,7 +519,9 @@ fn lock(inner: &Arc<Mutex<Inner>>) -> io::Result<std::sync::MutexGuard<'_, Inner
 /// Hilo lector: traduce cada línea, aplica efectos y entrega eventos.
 ///
 /// Las líneas mayores que `MAX_PROVIDER_LINE_BYTES` se descartan con un aviso por stderr.
-fn read_loop(stdout: impl io::Read, inner: Arc<Mutex<Inner>>, tx: Sender<HostMsg>) {
+///
+/// @param finish produce el `HostMsg::Exited` una vez cerrado el stdout (ver `exit_reporter`).
+fn read_loop(stdout: impl io::Read, inner: Arc<Mutex<Inner>>, tx: Sender<HostMsg>, finish: impl FnOnce() -> HostMsg) {
     let mut receiver_gone = false;
     for_each_bounded_line(
         &mut BufReader::new(stdout),
@@ -533,7 +542,7 @@ fn read_loop(stdout: impl io::Read, inner: Arc<Mutex<Inner>>, tx: Sender<HostMsg
         },
     );
     if !receiver_gone {
-        let _ = tx.send(HostMsg::Exited);
+        let _ = tx.send(finish());
     }
 }
 
@@ -555,7 +564,9 @@ impl CodexHost {
         }
         let (child, stdin, stdout, stderr) = spawn_owned(&mut command)?;
         let (tx, rx) = mpsc::channel();
-        forward_stderr(stderr, tx.clone());
+        let (err_done_tx, err_done) = mpsc::channel::<()>();
+        let tail = forward_stderr_then(stderr, tx.clone(), Some(err_done_tx));
+        let finish = exit_reporter(&child, tail, err_done);
         let developer_instructions = (!cfg.system_prompt.is_empty()).then(|| cfg.system_prompt.clone());
         let settings = Settings {
             model: cfg.model.clone(),
@@ -569,7 +580,7 @@ impl CodexHost {
         let inner = Arc::new(Mutex::new(Inner { startup: Some(cfg.clone()), failure: None, out, next_id: 0, thread_id: None, turn_active: false, turn_id: None, queued: None, settings, translator: Translator::default() }));
         handshake(&mut *lock(&inner)?)?;
         let reader = (Arc::clone(&inner), tx.clone());
-        thread::spawn(move || read_loop(stdout, reader.0, reader.1));
+        thread::spawn(move || read_loop(stdout, reader.0, reader.1, finish));
         Ok((CodexHost { _child: child, inner, tx, next_control: 0 }, rx))
     }
 
@@ -809,10 +820,11 @@ mod tests {
         let stream = format!("{{\"method\":\"x\",\"pad\":\"{big}\"}}\n{{\"method\":\"y\"}}\n");
         let (tx, rx) = mpsc::channel();
         let (state, _out) = inner(cfg());
-        read_loop(io::Cursor::new(stream.into_bytes()), Arc::new(Mutex::new(state)), tx);
+        let exited = || HostMsg::Exited { code: Some(0), signal: None, stderr_tail: None };
+        read_loop(io::Cursor::new(stream.into_bytes()), Arc::new(Mutex::new(state)), tx, exited);
         let msgs: Vec<HostMsg> = rx.try_iter().collect();
         assert!(msgs.iter().any(|m| matches!(m, HostMsg::Stderr(s) if s.contains("descartada"))), "{msgs:?}");
-        assert!(matches!(msgs.last(), Some(HostMsg::Exited)), "{msgs:?}");
+        assert!(matches!(msgs.last(), Some(HostMsg::Exited { .. })), "{msgs:?}");
     }
 
     fn message(rx: &Receiver<Option<String>>) -> Value {

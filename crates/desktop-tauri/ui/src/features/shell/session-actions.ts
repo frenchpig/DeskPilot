@@ -7,6 +7,7 @@ import { drafts, histories } from '../chat/history.ts';
 import { feed } from '../panels/feed.svelte.ts';
 import { extras } from '../chat/extras.svelte.ts';
 import { attachments } from '../chat/attachments.svelte.ts';
+import { allowClose, resetCloseGuard } from './close-guard.ts';
 
 /** Error al crear una sesión: `text` es el mensaje para la persona y `detail` el texto técnico original, si difiere. */
 export interface CreateError {
@@ -136,5 +137,11 @@ export async function quitApp(): Promise<void> {
     return;
   }
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
-  await getCurrentWindow().close();
+  allowClose();
+  try {
+    await getCurrentWindow().close();
+  } catch (error) {
+    resetCloseGuard();
+    throw error;
+  }
 }

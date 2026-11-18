@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use agent_team_protocol::bridge::{
     BRIDGE_VERSION, BridgeFrame, ErrorCode, MAX_REPLY_FRAME_BYTES, Req, TransportError,
@@ -21,13 +21,15 @@ use tokio::process::Command;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 
 use super::wsl::decode_console_text;
-use super::{BoxFuture, Connection, LinkInfo, Transport, validate_method};
+use super::{BoxFuture, Connection, LinkInfo, SUSPEND_CLOSE_REASON, Transport, validate_method};
 use crate::error::{CallError, decode_service_body};
 
 /// Espera máxima al saludo (incluye el arranque en frío de WSL y, si hace falta, del servicio).
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(25);
 /// Una entrada abandonada por plazo vencido se descarta si el puente no responde en este tiempo.
 const ABANDON_TTL: Duration = Duration::from_secs(60);
+/// El vigilante corre cada segundo: si el reloj de pared avanza más que esto entre dos vueltas, el equipo estuvo suspendido.
+const SUSPEND_GAP: Duration = Duration::from_secs(10);
 /// Bytes de stderr que se conservan para diagnóstico.
 const STDERR_TAIL_BYTES: usize = 16 * 1024;
 /// Cola de salida hacia el puente.
@@ -392,18 +394,119 @@ async fn watch_child(mut child: tokio::process::Child, shared: Arc<Shared>) {
     }
 }
 
+/// Veredicto de una vuelta del vigilante.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// El puente da señales (o aún no ha pasado el plazo).
+    Alive,
+    /// El reloj de pared saltó entre dos vueltas: el equipo estuvo suspendido; hay que perdonar el silencio.
+    Resumed,
+    /// Pasó el plazo sin tramas; `suspended` si no ha llegado ninguna desde que el equipo se reanudó.
+    Stale { suspended: bool, silent: Duration },
+}
+
+/// Distingue un puente mudo de un equipo suspendido comparando el reloj de pared entre vueltas.
+struct Vigil {
+    wall: SystemTime,
+    resumed_at: Option<Instant>,
+}
+
+impl Vigil {
+    fn new(wall: SystemTime) -> Self {
+        Self { wall, resumed_at: None }
+    }
+
+    /// Evalúa una vuelta.
+    ///
+    /// @param wall reloj de pared ahora; si avanzó más de `SUSPEND_GAP` desde la vuelta anterior, hubo suspensión.
+    /// @param now instante actual y `last_frame` el de la última trama recibida.
+    /// @param stale_after silencio que se tolera antes de dar el puente por muerto.
+    fn check(&mut self, wall: SystemTime, now: Instant, last_frame: Instant, stale_after: Duration) -> Verdict {
+        let gap = wall.duration_since(self.wall).unwrap_or_default();
+        self.wall = wall;
+        if gap > SUSPEND_GAP {
+            self.resumed_at = Some(now);
+            return Verdict::Resumed;
+        }
+        let silent = now.saturating_duration_since(last_frame);
+        if silent <= stale_after {
+            return Verdict::Alive;
+        }
+        Verdict::Stale { suspended: self.resumed_at.is_some_and(|at| last_frame <= at), silent }
+    }
+}
+
 /// Cierra si el puente deja de enviar latidos y descarta peticiones abandonadas hace tiempo.
+///
+/// Si el equipo estuvo suspendido, el silencio no cuenta: se da otro plazo y, si el puente sigue mudo, se cierra con
+/// `SUSPEND_CLOSE_REASON` para que el supervisor reconecte sin contarlo como caída.
 async fn watchdog(shared: Arc<Shared>, stale_after: Duration) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut vigil = Vigil::new(SystemTime::now());
     loop {
         tick.tick().await;
         if shared.closed_reason().is_some() {
             return;
         }
-        let silent = shared.last_frame.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
-        if silent > stale_after {
-            return shared.close(format!("el puente no envía latidos desde hace {} s", silent.as_secs()));
+        let now = Instant::now();
+        let last_frame = *shared.last_frame.lock().unwrap_or_else(|e| e.into_inner());
+        match vigil.check(SystemTime::now(), now, last_frame, stale_after) {
+            Verdict::Alive => {}
+            Verdict::Resumed => *shared.last_frame.lock().unwrap_or_else(|e| e.into_inner()) = now,
+            Verdict::Stale { suspended: true, .. } => return shared.close(SUSPEND_CLOSE_REASON),
+            Verdict::Stale { silent, .. } => return shared.close(format!("el puente no envía latidos desde hace {} s", silent.as_secs())),
         }
         shared.pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, slot| slot.abandoned.is_none_or(|at| at.elapsed() < ABANDON_TTL));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STALE: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn un_puente_mudo_mas_alla_del_plazo_se_da_por_caido() {
+        let (wall, now) = (SystemTime::UNIX_EPOCH, Instant::now());
+        let mut vigil = Vigil::new(wall);
+        let later = now + Duration::from_secs(40);
+        let verdict = vigil.check(wall + Duration::from_secs(1), later, now, STALE);
+        assert_eq!(verdict, Verdict::Stale { suspended: false, silent: Duration::from_secs(40) });
+        assert_eq!(vigil.check(wall + Duration::from_secs(2), now + Duration::from_secs(10), now, STALE), Verdict::Alive);
+    }
+
+    #[test]
+    fn un_salto_del_reloj_de_pared_perdona_el_silencio_y_un_puente_que_no_vuelve_se_cierra_como_suspension() {
+        let (wall, start) = (SystemTime::UNIX_EPOCH, Instant::now());
+        let mut vigil = Vigil::new(wall);
+        let resumed = start + Duration::from_secs(1);
+        assert_eq!(vigil.check(wall + Duration::from_secs(3600), resumed, start, STALE), Verdict::Resumed);
+        let wall = wall + Duration::from_secs(3600);
+        for second in 1..=30 {
+            let at = resumed + Duration::from_secs(second);
+            assert_eq!(vigil.check(wall + Duration::from_secs(second), at, resumed, STALE), Verdict::Alive);
+        }
+        let late = resumed + Duration::from_secs(31);
+        assert_eq!(vigil.check(wall + Duration::from_secs(31), late, resumed, STALE), Verdict::Stale { suspended: true, silent: Duration::from_secs(31) });
+    }
+
+    #[test]
+    fn si_el_puente_habla_tras_la_suspension_un_silencio_posterior_ya_es_una_caida() {
+        let (wall, start) = (SystemTime::UNIX_EPOCH, Instant::now());
+        let mut vigil = Vigil::new(wall);
+        let resumed = start + Duration::from_secs(1);
+        vigil.check(wall + Duration::from_secs(3600), resumed, start, STALE);
+        let frame = resumed + Duration::from_secs(2);
+        let late = frame + Duration::from_secs(40);
+        let verdict = vigil.check(wall + Duration::from_secs(3601), late, frame, STALE);
+        assert_eq!(verdict, Verdict::Stale { suspended: false, silent: Duration::from_secs(40) });
+    }
+
+    #[test]
+    fn un_reloj_que_retrocede_no_cuenta_como_suspension() {
+        let (wall, now) = (SystemTime::UNIX_EPOCH + Duration::from_secs(1000), Instant::now());
+        let mut vigil = Vigil::new(wall);
+        assert_eq!(vigil.check(wall - Duration::from_secs(500), now, now, STALE), Verdict::Alive);
     }
 }

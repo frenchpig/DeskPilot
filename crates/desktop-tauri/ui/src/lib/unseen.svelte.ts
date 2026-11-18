@@ -2,6 +2,7 @@
  * Marca local de «esta sesión terminó un turno y aún no la miraste», al estilo TUI (`Session::attention`).
  * No viaja en el protocolo: se deriva de transiciones de `SessionStatus`.
  */
+import { isFailure } from '../features/shell/session-end.ts';
 import type { SessionStatus, SessionSummary } from './types.ts';
 
 /** Evento de atención que acaba de ocurrir. */
@@ -10,6 +11,20 @@ export type AttentionKind = 'ask' | 'done' | 'fail';
 export interface AttentionHit {
   id: string;
   kind: AttentionKind;
+}
+
+/** Lo último visto de una sesión: su estado y si ya estaba interrumpida por un fallo real. */
+interface Seen {
+  status: SessionStatus;
+  failed: boolean;
+}
+
+/**
+ * ¿La sesión está interrumpida por un fallo real (`agent_crash`, `resume_failed`)? Cortarla al cerrar la app o
+ * reiniciar el servicio no cuenta, ni tampoco un motivo desconocido.
+ */
+function failedOf(s: SessionSummary): boolean {
+  return s.status === 'interrupted' && isFailure(s.end_reason);
 }
 
 function busyOf(status: SessionStatus): boolean {
@@ -27,7 +42,7 @@ function waitingOf(status: SessionStatus): boolean {
 export class UnseenStore {
   ids = $state.raw<ReadonlySet<string>>(new Set());
   private unseen = new Set<string>();
-  private seen = new Map<string, SessionStatus>();
+  private seen = new Map<string, Seen>();
 
   has(id: string): boolean {
     return this.ids.has(id);
@@ -51,12 +66,14 @@ export class UnseenStore {
 
     for (const s of list) {
       const prev = this.seen.get(s.id);
-      this.seen.set(s.id, s.status);
+      const failedNow = failedOf(s);
+      this.seen.set(s.id, { status: s.status, failed: failedNow });
       if (prev === undefined) continue;
 
-      const asked = waitingOf(s.status) && !waitingOf(prev);
-      const finished = (busyOf(prev) && !busyOf(s.status)) || (s.status === 'ended' && prev !== 'ended');
-      const failed = s.status === 'interrupted' && prev !== 'interrupted';
+      const asked = waitingOf(s.status) && !waitingOf(prev.status);
+      const calm = s.status === 'interrupted' && !failedNow;
+      const finished = !calm && ((busyOf(prev.status) && !busyOf(s.status)) || (s.status === 'ended' && prev.status !== 'ended'));
+      const failed = failedNow && !prev.failed;
       const visible = s.id === visibleId;
 
       if (visible) {

@@ -3,8 +3,9 @@
  * cabecera, pestañas, árbol, `StatusMark`, mascota y panel, igual que la TUI (`boxes.rs`: un permiso o una pregunta
  * pendientes muestran «esperando», no «trabajando»).
  */
-import { interactions } from '../../lib/stores/index.ts';
+import { connection, interactions } from '../../lib/stores/index.ts';
 import type { SessionStatus } from '../../lib/types.ts';
+import { confirmedPhase, type Phase } from './session-end.ts';
 
 /** Estados en que la sesión ya no puede esperar a nadie: una interacción vieja no los cambia. */
 const FINISHED: ReadonlySet<SessionStatus> = new Set(['interrupted', 'ended']);
@@ -38,4 +39,15 @@ export function sessionPending(id: string, status: SessionStatus): number {
 /** Fase mostrable de una sesión (lee el store: reactivo dentro de plantillas y `$derived`). */
 export function sessionPhase(id: string, status: SessionStatus): SessionStatus {
   return phaseOf(status, sessionPending(id, status));
+}
+
+/**
+ * Fase que se pinta: la de `sessionPhase`, pero `unknown` (atenuada) para lo vivo mientras el enlace está en
+ * `reconnecting` u `offline`, porque ese `busy` ya no está confirmado. Vuelve sola con el siguiente resync.
+ *
+ * @param id sesión.
+ * @param status estado de la sesión según el último dato recibido.
+ */
+export function shownPhase(id: string, status: SessionStatus): Phase {
+  return confirmedPhase(sessionPhase(id, status), !connection.linkLost);
 }

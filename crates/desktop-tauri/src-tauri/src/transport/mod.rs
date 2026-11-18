@@ -32,6 +32,15 @@ pub const WANTED_FEATURES: &[&str] = &[FEATURE_WATCH_WAIT, FEATURE_SNAPSHOT_DELT
 /// Plazo de una llamada corta (todo lo que no es una espera larga).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Motivo con el que un transporte cierra una conexión que no dio señales porque el equipo estuvo suspendido.
+/// No es una caída del servicio: el supervisor reconecta enseguida, sin contar el intento ni pasar a `Down`.
+pub const SUSPEND_CLOSE_REASON: &str = "el equipo estuvo suspendido";
+
+/// ¿El motivo de cierre es el de una suspensión del equipo?
+pub fn is_suspend_close(reason: &str) -> bool {
+    reason.starts_with(SUSPEND_CLOSE_REASON)
+}
+
 /// Capacidades y límites de una conexión viva.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LinkInfo {

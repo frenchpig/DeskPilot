@@ -3,4 +3,4 @@
 /**
  * Fase del reinicio del servicio.
  */
-export type ServicePhase = "normal" | "draining" | "restarting" | "updated";
+export type ServicePhase = "normal" | "draining" | "restarting" | "updated" | "recovered";

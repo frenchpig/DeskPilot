@@ -28,7 +28,7 @@ pub use crate::sync_types::*;
 
 use crate::error::{CallError, unwrap_envelope};
 use crate::perf::Perf;
-use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceWatch};
+use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceWatch, StartCause};
 use crate::transport::{FEATURE_BOARD_REV, FEATURE_SNAPSHOT_DELTA, FEATURE_WATCH_WAIT, LinkState, Supervisor};
 
 /// Destino de los mensajes; devuelve `false` cuando nadie escucha (la ventana se cerró).
@@ -110,6 +110,8 @@ struct Ctx {
     follow_gen: Arc<AtomicU64>,
     /// Copia local que la UI declaró al cambiar de sesión; el siguiente `Follow` de esa sesión la consume.
     resume: PendingResume,
+    /// Instancia del servicio que anuncia el cursor de `sessions_watch`; el tablero de misiones descarta su cursor al cambiar.
+    instance: watch::Sender<Option<String>>,
 }
 
 /// Sesión y punto de reanudación pendientes de consumir.
@@ -142,6 +144,18 @@ impl Ctx {
 
     fn alive(&self) -> bool {
         self.alive.load(Ordering::Relaxed)
+    }
+
+    /// Registra la instancia del servicio vista en el cursor; avisa a los suscriptores solo si cambia respecto
+    /// a una ya conocida (la primera lectura no cuenta).
+    fn note_instance(&self, instance: &str) {
+        self.instance.send_if_modified(|known| {
+            let replaced = known.as_deref().is_some_and(|current| current != instance);
+            if known.as_deref() != Some(instance) {
+                *known = Some(instance.to_owned());
+            }
+            replaced
+        });
     }
 
     fn caps(&self) -> Option<Caps> {
@@ -230,6 +244,7 @@ async fn watch_loop(ctx: Arc<Ctx>) {
             .and_then(|value| serde_json::from_value::<WatchReply>(value).map_err(|e| CallError::InvalidResponse { message: e.to_string() }));
         match outcome {
             Ok(reply) => {
+                ctx.note_instance(&reply.cursor.instance);
                 cursor = Some(reply.cursor);
                 let (changed, touched) = {
                     let mut list = ctx.summaries.lock().unwrap_or_else(|e| e.into_inner());
@@ -637,11 +652,18 @@ async fn board_loop(ctx: Arc<Ctx>) {
     let mut seen: Option<(u64, u64)> = None;
     let mut mission_revision: Option<u64> = None;
     let mut selected: Option<String> = None;
+    let mut instance = ctx.instance.subscribe();
     while ctx.alive() {
         let Some(caps) = ctx.caps() else {
             ctx.wait_link().await;
             continue;
         };
+        // Un servicio nuevo reinicia sus contadores: el cursor viejo lo haría esperar a un tablero que ya está al día.
+        if instance.has_changed().unwrap_or(false) {
+            instance.mark_unchanged();
+            seen = None;
+            mission_revision = None;
+        }
         let current = mission.borrow_and_update().clone();
         if current != selected {
             selected = current;
@@ -663,6 +685,11 @@ async fn board_loop(ctx: Arc<Ctx>) {
         let result = tokio::select! {
             result = call => result,
             _ = mission.changed() => continue,
+            _ = instance.changed() => {
+                seen = None;
+                mission_revision = None;
+                continue;
+            }
         };
         let value = match result {
             Ok(value) => value,
@@ -701,7 +728,9 @@ async fn status_loop(ctx: Arc<Ctx>) {
 fn observe_status(value: &Value) -> Option<Observation> {
     let instance = value["instance"].as_str()?.to_owned();
     let busy = value["drain_busy"].as_u64().map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX));
-    Some(Observation::Status { instance, draining: value["draining"] == true, busy })
+    let start_cause = value["start_cause"].as_str().and_then(StartCause::parse);
+    let interrupted = value["interrupted_on_start"].as_u64().map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+    Some(Observation::Status { instance, draining: value["draining"] == true, busy, start_cause, interrupted })
 }
 
 impl Ctx {
@@ -788,6 +817,7 @@ impl SyncHub {
             summaries: self.summaries.clone(),
             follow_gen: self.follow_gen.clone(),
             resume: self.resume.clone(),
+            instance: watch::channel(None).0,
         });
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         running.push(runtime.spawn(status_loop(ctx.clone())));

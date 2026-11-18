@@ -547,14 +547,21 @@ fn serve<R: BufRead, W: Write + Send + 'static>(
     });
     shared.send(&BridgeFrame::Hello(hello));
     let (stop_housekeeping, stop_signal) = mpsc::channel::<()>();
+    let (stop_pings, ping_signal) = mpsc::channel::<()>();
+    let interval = settings.ping_interval;
     let housekeeping = {
         let shared = Arc::clone(&shared);
-        let interval = settings.ping_interval;
-        thread::Builder::new().name("bridge-ping".into()).spawn(move || housekeeping_loop(&shared, interval, &stop_signal)).map_err(|e| e.to_string())?
+        thread::Builder::new().name("bridge-housekeeping".into()).spawn(move || housekeeping_loop(&shared, interval, &stop_signal)).map_err(|e| e.to_string())?
+    };
+    let pings = {
+        let shared = Arc::clone(&shared);
+        thread::Builder::new().name("bridge-ping".into()).spawn(move || ping_loop(&shared, interval, &ping_signal)).map_err(|e| e.to_string())?
     };
     let result = read_loop(&mut input, &shared);
     shared.inflight.wait_idle(settings.drain_grace);
+    drop(stop_pings);
     drop(stop_housekeeping);
+    let _ = pings.join();
     let _ = housekeeping.join();
     shared.outbox.close();
     let _ = writer.join();
@@ -576,11 +583,20 @@ fn write_loop<W: Write>(mut output: W, outbox: &Outbox) {
     }
 }
 
-/// Emite `ping` cada intervalo y borra subidas caducadas hasta que se cierra `stop`.
-fn housekeeping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<()>) {
+/// Emite `ping` cada intervalo hasta que se cierra `stop`.
+///
+/// Corre aparte del mantenimiento: `retire_if_stale` consulta al servicio y puede tardar decenas de
+/// segundos; mientras tanto el cliente necesita seguir viendo latidos o da el enlace por caído.
+fn ping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<()>) {
     while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(interval) {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         shared.send_best_effort(&BridgeFrame::Ping { ts });
+    }
+}
+
+/// Borra subidas caducadas y comprueba si el puente debe retirarse, cada intervalo, hasta que se cierra `stop`.
+fn housekeeping_loop(shared: &Shared, interval: Duration, stop: &mpsc::Receiver<()>) {
+    while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(interval) {
         shared.uploads.sweep();
         if shared.retire_if_stale() {
             return;

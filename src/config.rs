@@ -284,10 +284,16 @@ pub struct Config {
 #[serde(default)]
 pub struct SessionsCfg {
     pub orchestrator: bool,
+    /// Segundos sin señales de un agente `Busy` tras los que el servicio avisa «sin respuesta»; 0 lo desactiva.
+    /// Solo informa: nunca mata la sesión (una herramienta larga es legítima).
+    pub silent_after_secs: u64,
 }
 
+/// Silencio tras el que se avisa de un agente que no da señales, por defecto (holgado: hay herramientas largas).
+pub const DEFAULT_SILENT_AFTER_SECS: u64 = 300;
+
 impl Default for SessionsCfg {
-    fn default() -> Self { Self { orchestrator: true } }
+    fn default() -> Self { Self { orchestrator: true, silent_after_secs: DEFAULT_SILENT_AFTER_SECS } }
 }
 
 /// Opciones de la línea de comandos que mandan sobre el archivo durante esta ejecución.

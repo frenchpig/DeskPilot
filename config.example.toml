@@ -5,6 +5,7 @@
 
 [sessions]
 orchestrator = true         # skill orquestador por defecto para Claude, Codex y Cursor; no afecta Misiones
+silent_after_secs = 300     # segundos sin señales de un agente ocupado para avisar «sin respuesta»; 0 = sin aviso. Solo informa, no mata
 
 [claude]
 bin = "claude"

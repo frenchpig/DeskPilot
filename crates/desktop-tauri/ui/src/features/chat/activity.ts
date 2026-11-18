@@ -4,6 +4,7 @@
  */
 import type { ChatEntry, Interaction, SessionStatus, ToolKind } from '../../lib/types.ts';
 import { POSE_OF_TOOL, type MascotPose } from '../shell/mascot.ts';
+import { endText, isSilent, silentText, type EndInfo } from '../shell/session-end.ts';
 
 export type ActivityKind = 'tool' | 'writing' | 'thinking' | 'working' | 'permission' | 'question' | 'plan';
 
@@ -63,9 +64,10 @@ interface Input {
   unseen?: boolean;
 }
 
-/** `Input` de `sessionLine`: además, cuántos subagentes siguen trabajando. */
+/** `Input` de `sessionLine`: además, cuántos subagentes siguen trabajando y cómo terminó o si está en silencio. */
 interface LineInput extends Input {
   agents?: number;
+  end?: EndInfo;
 }
 
 /**
@@ -132,14 +134,16 @@ export function sessionLine(input: LineInput): string {
   const a = currentActivity(input);
   const agents = input.agents ?? 0;
   if (a?.waiting) return activityText(a);
+  const silent = input.end?.silent_since;
+  if (input.status && isSilent(input.status, silent)) return silentText(silent as number);
   if (agents > 0 && (a || input.status === 'busy')) {
     return `${a && a.kind !== 'working' ? activityText(a) : 'Trabajando'} · ${agentsText(agents)}`;
   }
   if (a) return activityText(a);
   if (input.status === 'waiting') return 'Esperando tu respuesta';
   if (input.status === 'busy') return 'Trabajando…';
-  if (input.status === 'interrupted') return 'Interrumpida';
-  if (input.status === 'ended') return 'Terminada';
+  const ended = input.status ? endText(input.status, input.end ?? {}) : null;
+  if (ended) return ended;
   if (input.unseen) return 'Listo';
   return '';
 }

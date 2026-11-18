@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use agent_team_desktop::error::CallError;
 use agent_team_desktop::perf::Perf;
 use agent_team_desktop::transport::stdio::{StdioSpec, StdioTransport};
-use agent_team_desktop::transport::{Connection, LinkState, Supervisor, SupervisorConfig, Transport};
+use agent_team_desktop::transport::{Connection, LinkState, SUSPEND_CLOSE_REASON, Supervisor, SupervisorConfig, Transport};
 use serde_json::{Value, json};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_fake-bridge");
@@ -189,6 +189,32 @@ async fn una_llamada_normal_no_se_reintenta_tras_un_corte() {
     assert!(link.wait_connected(Duration::from_secs(5)).await.is_some(), "pero la conexión se recupera");
     let echo: Value = link.call("echo", json!({"v": 1}), Duration::from_secs(5)).await.unwrap();
     assert_eq!(echo, json!({"v": 1}));
+    link.shutdown();
+}
+
+#[tokio::test]
+async fn una_suspension_del_equipo_reconecta_sin_contar_intentos_ni_pasar_a_down() {
+    let link = Supervisor::start(Arc::new(StdioTransport::new(spec(&[]))), fast_supervisor(), Arc::new(Perf::default()), &tokio::runtime::Handle::current());
+    let mut states = link.state();
+    let rounds = fast_supervisor().down_after + 2;
+    for _ in 0..rounds {
+        let conn = link.wait_connected(Duration::from_secs(5)).await.unwrap();
+        conn.close(SUSPEND_CLOSE_REASON);
+        let mut left_connected = false;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !(left_connected && link.current_state().is_connected()) {
+            let _ = tokio::time::timeout(Duration::from_millis(100), states.changed()).await;
+            match states.borrow_and_update().clone() {
+                LinkState::Down { .. } => panic!("una suspensión no puede mostrarse como sin conexión"),
+                LinkState::Reconnecting { attempt, .. } => {
+                    assert_eq!(attempt, 0, "la suspensión no cuenta como intento fallido");
+                    left_connected = true;
+                }
+                LinkState::Connected { .. } => {}
+            }
+        }
+        assert!(link.current_state().is_connected(), "vuelve a conectar");
+    }
     link.shutdown();
 }
 

@@ -67,4 +67,17 @@ describe('línea del árbol', () => {
     expect(sessionLine({ ...base, status: 'idle' })).toBe('');
     expect(sessionLine({ ...base, status: 'waiting', unseen: true, head: permission })).toContain('Esperando');
   });
+
+  it('una sesión interrumpida dice por qué, y sin motivo conserva el texto genérico', () => {
+    expect(sessionLine({ ...base, status: 'interrupted', end: { end_reason: 'service_shutdown' } })).toBe('Cortada al cerrar la app');
+    expect(sessionLine({ ...base, status: 'interrupted', end: { end_reason: 'agent_crash', end_detail: 'código 1' } })).toBe('El agente falló (código 1)');
+    expect(sessionLine({ ...base, status: 'interrupted' })).toBe('Interrumpida');
+    expect(sessionLine({ ...base, status: 'ended' })).toBe('Terminada');
+  });
+
+  it('una sesión ocupada sin señales dice desde cuándo no responde', () => {
+    const at = new Date(2026, 10, 18, 14, 32).getTime();
+    expect(sessionLine({ ...base, status: 'busy', end: { silent_since: at } })).toBe('Sin respuesta desde 14:32');
+    expect(sessionLine({ ...base, status: 'busy', end: { silent_since: null } })).toBe('Trabajando…');
+  });
 });

@@ -15,7 +15,7 @@ describe('runtime', () => {
     expect(() => rt()).toThrow(/aún no se inició/);
     await startRuntime(new MockIpc({ stream: 'off', history: 20 }));
     expect(rt().ipc.kind).toBe('mock');
-    expect(sessions.list.length).toBe(6);
+    expect(sessions.list.length).toBe(8);
     expect(settings.keymap.label('quit')).toBe('F10');
     await rt().sync.show('s1');
   });

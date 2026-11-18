@@ -8,8 +8,19 @@ const CAPS = { compact: true, permissions: true, questions: true, images: true, 
 /** "Ahora" fijo de la maqueta (epoch en segundos) para que los reinicios de ventana sean deterministas. */
 export const MOCK_NOW = 1_791_991_960;
 
-function session(id: string, label: string, project: string, agent: SessionSummary['agent'], status: SessionSummary['status']): SessionSummary {
-  return { id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, active_agents: 0, revision: 12, capabilities: CAPS };
+/**
+ * Sesión de la maqueta.
+ *
+ * @param end cómo terminó o si está en silencio: `end_reason`, `end_detail` y `silent_since` (epoch en ms).
+ */
+function session(
+  id: string, label: string, project: string, agent: SessionSummary['agent'], status: SessionSummary['status'],
+  end: Partial<Pick<SessionSummary, 'end_reason' | 'end_detail' | 'silent_since'>> = {},
+): SessionSummary {
+  return {
+    id, label, project, cwd: `/home/wiwo/vacio/${project}`, agent, status, active_agents: 0, revision: 12, capabilities: CAPS,
+    end_reason: null, end_detail: null, silent_since: null, ...end,
+  };
 }
 
 /** Uso por agente para la vista de uso. Cursor no tiene fuente de ventanas en el CLI. */
@@ -59,7 +70,11 @@ export const PROJECTS: ProjectNode[] = [
   {
     name: 'portal-wiwo',
     path: '/home/wiwo/vacio/portal-wiwo',
-    sessions: [session('s6', 'formulario de contacto', 'portal-wiwo', 'cursor', 'interrupted')],
+    sessions: [
+      session('s6', 'formulario de contacto', 'portal-wiwo', 'cursor', 'interrupted', { end_reason: 'agent_crash', end_detail: 'código 1: el proceso del agente terminó sin cerrar el turno' }),
+      session('s7', 'migración de estilos', 'portal-wiwo', 'claude', 'interrupted', { end_reason: 'service_shutdown' }),
+      session('s8', 'pruebas de carga', 'portal-wiwo', 'codex', 'busy', { silent_since: (MOCK_NOW - 420) * 1000 }),
+    ],
   },
 ];
 

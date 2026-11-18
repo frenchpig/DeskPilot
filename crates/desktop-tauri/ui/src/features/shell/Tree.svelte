@@ -22,7 +22,8 @@
   import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
-  import { phaseOf, sessionPending, sessionPhase } from './phase.ts';
+  import { sessionPending, sessionPhase, shownPhase } from './phase.ts';
+  import { endTone } from './session-end.ts';
   import { footMascotSize } from './layout.ts';
   import { allViews, navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
@@ -42,7 +43,9 @@
   const footSize = $derived(footMascotSize(viewportHeight));
   const voice = $derived(activeVoice());
   /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
-  const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
+  const mascot = $derived(mascotState(
+    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
+  ));
   /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */
   const pose = $derived(
     narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
@@ -58,7 +61,7 @@
     const slice = chat.has(s.id) ? chat.slice(s.id) : null;
     return sessionLine({
       entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id),
+      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id), end: s,
     });
   }
 
@@ -110,7 +113,7 @@
             {#each project.sessions as s (s.id)}
               {@const line = lineOf(s)}
               {@const pending = sessionPending(s.id, s.status)}
-              {@const phase = phaseOf(s.status, pending)}
+              {@const phase = shownPhase(s.id, s.status)}
               {@const ready = pending === 0 && unseen.has(s.id)}
               <li class="sess-item" data-unseen={ready}>
                 <button
@@ -127,7 +130,7 @@
                   </span>
                   {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
                   <PendingBadge count={pending} />
-                  <StatusMark status={phase} agents={s.active_agents} compact />
+                  <StatusMark status={phase} agents={s.active_agents} end={s} compact />
                 </button>
                 <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
                   <PencilSimple size={12} aria-hidden="true" />

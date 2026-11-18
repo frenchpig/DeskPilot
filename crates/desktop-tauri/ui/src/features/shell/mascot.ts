@@ -1,4 +1,5 @@
-import type { SessionStatus, ToolKind } from '../../lib/types.ts';
+import type { ToolKind } from '../../lib/types.ts';
+import type { EndTone, Phase } from './session-end.ts';
 
 /** Estados de la mascota (`mascot.rs`): trabajando, espera, inactiva, terminada, error y detenida. */
 export type MascotState = 'running' | 'waiting' | 'idle' | 'ok' | 'error' | 'killed';
@@ -6,16 +7,18 @@ export type MascotState = 'running' | 'waiting' | 'idle' | 'ok' | 'error' | 'kil
 /**
  * Estado de la mascota a partir de la sesión visible y del enlace con el servicio.
  *
- * @param status estado de la sesión activa, o `undefined` si no hay ninguna.
+ * @param status fase de la sesión activa, o `undefined` si no hay ninguna.
  * @param online `false` si el enlace con el servicio está caído.
+ * @param end gravedad del fin de la sesión (`endTone`): solo un fallo real la deja «detenida»; una sesión cortada al
+ * cerrar la app o reiniciar el servicio descansa como inactiva.
  * @returns el estado que dibuja la mascota.
  */
-export function mascotState(status: SessionStatus | undefined, online: boolean): MascotState {
+export function mascotState(status: Phase | undefined, online: boolean, end: EndTone = 'calm'): MascotState {
   if (!online) return 'error';
   switch (status) {
     case 'busy': return 'running';
     case 'waiting': return 'waiting';
-    case 'interrupted': return 'killed';
+    case 'interrupted': return end === 'fail' ? 'killed' : 'idle';
     case 'ended': return 'ok';
     default: return 'idle';
   }

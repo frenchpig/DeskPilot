@@ -6,8 +6,9 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{RecvTimeoutError, Sender};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,17 @@ impl Backend {
             Backend::Claude(h) => h.send_user_with_images(text, images),
             Backend::Codex(h) => h.send_user(text, images),
             Backend::Cursor(h) => h.send_user(text, images),
+        }
+    }
+
+    /// Estado de salida si el proceso del agente ya terminó, sin esperar.
+    ///
+    /// Cursor lanza un proceso por mensaje y no tiene uno permanente que vigilar: siempre `None`.
+    pub fn poll_exit(&self) -> Option<ExitStatus> {
+        match self {
+            Backend::Claude(h) => h.poll_exit(),
+            Backend::Codex(h) => h.poll_exit(),
+            Backend::Cursor(_) => None,
         }
     }
 
@@ -127,9 +139,14 @@ pub fn forward_stderr(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>) {
 }
 
 /// Como `forward_stderr`, avisando por `done` cuando el stderr se cierra (para que el motivo llegue antes que `Exited`).
-pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>, done: Option<Sender<()>>) {
+///
+/// @returns la última línea de stderr vista, que sigue disponible tras terminar el hilo.
+pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMsg>, done: Option<Sender<()>>) -> StderrTail {
+    let tail = StderrTail::default();
+    let writer = tail.clone();
     thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            writer.remember(&line);
             if tx.send(HostMsg::Stderr(line)).is_err() {
                 return;
             }
@@ -138,30 +155,118 @@ pub fn forward_stderr_then(stderr: impl Read + Send + 'static, tx: Sender<HostMs
             let _ = done.send(());
         }
     });
+    tail
+}
+
+/// Caracteres que se conservan de la última línea de stderr para explicar un fin.
+const STDERR_TAIL_CHARS: usize = 200;
+
+/// Última línea no vacía del stderr de un hijo, compartida entre el hilo lector y quien informa del fin.
+#[derive(Clone, Default)]
+pub struct StderrTail(Arc<Mutex<String>>);
+
+impl StderrTail {
+    /// Recuerda `line` si no está vacía, recortada a `STDERR_TAIL_CHARS`.
+    fn remember(&self, line: &str) {
+        let line = line.trim();
+        if line.is_empty() { return; }
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = line.chars().take(STDERR_TAIL_CHARS).collect();
+    }
+
+    /// Última línea no vacía recibida, si hubo alguna.
+    pub fn last(&self) -> Option<String> {
+        let last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        (!last.is_empty()).then(|| last.clone())
+    }
+}
+
+/// Espera, tras el cierre del stdout, a que el hijo se recoja para conocer su código o señal.
+const EXIT_STATUS_WAIT: Duration = Duration::from_secs(1);
+
+/// Cuánto se espera el final del stderr tras cerrarse el stdout del hijo.
+const STDERR_GRACE: Duration = Duration::from_millis(500);
+
+/// Prepara el aviso de fin que el hilo lector de stdout envía al cerrarse este.
+///
+/// Espera el stderr para que el motivo llegue antes que el aviso, pero no para siempre: un nieto que
+/// herede el stderr lo mantendría abierto. Luego recoge el código o la señal del hijo.
+///
+/// @param child proceso cuyo fin se informa.
+/// @param tail última línea de su stderr (la que devuelve `forward_stderr_then`).
+/// @param err_done aviso de que el stderr se cerró.
+/// @returns cierre que produce el `HostMsg::Exited` completo.
+pub fn exit_reporter(child: &ChildProc, tail: StderrTail, err_done: Receiver<()>) -> impl FnOnce() -> HostMsg + Send + 'static {
+    let watch = child.watch();
+    move || {
+        let _ = err_done.recv_timeout(STDERR_GRACE);
+        exit_info(watch.wait_exit(EXIT_STATUS_WAIT), &tail)
+    }
+}
+
+/// Traduce un estado de salida (si lo hay) a `HostMsg::Exited`.
+pub fn exit_info(status: Option<ExitStatus>, tail: &StderrTail) -> HostMsg {
+    use std::os::unix::process::ExitStatusExt;
+    HostMsg::Exited { code: status.and_then(|s| s.code()), signal: status.and_then(|s| s.signal()), stderr_tail: tail.last() }
+}
+
+/// Acceso compartido al proceso hijo para que el hilo lector pueda conocer cómo terminó.
+#[derive(Clone)]
+pub struct ChildWatch(Arc<Mutex<Child>>);
+
+impl ChildWatch {
+    /// Estado de salida si el proceso ya terminó, sin esperar.
+    pub fn poll_exit(&self) -> Option<ExitStatus> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).try_wait().ok().flatten()
+    }
+
+    /// Espera hasta `timeout` a que el proceso termine; `None` si sigue vivo o no se pudo recoger.
+    pub fn wait_exit(&self, timeout: Duration) -> Option<ExitStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.poll_exit() { return Some(status); }
+            if Instant::now() >= deadline { return None; }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 /// Proceso hijo de una sesión; al soltarlo se mata y se recoge para no dejar huérfanos.
-pub struct ChildProc(Child, bool);
+pub struct ChildProc {
+    child: Arc<Mutex<Child>>,
+    /// El hijo lidera su propio grupo de procesos y este se mata entero.
+    group: bool,
+    /// Sesión del servicio a la que sirve, solo para el registro de ciclo de vida.
+    session: Option<String>,
+}
 
 impl ChildProc {
+    /// Vigilante que comparte el proceso con el hilo lector.
+    pub fn watch(&self) -> ChildWatch {
+        ChildWatch(Arc::clone(&self.child))
+    }
+
+    /// Estado de salida si el proceso ya terminó, sin esperar.
+    pub fn poll_exit(&self) -> Option<ExitStatus> {
+        self.watch().poll_exit()
+    }
+
     /// Da al proceso tiempo para cerrar y liberar su sesión después de recibir EOF.
     /// @param timeout espera máxima; Drop mata y recoge el hijo si no termina.
     pub fn wait_gracefully(&mut self, timeout: Duration) {
-        let deadline = Instant::now() + timeout;
-        while Instant::now() < deadline {
-            match self.0.try_wait() {
-                Ok(None) => thread::sleep(Duration::from_millis(10)),
-                _ => return,
-            }
-        }
+        self.watch().wait_exit(timeout);
     }
 }
 
 impl Drop for ChildProc {
     fn drop(&mut self) {
-        if self.1 { kill_mission_group(self.0.id()); }
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.session.is_some() && child.try_wait().ok().flatten().is_none() {
+            crate::lifecycle::log(self.session.as_deref(), "killed_by_drop", format_args!("pid={}", child.id()));
+        }
+        if self.group { kill_mission_group(child.id()); }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -180,8 +285,13 @@ pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildStdin, Chil
 /// `spawn_piped` envuelto en `ChildProc` (para hijos que viven lo que la sesión).
 pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, ChildStdout, ChildStderr)> {
     let managed = command.get_envs().any(|(k, v)| (k == "AGENT_TEAM_MANAGED_MISSION" || k == "AGENT_TEAM_SERVICE_OWNED") && v.is_some());
+    let session = command.get_envs().find(|(k, _)| *k == crate::host::ENV_SESSION_ID).and_then(|(_, v)| v)
+        .map(|v| v.to_string_lossy().into_owned());
     let (child, stdin, stdout, stderr) = spawn_piped(command)?;
-    Ok((ChildProc(child, managed), stdin, stdout, stderr))
+    if session.is_some() {
+        crate::lifecycle::log(session.as_deref(), "spawn", format_args!("pid={} bin={}", child.id(), command.get_program().to_string_lossy()));
+    }
+    Ok((ChildProc { child: Arc::new(Mutex::new(child)), group: managed, session }, stdin, stdout, stderr))
 }
 
 /// Interrumpe el grupo privado creado para una sesión administrada, incluidos sus comandos hijos.
@@ -343,7 +453,7 @@ pub fn run_turn(kind: BackendKind, cfg: &HostConfig, prompt: &str, timeout: Dura
         match rx.recv_timeout(left) {
             Ok(HostMsg::Events(batch)) => batch.into_iter().for_each(|e| turn.absorb(&mut backend, e)),
             Ok(HostMsg::Stderr(line)) => stderr_tail = line,
-            Ok(HostMsg::Exited) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(HostMsg::Exited { .. }) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => continue,
         }
     }

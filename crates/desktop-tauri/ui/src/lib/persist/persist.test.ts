@@ -148,6 +148,7 @@ describe('recargar la interfaz', () => {
 const summary = (id: string, status: SessionSummary['status'] = 'idle'): SessionSummary => ({
   id, label: id, project: 'p', cwd: `/w/${id}`, agent: 'claude', status, active_agents: 0, revision: 1,
   capabilities: { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true },
+  end_reason: null, end_detail: null, silent_since: null,
 });
 
 describe('restaurar pestañas en el store de sesiones', () => {

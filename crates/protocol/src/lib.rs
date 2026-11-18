@@ -64,6 +64,47 @@ pub struct SessionSummary {
     pub active_agents: u32,
     pub revision: u64,
     pub capabilities: AgentCapabilities,
+    /// Por qué terminó el proceso del agente; solo con `Interrupted` o `Ended`.
+    #[serde(default)]
+    pub end_reason: Option<EndReason>,
+    /// Detalle legible del fin: código o señal y la última línea de stderr.
+    #[serde(default)]
+    pub end_detail: Option<String>,
+    /// Epoch en ms desde el que una sesión `Busy` no da señales; `None` si responde.
+    #[serde(default)]
+    pub silent_since: Option<u64>,
+}
+
+/// Causa del fin del proceso del agente. Solo `AgentCrash` y `ResumeFailed` son fallos reales.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum EndReason {
+    /// El agente salió con código 0.
+    AgentExitOk,
+    /// El agente salió con código distinto de 0 o por una señal que no envió el servicio.
+    AgentCrash,
+    /// El servicio se apagó de forma ordenada (cierre de la app, SIGTERM/SIGHUP, apagado del equipo).
+    ServiceShutdown,
+    /// El servicio se reinició por actualización (drenaje).
+    ServiceRestart,
+    /// El equipo se suspendió y el agente no sobrevivió.
+    SystemSuspend,
+    /// El usuario interrumpió el turno.
+    UserInterrupt,
+    /// El usuario terminó la sesión.
+    UserClosed,
+    /// La reanudación automática falló.
+    ResumeFailed,
+    /// El servicio murió sin dejar constancia (caída, kill -9) o el dato es de una versión anterior.
+    Unknown,
+}
+
+impl EndReason {
+    /// Indica si el fin es un fallo que merece aviso de error.
+    pub fn is_failure(self) -> bool {
+        matches!(self, Self::AgentCrash | Self::ResumeFailed)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
