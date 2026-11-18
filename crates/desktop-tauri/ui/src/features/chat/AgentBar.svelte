@@ -98,7 +98,7 @@
     .abar :global(.menu__btn) { max-width: 160px; }
     .abar__sep { width: 1px; height: 20px; background: var(--line); }
     .abar__line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en la barra de estado y en el título) se oculta y el estado recorta su texto. */
+    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en el título) se oculta y el estado recorta su texto. */
     @container chat (max-width: 760px) {
       .abar { padding-block: var(--space-1); min-height: 0; }
       .abar__tools :global(.menu__current), .abar__cwd { display: none; }

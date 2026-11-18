@@ -38,7 +38,7 @@
     position: absolute; top: -0.8em; left: var(--space-3); z-index: 1; padding: 0 4px;
     font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); text-transform: uppercase; letter-spacing: 0.04em; text-shadow: var(--glow);
   }
-  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Navegación' var(--title-post); }
+  :root[data-skin='crt'] .tree::before { content: var(--title-pre) 'Sesiones' var(--title-post); }
   :root[data-skin='crt'] .center::before { content: var(--title-pre) 'Sesión' var(--title-post); }
   /* El rótulo sigue a la vista activa (`data-view` de `.center`). */
   :root[data-skin='crt'] .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post); }
@@ -50,7 +50,7 @@
   :root[data-skin='crt'] .shell { padding-top: 0.8em; }
   :root[data-skin='crt'] .shell > :is(.tree, .center, .side) { margin-top: 0; }
 
-  :root[data-skin='crt'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+  :root[data-skin='crt'] :is(.rail__btn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
   :root[data-skin='crt'] .btn { box-shadow: none; }
   :root[data-skin='crt'] .btn--primary { text-shadow: none; }
   :root[data-skin='crt'] .btn:focus-visible { outline-offset: 1px; }

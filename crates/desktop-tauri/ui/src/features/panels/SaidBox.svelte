@@ -23,12 +23,6 @@
 
 <style>
   @layer components {
-    :global(.box[data-box='said']) {
-      position: sticky;
-      top: 0;
-      z-index: 2;
-      background: var(--surface-1);
-    }
     .said { font-size: var(--fs-3); line-height: 1.55; min-width: 0; overflow-wrap: anywhere; }
   }
 </style>

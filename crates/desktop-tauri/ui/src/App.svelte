@@ -4,6 +4,7 @@
   import DialogHost from './features/shell/DialogHost.svelte';
   import { guardKeyboard } from './features/shell/keyboard-guard.ts';
   import { allViews, findView } from './features/shell/registry.ts';
+  import Rail from './features/shell/Rail.svelte';
   import StatusBar from './features/shell/StatusBar.svelte';
   import Tabs from './features/shell/Tabs.svelte';
   import Tree from './features/shell/Tree.svelte';
@@ -103,6 +104,7 @@
 <svelte:window {onkeydown} />
 
 <h1 class="sr-only">DeskPilot</h1>
+<a class="skip-link" href="#shell-main">Ir al contenido</a>
 {#if world}
   {#await import('./features/world/World.svelte')}
     <div class="world-loading" role="status">Abriendo el mundo… <button class="btn" type="button" onclick={() => prefs.setInterfaceMode('classic')}>Modo ligero</button></div>
@@ -113,8 +115,9 @@
   {/await}
 {/if}
 <div class="shell" data-side={showSide} data-tree={!world && settings.treeOpen} data-world={world} data-layout={world ? prefs.worldLayout : undefined} data-chat-hidden={worldChatHidden}>
+  {#if !world}<Rail />{/if}
   {#if !world && settings.treeOpen}<Tree />{/if}
-  <main class="center pane" data-view={current.id} inert={worldChatHidden}>
+  <main class="center pane" id="shell-main" tabindex="-1" aria-label={current.title} data-view={current.id} inert={worldChatHidden}>
     <Tabs />
     <ConnectionBanner />
     {#key current.id}<ViewHost component={current.component} load={current.load} title={current.title} />{/key}
@@ -136,21 +139,25 @@
 <style>
   @layer components {
     :global(:root) { --world-chat-width: clamp(380px, 42vw, 680px); --world-strip-w: clamp(300px, 28vw, 500px); }
+    /* Rail de vistas · sesiones · centro · inspector, con la barra de estado debajo. Las columnas opcionales salen de la plantilla (no quedan a 0 px) para que `--gap` no deje huecos. */
     .shell {
       display: grid; height: 100dvh; padding: var(--shell-pad, 0); gap: var(--gap);
-      grid-template-columns: var(--tree-w) minmax(0, 1fr);
+      grid-template-columns: var(--rail-w) var(--tree-w) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) var(--status-h);
-      grid-template-areas: 'tree center' 'status status';
+      grid-template-areas: 'rail tree center' 'status status status';
     }
-    .shell[data-tree='false'] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'center' 'status'; }
+    .shell[data-tree='false'] { grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-areas: 'rail center' 'status status'; }
     .shell[data-side='true'] {
-      grid-template-columns: var(--tree-w) minmax(0, 1fr) var(--side-w);
-      grid-template-areas: 'tree center side' 'status status status';
+      grid-template-columns: var(--rail-w) var(--tree-w) minmax(0, 1fr) var(--side-w);
+      grid-template-areas: 'rail tree center side' 'status status status status';
     }
     .shell[data-side='true'][data-tree='false'] {
-      grid-template-columns: minmax(0, 1fr) var(--side-w);
-      grid-template-areas: 'center side' 'status status';
+      grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w);
+      grid-template-areas: 'rail center side' 'status status status';
     }
+    .skip-link { position: fixed; top: var(--space-2); left: var(--space-2); z-index: var(--z-popover); padding: var(--space-2) var(--space-3); background: var(--surface-1); color: var(--fg); border: 1px solid var(--accent); border-radius: var(--btn-radius); transform: translateY(-200%); }
+    .skip-link:focus-visible { transform: none; }
+    .center:focus { outline: none; }
     .center { grid-area: center; margin-left: var(--collapse); overflow: hidden; }
     .shell :global(.side) { margin-left: var(--collapse); }
     .world-loading { position: fixed; inset: 0; z-index: 1; padding: 24px; background: #060b1c; color: #e8f0ff; }

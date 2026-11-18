@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Folder from 'phosphor-svelte/lib/Folder';
+  import ArrowsInLineVertical from 'phosphor-svelte/lib/ArrowsInLineVertical';
   import { connection, library, rt, sessions } from '../../lib/stores/index.ts';
   import { formatTokens } from '../../lib/format.ts';
   import { liveActivity } from '../chat/live-activity.ts';
@@ -8,7 +8,7 @@
   import { sessionPhase } from '../shell/phase.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import Box from './Box.svelte';
-  import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, shortPath, usd, windowRow } from './calc.ts';
+  import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, usd, windowRow } from './calc.ts';
   import { clock } from './feed.svelte.ts';
   import Gauge from './Gauge.svelte';
   import type { GaugeMark, LimitWindow, PanelData } from './model.ts';
@@ -66,40 +66,42 @@
 
 <Box id="header" title="Agente" meta={model} tone={live ? 'live' : 'plain'}>
   <div class="head">
-    <div class="head__fig"><Mascot {mood} {pose} size="sm" /></div>
+    <div class="head__fig"><Mascot {mood} {pose} size="xs" /></div>
     <StatusMark status={phase} agents={session?.active_agents ?? 0} {mood} />
-    {#if session}<span class="head__mode chip" data-tone={mode === 'plan' ? 'info' : mode === 'force' ? 'danger' : 'accent'} title="Modo de permisos">{mode}</span>{/if}
+    {#if session}<span class="head__mode chip" data-tone={mode === 'plan' ? 'info' : mode === 'force' ? 'danger' : 'accent'} title="Modo de permisos: {mode} · {session.cwd}">{mode}</span>{/if}
+    {#if session?.capabilities.compact}
+      <button class="btn btn--icon head__compact" type="button" aria-label="Compactar el contexto" title="Compactar el contexto" onclick={() => void rt().actions.compact()}>
+        <ArrowsInLineVertical size={14} aria-hidden="true" />
+      </button>
+    {/if}
   </div>
-  {#if session}
-    <p class="head__cwd" title={session.cwd}><Folder size={13} aria-hidden="true" /><span>{shortPath(session.cwd)}</span></p>
-  {/if}
   {#if data.contextWindow > 0}
     <Gauge thin label="Contexto" value={ctxPct / 100} tone={contextTone(ctxPct)} marks={ctxMarks} detail={ctxDetail} />
   {:else}
     <p class="box__empty">Contexto sin dato: este agente no informa la ventana.</p>
   {/if}
-  {#each rows as row (row.key)}
-    <Gauge thin label={row.label} value={row.value} marks={row.marks} detail={row.detail} />
-  {/each}
-  {#if usageNote}<p class="box__empty">{usageNote}</p>{/if}
-  {#if live && data.thought}<p class="head__thought">{data.thought}</p>{/if}
-  {#if session}
-    <div class="head__actions">
-      {#if session.capabilities.compact}<button class="btn" type="button" onclick={() => void rt().actions.compact()}>Compactar</button>{/if}
+  {#if rows.length > 0}
+    <div class="head__limits">
+      {#each rows as row (row.key)}
+        <Gauge thin label={row.label} value={row.value} marks={row.marks} detail={row.detail} />
+      {/each}
     </div>
   {/if}
+  {#if usageNote}<p class="box__empty head__note">{usageNote}</p>{/if}
+  {#if live && data.thought}<p class="head__thought">{data.thought}</p>{/if}
 </Box>
 
 <style>
   @layer components {
     .head { display: flex; align-items: center; gap: var(--space-2); }
     .head__fig { flex: none; display: grid; place-items: center; min-width: 0; }
-    .head :global(.status) { flex: 1; min-width: 0; font-size: var(--fs-2); }
-    .head__mode { margin-left: auto; }
-    .head__cwd { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); }
-    .head__cwd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .head__thought { font-size: var(--fs-1); font-style: italic; color: var(--info); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .head__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-    .head__actions .btn { height: 26px; font-size: var(--fs-1); }
+    .head :global(.status) { flex: 1; min-width: 0; font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* La fila no debe desbordar con ningún estado ni modo: el estado cede primero, luego el modo (con «…»); el botón es fijo. */
+    .head__mode { flex: 0 1 auto; min-width: 3ch; max-width: 40%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 20px; }
+    .head__compact { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; }
+    /* Ventanas de la cuenta lado a lado: la cabecera queda fija y no debe robar alto a las pestañas. */
+    .head__limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); }
+    .head__note { font-size: var(--fs-1); }
+    .head__thought { font-size: var(--fs-1); font-style: italic; color: var(--info); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   }
 </style>

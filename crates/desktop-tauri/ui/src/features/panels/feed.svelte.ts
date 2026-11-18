@@ -6,6 +6,7 @@
  */
 import { toIpcError, type IpcClient } from '../../lib/ipc/client.ts';
 import type { UsageSnapshot } from '../../lib/ipc/types.ts';
+import { SIDE_TABS, type SideTab } from './layout.ts';
 import { parsePanelData, type PanelData } from './model.ts';
 
 export interface FeedEntry { data: PanelData; /** Reloj local (ms) de la lectura. */ at: number }
@@ -129,6 +130,21 @@ export class BoxState {
     if (!next.delete(id)) next.add(id);
     this.closed = next;
   }
+}
+
+/** Pestaña elegida del panel lateral; sobrevive a cambiar de vista o de sesión. */
+export const sideTab = $state<{ id: SideTab }>({ id: 'now' });
+
+/**
+ * Pasa a la pestaña vecina del panel lateral, dando la vuelta en los extremos.
+ *
+ * @param step `1` la siguiente, `-1` la anterior.
+ * @returns la pestaña elegida.
+ */
+export function stepSideTab(step: 1 | -1): SideTab {
+  const at = SIDE_TABS.findIndex((t) => t.id === sideTab.id);
+  sideTab.id = SIDE_TABS[(at + step + SIDE_TABS.length) % SIDE_TABS.length].id;
+  return sideTab.id;
 }
 
 /** Estado de los diálogos del panel (F12 y Alt+W). */

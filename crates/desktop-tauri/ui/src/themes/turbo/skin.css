@@ -30,12 +30,12 @@
       padding: 0 var(--shell-pad);
       row-gap: var(--gap);
       grid-template-rows: var(--menu-h) minmax(0, 1fr) var(--status-h);
-      grid-template-areas: 'menu menu' 'tree center' 'status status';
+      grid-template-areas: 'menu menu menu' 'rail tree center' 'status status status';
       background: conic-gradient(var(--tb-dots) 25%, transparent 0) 0 0 / 4px 4px, var(--tb-blue);
     }
-    .shell:not([data-world='true'])[data-tree='false'] { grid-template-areas: 'menu' 'center' 'status'; }
-    .shell:not([data-world='true'])[data-side='true'] { grid-template-areas: 'menu menu menu' 'tree center side' 'status status status'; }
-    .shell:not([data-world='true'])[data-side='true'][data-tree='false'] { grid-template-areas: 'menu menu' 'center side' 'status status'; }
+    .shell:not([data-world='true'])[data-tree='false'] { grid-template-areas: 'menu menu' 'rail center' 'status status'; }
+    .shell:not([data-world='true'])[data-side='true'] { grid-template-areas: 'menu menu menu menu' 'rail tree center side' 'status status status status'; }
+    .shell:not([data-world='true'])[data-side='true'][data-tree='false'] { grid-template-areas: 'menu menu menu' 'rail center side' 'status status status'; }
     .shell:not([data-world='true'])::before,
     .shell:not([data-world='true'])::after {
       grid-area: menu; margin: 0 calc(-1 * var(--shell-pad)); padding: 0 var(--shell-pad);
@@ -124,12 +124,11 @@
     }
     .tree__brand-name { color: var(--tb-black); }
     .tree__nav, .tree__tools { padding: 8px 6px; border-bottom: 1px solid var(--tb-gray); }
-    .navbtn { padding: 2px 4px; color: var(--tb-white); font-size: var(--fs-2); }
-    .navbtn svg { display: none; }
-    .navbtn::before { content: '  '; white-space: pre; }
-    .navbtn[aria-current='page'] { color: var(--tb-black); background: var(--tb-cyan); font-weight: 400; }
-    .navbtn[aria-current='page']::before { content: '► '; }
-    :is(.navbtn, .sess, .proj__head):hover { color: var(--tb-black); background: var(--tb-cyan); }
+    /* Rail: botones de la barra de herramientas de Turbo Pascal, sin redondeo; la vista activa es la barra cian del menú. */
+    .rail__btn { border-radius: 0; color: var(--tb-white); }
+    .rail__btn[aria-current='page'] { color: var(--tb-black); background: var(--tb-cyan); }
+    .rail__btn[aria-current='page']::before { display: none; }
+    :is(.rail__btn, .sess, .proj__head):hover { color: var(--tb-black); background: var(--tb-cyan); }
     .tree__tools .btn { justify-content: flex-start; }
     .tree__scroll { padding: 8px 6px; }
     .proj__head { padding: 2px 4px; color: var(--tb-yellow); font-size: var(--fs-2); font-weight: 600; }

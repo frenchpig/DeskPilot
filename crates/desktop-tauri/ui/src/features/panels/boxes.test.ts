@@ -133,10 +133,12 @@ describe('SidePanel con la sesión completa', () => {
   });
   afterAll(clear);
 
-  it('muestra las 13 cajas y, con subagentes activos, el swarm bajo el agente y antes del orquestador', () => {
+  it('monta las 13 cajas repartidas en pestañas; el swarm activo encabeza «Trabajo» y marca la pestaña', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'swarm', 'said', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'flows', 'activity', 'recap', 'log',
+      'header', 'said', 'plan', 'origin', 'asked', 'swarm', 'worktrees', 'diff', 'code', 'flows', 'activity', 'recap', 'log',
     ]);
+    expect([...side.querySelectorAll('.side__pane')].map((p) => (p as HTMLElement).hidden)).toEqual([false, true, true]);
+    expect(side.querySelector('#side-tab-work .side__live')).not.toBeNull();
   });
 
   it('contenido de cada caja (snapshot de texto)', () => {
