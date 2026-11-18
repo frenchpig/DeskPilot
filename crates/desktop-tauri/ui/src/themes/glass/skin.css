@@ -37,10 +37,10 @@
     background: linear-gradient(103deg, #3bff00, #4242ff); box-shadow: 0 0 0 3px rgba(66, 66, 255, 0.12);
   }
 
-  :root[data-skin='glass'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .item[aria-current='true']) {
+  :root[data-skin='glass'] :is(.rail__btn[aria-current='page'], .side__tab[aria-selected='true'], .sess[aria-current='true'], .tab[data-active='true'], .item[aria-current='true']) {
     box-shadow: inset 0 0 0 1px rgba(66, 66, 255, 0.16), var(--hl);
   }
-  :root[data-skin='glass'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .item[aria-current='true']) {
+  :root[data-skin='glass'] :is(.sess[aria-current='true'], .item[aria-current='true']) {
     background-color: var(--sel-row-bg);
     background-image: linear-gradient(var(--accent), var(--accent));
     background-size: 3px 16px; background-position: 3px 50%; background-repeat: no-repeat;

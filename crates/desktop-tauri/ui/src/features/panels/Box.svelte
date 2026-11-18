@@ -43,7 +43,8 @@
     .box__toggle :global(.box__caret) { flex: none; margin-left: auto; transition: transform var(--dur-fast) var(--ease-move); }
     .box__meta + :global(.box__caret) { margin-left: 0; }
     .box[data-open='false'] .box__toggle :global(.box__caret) { transform: rotate(-90deg); }
-    .box__body { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); min-width: 0; }
+    /* `minmax(0, 1fr)`: la columna nunca crece al ancho mínimo del contenido (filas sin salto, código), que lo recorta cada hijo. */
+    .box__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); min-width: 0; }
     .box__body[hidden] { display: none; }
     :global(.box__empty) { font-size: var(--fs-2); color: var(--fg-muted); }
   }

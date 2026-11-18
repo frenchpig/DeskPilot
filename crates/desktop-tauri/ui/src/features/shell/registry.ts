@@ -16,6 +16,8 @@ export interface ViewDef {
   id: string;
   /** Texto de la navegación y de «Ir a …» en la paleta. */
   title: string;
+  /** Rótulo corto bajo el icono del rail (≤ 9 caracteres); por defecto, `title`. */
+  short?: string;
   /** Icono (componente de phosphor-svelte) de la navegación. */
   icon?: AnyComponent;
   /** Posición en la navegación (menor primero); por defecto 100. */

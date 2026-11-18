@@ -48,7 +48,7 @@
       position: absolute; top: -0.8em; left: 2ch; z-index: 1; padding: 0 1px;
       font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg);
     }
-    .tree::before { content: var(--title-pre) 'Navegación' var(--title-post) / ''; }
+    .tree::before { content: var(--title-pre) 'Sesiones' var(--title-post) / ''; }
     .center::before { content: var(--title-pre) 'Sesión' var(--title-post) / ''; }
     .center[data-view='docs']::before { content: var(--title-pre) 'Biblioteca' var(--title-post) / ''; }
     .center[data-view='usage']::before { content: var(--title-pre) 'Uso' var(--title-post) / ''; }
@@ -61,7 +61,15 @@
 
     /* ── Panel lateral: cada caja con su marco y su título en el borde ── */
     .side { padding: 0 1ch 1ch; gap: 0; background: transparent; border: 0; margin-left: 0; }
-    .side > .box { margin-top: calc(var(--box-th) - 3px); }
+    .side > .box, .side__pane > .box { margin-top: calc(var(--box-th) - 3px); }
+    /* Pestañas del panel como las de la barra superior: `[Ahora]` en video normal y acento; sin marco propio. */
+    .side__tabs { margin-top: var(--space-2); padding: 0; border: 0; border-bottom: 1px solid var(--box-line); }
+    .side__tab { border-radius: 0; }
+    .side__tab[aria-selected='true'] { background: transparent; color: var(--accent-text); }
+    .side__tab[aria-selected='true'] .side__tab-label::before { content: '[' / ''; }
+    .side__tab[aria-selected='true'] .side__tab-label::after { content: ']' / ''; }
+    .side__live { width: 1ch; height: 1ch; border-radius: 0; animation: tui-blink 1.06s steps(1) infinite; }
+    .side__pane { padding-top: 2px; }
     .box { --bc: var(--box-line); background: var(--pane-bg); border: 1px solid var(--bc); }
     .box + .box { border-top: 1px solid var(--bc); }
     .box[data-tone='live'] { --bc: var(--accent); }
@@ -114,7 +122,7 @@
     .card { border-color: var(--accent); }
 
     /* ── Pestañas, navegación y filas (video inverso para lo activo) ──── */
-    :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
+    :is(.rail__btn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true'], .cmd[data-active='true']) :is(.status, .agent-badge, .cmd__group) { color: inherit; border-color: currentColor; }
     .tab[data-active='true'] .tab__label::before { content: '[' / ''; }
     .tab[data-active='true'] .tab__label::after { content: ']' / ''; }
     .tab[data-active='true'] { background: transparent; color: var(--accent-text); }
@@ -136,10 +144,6 @@
     .chip { gap: 0; padding: 0; }
     .chip:not(.msg__head .chip)::before { content: '[' / ''; }
     .chip:not(.msg__head .chip)::after { content: ']' / ''; }
-
-    /* Mascota ASCII del preset v1.0 (`mascot.rs::ROBOT`): la dibuja el componente de mascota con los fotogramas de `ROBOT.status`. */
-    .tree__foot > .mascot { margin: 0 0 0.5em 1ch; line-height: 1.1; }
-    .tree__foot > .btn { grid-row: 2; width: 100%; }
 
     /* ── Botones, campos y controles con el aspecto de celda ──────────── */
     .btn { padding: 0 1ch; }

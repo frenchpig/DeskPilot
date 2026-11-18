@@ -5,6 +5,33 @@ import type { PanelData } from './model.ts';
 export const BOX_ORDER = ['header', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'swarm', 'activity', 'recap', 'log'] as const;
 export type BoxId = (typeof BOX_ORDER)[number];
 
+/** Pestañas del panel lateral: lo de este turno, lo que se mueve en disco y subagentes, y el historial. */
+export const SIDE_TABS = [
+  { id: 'now', label: 'Ahora' },
+  { id: 'work', label: 'Trabajo' },
+  { id: 'log', label: 'Registro' },
+] as const;
+export type SideTab = (typeof SIDE_TABS)[number]['id'];
+
+/** Pestaña de cada caja; la del agente queda fija encima de las pestañas. */
+const TAB_OF: Record<Exclude<BoxId, 'header'>, SideTab> = {
+  said: 'now', plan: 'now', asked: 'now', origin: 'now',
+  swarm: 'work', code: 'work', diff: 'work', worktrees: 'work', flows: 'work',
+  activity: 'log', recap: 'log', log: 'log',
+};
+
+/**
+ * Reparte las cajas visibles entre las pestañas conservando el orden de `visibleBoxes`.
+ *
+ * @param boxes cajas visibles, en orden.
+ * @returns cajas por pestaña (la del agente no entra en ninguna).
+ */
+export function groupBoxes(boxes: readonly BoxId[]): Record<SideTab, BoxId[]> {
+  const groups: Record<SideTab, BoxId[]> = { now: [], work: [], log: [] };
+  for (const id of boxes) if (id !== 'header') groups[TAB_OF[id]].push(id);
+  return groups;
+}
+
 export interface LayoutInput {
   data: PanelData;
   /** Agente de la sesión (`claude`, `codex`, `cursor`). */

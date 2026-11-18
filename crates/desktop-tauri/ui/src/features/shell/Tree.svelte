@@ -1,30 +1,22 @@
 <script lang="ts">
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import CaretRight from 'phosphor-svelte/lib/CaretRight';
-  import Command from 'phosphor-svelte/lib/Command';
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
-  import { chat, connection, interactions, palette, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { chat, interactions, sessions, settings, unseen } from '../../lib/stores/index.ts';
   import { activeVoice } from '../../lib/theme/detail.svelte.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
-  import { liveActivity } from '../chat/live-activity.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
-  import Mascot from './Mascot.svelte';
-  import { mascotChoice } from './mascot-choice.svelte.ts';
-  import { mascotKind, narratesTool } from './mascot-choice.ts';
-  import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
-  import { phaseOf, sessionPending, sessionPhase } from './phase.ts';
-  import { footMascotSize } from './layout.ts';
-  import { allViews, navigate } from './registry.ts';
+  import { phaseOf, sessionPending } from './phase.ts';
+  import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
 
@@ -34,23 +26,22 @@
   const sources = treeSources();
   onMount(() => void Promise.all(sources.map((s) => s.load())));
 
-  const NAV = allViews().filter((v) => v.nav !== false);
-
   let collapsed = $state<Record<string, boolean>>({});
-  let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
-  /** La mascota del pie cede altura a la lista de sesiones cuando la ventana es baja. */
-  const footSize = $derived(footMascotSize(viewportHeight));
   const voice = $derived(activeVoice());
-  /** Estado de la mascota del pie: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
-  const mascot = $derived(mascotState(sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online));
-  /** Pose de la herramienta en curso de la sesión activa; en el pie solo la usan las figuras que la narran (la pinza). */
-  const pose = $derived(
-    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
-  );
+  /** Sesiones que piden permiso o respuesta: arriba de todo, fuera de su proyecto, para no buscarlas. */
+  const waiting = $derived(sessions.projects.flatMap((p) => p.sessions).filter((s) => sessionPending(s.id, s.status) > 0));
+  const waitingIds = $derived(new Set(waiting.map((s) => s.id)));
 
   function open(id: string): void {
     sessions.open(id);
     void navigate('chat');
+  }
+
+  /** La sesión nueva se abre en el proyecto vigente; sin sesiones, se elige uno. */
+  function newSession(): void {
+    const active = sessions.active;
+    if (active) dialogs.open('launcher', { project: { path: active.cwd, name: active.project } });
+    else dialogs.open('projects');
   }
 
   /** Acción actual de una sesión (también las que no están a la vista), con lo que se conozca de su conversación. */
@@ -64,32 +55,63 @@
 
 </script>
 
-<svelte:window bind:innerHeight={viewportHeight} />
+{#snippet sessionRow(s: SessionSummary)}
+  {@const line = lineOf(s)}
+  {@const pending = sessionPending(s.id, s.status)}
+  {@const phase = phaseOf(s.status, pending)}
+  {@const ready = pending === 0 && unseen.has(s.id)}
+  <li class="sess-item" data-unseen={ready} data-pending={pending > 0}>
+    <button
+      class="sess hv"
+      type="button"
+      aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
+      title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
+      onclick={() => open(s.id)}
+    >
+      <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
+      <span class="sess__text">
+        <span class="sess__label">{s.label}</span>
+        {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
+      </span>
+      {#if ready}<span class="chip" data-tone="ok">Listo</span>{/if}
+      <PendingBadge count={pending} />
+      <StatusMark status={phase} agents={s.active_agents} compact />
+    </button>
+    <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
+      <PencilSimple size={12} aria-hidden="true" />
+    </button>
+    <button class="btn btn--icon sess__close" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
+      <X size={12} aria-hidden="true" />
+    </button>
+  </li>
+{/snippet}
 
-<nav class="tree pane" aria-label="Proyectos y sesiones">
+<nav class="tree pane" id="shell-tree" aria-label="Sesiones">
   <div class="tree__brand">
     <span class="tree__brand-name"><ThemedTitle text={voice.brand} /></span>
-  </div>
-
-  <ul class="tree__nav" aria-label="Vistas">
-    {#each NAV as n (n.id)}
-      <li>
-        <button class="navbtn hv" type="button" aria-current={settings.view === n.id ? 'page' : undefined} onclick={() => void navigate(n.id)}>
-          {#if n.icon}{@const Icon = n.icon}<Icon size={16} weight={settings.view === n.id ? 'fill' : 'regular'} aria-hidden="true" />{/if}
-          <span>{n.title}</span>
-        </button>
-      </li>
-    {/each}
-  </ul>
-
-  <div class="tree__tools">
-    <button class="btn tree__tool" type="button" onclick={() => dialogs.open('projects')}><FolderOpen size={14} aria-hidden="true" /><span>Proyectos</span></button>
+    <span class="tree__acts">
+      <button class="btn btn--icon tree__act" type="button" aria-label="Nueva sesión" title="Nueva sesión ({settings.keymap.label('new_session')})" onclick={newSession}>
+        <Plus size={14} aria-hidden="true" />
+      </button>
+      <button class="btn btn--icon tree__act" type="button" aria-label="Proyectos" title="Proyectos: abrir, añadir o clonar" onclick={() => dialogs.open('projects')}>
+        <FolderOpen size={14} aria-hidden="true" />
+      </button>
+    </span>
   </div>
 
   <div class="tree__scroll">
     {#if sessions.projects.length === 0}<p class="tree__empty">Sin sesiones. Abre «Proyectos» para elegir una carpeta y crear la primera.</p>{/if}
+    {#if waiting.length > 0}
+      <div class="tree__wait">
+        <h3 class="tree__sec"><span>Te esperan</span><span class="num">{waiting.length}</span></h3>
+        <ul class="proj__list">
+          {#each waiting as s (s.id)}{@render sessionRow(s)}{/each}
+        </ul>
+      </div>
+    {/if}
+    {#if sessions.projects.length > 0}<h3 class="tree__sec"><span>Proyectos</span><span class="num">{sessions.projects.length}</span></h3>{/if}
     {#each sessions.projects as project (project.path)}
-      <section class="proj" aria-label="Proyecto {project.name}">
+      <div class="proj">
         <div class="proj__bar">
           <button
             class="proj__head hv"
@@ -107,36 +129,7 @@
         </div>
         {#if !collapsed[project.path]}
           <ul class="proj__list">
-            {#each project.sessions as s (s.id)}
-              {@const line = lineOf(s)}
-              {@const pending = sessionPending(s.id, s.status)}
-              {@const phase = phaseOf(s.status, pending)}
-              {@const ready = pending === 0 && unseen.has(s.id)}
-              <li class="sess-item" data-unseen={ready}>
-                <button
-                  class="sess hv"
-                  type="button"
-                  aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
-                  title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
-                  onclick={() => open(s.id)}
-                >
-                  <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
-                  <span class="sess__text">
-                    <span class="sess__label">{s.label}</span>
-                    {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
-                  </span>
-                  {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
-                  <PendingBadge count={pending} />
-                  <StatusMark status={phase} agents={s.active_agents} compact />
-                </button>
-                <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
-                  <PencilSimple size={12} aria-hidden="true" />
-                </button>
-                <button class="btn btn--icon sess__close" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </li>
-            {/each}
+            {#each project.sessions.filter((s) => !waitingIds.has(s.id)) as s (s.id)}{@render sessionRow(s)}{/each}
             {#each missionsFor(sources, project.path) as m (m.id)}
               <li class="mis" data-tone={m.tone}>
                 <button class="sess hv" type="button" title="{m.title}: {m.label}" onclick={() => void navigate('missions')}>
@@ -148,31 +141,27 @@
             {/each}
           </ul>
         {/if}
-      </section>
+      </div>
     {/each}
-  </div>
-
-  <div class="tree__foot" data-mascot={footSize}>
-    {#if footSize !== 'none'}<Mascot mood={mascot} {pose} size={footSize} />{/if}
-    <button class="btn tree__palette" type="button" onclick={() => (palette.open = true)}>
-      <Command size={14} aria-hidden="true" /><span>Comandos</span><span class="kbd">Ctrl K</span>
-    </button>
   </div>
 </nav>
 
 <style>
   @layer components {
     .tree { grid-area: tree; overflow: hidden; }
-    .tree__brand { flex: none; display: flex; align-items: center; min-height: var(--tabs-h); padding: 0 var(--space-4); font-weight: 700; font-size: var(--fs-2); letter-spacing: var(--label-tracking); color: var(--brand-fg, var(--accent-text)); border-bottom: 1px solid var(--line); text-shadow: var(--glow, none); white-space: nowrap; }
-    .tree__nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding: var(--space-2); border-bottom: 1px solid var(--line); }
-    .navbtn, .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
-    .navbtn { font-size: var(--fs-2); color: var(--fg-muted); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
-    .navbtn[aria-current='page'], .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
-    .tree__tools { flex: none; padding: var(--space-2); border-bottom: 1px solid var(--line); }
-    .tree__tool { width: 100%; justify-content: flex-start; }
+    .tree__brand { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: var(--tabs-h); padding: 0 var(--space-2) 0 var(--space-4); font-weight: 700; font-size: var(--fs-2); letter-spacing: var(--label-tracking); color: var(--brand-fg, var(--accent-text)); border-bottom: 1px solid var(--line); text-shadow: var(--glow, none); white-space: nowrap; }
+    .tree__brand-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .tree__acts { flex: none; display: flex; gap: 2px; text-shadow: none; }
+    .tree__act { width: 28px; height: 28px; }
+    .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
+    .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
     .tree__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-2); }
-    /* Con sesiones, la lista conserva un mínimo (≈3 filas) antes de que el menú de vistas ceda; sin sesiones no reserva altura y el menú se ve entero. */
-    .tree__scroll:has(.sess-item) { flex-basis: 13rem; min-height: 13rem; }
+    /* Rótulo de sección: lo urgente («Te esperan») separado de la lista por proyecto. */
+    .tree__sec { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) var(--space-2) var(--space-1); font-size: var(--fs-1); font-weight: 600; color: var(--fg-subtle, var(--fg-muted)); text-transform: uppercase; letter-spacing: 0.06em; }
+    .tree__sec:first-child { margin-top: var(--space-1); }
+    .tree__wait { margin-bottom: var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+    .tree__wait .tree__sec { color: var(--warn); }
+    .tree__wait .sess-item { box-shadow: inset 2px 0 0 var(--warn); }
     .tree__empty { padding: var(--space-3); font-size: var(--fs-2); color: var(--fg-muted); }
     .proj + .proj { margin-top: var(--space-3); }
     .proj__bar { display: flex; align-items: center; gap: 2px; }
@@ -197,15 +186,5 @@
     .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .sess__close { flex: none; width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
-    .tree__foot { flex: none; display: grid; gap: var(--space-2); justify-items: center; padding: var(--space-3) var(--space-2) var(--space-2); border-top: 1px solid var(--line); }
-    .tree__palette { width: 100%; justify-content: flex-start; }
-    .tree__palette .kbd { margin-left: auto; }
-  }
-
-  /* Sin capa a propósito: las pieles reservan hueco para la mascota en el pie (`padding-top`) y esto debe ganarles. */
-  .tree__foot[data-mascot='none'] { padding-top: var(--space-3); }
-  .tree__foot[data-mascot='sm'] { padding-top: var(--space-5); }
-  @media (max-height: 719px) {
-    .tree .navbtn { padding-block: 3px; }
   }
 </style>

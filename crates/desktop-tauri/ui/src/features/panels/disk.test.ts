@@ -3,7 +3,8 @@ import { dirtyCount, dirtyLabel, distanceLabel, flowPhases, flowsFromItems, flow
 import { FLOWS_TEXT, WORKTREES_TEXT } from './fixtures.ts';
 import { PANELS_FULL } from './fixtures.ts';
 import { parsePanelData } from './model.ts';
-import { visibleBoxes } from './layout.ts';
+import { sideTab, stepSideTab } from './feed.svelte.ts';
+import { groupBoxes, visibleBoxes } from './layout.ts';
 
 describe('parseWorktrees', () => {
   const v = parseWorktrees(WORKTREES_TEXT);
@@ -111,5 +112,29 @@ describe('visibleBoxes', () => {
     expect(visibleBoxes({ ...base, busy: false, lastAssistant: 'sigo aquí', data: parsePanelData({}) })).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
     expect(visibleBoxes({ ...base, busy: false, data: d })).not.toContain('said');
     expect(visibleBoxes({ ...base, data: parsePanelData({ plan_markdown: '# Plan' }) })).toContain('plan');
+  });
+});
+
+describe('groupBoxes', () => {
+  it('reparte en orden por pestaña y deja fuera la cabecera del agente', () => {
+    const boxes = visibleBoxes({ agent: 'claude', busy: false, streaming: '', data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
+    expect(groupBoxes(boxes)).toEqual({
+      now: ['plan', 'origin', 'asked', 'said'],
+      work: ['swarm', 'worktrees', 'diff', 'code', 'flows'],
+      log: ['activity', 'recap', 'log'],
+    });
+  });
+
+  it('sin cajas: pestañas vacías', () => {
+    expect(groupBoxes(['header'])).toEqual({ now: [], work: [], log: [] });
+  });
+});
+
+describe('stepSideTab', () => {
+  it('avanza y retrocede dando la vuelta en los extremos', () => {
+    sideTab.id = 'now';
+    expect(stepSideTab(-1)).toBe('log');
+    expect(stepSideTab(1)).toBe('now');
+    expect(stepSideTab(1)).toBe('work');
   });
 });

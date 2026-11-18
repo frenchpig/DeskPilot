@@ -80,7 +80,7 @@
   }
 
   :root[data-skin='aero'] .tree__brand { font-size: var(--fs-4); font-weight: 700; color: var(--accent-text); }
-  :root[data-skin='aero'] :is(.navbtn[aria-current='page'], .sess[aria-current='true'], .tab[data-active='true']) { box-shadow: inset 0 0 0 1px rgba(10, 80, 125, 0.35), inset 0 1px 0 #ffffff, 0 1px 3px rgba(8, 60, 100, 0.2); }
+  :root[data-skin='aero'] :is(.rail__btn[aria-current='page'], .side__tab[aria-selected='true'], .sess[aria-current='true'], .tab[data-active='true']) { box-shadow: inset 0 0 0 1px rgba(10, 80, 125, 0.35), inset 0 1px 0 #ffffff, 0 1px 3px rgba(8, 60, 100, 0.2); }
   :root[data-skin='aero'] .tab { border-radius: var(--r-2); }
   :root[data-skin='aero'] .tabs { padding: var(--space-2); }
 
