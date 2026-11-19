@@ -11,7 +11,10 @@ const BY_NAME: Readonly<Record<string, ToolGlyph>> = {
 const BY_KIND: Readonly<Record<ToolKind, ToolGlyph>> = { Search: 'search', Edit: 'edit', Shell: 'shell', Spawn: 'spawn', Web: 'web', Other: 'other' };
 
 /** Herramientas cuya etiqueta empieza por una ruta de archivo. */
-const PATH_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+const PATH_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Delete', 'ListDir']);
+
+/** Etiqueta del backend de una herramienta de archivos: verbo y nombre del archivo (`leyendo supervisor.rs`). */
+const VERB_LABEL = /^(leyendo|escribiendo|borrando|listando) (\S+)$/;
 
 /**
  * `true` si la herramienta viene de un servidor MCP (`mcp__srv__tool` en Claude, `MCP` en Cursor).
@@ -50,7 +53,10 @@ export function shortName(name: string): string {
  * @returns `null` si la herramienta no trabaja con rutas o la etiqueta no es una ruta; si no, `dir` (con su `/` final, o vacío) y `base`.
  */
 export function splitPath(name: string, label: string): { dir: string; base: string } | null {
-  if (!PATH_TOOLS.has(name) || label === '' || /\s/.test(label.trim())) return null;
+  if (!PATH_TOOLS.has(name) || label === '') return null;
+  const verbed = VERB_LABEL.exec(label.trim());
+  if (verbed) return { dir: `${verbed[1]} `, base: verbed[2] };
+  if (/\s/.test(label.trim())) return null;
   const slash = label.lastIndexOf('/');
   return slash < 0 ? { dir: '', base: label } : { dir: label.slice(0, slash + 1), base: label.slice(slash + 1) };
 }

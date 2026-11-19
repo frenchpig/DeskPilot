@@ -5,7 +5,7 @@ import { buildRows, highlightedSteps, rowOfSequence, summarizeSteps } from './st
 const tool = (sequence: number, status: 'Running' | 'Done' | 'Failed' = 'Done'): ChatEntry => ({
   sequence, item: { Tool: { id: `t${sequence}`, name: 'Bash', label: 'ls', kind: 'Shell', status, detail: '' } },
 });
-const think = (sequence: number): ChatEntry => ({ sequence, item: { Thinking: 'pienso' } as unknown as ChatEntry['item'] });
+const think = (sequence: number): ChatEntry => ({ sequence, item: { Thinking: 'pienso' } });
 const text = (sequence: number): ChatEntry => ({ sequence, item: { Assistant: 'hola' } });
 
 describe('agrupar pasos', () => {

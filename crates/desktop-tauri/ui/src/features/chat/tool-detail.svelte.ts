@@ -16,9 +16,6 @@ export type DetailEntry =
   | { state: 'ready'; detail: ToolDetail }
   | { state: 'error'; message: string };
 
-/** Llamada al comando; el tipo es local hasta que `ipc/gen` incluya `session_tool_detail`. */
-type DetailCall = (cmd: 'session_tool_detail', args: { session: string; tool_id: string }) => Promise<ToolDetail>;
-
 /**
  * Clave de una herramienta. Mientras corre, su detalle es provisional y se guarda aparte del definitivo.
  *
@@ -75,7 +72,7 @@ export class ToolDetailStore {
     }
     this.#store(key, { state: 'loading' });
     try {
-      const detail = await (ipc.call as unknown as DetailCall)('session_tool_detail', { session, tool_id: id });
+      const detail = await ipc.call('session_tool_detail', { session, tool_id: id });
       this.#store(key, { state: 'ready', detail });
     } catch (e) {
       this.#store(key, { state: 'error', message: toIpcError(e).message });

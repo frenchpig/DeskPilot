@@ -83,8 +83,8 @@ export const PROJECTS: ProjectNode[] = [
 const tool = (id: string, name: string, label: string, kind: ToolKind, status: 'Running' | 'Done' | 'Failed', detail = ''): ChatItem =>
   ({ Tool: { id, name, label, kind, status, detail } });
 
-/** Razonamiento persistido; el cast sale al regenerar `ipc/gen` con `ChatItem::Thinking`. */
-const thinking = (text: string): ChatItem => ({ Thinking: text }) as unknown as ChatItem;
+/** Razonamiento persistido (`ChatItem::Thinking`). */
+const thinking = (text: string): ChatItem => ({ Thinking: text });
 
 const ASSISTANT_TABLE = `Leí el protocolo y esto es lo que la interfaz necesita del servicio:
 
@@ -115,8 +115,8 @@ Solo \`session_command\` se reintenta, siempre con el mismo \`request_id\`, porq
 
 const TEMPLATES: ((n: number) => ChatItem)[] = [
   (n) => ({ User: `Revisa el módulo ${n} y dime si el reintento es idempotente.` }),
-  (n) => tool(`t${n}a`, 'Grep', `rg "request_id" src/ (${n % 9 + 3} coincidencias)`, 'Search', 'Done'),
-  (n) => tool(`t${n}b`, 'Read', `src/service.rs:${200 + n}-${260 + n}`, 'Search', 'Done'),
+  (n) => tool(`t${n}a`, 'Grep', 'buscando «request_id»', 'Search', 'Done'),
+  (n) => tool(`t${n}b`, 'Read', 'leyendo service.rs', 'Search', 'Done'),
   (n) => ({ Assistant: `El reintento es idempotente: el servicio guarda el \`request_id\` durante la sesión y devuelve la respuesta anterior sin volver a ejecutar la orden. Lo comprobé en la línea ${200 + n}.` }),
   (n) => ({ Note: `Contexto compactado (${40 + (n % 20)} mensajes).` }),
 ];
@@ -137,28 +137,28 @@ export function makeHistory(count: number, firstSequence = 1): ChatEntry[] {
 
 const HAND_WRITTEN: ChatItem[] = [
   { User: 'Necesito que el escritorio nuevo hable con el servicio sin reiniciarlo. ¿Cuál es el camino más corto?' },
-  tool('h1', 'Grep', 'rg "sessions_watch" src/ crates/ (6 coincidencias)', 'Search', 'Done'),
-  tool('h2', 'Read', 'src/shared_sessions.rs:244-251', 'Search', 'Done'),
+  tool('h1', 'Grep', 'buscando «sessions_watch»', 'Search', 'Done'),
+  tool('h2', 'Read', 'leyendo shared_sessions.rs', 'Search', 'Done'),
   { Assistant: ASSISTANT_TABLE },
   { User: 'Perfecto. Empieza por el transporte y deja los tipos de Rust listos.' },
-  tool('h3', 'Edit', 'crates/desktop-tauri/src-tauri/src/transport/mod.rs', 'Edit', 'Done'),
-  tool('h4', 'Bash', 'cargo check -p desktop-tauri', 'Shell', 'Failed', 'error[E0433]: failed to resolve: use of undeclared crate or module `async_trait`\n  --> src/transport/mod.rs:3:3'),
+  tool('h3', 'Edit', 'escribiendo mod.rs', 'Edit', 'Done'),
+  tool('h4', 'Bash', 'ejecutando cargo check -p desktop-tauri', 'Shell', 'Failed', 'error[E0433]: failed to resolve: use of undeclared crate or module `async_trait`\n  --> src/transport/mod.rs:3:3'),
   { Error: 'La compilación falló: falta la dependencia async-trait. Agrégala a Cargo.toml del crate.' },
-  tool('h5', 'Edit', 'crates/desktop-tauri/src-tauri/Cargo.toml', 'Edit', 'Done'),
-  tool('h6', 'Bash', 'cargo check -p desktop-tauri', 'Shell', 'Done'),
+  tool('h5', 'Edit', 'escribiendo Cargo.toml', 'Edit', 'Done'),
+  tool('h6', 'Bash', 'ejecutando cargo check -p desktop-tauri', 'Shell', 'Done'),
   { Assistant: ASSISTANT_CODE },
   thinking('El supervisor debe reintentar solo session_command, porque es la única orden que el servicio deduplica por request_id.\nSi reintentara lecturas largas sin tope, un servicio caído acumularía peticiones.\nConviene fijar el tope de cinco intentos y probar los tres cortes antes de tocar el transporte de Windows.'),
-  tool('h10', 'Skill', 'commit · fase 1: transporte y supervisor', 'Other', 'Done'),
-  tool('h11', 'AskUserQuestion', '¿Qué política de reintento usa el supervisor? (+1)', 'Other', 'Done'),
-  tool('h12', 'mcp__context7__resolve-library-id', 'context7 · resolve-library-id tauri', 'Other', 'Done'),
-  tool('h13', 'Bash', 'cargo test -p desktop-tauri supervisor -- --nocapture', 'Shell', 'Done'),
-  tool('h14', 'Edit', 'crates/desktop-tauri/src-tauri/src/transport/supervisor.rs', 'Edit', 'Done'),
-  tool('h15', 'TodoWrite', '3 tareas, en curso: Supervisor con backoff', 'Other', 'Done'),
-  tool('h7', 'Agent', 'Revisar la lista de rechazo del puente (stop, service, run)', 'Spawn', 'Done'),
-  tool('h8', 'WebFetch', 'v2.tauri.app/reference/config', 'Web', 'Done'),
+  tool('h10', 'Skill', 'skill commit: fase 1: transporte y supervisor', 'Other', 'Done'),
+  tool('h11', 'AskUserQuestion', 'preguntando: ¿Qué política de reintento usa el supervisor? (+1)', 'Other', 'Done'),
+  tool('h12', 'mcp__context7__resolve-library-id', 'context7 · resolve-library-id: tauri', 'Other', 'Done'),
+  tool('h13', 'Bash', 'ejecutando cargo test -p desktop-tauri supervisor -- --nocapture', 'Shell', 'Done'),
+  tool('h14', 'Edit', 'escribiendo supervisor.rs', 'Edit', 'Done'),
+  tool('h15', 'TodoWrite', '3 tareas · en curso: Supervisor con backoff', 'Other', 'Done'),
+  tool('h7', 'Agent', 'agente revisor: Revisar la lista de rechazo del puente', 'Spawn', 'Done'),
+  tool('h8', 'WebFetch', 'leyendo https://v2.tauri.app/reference/config', 'Web', 'Done'),
   { Note: 'Rama feat/desktop-tauri, 3 commits por delante de master.' },
   { User: 'Ahora prepara la prueba del supervisor con cortes a mitad de respuesta.' },
-  tool('h9', 'Bash', 'cargo test -p desktop-tauri supervisor', 'Shell', 'Running'),
+  tool('h9', 'Bash', 'ejecutando cargo test -p desktop-tauri supervisor', 'Shell', 'Running'),
 ];
 
 const PERMISSION: Interaction = {

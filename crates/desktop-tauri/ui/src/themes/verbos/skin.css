@@ -130,7 +130,7 @@
     .note { align-self: center; font-size: var(--fs-2); color: var(--v-cyan); text-shadow: var(--outline); }
     .note span::before { content: 'Fin de la escena · ' / ''; color: var(--v-magenta); }
 
-    /* Herramienta = una orden ejecutada: «Usar <herramienta> con <objeto>» en la línea de frase. */
+    /* Herramienta = una orden ejecutada: «Usar <herramienta> — <qué hace>» en la línea de frase (la etiqueta del backend ya es un gerundio: «ejecutando…», «leyendo…»). */
     .tool { background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
     .tool__line { gap: var(--space-2); padding: 4px var(--space-3); font-size: var(--fs-3); }
     .tool__kind { color: var(--v-magenta); }
@@ -138,7 +138,7 @@
     .tool[data-status='Failed'] .tool__prefix { color: var(--v-red); }
     .tool__name { font-weight: 400; color: var(--v-cyan); }
     .tool__label { color: var(--v-gray); }
-    .tool:not([data-status='Done']) .tool__label::before { content: 'con ' / ''; color: var(--v-dim); }
+    .tool:not([data-status='Done']) .tool__label::before { content: '— ' / ''; color: var(--v-dim); }
     .tool__state { font-size: var(--fs-2); }
     .tool__spin { width: 11px; height: 14px; border: 0; border-radius: 0; background: currentColor; clip-path: var(--hourglass); }
     .tool__live { padding-left: calc(var(--space-3) + 6px); font-size: var(--fs-2); }

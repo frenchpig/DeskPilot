@@ -22,6 +22,7 @@ import type { SettingsDoc } from './SettingsDoc';
 import type { SnapshotDelta } from './SnapshotDelta';
 import type { ShellResult } from './ShellResult';
 import type { SyncMsg } from './SyncMsg';
+import type { ToolDetail } from './ToolDetail';
 import type { UsageSnapshot } from './UsageSnapshot';
 import type { WindowEffect } from './WindowEffect';
 import type { WslConfig } from './WslConfig';

@@ -126,7 +126,7 @@ pub const COMMANDS: &[Sig] = &[
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
     "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
-    "ShellResult", "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
+    "ShellResult", "SyncMsg", "ToolDetail", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

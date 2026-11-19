@@ -21,6 +21,8 @@ describe('presentación de herramientas', () => {
   it('parte las rutas en directorio y archivo', () => {
     expect(splitPath('Read', 'src/lib/x.ts:20-40')).toEqual({ dir: 'src/lib/', base: 'x.ts:20-40' });
     expect(splitPath('Edit', 'README.md')).toEqual({ dir: '', base: 'README.md' });
+    expect(splitPath('Read', 'leyendo supervisor.rs')).toEqual({ dir: 'leyendo ', base: 'supervisor.rs' });
+    expect(splitPath('Delete', 'borrando old.rs')).toEqual({ dir: 'borrando ', base: 'old.rs' });
     expect(splitPath('Bash', 'src/x')).toBeNull();
     expect(splitPath('Read', 'docs/mi plan.md')).toBeNull();
     expect(splitPath('Read', '')).toBeNull();

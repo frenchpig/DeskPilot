@@ -115,7 +115,7 @@
   {/if}
   {#if open}
     <div class="tool__more">
-      <p class="tool__full">{label}</p>
+      {#if entry?.state !== 'ready'}<p class="tool__full">{label}</p>{/if}
       <ToolDetailBody {name} {status} {detail} {entry} onretry={retry} />
       {#if kind === 'Spawn' && subagents.length > 0}
         <ul class="tool__agents" aria-label="Subagentes">

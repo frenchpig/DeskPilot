@@ -2,7 +2,7 @@
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import ListBullets from 'phosphor-svelte/lib/ListBullets';
   import { sessions } from '../../lib/stores/index.ts';
-  import { widenItem, type ChatEntry } from '../../lib/types.ts';
+  import type { ChatEntry } from '../../lib/types.ts';
   import { clock } from '../panels/feed.svelte.ts';
   import { highlightedSteps, summarizeSteps } from './steps.ts';
   import ThinkingRow from './ThinkingRow.svelte';
@@ -65,7 +65,7 @@
     <ol class="stg__list">
       {#each shown as k (steps[k].sequence)}
         {@const step = steps[k]}
-        {@const item = widenItem(step.item)}
+        {@const item = step.item}
         <li class="stg__item" data-seq={step.sequence} data-matched={matched === step.sequence} data-step={'Tool' in item ? 'tool' : 'thinking'}>
           {#if 'Tool' in item}
             <ToolRow nested id={item.Tool.id} name={item.Tool.name} label={item.Tool.label} kind={item.Tool.kind} status={item.Tool.status} detail={item.Tool.detail} />

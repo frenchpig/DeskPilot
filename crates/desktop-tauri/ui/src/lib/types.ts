@@ -2,26 +2,12 @@
  * Tipos de dominio de la UI. Los del protocolo salen de `ipc/gen/` (ts-rs, generados por la Fase 3);
  * aquí se reexportan y se añaden los modelos de vista que no existen en Rust (paneles, formularios).
  */
-import type { ChatEntry, ChatItem as GenChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
+import type { ChatEntry, ChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
 
 export type {
-  AgentCapabilities, AgentKind, ChatEntry, EndReason, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
-  SessionSummary, ToolKind, ToolStatus,
+  AgentCapabilities, AgentKind, ChatEntry, ChatItem, EndReason, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
+  SessionSummary, ToolDetail, ToolKind, ToolStatus,
 } from './ipc/gen/index.ts';
-
-// Provisional hasta regenerar `ipc/gen` (contrato chat-actividad): `ChatItem::Thinking` y `ToolDetail` aún no están en los tipos generados.
-/** Elemento del chat; `Thinking` es un bloque de razonamiento cerrado (tope 8 KiB). */
-export type ChatItem = GenChatItem | { Thinking: string };
-
-/**
- * Ensancha un elemento generado a `ChatItem` para poder consultar la variante `Thinking` (el `item` de un `ChatEntry` generado aún no la declara).
- *
- * @param item elemento de una entrada del chat.
- */
-export const widenItem = (item: GenChatItem): ChatItem => item;
-
-/** Entrada y salida completas de una herramienta (`session_tool_detail`); `*_bytes` es el tamaño original antes de recortar. */
-export interface ToolDetail { id: string; name: string; input: string; output: string; input_bytes: number; output_bytes: number; truncated: boolean }
 
 /** Carga de un `Interaction` de tipo `permission` (`protocol` la deja como JSON libre). */
 export interface PermissionPayload {
