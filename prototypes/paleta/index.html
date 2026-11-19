@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paleta · modo ligero CRT y TUI</title>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #0b0b0b; --t: #d8d8d8; --d: #8a8a8a; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--t); font: 14px/1.5 'JetBrains Mono', monospace; padding: 32px; max-width: 1280px; margin: 0 auto; }
+    h1 { font: 400 40px 'VT323', monospace; margin-bottom: 4px; }
+    h2 { font: 400 28px 'VT323', monospace; margin: 40px 0 12px; border-bottom: 1px solid #333; padding-bottom: 4px; }
+    h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--d); margin: 20px 0 8px; font-weight: 400; }
+    p.lead { color: var(--d); }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+    .sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .sw div { padding: 10px; border: 1px solid #333; min-height: 72px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 12px; }
+    .sw b { font-size: 13px; }
+    .card { border: 1px solid #333; padding: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .grid figure { border: 1px solid #333; padding: 10px; display: grid; gap: 6px; justify-items: center; }
+    .grid figcaption { font-size: 11px; color: var(--d); text-align: center; }
+    canvas { image-rendering: pixelated; }
+    .crt { background: #0d0900; color: #ffb000; }
+    .tui { background: #050a07; color: #00ff9c; }
+    .panel { padding: 16px; }
+    .panel pre { font-size: 12px; line-height: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    td { padding: 3px 8px 3px 0; border-bottom: 1px solid #222; vertical-align: top; }
+    td:first-child { white-space: nowrap; }
+    .live { font-size: 18px; letter-spacing: 0; white-space: pre; }
+  </style>
+</head>
+<body>
+  <h1>Paleta del modo ligero</h1>
+  <p class="lead">Todo lo creado para las pieles CRT (ámbar) y TUI (verde): color, tipografía, sprites, mascotas y animaciones.</p>
+
+  <h2>1 · CRT · ámbar pixelart</h2>
+  <div class="cols">
+    <div>
+      <h3>Colores</h3>
+      <div class="sw" id="crt-sw"></div>
+      <h3>Tipografía</h3>
+      <div class="card crt panel" style="font-family:'VT323';font-size:26px;line-height:1.1">VT323 · SESIONES 0123456789<br><span style="font-size:18px">Cuerpo 18 px · Escribe una orden…</span></div>
+    </div>
+    <div>
+      <h3>Fuente bitmap 3×5 (canvas)</h3>
+      <div class="card crt panel"><canvas id="crt-font" width="150" height="26" style="width:600px;height:104px"></canvas></div>
+      <h3>Iconos 12×12 del rail</h3>
+      <div class="card crt panel"><canvas id="crt-icons" width="76" height="12" style="width:608px;height:96px"></canvas></div>
+    </div>
+  </div>
+  <h3>Sprites y mascotas (estados: idle, running, waiting, ok, error)</h3>
+  <div class="grid crt" id="crt-sprites" style="padding:12px"></div>
+  <h3>Catálogo de animaciones CRT</h3>
+  <div class="card crt panel"><table id="crt-anims"></table></div>
+
+  <h2>2 · TUI · verde de celdas</h2>
+  <div class="cols">
+    <div>
+      <h3>Colores</h3>
+      <div class="sw" id="tui-sw"></div>
+      <h3>Tipografía</h3>
+      <div class="card tui panel" style="font-size:16px">JetBrains Mono 14/20 · celda 8,4 px<br><span style="color:#0b8a57">Sesiones ▏▎▍▌▋▊▉█ ┤ ├ ┌─┐ │ └─┘</span></div>
+    </div>
+    <div>
+      <h3>Piezas vivas</h3>
+      <div class="card tui panel live" id="tui-live"></div>
+      <h3>Pixelart en half-blocks (▀▄█)</h3>
+      <div class="card tui panel"><pre id="tui-hb" style="line-height:1;font-size:12px"></pre></div>
+    </div>
+  </div>
+  <h3>Mascotas ASCII</h3>
+  <div class="grid tui" id="tui-mascots" style="padding:12px"></div>
+  <h3>Catálogo de animaciones TUI</h3>
+  <div class="card tui panel"><table id="tui-anims"></table></div>
+
+  <script type="module" src="paleta.js"></script>
+</body>
+</html>

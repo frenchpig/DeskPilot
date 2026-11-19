@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Team · UI completa en lenguaje TUI</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tui.css">
+</head>
+<body>
+  <pre id="boot" class="boot"></pre>
+  <div class="app" id="app">
+    <header class="bar" id="topbar"></header>
+    <aside class="pane tree" id="tree"></aside>
+    <main class="pane center" id="center"></main>
+    <aside class="pane side" id="side"></aside>
+    <footer class="bar status" id="status"></footer>
+  </div>
+  <div class="modal" id="ship" hidden><pre id="ship-art"></pre><p id="ship-msg"></p></div>
+  <div class="modal" id="fzf" hidden>
+    <div class="fzf"><div class="fzf__in"><span>&gt;</span><input id="fzf-in" autocomplete="off" spellcheck="false" placeholder="comando…"></div><ul id="fzf-list"></ul></div>
+  </div>
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="tui.js"></script>
+</body>
+</html>
