@@ -125,7 +125,7 @@ pub const COMMANDS: &[Sig] = &[
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
-    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
+    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "RestartOutcome", "SessionSummary", "SettingsDoc", "SnapshotDelta",
     "ShellResult", "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 

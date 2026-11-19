@@ -273,6 +273,7 @@ export class MockIpc implements IpcClient {
       case 'usage_get': return { now: MOCK_NOW, agents: AGENT_USAGE };
       case 'mission_board': return MISSION_BOARD;
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
+      case 'service_restart': return { mode: 'graceful' };
       case 'link_status': return this.status('connected');
       case 'link_reconnect': this.emit({ type: 'status', data: this.status('connected') }); return undefined;
       case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';

@@ -5,7 +5,7 @@ import { DEFAULT_KEYS } from '../keys/config.ts';
 import type { ChatEntry, SessionSummary } from '../types.ts';
 import { LEGACY_INSTANCE, MAX_SESSIONS, ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
-import { ConnectionStore, SERVICE_COPY, recoveredText } from './connection.svelte.ts';
+import { ConnectionStore, HEALTH_COPY, SERVICE_COPY, recoveredText } from './connection.svelte.ts';
 import { LibraryStore } from './library.svelte.ts';
 import { MAX_ENTRIES, capEntries, prependEntries, upsertEntries } from './merge.ts';
 import { NOTICE_MS, PaletteStore } from './palette.svelte.ts';
@@ -348,6 +348,26 @@ describe('ConnectionStore', () => {
     expect(c.banner).toEqual({ tone: 'danger', text: 'sin servicio' });
     c.set(status({ state: 'offline' }));
     expect(c.banner?.text).toMatch(/Sin conexión/);
+  });
+
+  it('la salud del servicio avisa por gravedad y ofrece reiniciarlo', () => {
+    const c = new ConnectionStore();
+    c.set(status({}));
+    expect(c.unhealthy || c.canRestart).toBe(false);
+    c.setHealth({ safe_mode: true, degraded: false, persistent_failure: false });
+    expect(c.banner).toMatchObject({ tone: 'warn', text: HEALTH_COPY.safe.text });
+    expect(c.canRestart).toBe(true);
+    c.setHealth({ safe_mode: true, degraded: true, persistent_failure: false });
+    expect(c.banner?.text).toBe(HEALTH_COPY.degraded.text);
+    c.setHealth({ safe_mode: true, degraded: true, persistent_failure: true });
+    expect(c.banner).toMatchObject({ tone: 'danger', text: HEALTH_COPY.persistent.text });
+    c.setService({ phase: 'draining', busy: 1, interrupted: null });
+    expect(c.canRestart, 'ya se está reiniciando').toBe(false);
+    c.setService({ phase: 'normal', busy: null, interrupted: null });
+    c.setHealth({ safe_mode: false, degraded: false, persistent_failure: false });
+    expect(c.banner).toBeNull();
+    c.set(status({ state: 'offline' }));
+    expect(c.canRestart, 'caído también se puede reiniciar').toBe(true);
   });
 
   it('el reinicio gracioso recorre drenaje, reconexión y aviso final, y se apaga solo', () => {

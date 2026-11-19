@@ -1,6 +1,25 @@
-import type { ConnectionStatus, ServiceNotice } from '../ipc/types.ts';
+import type { ConnectionStatus, ServiceHealth, ServiceNotice } from '../ipc/types.ts';
 
 const INITIAL: ConnectionStatus = { state: 'connecting', transport: 'mock', features: [], latency_ms: null, attempt: 0, message: null };
+
+/** Servicio sano (también lo que ve la UI con un servicio anterior a `status.health`). */
+const HEALTHY: ServiceHealth = { safe_mode: false, degraded: false, persistent_failure: false };
+
+/** Avisos de la salud del servicio; todos se resuelven reiniciándolo. */
+export const HEALTH_COPY = {
+  persistent: {
+    text: 'El servicio no logra guardar o procesar sus datos.',
+    detail: 'Lleva varios intentos seguidos fallando: los cambios recientes pueden no estar guardados. Reiniciar el servicio suele resolverlo.',
+  },
+  degraded: {
+    text: 'El servicio va en modo degradado: trabaja más despacio a propósito para recuperarse.',
+    detail: 'Espacia los guardados y limita las recargas completas por consumo alto o lentitud. Si no se recupera solo, reinícialo.',
+  },
+  safe: {
+    text: 'Servicio en modo seguro: sin paneles restaurados ni sesiones reanudadas.',
+    detail: 'Arrancó así para recuperarse de caídas repetidas. Reiniciar el servicio lo devuelve a la normalidad.',
+  },
+} as const;
 
 /** Sin reinicio del servicio en curso (también lo que ve la UI con un servicio sin `drain_v1`, que nunca emite el mensaje). */
 const IDLE_SERVICE: ServiceNotice = { phase: 'normal', busy: null, interrupted: null };
@@ -56,8 +75,25 @@ export class ConnectionStore {
   /** Fase del reinicio gracioso del servicio (`normal` si no hay o el servicio no lo soporta). */
   service = $state.raw<ServiceNotice>(IDLE_SERVICE);
 
+  /** Salud del servicio (`status.health`). */
+  health = $state.raw<ServiceHealth>(HEALTHY);
+
   set(status: ConnectionStatus): void {
     this.status = status;
+  }
+
+  setHealth(health: ServiceHealth): void {
+    this.health = health;
+  }
+
+  /** Hay algo que avisar de la salud del servicio. */
+  get unhealthy(): boolean {
+    return this.health.persistent_failure || this.health.degraded || this.health.safe_mode;
+  }
+
+  /** Se ofrece «Reiniciar servicio»: está caído o reconectando, o su salud lo pide; no mientras ya se reinicia. */
+  get canRestart(): boolean {
+    return !this.restartInProgress && (this.unhealthy || this.status.state === 'offline' || this.status.state === 'reconnecting');
   }
 
   setService(notice: ServiceNotice): void {
@@ -114,6 +150,9 @@ export class ConnectionStore {
     if (phase === 'recovered') {
       return { tone: 'warn', text: recoveredText(this.service.interrupted), detail: 'Reanuda cada sesión desde su pestaña cuando quieras.' };
     }
+    if (this.health.persistent_failure) return { tone: 'danger', ...HEALTH_COPY.persistent };
+    if (this.health.degraded) return { tone: 'warn', ...HEALTH_COPY.degraded };
+    if (this.health.safe_mode) return { tone: 'warn', ...HEALTH_COPY.safe };
     if (this.noSessions) {
       return { tone: 'warn', text: 'Servicio antiguo: no puede alojar chats.', detail: `${UPDATE} Mientras tanto, las misiones siguen funcionando.` };
     }

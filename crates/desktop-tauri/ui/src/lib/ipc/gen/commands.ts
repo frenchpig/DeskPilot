@@ -17,6 +17,7 @@ import type { PermissionScope } from './PermissionScope';
 import type { PermissionsDoc } from './PermissionsDoc';
 import type { PreviousSession } from './PreviousSession';
 import type { ProjectCatalog } from './ProjectCatalog';
+import type { RestartOutcome } from './RestartOutcome';
 import type { SessionSummary } from './SessionSummary';
 import type { SettingsDoc } from './SettingsDoc';
 import type { SnapshotDelta } from './SnapshotDelta';
