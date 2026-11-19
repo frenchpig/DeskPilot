@@ -96,6 +96,7 @@ pub fn run() {
             commands::settings::link_reconnect,
             commands::system::link_status,
             commands::system::perf_dump,
+            commands::system::service_restart,
             commands::system::bridge_wslpath,
             commands::system::set_visible_session,
             commands::system::sync_select_mission,

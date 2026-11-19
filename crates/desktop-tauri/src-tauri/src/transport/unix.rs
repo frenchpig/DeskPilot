@@ -73,7 +73,22 @@ impl Transport for UnixTransport {
             Ok(Arc::new(UnixConnection { socket: self.socket.clone(), info, slots: Arc::new(Semaphore::new(MAX_INFLIGHT)), closed }) as Arc<dyn Connection>)
         })
     }
+
+    fn force_restart(&self, term_grace: Duration) -> BoxFuture<'_, Result<(), CallError>> {
+        Box::pin(async move {
+            let dir = self.socket.parent().ok_or_else(|| CallError::unavailable("el socket no tiene directorio"))?;
+            let binary = std::env::var_os(SERVICE_BIN_ENV).filter(|v| !v.is_empty()).unwrap_or_else(|| DEFAULT_SERVICE_BIN.into());
+            let mut command = tokio::process::Command::new(binary);
+            command.args(super::wsl::force_restart_args(term_grace)).env("AGENT_TEAM_SERVICE_DIR", dir);
+            super::wsl::run_force_command(command).await
+        })
+    }
 }
+
+/// Variable con la ruta del binario del servicio (la misma que usa el reinicio gracioso).
+const SERVICE_BIN_ENV: &str = "AGENT_TEAM_SERVICE_BIN";
+/// Binario del servicio si no hay variable: se busca en el `PATH`.
+const DEFAULT_SERVICE_BIN: &str = "agent-team-claude";
 
 /// Conexión lógica: no mantiene un socket abierto, abre uno por petición como el resto de clientes.
 pub struct UnixConnection {

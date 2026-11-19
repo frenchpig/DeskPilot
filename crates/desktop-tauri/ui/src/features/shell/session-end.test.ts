@@ -3,13 +3,13 @@ import type { EndReason } from '../../lib/types.ts';
 import { confirmedPhase, endText, endTone, isFailure, isSilent, markOf, silentText } from './session-end.ts';
 
 const REASONS: EndReason[] = [
-  'agent_exit_ok', 'agent_crash', 'service_shutdown', 'service_restart', 'system_suspend', 'user_interrupt', 'user_closed', 'resume_failed', 'unknown',
+  'agent_exit_ok', 'agent_crash', 'service_shutdown', 'service_restart', 'system_suspend', 'user_interrupt', 'user_closed', 'resume_failed', 'hibernated', 'unknown',
 ];
 
 describe('gravedad del fin', () => {
   it('solo agent_crash y resume_failed son fallos', () => {
     expect(REASONS.filter((r) => isFailure(r))).toEqual(['agent_crash', 'resume_failed']);
-    expect(REASONS.map(endTone)).toEqual(['calm', 'fail', 'calm', 'calm', 'calm', 'calm', 'calm', 'fail', 'calm']);
+    expect(REASONS.map(endTone)).toEqual(['calm', 'fail', 'calm', 'calm', 'calm', 'calm', 'calm', 'fail', 'calm', 'calm']);
   });
 
   it('sin motivo (null o servicio antiguo) no es fallo', () => {
@@ -69,6 +69,13 @@ describe('marca de estado', () => {
     const view = markOf('interrupted', { end_reason: 'agent_crash', end_detail: 'código 1' });
     expect(view).toMatchObject({ s: 'interrupted', tone: 'fail', title: 'código 1' });
     expect(markOf('interrupted', { end_reason: 'resume_failed' }).tone).toBe('fail');
+  });
+
+  it('una sesión dormida se ve en pausa discreta, con su aclaración y sin error', () => {
+    const view = markOf('interrupted', { end_reason: 'hibernated' });
+    expect(view).toMatchObject({ s: 'starting', tone: 'paused', text: 'Dormida' });
+    expect(view.title).toContain('Se reanuda sola');
+    expect(endText('interrupted', { end_reason: 'hibernated' })).toBe('Dormida');
   });
 
   it('interrumpida sin motivo se ve en pausa, no como error', () => {

@@ -110,6 +110,21 @@ pub trait Transport: Send + Sync + 'static {
     ///
     /// @throws `Unavailable` si el servicio o el puente no responden; `IncompatibleVersion` si hablan otra versión.
     fn connect(&self) -> BoxFuture<'_, Result<Arc<dyn Connection>, CallError>>;
+
+    /// Se llama antes de cada intento de conexión con las caídas o fallos seguidos hasta ahora
+    /// (0 en el arranque o tras una conexión estable). Un transporte con puente propio puede limpiar
+    /// puentes colgados o pedir el modo seguro del servicio; por defecto no hace nada.
+    fn prepare_connect(&self, _consecutive_drops: u32) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    /// Reinicia el servicio por la fuerza (`service restart --force`): SIGTERM, SIGKILL pasado `term_grace` y
+    /// relanzado. Corta los turnos en curso; es el último recurso cuando el servicio no responde al drenaje.
+    ///
+    /// @throws `Unavailable` si el transporte no puede hacerlo o el reinicio falla.
+    fn force_restart(&self, _term_grace: Duration) -> BoxFuture<'_, Result<(), CallError>> {
+        Box::pin(async { Err(CallError::unavailable("este transporte no puede reiniciar el servicio por la fuerza")) })
+    }
 }
 
 /// Clasifica un fallo de método reservado o trama del puente como error de petición local.

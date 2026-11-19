@@ -17,6 +17,7 @@ import type { PermissionScope } from './PermissionScope';
 import type { PermissionsDoc } from './PermissionsDoc';
 import type { PreviousSession } from './PreviousSession';
 import type { ProjectCatalog } from './ProjectCatalog';
+import type { RestartOutcome } from './RestartOutcome';
 import type { SessionSummary } from './SessionSummary';
 import type { SettingsDoc } from './SettingsDoc';
 import type { SnapshotDelta } from './SnapshotDelta';
@@ -93,6 +94,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     link_reconnect: () => invoke<void>('link_reconnect'),
     link_status: () => invoke<ConnectionStatus>('link_status'),
     perf_dump: () => invoke<PerfDump>('perf_dump'),
+    service_restart: (args: { drain_s?: number | null }) => invoke<RestartOutcome>('service_restart', args),
     bridge_wslpath: (args: { path: string; to?: 'linux' | 'windows' | null }) => invoke<WslPathResult>('bridge_wslpath', args),
     set_visible_session: (args: { session: string | null; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }) => invoke<void>('set_visible_session', args),
     sync_select_mission: (args: { mission: string | null }) => invoke<void>('sync_select_mission', args),

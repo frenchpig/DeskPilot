@@ -134,6 +134,16 @@ impl Supervisor {
         self.inner.kick.notify_one();
     }
 
+    /// Reinicia el servicio por la fuerza con el transporte actual y reconecta enseguida.
+    ///
+    /// @param term_grace espera tras SIGTERM antes de SIGKILL.
+    /// @throws `Unavailable` si el transporte no puede hacerlo o el reinicio falla.
+    pub async fn force_restart(&self, term_grace: Duration) -> Result<(), CallError> {
+        let result = self.inner.current_transport().force_restart(term_grace).await;
+        self.reconnect_now();
+        result
+    }
+
     /// Salta la espera del backoff y reintenta ya (botón «reintentar»).
     pub fn reconnect_now(&self) {
         self.inner.kick.notify_one();
@@ -238,6 +248,7 @@ async fn run(inner: Arc<Inner>) {
             return;
         }
         let transport = inner.current_transport();
+        transport.prepare_connect(attempt).await;
         let reason = match transport.connect().await {
             Ok(conn) => {
                 let connected_at = Instant::now();
@@ -296,6 +307,35 @@ mod tests {
         assert!(backoff.delay(3, 0.999) <= Duration::from_millis(1200));
         assert_eq!(backoff.delay(0, 0.5), backoff.delay(1, 0.5));
         assert!(backoff.delay(u32::MAX, 1.0) <= Duration::from_millis(6000));
+    }
+
+    /// Transporte que nunca conecta y anota las caídas seguidas que se le informan.
+    #[derive(Default)]
+    struct Recorder {
+        drops: std::sync::Mutex<Vec<u32>>,
+    }
+
+    impl Transport for Recorder {
+        fn label(&self) -> String {
+            "recorder".into()
+        }
+
+        fn connect(&self) -> super::super::BoxFuture<'_, Result<Arc<dyn Connection>, CallError>> {
+            Box::pin(async { Err(CallError::unavailable("sin servicio")) })
+        }
+
+        fn prepare_connect(&self, consecutive_drops: u32) -> super::super::BoxFuture<'_, ()> {
+            Box::pin(async move { self.drops.lock().unwrap().push(consecutive_drops) })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn el_supervisor_informa_las_caidas_seguidas_antes_de_cada_intento() {
+        let transport = Arc::new(Recorder::default());
+        let _link = Supervisor::start(transport.clone(), SupervisorConfig::default(), Arc::new(Perf::default()), &tokio::runtime::Handle::current());
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let seen = transport.drops.lock().unwrap().clone();
+        assert_eq!(seen[..3], [0, 1, 2], "{seen:?}");
     }
 
     #[test]

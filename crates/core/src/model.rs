@@ -13,7 +13,7 @@ pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
 const MAX_RECAP: usize = 12;
 /// Rondas del swarm que se guardan y largo máximo del resumen de un subagente.
-const MAX_ROUNDS: usize = 40;
+const MAX_ROUNDS: usize = 20;
 const SUMMARY_MAX_CHARS: usize = 4_000;
 const LABEL_MAX: usize = 90;
 /// Largo de la parte variable de las etiquetas de herramienta (comando, pregunta, argumentos).

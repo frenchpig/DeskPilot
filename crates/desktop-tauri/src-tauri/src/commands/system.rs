@@ -5,6 +5,7 @@ use serde_json::json;
 use super::{CmdResult, CoreState, require, typed};
 use crate::error::CallError;
 use crate::perf::PerfDump;
+use crate::service_control::{RestartOutcome, drain_secs, restart_service};
 use crate::sync::{ConnectionStatus, Resume, Sink, Tuning};
 use agent_team_protocol::bridge::METHOD_WSLPATH;
 
@@ -15,6 +16,17 @@ const MAX_RESUME_FIELD: usize = 256;
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn link_status(core: CoreState<'_>) -> CmdResult<ConnectionStatus> {
     Ok(ConnectionStatus::from_link(&core.link.current_state(), &core.link.label(), None))
+}
+
+/// Reinicia el servicio: primero con cierre ordenado (los turnos en curso terminan y las sesiones se reanudan
+/// solas) y, si no responde, por la fuerza (corta los turnos). Tarda hasta `drain_s` más un margen.
+///
+/// @param drain_s plazo en segundos para los turnos en curso (por defecto 60, máximo 600).
+/// @throws `InvalidRequest` si el plazo es inválido; `Unavailable` si tampoco la fuerza funciona.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn service_restart(core: CoreState<'_>, drain_s: Option<u64>) -> CmdResult<RestartOutcome> {
+    let secs = drain_secs(drain_s)?;
+    restart_service(&core.link, secs).await
 }
 
 /// Memoria propia, latencias del puente y contadores de sincronización.

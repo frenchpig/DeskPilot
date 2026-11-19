@@ -338,15 +338,36 @@ fn log(message: &str) {
 
 /// Punto de entrada de `agent-team-claude bridge`.
 ///
-/// @param args argumentos tras `bridge`; no admite ninguno.
+/// @param args argumentos tras `bridge`: ninguno, `--safe` (si hay que arrancar el servicio, en modo
+///   seguro) o `--kill-stale` (termina los demás puentes y sale, sin servir).
 /// @returns 0 al terminar por EOF de stdin; 1 si el servicio no pudo quedar disponible; 2 por uso.
 pub fn run_cli(args: &[String]) -> ExitCode {
-    if !args.is_empty() {
-        let _ = writeln!(io::stderr().lock(), "uso: agent-team-claude bridge  (habla NDJSON por stdin/stdout)");
-        return ExitCode::from(2);
+    match args {
+        [] => {}
+        [flag] if flag == "--safe" => service::request_safe_start(),
+        [flag] if flag == "--kill-stale" => return kill_stale_cli(),
+        _ => {
+            let _ = writeln!(io::stderr().lock(), "uso: agent-team-claude bridge [--safe | --kill-stale]  (habla NDJSON por stdin/stdout)");
+            return ExitCode::from(2);
+        }
     }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            log(&e);
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `bridge --kill-stale`: termina los demás puentes registrados e informa cuántos.
+fn kill_stale_cli() -> ExitCode {
+    match service::directory() {
+        Ok(dir) => {
+            let killed = crate::bridge_pids::kill_stale(&dir, std::process::id());
+            log(&format!("puentes colgados terminados: {killed}"));
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             log(&e);
             ExitCode::from(1)
@@ -358,7 +379,9 @@ pub fn run_cli(args: &[String]) -> ExitCode {
 ///
 /// @throws error si no hay directorio de estado o el servicio no está disponible.
 fn run() -> Result<(), String> {
-    let socket = service::directory()?.join("service.sock");
+    let service_dir = service::directory()?;
+    let _registration = crate::bridge_pids::register(&service_dir);
+    let socket = service_dir.join("service.sock");
     let transport: Arc<dyn Transport> = Arc::new(UnixTransport::new(socket));
     let uploads_dir = crate::store::state_dir().ok_or("falta directorio de estado")?.join(UPLOADS_SUBDIR);
     let (features, started) = match handshake(transport.as_ref(), &|| service::ensure()) {
