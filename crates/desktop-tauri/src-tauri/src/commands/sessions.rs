@@ -1,5 +1,6 @@
 //! Comandos de sesiones: lista, instantánea, historial, búsqueda, órdenes, paneles y adjuntos.
 
+use agent_team_protocol::ts_mirror::ToolDetail;
 use agent_team_protocol::{Command, HistoryPage, SessionSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -86,6 +87,14 @@ pub async fn session_search(core: CoreState<'_>, session: String, query: String)
         return Err(CallError::invalid("la búsqueda es demasiado larga"));
     }
     typed(core.session_rpc("sessions_search", json!({"session": session, "query": query})).await?)
+}
+
+/// Entrada y salida de una herramienta del chat, recortadas por el servicio.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn session_tool_detail(core: CoreState<'_>, session: String, tool_id: String) -> CmdResult<ToolDetail> {
+    require(&session, "session", 512)?;
+    require(&tool_id, "tool_id", 512)?;
+    typed(core.session_rpc("session_tool_detail", json!({"session": session, "tool_id": tool_id})).await?)
 }
 
 /// Envía una orden tipada (`Create`, `Send`, `Resolve`, `SetModel`...). Se valida con

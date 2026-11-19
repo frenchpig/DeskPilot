@@ -178,6 +178,7 @@ fn fingerprint(state: &State, width: usize, mode: ChatMode, t: &Theme) -> u64 {
             ChatItem::Note(text) => (2u8, text.len()).hash(&mut h),
             ChatItem::Error(text) => (3u8, text.len()).hash(&mut h),
             ChatItem::Tool { label, status, detail, .. } => (4u8, label.len(), *status as u8, detail.len()).hash(&mut h),
+            ChatItem::Thinking(text) => (5u8, text.len()).hash(&mut h),
         }
     }
     for item in state.chat.iter().rev().take(FINGERPRINT_TAIL) {
@@ -227,6 +228,8 @@ fn item_lines(item: &ChatItem, mode: ChatMode, t: &Theme, md: &MdTheme, width: u
             out.extend(detail.lines().map(|line| truncate_line(Line::from(vec![Span::styled(format!("{indent}   ▏ "), fg(t.error)), Span::styled(line.to_string(), fg(t.dim))]), width)));
             out
         }
+        ChatItem::Thinking(_) if mode == ChatMode::Zen => Vec::new(),
+        ChatItem::Thinking(text) => vec![truncate_line(Line::from(Span::styled(format!("· razonamiento ({} líneas)", text.lines().count().max(1)), fg(t.dim))), width)],
         // Compatibilidad con historiales que guardaban el estado transitorio como nota.
         ChatItem::Note(text) if text == "requesting" => Vec::new(),
         ChatItem::Note(text) => vec![Line::from(Span::styled(format!("· {text}"), fg(t.warn)))],

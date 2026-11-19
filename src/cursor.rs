@@ -131,10 +131,50 @@ fn tool_name(key: &str, args: &Value) -> String {
         "writeToolCall" => "Write".into(),
         "deleteToolCall" => "Delete".into(),
         "switchModeToolCall" => "SwitchMode".into(),
-        "mcpToolCall" => "MCP".into(),
+        "mcpToolCall" => mcp_name(args).unwrap_or_else(|| "MCP".into()),
         "listDirToolCall" => "ListDir".into(),
         other => other.trim_end_matches("ToolCall").to_string(),
     }
+}
+
+/// Nombre `mcp__<servidor>__<herramienta>` (el de Claude) de una llamada MCP de Cursor.
+///
+/// @param args argumentos de `mcpToolCall` (`providerIdentifier`, `toolName`, `name`).
+/// @returns `None` si no trae el nombre de la herramienta.
+fn mcp_name(args: &Value) -> Option<String> {
+    let tool = first_text(args, &["toolName", "tool_name", "tool", "name"])?;
+    if tool.starts_with("mcp__") {
+        return Some(tool);
+    }
+    let server = first_text(args, &["providerIdentifier", "serverName", "server"]).unwrap_or_default();
+    Some(format!("mcp__{server}__{tool}"))
+}
+
+/// Texto de un resultado MCP (`content[].text`); el JSON entero si no hay texto.
+fn mcp_text(ok: &Value) -> String {
+    let parts: Vec<&str> = ok["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str().or_else(|| c["text"]["text"].as_str())).collect();
+    if parts.is_empty() { ok.to_string() } else { parts.join("\n") }
+}
+
+/// Claves que suelen llevar el motivo de un fallo, de más a menos específica.
+const FAILURE_KEYS: [&str; 6] = ["message", "error", "errorMessage", "reason", "stderr", "details"];
+
+/// Primer texto no vacío de `v`, mirando antes las claves de motivo y bajando como mucho `depth` niveles.
+fn first_message(v: &Value, depth: usize) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+        Value::Object(map) if depth > 0 => FAILURE_KEYS
+            .iter()
+            .filter_map(|k| map.get(*k))
+            .chain(map.values())
+            .find_map(|inner| first_message(inner, depth - 1)),
+        _ => None,
+    }
+}
+
+/// Motivo legible de una herramienta que falló sin `success`, en vez del JSON crudo.
+fn failure_text(result: &Value) -> String {
+    first_message(result, 4).unwrap_or_else(|| "la herramienta falló sin detalle".to_string())
 }
 
 /// `task` / `collabAgent` o un MCP / CallDynamic cuyo nombre es Task.
@@ -367,14 +407,16 @@ fn tool_input(key: &str, args: &Value) -> Value {
         "globToolCall" => json!({ "pattern": args["globPattern"] }),
         "grepToolCall" => json!({ "pattern": args["pattern"] }),
         "shellToolCall" => json!({ "command": args["command"] }),
+        "mcpToolCall" => task_args(args).clone(),
         _ => args.clone(),
     }
 }
 
 /// Texto y error del resultado de una herramienta.
 fn tool_output(key: &str, result: &Value) -> (String, bool) {
-    let Some(ok) = result.get("success") else { return (result.to_string(), true) };
+    let Some(ok) = result.get("success") else { return (failure_text(result), true) };
     match key {
+        "mcpToolCall" => (mcp_text(ok), ok["isError"].as_bool().unwrap_or(false)),
         "shellToolCall" => (format!("{}{}", text(ok, "stdout"), text(ok, "stderr")), ok["exitCode"].as_i64().is_some_and(|c| c != 0)),
         "readToolCall" => (text(ok, "content"), false),
         "editToolCall" => (text(ok, "diffString"), false),
@@ -455,6 +497,7 @@ impl Translator {
             }
             Some("thinking") => match v["subtype"].as_str() {
                 Some("delta") => vec![Event::ThinkingDelta { text: text(v, "text") }],
+                Some("completed") => vec![Event::Thinking { text: String::new() }],
                 _ => Vec::new(),
             },
             Some("assistant") => {
@@ -1059,6 +1102,48 @@ mod tests {
                 if *context_window == DEFAULT_CURSOR_WINDOW && usage.context() == (10_441 + 17_920) / 2
         ));
         assert!(t.cut_short(false).is_none());
+    }
+
+    fn tool_call_events(subtype: &str, key: &str, body: Value) -> Vec<Event> {
+        let mut t = Translator::default();
+        t.translate(&json!({ "type": "tool_call", "subtype": subtype, "call_id": "c1", "tool_call": { key: body } }))
+    }
+
+    #[test]
+    fn mcp_se_nombra_como_en_claude_y_lleva_sus_argumentos() {
+        let started = tool_call_events("started", "mcpToolCall", json!({ "args": { "providerIdentifier": "github", "toolName": "create_issue", "name": "github-create_issue", "args": { "title": "Falla" } } }));
+        let Some(Event::ToolUse { tool, .. }) = started.first() else { panic!("{started:?}") };
+        assert_eq!(tool.name, "mcp__github__create_issue");
+        assert_eq!(tool.input, json!({ "title": "Falla" }));
+        let sin_nombre = tool_call_events("started", "mcpToolCall", json!({ "args": {} }));
+        assert!(matches!(&sin_nombre[0], Event::ToolUse { tool, .. } if tool.name == "MCP"));
+    }
+
+    #[test]
+    fn mcp_devuelve_su_texto_y_listdir_y_delete_tienen_nombre_y_entrada() {
+        let done = tool_call_events("completed", "mcpToolCall", json!({ "args": { "toolName": "ping" }, "result": { "success": { "content": [{ "text": { "text": "pong" } }, { "text": "ok" }] } } }));
+        assert!(matches!(&done[0], Event::ToolResult { text, is_error: false, .. } if text == "pong\nok"), "{done:?}");
+        let list = tool_call_events("started", "listDirToolCall", json!({ "args": { "path": "/p/src" } }));
+        assert!(matches!(&list[0], Event::ToolUse { tool, .. } if tool.name == "ListDir" && tool.input["path"] == "/p/src"));
+        let del = tool_call_events("started", "deleteToolCall", json!({ "args": { "path": "/p/a.rs" } }));
+        assert!(matches!(&del[0], Event::ToolUse { tool, .. } if tool.name == "Delete" && tool.input["file_path"] == "/p/a.rs"));
+    }
+
+    #[test]
+    fn un_error_sin_success_se_lee_sin_json_crudo() {
+        let rejected = tool_call_events("completed", "shellToolCall", json!({ "args": {}, "result": { "rejected": { "command": "rm -rf /", "reason": "denegado por el usuario" } } }));
+        assert!(matches!(&rejected[0], Event::ToolResult { text, is_error: true, .. } if text == "denegado por el usuario"), "{rejected:?}");
+        let failed = tool_call_events("completed", "readToolCall", json!({ "args": {}, "result": { "error": { "errorMessage": "no existe" } } }));
+        assert!(matches!(&failed[0], Event::ToolResult { text, is_error: true, .. } if text == "no existe"));
+        let vacio = tool_call_events("completed", "readToolCall", json!({ "args": {}, "result": {} }));
+        assert!(matches!(&vacio[0], Event::ToolResult { text, is_error: true, .. } if text == "la herramienta falló sin detalle"));
+    }
+
+    #[test]
+    fn el_razonamiento_de_cursor_se_cierra_al_completarse() {
+        let mut t = Translator::default();
+        assert_eq!(t.translate(&json!({ "type": "thinking", "subtype": "delta", "text": "hmm" })), vec![Event::ThinkingDelta { text: "hmm".into() }]);
+        assert_eq!(t.translate(&json!({ "type": "thinking", "subtype": "completed" })), vec![Event::Thinking { text: String::new() }]);
     }
 
     #[test]

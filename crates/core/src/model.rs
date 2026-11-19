@@ -7,6 +7,7 @@ use crate::ask::AskForm;
 use crate::event::{Event, ToolUse};
 use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
 use crate::robots::{Pose, RobotStatus};
+use crate::tool_detail::{ToolDetails, keep_end};
 
 pub const MAX_CHAT: usize = 500;
 const MAX_LOG: usize = 200;
@@ -14,7 +15,16 @@ const MAX_RECAP: usize = 12;
 /// Rondas del swarm que se guardan y largo máximo del resumen de un subagente.
 const MAX_ROUNDS: usize = 40;
 const SUMMARY_MAX_CHARS: usize = 4_000;
-const LABEL_MAX: usize = 60;
+const LABEL_MAX: usize = 90;
+/// Largo de la parte variable de las etiquetas de herramienta (comando, pregunta, argumentos).
+const BASH_CLIP: usize = 80;
+const QUESTION_CLIP: usize = 70;
+const ARGS_CLIP: usize = 60;
+/// Razonamiento: tope del bloque cerrado y del que sigue llegando en vivo.
+const THINKING_MAX: usize = 8 * 1024;
+const THINKING_LIVE_MAX: usize = 4 * 1024;
+/// Salida con la que se cierra una herramienta que el turno dejó sin resultado.
+const STRANDED_OUTPUT: &str = "sin resultado (turno terminado)";
 const MAX_AGENT_STEPS: usize = 80;
 const AGENT_TEXT_MAX: usize = 400;
 const SAID_MAX_CHARS: usize = 20_000;
@@ -64,6 +74,8 @@ pub enum ChatItem {
     Note(String),
     /// Error que el usuario debe ver (turno fallido, orden rechazada).
     Error(String),
+    /// Bloque de razonamiento cerrado (nunca vacío; hasta 8 KiB, recortado por el principio).
+    Thinking(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -357,6 +369,9 @@ pub struct State {
     pub rounds_dropped: usize,
     /// Cursor: Ask ilegible es nota, no tarjeta de permiso (`y`/`n` no hablan con el CLI).
     pub ask_illegible_as_note: bool,
+    /// Entrada y salida de las herramientas cerradas; no viaja en las vistas.
+    #[serde(skip)]
+    pub details: ToolDetails,
 }
 
 impl Default for State {
@@ -417,16 +432,25 @@ impl Default for State {
             trimmed: 0,
             rounds_dropped: 0,
             ask_illegible_as_note: false,
+            details: ToolDetails::default(),
         }
     }
 }
 
 /// Últimas `max_lines` líneas no vacías de un texto, con un tope de caracteres (para explicar un fallo).
+///
+/// Recorre el texto desde el final y se detiene al juntar las líneas pedidas: no lo recoge entero.
 fn tail_excerpt(text: &str, max_lines: usize, max_chars: usize) -> String {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
-    let tail = lines[lines.len().saturating_sub(max_lines)..].join("\n");
+    let mut lines: Vec<&str> = text.lines().rev().map(str::trim_end).filter(|l| !l.trim().is_empty()).take(max_lines).collect();
+    lines.reverse();
+    let tail = lines.join("\n");
     let total = tail.chars().count();
     if total > max_chars { tail.chars().skip(total - max_chars).collect() } else { tail }
+}
+
+/// Extracto de la salida de una herramienta fallida, tal como lo guarda el chat.
+pub fn failure_excerpt(output: &str) -> String {
+    tail_excerpt(output, DETAIL_LINES, DETAIL_MAX_CHARS)
 }
 
 /// Recorta un texto a una línea de `max` caracteres.
@@ -464,11 +488,68 @@ pub fn describe(tool: &ToolUse) -> (Kind, String) {
         "Grep" => (Kind::Search, format!("buscando «{}»", clip(field(i, "pattern"), 30))),
         "Glob" => (Kind::Search, format!("listando {}", clip(field(i, "pattern"), 30))),
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => (Kind::Edit, format!("escribiendo {}", base(field(i, "file_path")))),
-        "Bash" if shell_writes(field(i, "command")) => (Kind::Edit, format!("escribiendo por shell: {}", clip(field(i, "command"), 40))),
-        "Bash" => (Kind::Shell, format!("ejecutando {}", clip(field(i, "command"), 45))),
+        "Bash" if shell_writes(field(i, "command")) => (Kind::Edit, format!("escribiendo por shell: {}", clip(field(i, "command"), BASH_CLIP))),
+        "Bash" => (Kind::Shell, format!("ejecutando {}", clip(field(i, "command"), BASH_CLIP))),
         "Agent" | "Task" => (Kind::Spawn, format!("agente {}: {}", field(i, "subagent_type"), clip(field(i, "description"), 40))),
-        "WebSearch" | "WebFetch" => (Kind::Web, "investigando en la web".to_string()),
+        "WebFetch" => (Kind::Web, format!("leyendo {}", clip(field(i, "url"), BASH_CLIP))),
+        "WebSearch" => (Kind::Web, format!("buscando en la web «{}»", clip(field(i, "query"), ARGS_CLIP))),
+        "Skill" => (Kind::Other, skill_label(i)),
+        "AskUserQuestion" => (Kind::Other, ask_label(i)),
+        "TodoWrite" => (Kind::Other, todo_label(i)),
+        "ExitPlanMode" => (Kind::Other, "proponiendo un plan".to_string()),
+        "ToolSearch" => (Kind::Other, format!("buscando herramientas «{}»", clip(field(i, "query"), ARGS_CLIP))),
+        "ListDir" => (Kind::Search, format!("listando {}", base(field(i, "path")))),
+        "Delete" => (Kind::Edit, format!("borrando {}", base(field(i, "file_path")))),
+        other if other.starts_with("mcp__") => (Kind::Other, mcp_label(other, i)),
         other => (Kind::Other, format!("usando {other}")),
+    }
+}
+
+/// Etiqueta de `Skill`: su nombre y, si hay, el principio de sus argumentos.
+fn skill_label(input: &serde_json::Value) -> String {
+    let (name, args) = (field(input, "skill"), clip(field(input, "args"), ARGS_CLIP));
+    match (name.is_empty(), args.is_empty()) {
+        (true, _) => "usando una skill".to_string(),
+        (false, true) => format!("skill {name}"),
+        (false, false) => format!("skill {name}: {args}"),
+    }
+}
+
+/// Etiqueta de `AskUserQuestion`: la primera pregunta y cuántas más trae.
+fn ask_label(input: &serde_json::Value) -> String {
+    let questions = input.get("questions").and_then(|q| q.as_array());
+    let first = questions.and_then(|q| q.first()).map_or("", |q| field(q, "question"));
+    if first.trim().is_empty() {
+        return "preguntando al usuario".to_string();
+    }
+    let more = questions.map_or(0, |q| q.len().saturating_sub(1));
+    let extra = if more > 0 { format!(" (+{more})") } else { String::new() };
+    format!("preguntando: {}{extra}", clip(first, QUESTION_CLIP))
+}
+
+/// Etiqueta de `TodoWrite`: cuántas tareas hay y cuál está en curso.
+fn todo_label(input: &serde_json::Value) -> String {
+    let todos = input.get("todos").and_then(|t| t.as_array()).map_or(&[][..], Vec::as_slice);
+    let noun = if todos.len() == 1 { "tarea" } else { "tareas" };
+    let active = todos.iter().find(|t| field(t, "status") == "in_progress").map(|t| if field(t, "activeForm").is_empty() { field(t, "content") } else { field(t, "activeForm") });
+    match active.filter(|a| !a.trim().is_empty()) {
+        Some(active) => format!("{} {noun} · en curso: {}", todos.len(), clip(active, 50)),
+        None => format!("{} {noun}", todos.len()),
+    }
+}
+
+/// Etiqueta de una herramienta MCP `mcp__<servidor>__<herramienta>`: «servidor · herramienta» y su primer argumento de texto.
+fn mcp_label(name: &str, input: &serde_json::Value) -> String {
+    let rest = name.strip_prefix("mcp__").unwrap_or(name);
+    let head = match rest.split_once("__") {
+        Some((server, tool)) if !server.is_empty() => format!("{server} · {tool}"),
+        Some((_, tool)) => tool.to_string(),
+        None => rest.to_string(),
+    };
+    let first = input.as_object().and_then(|o| o.values().find_map(|v| v.as_str().filter(|s| !s.trim().is_empty())));
+    match first {
+        Some(arg) => format!("{head}: {}", clip(arg, 50)),
+        None => head,
     }
 }
 
@@ -584,6 +665,10 @@ impl State {
 
     fn tool_use(&mut self, parent: Option<String>, tool: ToolUse) {
         let (kind, label) = describe(&tool);
+        self.details.open(&tool);
+        if parent.is_none() {
+            self.flush_thinking("");
+        }
         *self.stats.entry(kind).or_insert(0) += 1;
         let file = match (kind, tool.input.get("file_path").and_then(|v| v.as_str())) {
             (Kind::Edit, Some(path)) => base(path).to_string(),
@@ -640,16 +725,17 @@ impl State {
         }
     }
 
-    /// Marca la herramienta como terminada; si falló guarda el final de su salida para explicar el fallo.
+    /// Marca la herramienta como terminada y guarda su detalle; si falló deja en el chat el final de su salida.
     fn tool_result(&mut self, id: &str, is_error: bool, output: &str) {
         let status = if is_error { ToolStatus::Failed } else { ToolStatus::Done };
+        self.details.close(id, output);
         for item in self.chat.iter_mut().rev() {
             if let ChatItem::Tool { id: tid, status: s, detail, .. } = item
                 && tid == id
             {
                 *s = status;
                 if is_error {
-                    *detail = tail_excerpt(output, DETAIL_LINES, DETAIL_MAX_CHARS);
+                    *detail = failure_excerpt(output);
                 }
                 break;
             }
@@ -657,6 +743,52 @@ impl State {
         for agent in &mut self.agents {
             agent.finish_tool(id, is_error, output);
         }
+    }
+
+    /// Cierra como fallidas las herramientas del chat que el turno dejó sin resultado.
+    ///
+    /// No toca los subagentes en curso (su herramienta `Agent` sigue viva) ni el turno que espera al usuario
+    /// (permiso, pregunta o plan pendiente de revisar).
+    fn close_stranded_tools(&mut self) {
+        if self.plan_review || self.pending.is_some() || self.pending_ask.is_some() {
+            return;
+        }
+        let stranded: Vec<String> = self
+            .chat
+            .iter()
+            .filter_map(|c| match c {
+                ChatItem::Tool { id, status: ToolStatus::Running, .. } if !self.agents.iter().any(|a| a.done.is_none() && a.tool_use_id == *id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        for id in stranded {
+            self.tool_result(&id, true, STRANDED_OUTPUT);
+        }
+    }
+
+    /// Suma un fragmento al razonamiento en vivo conservando solo los últimos `THINKING_LIVE_MAX` bytes.
+    fn push_thinking_delta(&mut self, text: &str) {
+        if self.thinking.is_empty() && text.trim().is_empty() {
+            return;
+        }
+        self.thinking.push_str(text);
+        if self.thinking.len() > THINKING_LIVE_MAX {
+            let from = self.thinking.ceil_char_boundary(self.thinking.len() - THINKING_LIVE_MAX);
+            self.thinking.drain(..from);
+        }
+    }
+
+    /// Cierra el razonamiento en curso y lo apila en el chat si no está vacío.
+    ///
+    /// @param block texto completo del bloque si el proveedor lo trajo; si está vacío vale lo recibido por deltas.
+    fn flush_thinking(&mut self, block: &str) {
+        let live = std::mem::take(&mut self.thinking);
+        let body = if block.trim().is_empty() { live } else { block.to_string() };
+        let body = body.trim();
+        if body.is_empty() || matches!(self.chat.last(), Some(ChatItem::Thinking(last)) if last.trim() == body) {
+            return;
+        }
+        self.chat.push(ChatItem::Thinking(keep_end(body, THINKING_MAX)));
     }
 
     /// Texto o delta de un subagente (`parent` = `tool_use_id` del spawn).
@@ -742,7 +874,7 @@ impl State {
 
     /// Cierra un segmento de texto y conserva una sola copia duradera en el chat.
     fn assistant_text_after_stream(&mut self, text: String) {
-        self.thinking.clear();
+        self.flush_thinking("");
         if text.trim().is_empty() {
             if !self.streaming.trim().is_empty() {
                 let streamed = std::mem::take(&mut self.streaming);
@@ -781,7 +913,7 @@ impl State {
             self.context_window = context_window;
             self.window_report = Some(context_window);
         }
-        self.thinking.clear();
+        self.flush_thinking("");
         if !self.streaming.trim().is_empty() {
             let streamed = std::mem::take(&mut self.streaming);
             self.assistant_text(streamed);
@@ -791,6 +923,9 @@ impl State {
         let used = usage.context();
         if used > 0 && self.context_window > 0 && !per_call {
             self.context_tokens = used;
+        }
+        if stop_reason != "reanudando" {
+            self.close_stranded_tools();
         }
         match (is_error, self.turn_error.take()) {
             (true, Some(why)) => self.chat.push(ChatItem::Error(format!("el turno terminó con error: {why}"))),
@@ -894,7 +1029,7 @@ impl State {
     /// Aplica un evento al estado.
     pub fn apply(&mut self, event: Event) {
         if matches!(&event,
-            Event::TextDelta { parent: None, .. } | Event::ThinkingDelta { .. }
+            Event::TextDelta { parent: None, .. } | Event::ThinkingDelta { .. } | Event::Thinking { .. }
             | Event::AssistantText { parent: None, .. } | Event::ToolUse { parent: None, .. }
             | Event::TurnResult { .. } | Event::TurnError(_) | Event::Status(_)
         ) {
@@ -928,14 +1063,15 @@ impl State {
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
             Event::TextDelta { parent: Some(parent), text } => self.agent_text(&parent, &text, false),
             Event::TextDelta { parent: None, text } => {
-                self.thinking.clear();
+                self.flush_thinking("");
                 self.streaming.push_str(&text);
             }
             Event::ThinkingDelta { text } => {
                 if self.busy {
-                    self.thinking.push_str(&text);
+                    self.push_thinking_delta(&text);
                 }
             }
+            Event::Thinking { text } => self.flush_thinking(&text),
             Event::AssistantText { parent: Some(parent), text } => self.agent_text(&parent, &text, true),
             Event::AssistantText { parent: None, text } => self.assistant_text_after_stream(text),
             Event::ToolUse { parent, tool } => self.tool_use(parent, tool),
@@ -1443,5 +1579,141 @@ mod tests {
         assert!(matches!(&a.trace[1], AgentStep::Text { text } if text.contains("módulo")));
         assert!(s.plan_review);
         assert_eq!(s.plan_markdown.as_deref(), Some("# Plan\n- [ ] A"));
+    }
+
+    fn label(name: &str, input: serde_json::Value) -> String {
+        describe(&tool(name, input)).1
+    }
+
+    #[test]
+    fn describe_nombra_skill_pregunta_tareas_y_mcp() {
+        assert_eq!(label("Skill", serde_json::json!({"skill": "feature-aislada", "args": "añadir   filtros"})), "skill feature-aislada: añadir filtros");
+        assert_eq!(label("Skill", serde_json::json!({"skill": "commit"})), "skill commit");
+        let ask = serde_json::json!({"questions": [{"question": "¿Qué rama uso?", "header": "Rama"}, {"question": "¿Y la otra?"}, {"question": "¿Y esa?"}]});
+        assert_eq!(label("AskUserQuestion", ask), "preguntando: ¿Qué rama uso? (+2)");
+        let todos = serde_json::json!({"todos": [
+            {"content": "Leer", "status": "completed", "activeForm": "Leyendo"},
+            {"content": "Editar", "status": "in_progress", "activeForm": "Editando el modelo"},
+            {"content": "Probar", "status": "pending", "activeForm": "Probando"}]});
+        assert_eq!(label("TodoWrite", todos), "3 tareas · en curso: Editando el modelo");
+        assert_eq!(label("TodoWrite", serde_json::json!({"todos": []})), "0 tareas");
+        assert_eq!(label("mcp__github__create_issue", serde_json::json!({"title": "Falla el login", "n": 3})), "github · create_issue: Falla el login");
+        assert_eq!(label("mcp__srv__ping", serde_json::json!({})), "srv · ping");
+    }
+
+    #[test]
+    fn describe_cubre_web_plan_busqueda_y_cursor() {
+        assert_eq!(label("WebFetch", serde_json::json!({"url": "https://a.dev/x"})), "leyendo https://a.dev/x");
+        assert_eq!(label("WebSearch", serde_json::json!({"query": "rust let chains"})), "buscando en la web «rust let chains»");
+        assert_eq!(label("ExitPlanMode", serde_json::json!({"plan": "..."})), "proponiendo un plan");
+        assert_eq!(label("ToolSearch", serde_json::json!({"query": "select:Read"})), "buscando herramientas «select:Read»");
+        assert_eq!(label("ListDir", serde_json::json!({"path": "/p/src"})), "listando src");
+        let (kind, text) = describe(&tool("Delete", serde_json::json!({"file_path": "/p/viejo.rs"})));
+        assert_eq!((kind, text.as_str()), (Kind::Edit, "borrando viejo.rs"));
+        assert_eq!(label("Otra", serde_json::json!({})), "usando Otra");
+    }
+
+    #[test]
+    fn describe_recorta_bash_a_80() {
+        let label = label("Bash", serde_json::json!({"command": "echo ".to_string() + &"x".repeat(200)}));
+        assert_eq!(label.chars().count(), "ejecutando ".chars().count() + BASH_CLIP);
+        assert!(label.ends_with('…'));
+    }
+
+    #[test]
+    fn tail_excerpt_toma_las_ultimas_lineas_no_vacias() {
+        assert_eq!(tail_excerpt("a\n\nb\nc\n\n", 2, 500), "b\nc");
+        assert_eq!(tail_excerpt("", 6, 500), "");
+        assert_eq!(tail_excerpt(&"x".repeat(900), 6, 500).len(), 500);
+    }
+
+    #[test]
+    fn cerrar_una_herramienta_guarda_su_detalle_aunque_haya_ido_bien() {
+        let mut s = State::default();
+        s.apply(Event::ToolUse { parent: None, tool: tool("Bash", serde_json::json!({"command": "ls"})) });
+        s.apply(Event::ToolResult { parent: None, id: "id-Bash".into(), is_error: false, text: "a\nb\n".into() });
+        assert!(matches!(&s.chat[0], ChatItem::Tool { status: ToolStatus::Done, detail, .. } if detail.is_empty()), "detail del chat sigue solo para fallos");
+        let d = s.details.get("id-Bash").expect("detalle");
+        assert_eq!((d.name.as_str(), d.output.as_str()), ("Bash", "a\nb"));
+        assert!(d.input.contains("ls"));
+        assert!(!serde_json::to_string(&s).unwrap().contains("\"output\""), "el detalle no viaja en la vista");
+    }
+
+    #[test]
+    fn el_detalle_de_una_herramienta_de_subagente_tambien_se_guarda() {
+        let mut s = State::default();
+        s.apply(Event::TaskStarted { task_id: "t1".into(), tool_use_id: "tu".into(), description: "x".into(), agent_type: "e".into() });
+        s.apply(Event::ToolUse { parent: Some("tu".into()), tool: tool("Read", serde_json::json!({"file_path": "/a.rs"})) });
+        s.apply(Event::ToolResult { parent: Some("tu".into()), id: "id-Read".into(), is_error: false, text: "contenido".into() });
+        assert_eq!(s.details.get("id-Read").map(|d| d.output.as_str()), Some("contenido"));
+    }
+
+    #[test]
+    fn el_turno_cierra_como_fallidas_las_herramientas_sin_resultado() {
+        let mut s = State { busy: true, ..State::default() };
+        s.apply(Event::ToolUse { parent: None, tool: tool("Bash", serde_json::json!({"command": "sleep 9"})) });
+        s.apply(Event::TaskStarted { task_id: "t1".into(), tool_use_id: "id-Agent".into(), description: "x".into(), agent_type: "e".into() });
+        s.apply(Event::ToolUse { parent: None, tool: tool("Agent", serde_json::json!({"description": "x"})) });
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "end_turn".into(), duration_ms: 1, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(matches!(&s.chat[0], ChatItem::Tool { status: ToolStatus::Failed, detail, .. } if detail == "sin resultado (turno terminado)"), "{:?}", s.chat[0]);
+        assert!(matches!(&s.chat[1], ChatItem::Tool { status: ToolStatus::Running, .. }), "el subagente en curso sigue vivo");
+    }
+
+    #[test]
+    fn un_turno_que_espera_al_usuario_no_cierra_sus_herramientas() {
+        let mut s = State::default();
+        s.apply(Event::ToolUse { parent: None, tool: tool("CreatePlan", serde_json::json!({})) });
+        s.apply(Event::PlanDraft { markdown: "# Plan".into(), name: "p".into() });
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: true, stop_reason: "interrumpido".into(), duration_ms: 0, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(matches!(&s.chat[0], ChatItem::Tool { status: ToolStatus::Running, .. }));
+        let mut resumed = State::default();
+        resumed.apply(Event::ToolUse { parent: None, tool: tool("Bash", serde_json::json!({})) });
+        resumed.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "reanudando".into(), duration_ms: 0, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(matches!(&resumed.chat[0], ChatItem::Tool { status: ToolStatus::Running, .. }), "reanudar no corta herramientas");
+    }
+
+    #[test]
+    fn el_razonamiento_se_apila_al_cerrar_el_bloque_y_se_ignora_si_esta_vacio() {
+        let mut s = State { busy: true, ..State::default() };
+        s.apply(Event::ThinkingDelta { text: "pienso ".into() });
+        s.apply(Event::ThinkingDelta { text: "en voz alta".into() });
+        assert_eq!(s.thinking, "pienso en voz alta");
+        s.apply(Event::Thinking { text: String::new() });
+        assert_eq!(s.chat, vec![ChatItem::Thinking("pienso en voz alta".into())]);
+        assert!(s.thinking.is_empty());
+        s.apply(Event::Thinking { text: "   ".into() });
+        assert_eq!(s.chat.len(), 1, "un bloque vacío no se apila");
+        s.apply(Event::ThinkingDelta { text: "otro".into() });
+        s.apply(Event::TextDelta { parent: None, text: "hola".into() });
+        assert_eq!(s.chat.last(), Some(&ChatItem::Thinking("otro".into())), "el texto cierra el razonamiento en vivo");
+    }
+
+    #[test]
+    fn el_bloque_completo_gana_a_los_deltas_y_no_se_duplica() {
+        let mut s = State { busy: true, ..State::default() };
+        s.apply(Event::ThinkingDelta { text: "parcial".into() });
+        s.apply(Event::Thinking { text: "razonamiento completo".into() });
+        s.apply(Event::Thinking { text: "razonamiento completo".into() });
+        assert_eq!(s.chat, vec![ChatItem::Thinking("razonamiento completo".into())]);
+    }
+
+    #[test]
+    fn el_razonamiento_en_vivo_conserva_el_final_con_tope_de_4_kib() {
+        let mut s = State { busy: true, ..State::default() };
+        for i in 0..2000 {
+            s.apply(Event::ThinkingDelta { text: format!("paso {i} ") });
+        }
+        assert!(s.thinking.len() <= THINKING_LIVE_MAX && s.thinking.ends_with("paso 1999 "));
+        s.apply(Event::Thinking { text: "z".repeat(20_000) });
+        let Some(ChatItem::Thinking(text)) = s.chat.last() else { panic!("{:?}", s.chat) };
+        assert!(text.len() <= THINKING_MAX + 4 && text.starts_with('…'));
+    }
+
+    #[test]
+    fn el_turno_apila_el_razonamiento_pendiente_antes_de_cerrar() {
+        let mut s = State { busy: true, ..State::default() };
+        s.apply(Event::ThinkingDelta { text: "sin texto después".into() });
+        s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: "end_turn".into(), duration_ms: 1, context_window: 0, usage: crate::event::Usage::default() });
+        assert!(s.chat.contains(&ChatItem::Thinking("sin texto después".into())));
     }
 }

@@ -58,6 +58,7 @@ export type { SettingsDoc } from './SettingsDoc';
 export type { ShellResult } from './ShellResult';
 export type { SnapshotDelta } from './SnapshotDelta';
 export type { SyncMsg } from './SyncMsg';
+export type { ToolDetail } from './ToolDetail';
 export type { ToolKind } from './ToolKind';
 export type { ToolStatus } from './ToolStatus';
 export type { UsageAgent } from './UsageAgent';

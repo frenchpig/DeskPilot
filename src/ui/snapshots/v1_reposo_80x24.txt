@@ -6,14 +6,14 @@
 ││ voy a trabajar                           ││║     151k/200k tokens · $0.05… ║█
 │╰──────────────────────────────────────────╯│║ SEM ███████████┃██▊░░░░░  74% ║║
 │                                            │║     ↻ 3 d 0 h · +17 % sobre … ║║
-│  [✎ EDIT ] escribiendo a.rs …              │║ 5H  ┃████▊░░░░░░░░░░░░░░  29% ║║
-│  [▶ EXEC ] ejecutando cargo test …         │║     ↻ 3 d 0 h · +29 % sobre … ║║
-│  [⚡  SPAWN] agente Explore: revisar …      │║ [ ⇄ modo: … ]  [ ◆ … ]        ║║
-│                                            │║ [ ⚙ config ]                  ║║
-│                                            │║ [ ⇣ compactar ]               ║║
-│                                            │║ [ 🚀  ship it ]                ║║
+│  [✎ EDIT ] escribiendo a.rs ✗              │║ 5H  ┃████▊░░░░░░░░░░░░░░  29% ║║
+│     ▏ sin resultado (turno terminado)      │║     ↻ 3 d 0 h · +29 % sobre … ║║
+│  [▶ EXEC ] ejecutando cargo test ✗         │║ [ ⇄ modo: … ]  [ ◆ … ]        ║║
+│     ▏ sin resultado (turno terminado)      │║ [ ⚙ config ]                  ║║
+│  [⚡  SPAWN] agente Explore: revisar ✗      │║ [ ⇣ compactar ]               ║║
+│     ▏ sin resultado (turno terminado)      │║ [ 🚀  ship it ]                ║║
 │                                            │║ [ ■ interrumpir ]             ║║
-│                                            │║ ◇ agente Explore: revisar     ║║
+│                                            │║ ◇ esperando input             ║║
 │                                            │╚═══════════════════════════════╝║
 │                                            │                                 ║
 │                                            │┌┤ PLAN 0/2 ░░░░░░░░░░░░ ├──────┐║

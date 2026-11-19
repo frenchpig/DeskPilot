@@ -28,6 +28,7 @@ mod service;
 mod shared_sessions;
 mod session_queue;
 mod session_archive;
+mod tool_detail_store;
 mod remote_session;
 mod desktop_settings;
 mod desktop_projects;

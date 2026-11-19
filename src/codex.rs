@@ -105,8 +105,9 @@ fn tool_of(item: &Value) -> Option<ToolUse> {
     let (name, input) = match item["type"].as_str()? {
         "commandExecution" => ("Bash".to_string(), json!({ "command": item["command"], "cwd": item["cwd"] })),
         "fileChange" => {
-            let path = item["changes"].as_array().and_then(|c| c.first()).map(|c| text(c, "path")).unwrap_or_default();
-            ("Edit".to_string(), json!({ "file_path": path, "changes": item["changes"] }))
+            let paths: Vec<String> = item["changes"].as_array().into_iter().flatten().map(|c| text(c, "path")).filter(|p| !p.is_empty()).collect();
+            let first = paths.first().cloned().unwrap_or_default();
+            ("Edit".to_string(), json!({ "file_path": first, "paths": paths, "changes": item["changes"] }))
         }
         "mcpToolCall" => (format!("mcp__{}__{}", text(item, "server"), text(item, "tool")), item["arguments"].clone()),
         "collabAgentToolCall" => {
@@ -119,12 +120,46 @@ fn tool_of(item: &Value) -> Option<ToolUse> {
     Some(ToolUse { id, name, input })
 }
 
+/// Salida de una herramienta terminada: la agregada del comando, el resultado o error de MCP o los cambios de archivo.
+fn tool_output(item: &Value) -> String {
+    match item["type"].as_str() {
+        Some("mcpToolCall") => mcp_output(item),
+        Some("fileChange") => item["changes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| format!("{} {}", c["kind"]["type"].as_str().or_else(|| c["kind"].as_str()).unwrap_or("cambio"), text(c, "path")))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => text(item, "aggregatedOutput"),
+    }
+}
+
+/// Texto de una llamada MCP terminada: su error si falló o los textos de `result.content`.
+fn mcp_output(item: &Value) -> String {
+    if let Some(message) = item["error"]["message"].as_str().filter(|m| !m.is_empty()) {
+        return message.to_string();
+    }
+    let parts: Vec<&str> = item["result"]["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
+    if !parts.is_empty() {
+        return parts.join("\n");
+    }
+    if item["result"]["structuredContent"].is_null() { String::new() } else { item["result"]["structuredContent"].to_string() }
+}
+
 /// Resultado de una herramienta terminada.
 fn tool_result(item: &Value) -> Option<Event> {
     tool_of(item)?;
     let status = text(item, "status");
-    let failed = matches!(status.as_str(), "failed" | "declined" | "interrupted") || item["exitCode"].as_i64().is_some_and(|c| c != 0);
-    Some(Event::ToolResult { parent: None, id: text(item, "id"), is_error: failed, text: text(item, "aggregatedOutput") })
+    let failed = matches!(status.as_str(), "failed" | "declined" | "interrupted") || item["exitCode"].as_i64().is_some_and(|c| c != 0) || !item["error"].is_null();
+    Some(Event::ToolResult { parent: None, id: text(item, "id"), is_error: failed, text: tool_output(item) })
+}
+
+/// Razonamiento de un item `reasoning` terminado: su resumen o, si no lo hay, su contenido.
+fn reasoning_text(item: &Value) -> String {
+    let join = |key: &str| item[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
+    let summary = join("summary");
+    if summary.trim().is_empty() { join("content") } else { summary }
 }
 
 /// Traduce IDs y estados de la llamada de colaboración del thread principal al panel de agentes.
@@ -306,6 +341,9 @@ impl Translator {
             }
             "item/plan/delta" => fx.events.push(Event::TextDelta { parent: None, text: text(p, "delta") }),
             "item/agentMessage/delta" => fx.events.push(Event::TextDelta { parent: None, text: text(p, "delta") }),
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => fx.events.push(Event::ThinkingDelta { text: text(p, "delta") }),
+            "item/reasoning/summaryPartAdded" => fx.events.push(Event::ThinkingDelta { text: "\n\n".into() }),
+            "item/completed" if p["item"]["type"] == "reasoning" => fx.events.push(Event::Thinking { text: reasoning_text(&p["item"]) }),
             "item/started" => {
                 let tool = tool_of(&p["item"]);
                 if let Some(t) = tool.as_ref().filter(|t| t.name == "Edit") {
@@ -759,6 +797,27 @@ mod tests {
         drop(inner);
         drop(host);
         std::fs::remove_file(script).unwrap();
+    }
+
+    #[test]
+    fn el_razonamiento_de_codex_se_transmite_y_se_cierra_con_su_resumen() {
+        let mut translator = Translator::default();
+        let delta = translator.translate(&json!({ "method": "item/reasoning/summaryTextDelta", "params": { "threadId": "t", "delta": "Pienso" } }));
+        assert!(matches!(&delta.events[..], [Event::ThinkingDelta { text }] if text == "Pienso"));
+        let done = translator.translate(&json!({ "method": "item/completed", "params": { "threadId": "t", "item": { "type": "reasoning", "id": "r1", "summary": ["Plan A", "Plan B"], "content": [] } } }));
+        assert!(matches!(&done.events[..], [Event::Thinking { text }] if text == "Plan A\n\nPlan B"), "{:?}", done.events);
+    }
+
+    #[test]
+    fn mcp_y_cambios_de_archivo_de_codex_dejan_salida_legible() {
+        let ok = json!({ "type": "mcpToolCall", "id": "m1", "server": "srv", "tool": "buscar", "status": "completed", "arguments": {}, "result": { "content": [{ "type": "text", "text": "hallado" }] } });
+        assert!(matches!(tool_result(&ok), Some(Event::ToolResult { is_error: false, text, .. }) if text == "hallado"));
+        let bad = json!({ "type": "mcpToolCall", "id": "m2", "server": "srv", "tool": "buscar", "status": "failed", "arguments": {}, "error": { "message": "sin permiso" } });
+        assert!(matches!(tool_result(&bad), Some(Event::ToolResult { is_error: true, text, .. }) if text == "sin permiso"));
+        let files = json!({ "type": "fileChange", "id": "f1", "status": "completed", "changes": [{ "path": "/a.rs", "kind": { "type": "update" } }, { "path": "/b.rs", "kind": { "type": "add" } }] });
+        let tool = tool_of(&files).expect("herramienta");
+        assert_eq!(tool.input["paths"], json!(["/a.rs", "/b.rs"]));
+        assert!(matches!(tool_result(&files), Some(Event::ToolResult { text, .. }) if text == "update /a.rs\nadd /b.rs"));
     }
 
     #[test]

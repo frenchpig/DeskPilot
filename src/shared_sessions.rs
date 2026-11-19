@@ -857,8 +857,19 @@ impl Sessions {
                 let saved = self.saved.get(&id).ok_or_else(not_found)?;
                 let state = if let Some(live) = self.live.get(&id) {
                     serde_json::to_value(&live.state).map_err(unavailable)?
-                } else { saved.view.clone().unwrap_or(serde_json::to_value(State::new(&saved.snapshot.summary.cwd)).map_err(unavailable)?) };
+                } else { saved_view(saved)? };
                 Ok(json!({"state":state,"summary":saved.snapshot.summary,"interactions":saved.snapshot.interactions}))
+            }
+            "session_tool_detail" => {
+                let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
+                let tool_id = params["tool_id"].as_str().filter(|t| !t.is_empty() && t.len() <= 512).ok_or_else(|| invalid("tool_id inválido"))?;
+                if !self.saved.contains_key(&id) { return Err(not_found()); }
+                let live = self.live.get(&id).and_then(|live| live.state.details.get(tool_id).cloned().or_else(|| live.state.details.get_running(tool_id)));
+                let detail = match live {
+                    Some(detail) => Some(detail),
+                    None => crate::tool_detail_store::find(&self.directory, &id, tool_id).map_err(unavailable)?,
+                };
+                detail.map(|detail| json!(detail)).ok_or_else(|| ProtocolError::new(ErrorCode::NotFound, "detalle de herramienta no disponible"))
             }
             "sessions_snapshot" => {
                 let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta session"))?.into());
@@ -889,7 +900,7 @@ impl Sessions {
                 let mut entries = saved.transcript[saved.visible_after..].iter().rev().filter(|entry| {
                     use crate::model::ChatItem;
                     let text = match &entry.item {
-                        ChatItem::User(text) | ChatItem::Assistant(text) | ChatItem::Note(text) | ChatItem::Error(text) => text.clone(),
+                        ChatItem::User(text) | ChatItem::Assistant(text) | ChatItem::Note(text) | ChatItem::Error(text) | ChatItem::Thinking(text) => text.clone(),
                         ChatItem::Tool { name, label, detail, .. } => format!("{name}\n{label}\n{detail}"),
                     };
                     text.to_lowercase().contains(&query)
@@ -1539,12 +1550,30 @@ impl Sessions {
         Ok(())
     }
 
+    /// Vista restaurable del estado vivo y los detalles de herramientas pendientes de guardar.
+    ///
+    /// El chat no se serializa: la vista lo descarta al persistir y se reconstruye desde la conversación,
+    /// así que se aparta un instante del estado en vez de copiarlo a JSON en cada refresco.
+    ///
+    /// @throws si la sesión no está viva o el estado no se puede serializar.
+    fn take_view(&mut self, id: &SessionId) -> Result<(Value, Vec<agent_team_core::tool_detail::ToolDetail>)> {
+        let live = self.live.get_mut(id).ok_or_else(not_found)?;
+        let chat = std::mem::take(&mut live.state.chat);
+        let view = serde_json::to_value(&live.state);
+        live.state.chat = chat;
+        Ok((view.map_err(unavailable)?, live.state.details.take_outbox()))
+    }
+
     fn refresh(&mut self, id: &SessionId) -> Result<()> {
         let team = self.team_panel(id);
+        let (view, details) = self.take_view(id)?;
+        if let Err(error) = crate::tool_detail_store::append(&self.directory, id, &details) {
+            eprintln!("no se pudo guardar el detalle de herramientas: {error}");
+        }
         let live = &self.live[id];
         let saved = self.saved.get_mut(id).ok_or_else(not_found)?;
         capture_history(saved, live);
-        saved.view = Some(serde_json::to_value(&live.state).map_err(unavailable)?);
+        saved.view = Some(view);
         let snapshot = &mut saved.snapshot;
         snapshot.summary.revision += 1;
         let previous_status = snapshot.summary.status.clone();
@@ -1756,6 +1785,24 @@ fn service_host_config(agent: BackendKind, cwd: &str, resume: Option<String>, se
     crate::orchestration::configure(&mut host_config, cfg.sessions.orchestrator, crate::store::home_dir().as_deref()).map_err(invalid)?;
     if agent == BackendKind::Claude { host_config.plugin_dirs = cfg.claude.plugin_dirs.clone(); }
     Ok(host_config)
+}
+
+/// Estado de una sesión sin proceso: la última vista guardada con el chat de la conversación archivada.
+///
+/// La vista no guarda el chat (se descarta al persistir y no se serializa al refrescar), así que se
+/// reconstruye aquí con los últimos `MAX_CHAT` mensajes visibles.
+///
+/// @throws si el estado vacío no se puede serializar.
+fn saved_view(saved: &Saved) -> Result<Value> {
+    let mut view = match &saved.view {
+        Some(view) => view.clone(),
+        None => serde_json::to_value(State::new(&saved.snapshot.summary.cwd)).map_err(unavailable)?,
+    };
+    if view.is_object() {
+        let start = saved.transcript.len().saturating_sub(crate::model::MAX_CHAT).max(saved.visible_after);
+        view["chat"] = json!(saved.transcript[start..].iter().map(|entry| &entry.item).collect::<Vec<_>>());
+    }
+    Ok(view)
 }
 
 /// Conserva IDs estables aunque la ventana del modelo descarte mensajes antiguos.
@@ -3469,6 +3516,44 @@ mod tests {
         sessions.live.get_mut(&id).unwrap().state.chat[1] = crate::model::ChatItem::Note("c".into());
         capture_history(sessions.saved.get_mut(&id).unwrap(), &sessions.live[&id]);
         assert_eq!(sessions.saved[&id].dirty_history.iter().copied().collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn el_refresco_no_serializa_el_chat_y_la_sesion_sin_proceso_lo_reconstruye_del_archivo() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.live.get_mut(&id).unwrap().state.chat = vec![crate::model::ChatItem::Note("a".into()), crate::model::ChatItem::Note("b".into())];
+        sessions.refresh(&id).unwrap();
+        assert_eq!(sessions.saved[&id].view.as_ref().unwrap()["chat"], json!([]), "la vista no lleva el chat");
+        assert_eq!(sessions.live[&id].state.chat.len(), 2, "el estado vivo conserva su chat");
+        assert_eq!(sessions.saved[&id].transcript.len(), 2);
+        sessions.live.remove(&id);
+        let state = sessions.dispatch("sessions_state", &json!({"session": id.0})).unwrap();
+        assert_eq!(state["state"]["chat"], json!([{"Note": "a"}, {"Note": "b"}]));
+    }
+
+    #[test]
+    fn el_detalle_de_una_herramienta_se_sirve_en_vivo_y_desde_el_archivo() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let tool = crate::event::ToolUse { id: "t1".into(), name: "Bash".into(), input: json!({"command": "ls"}) };
+        sessions.live.get_mut(&id).unwrap().state.details.open(&tool);
+        let running = sessions.dispatch("session_tool_detail", &json!({"session": id.0, "tool_id": "t1"})).unwrap();
+        assert_eq!(running["output"], "");
+        sessions.live.get_mut(&id).unwrap().state.details.close("t1", "uno\ndos");
+        sessions.refresh(&id).unwrap();
+        sessions.live.remove(&id);
+        let stored = sessions.dispatch("session_tool_detail", &json!({"session": id.0, "tool_id": "t1"})).unwrap();
+        assert_eq!(stored["output"], "uno\ndos");
+        assert!(stored["input"].as_str().unwrap().contains("ls"));
+        let missing = sessions.dispatch("session_tool_detail", &json!({"session": id.0, "tool_id": "zz"})).unwrap_err();
+        assert_eq!(missing.code, ErrorCode::NotFound);
+        let invalid = sessions.dispatch("session_tool_detail", &json!({"session": id.0, "tool_id": ""})).unwrap_err();
+        assert_eq!(invalid.code, ErrorCode::InvalidRequest);
+        let unknown = sessions.dispatch("session_tool_detail", &json!({"session": "nada", "tool_id": "t1"})).unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::NotFound);
     }
 
     /// Config cuyo proveedor Claude es un script de shell con el cuerpo dado. El host le manda primero un

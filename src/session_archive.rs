@@ -21,7 +21,7 @@ pub fn remove(directory: &Path, id: &SessionId) -> Result<(), String> {
             crate::store::write_atomic(&backup, &serde_json::to_string(&value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         }
     }
-    for file in [archive.clone(), archive.with_extension("migration")] {
+    for file in [archive.clone(), archive.with_extension("migration"), tool_detail_path(directory, id)?] {
         match fs::remove_file(file) {
             Ok(()) => {},
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
@@ -36,6 +36,14 @@ fn path(directory: &Path, id: &SessionId) -> Result<PathBuf, String> {
         return Err("identificador de archivo inválido".into());
     }
     Ok(directory.join(format!("history-{}.jsonl", id.0)))
+}
+
+/// Ruta del archivo de detalle de herramientas de una sesión (`tooldetail-<id>.jsonl`), junto a su conversación.
+///
+/// @throws si el identificador de sesión no es válido.
+pub fn tool_detail_path(directory: &Path, id: &SessionId) -> Result<PathBuf, String> {
+    path(directory, id)?;
+    Ok(directory.join(format!("tooldetail-{}.jsonl", id.0)))
 }
 
 /// Recupera actualizaciones completas. Un último registro cortado por una caída se trunca.

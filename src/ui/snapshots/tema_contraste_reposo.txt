@@ -6,12 +6,12 @@
 ║║ voy a trabajar                                                     ║║║      151k/200k tokens · $0.0500 · turno $…  ║█
 ║╚════════════════════════════════════════════════════════════════════╝║║  SEM ██████████████████┃████▋--------  74%  ║█
 ║                                                                      ║║      ↻ 3 d 0 h · +17 % sobre ritmo          ║█
-║  [E EDIT ] escribiendo a.rs …                                        ║║  5H  ┃████████▎----------------------  29%  ║█
-║  [> EXEC ] ejecutando cargo test …                                   ║║      ↻ 3 d 0 h · +29 % sobre ritmo          ║█
-║  [+ SPAWN] agente Explore: revisar …                                 ║║  [ <> modo: … ]  [ * … ]  [ CFG config ]    ║█
-║                                                                      ║║  [ ⇣ compactar ]  [ ^ ship it ]             ║█
-║                                                                      ║║  [ ■ interrumpir ]                          ║█
-║                                                                      ║║  o agente Explore: revisar█                 ║█
+║  [E EDIT ] escribiendo a.rs X                                        ║║  5H  ┃████████▎----------------------  29%  ║█
+║     ▏ sin resultado (turno terminado)                                ║║      ↻ 3 d 0 h · +29 % sobre ritmo          ║█
+║  [> EXEC ] ejecutando cargo test X                                   ║║  [ <> modo: … ]  [ * … ]  [ CFG config ]    ║█
+║     ▏ sin resultado (turno terminado)                                ║║  [ ⇣ compactar ]  [ ^ ship it ]             ║█
+║  [+ SPAWN] agente Explore: revisar X                                 ║║  [ ■ interrumpir ]                          ║█
+║     ▏ sin resultado (turno terminado)                                ║║  o esperando input█                         ║█
 ║                                                                      ║╚═════════════════════════════════════════════╝█
 ║                                                                      ║                                               █
 ║                                                                      ║╔[ PLAN 0/2 ------------ ]════════════════════╗█

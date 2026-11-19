@@ -44,6 +44,19 @@ pub enum ChatItem {
     Tool { id: String, name: String, label: String, kind: Kind, status: ToolStatus, detail: String },
     Note(String),
     Error(String),
+    Thinking(String),
+}
+
+/// Espejo de `agent_team_core::tool_detail::ToolDetail`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ToolDetail {
+    pub id: String,
+    pub name: String,
+    pub input: String,
+    pub output: String,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub truncated: bool,
 }
 
 /// Espejo de `agent_team_core::agent::AgentCfg`.
@@ -85,6 +98,7 @@ mod tests {
             CoreItem::Assistant("respuesta".into()),
             CoreItem::Note("nota".into()),
             CoreItem::Error("fallo".into()),
+            CoreItem::Thinking("razono".into()),
             CoreItem::Tool {
                 id: "t1".into(), name: "Bash".into(), label: "ls".into(), kind: CoreKind::Shell,
                 status: CoreStatus::Failed, detail: "salida".into(),
@@ -92,6 +106,11 @@ mod tests {
         ] {
             same::<_, ChatItem>(&item);
         }
+        let detail = agent_team_core::tool_detail::ToolDetail {
+            id: "t1".into(), name: "Bash".into(), input: "{}".into(), output: "ok".into(),
+            input_bytes: 2, output_bytes: 2, truncated: true,
+        };
+        same::<_, ToolDetail>(&detail);
         same::<_, AgentCfg>(&Core::cursor());
     }
 }

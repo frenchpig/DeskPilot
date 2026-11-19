@@ -2292,7 +2292,7 @@ mod tests {
             .iter()
             .map(|c| match c {
                 crate::model::ChatItem::User(t) | crate::model::ChatItem::Note(t) | crate::model::ChatItem::Assistant(t) | crate::model::ChatItem::Error(t) => t.as_str(),
-                crate::model::ChatItem::Tool { .. } => "",
+                crate::model::ChatItem::Tool { .. } | crate::model::ChatItem::Thinking(_) => "",
             })
             .collect::<Vec<_>>()
             .join("\n")
