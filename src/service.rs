@@ -214,7 +214,8 @@ pub fn exe_replaced() -> bool {
 fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Path) -> Command {
     let mut command = Command::new(binary);
     command.args(["service", "run"]);
-    if SAFE_START.load(Ordering::SeqCst) {
+    // El modo seguro descarta paneles y vistas: solo si el servicio anterior cayó de verdad, no por una conexión lenta.
+    if SAFE_START.load(Ordering::SeqCst) && service_force::previous_run_crashed(dir) {
         command.arg(SAFE_FLAG);
     }
     command

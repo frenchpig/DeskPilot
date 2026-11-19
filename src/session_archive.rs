@@ -21,7 +21,8 @@ pub fn remove(directory: &Path, id: &SessionId) -> Result<(), String> {
             crate::store::write_atomic(&backup, &serde_json::to_string(&value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         }
     }
-    for file in [archive.clone(), archive.with_extension("migration"), tool_detail_path(directory, id)?] {
+    let trimmed = directory.join(format!("trimmed-{}.jsonl", id.0));
+    for file in [archive.clone(), archive.with_extension("migration"), tool_detail_path(directory, id)?, trimmed] {
         match fs::remove_file(file) {
             Ok(()) => {},
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
@@ -143,6 +144,23 @@ mod tests {
         assert_eq!(load(&dir, &id).unwrap(), vec![entry]);
         assert_eq!(fs::metadata(&path).unwrap().len(), size);
         assert!(super::path(&dir, &SessionId("../escape".into())).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn removing_a_session_also_removes_its_trimmed_archive_and_leaves_others() {
+        let dir = std::env::temp_dir().join(format!("session-archive-rm-{}", crate::missions::id().unwrap()));
+        fs::create_dir(&dir).unwrap();
+        let id = SessionId("viejo".into());
+        for name in ["history-viejo.jsonl", "tooldetail-viejo.jsonl", "trimmed-viejo.jsonl", "trimmed-otro.jsonl"] {
+            fs::write(dir.join(name), b"{}\n").unwrap();
+        }
+        remove(&dir, &id).unwrap();
+        for name in ["history-viejo.jsonl", "tooldetail-viejo.jsonl", "trimmed-viejo.jsonl"] {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        assert!(dir.join("trimmed-otro.jsonl").exists(), "el de otra sesión no se toca");
+        remove(&dir, &id).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 }

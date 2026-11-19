@@ -100,6 +100,8 @@ pub enum EndReason {
     /// No es un fin ni un fallo.
     Hibernated,
     /// El servicio murió sin dejar constancia (caída, kill -9) o el dato es de una versión anterior.
+    /// También recoge los motivos que este cliente aún no conoce (variantes futuras).
+    #[serde(other)]
     Unknown,
 }
 
@@ -407,5 +409,11 @@ mod tests {
         r.version = VERSION;
         r.request_id.clear();
         assert_eq!(Request::decode(&serde_json::to_vec(&r).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn un_motivo_de_fin_futuro_se_lee_como_desconocido() {
+        assert_eq!(serde_json::from_str::<EndReason>("\"hibernated\"").unwrap(), EndReason::Hibernated);
+        assert_eq!(serde_json::from_str::<EndReason>("\"motivo_del_futuro\"").unwrap(), EndReason::Unknown);
     }
 }

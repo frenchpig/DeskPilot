@@ -28,12 +28,14 @@ pub struct Trimmed {
     pub rounds: Vec<Value>,
     /// Eventos de actividad descartados o acortados, con el subagente al que pertenecían.
     pub activity: Vec<(String, Value)>,
+    /// Vista guardada de la sesión que el modo seguro descartó, sin la conversación (esa vive en su archivo).
+    pub view: Option<Value>,
 }
 
 impl Trimmed {
     /// No se recortó nada.
     pub fn is_empty(&self) -> bool {
-        self.rounds.is_empty() && self.activity.is_empty()
+        self.rounds.is_empty() && self.activity.is_empty() && self.view.is_none()
     }
 }
 
@@ -156,6 +158,10 @@ pub fn archive(directory: &Path, id: &str, trimmed: &Trimmed) -> Result<(), Stri
         lines.push_str(&json!({"archived_at":now,"kind":"agent_activity","child":child,"event":event}).to_string());
         lines.push('\n');
     }
+    if let Some(view) = &trimmed.view {
+        lines.push_str(&json!({"archived_at":now,"kind":"view","view":view}).to_string());
+        lines.push('\n');
+    }
     let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600)
         .open(directory.join(format!("trimmed-{id}.jsonl"))).map_err(|e| e.to_string())?;
     file.write_all(lines.as_bytes()).and_then(|()| file.sync_all()).map_err(|e| e.to_string())
@@ -220,7 +226,7 @@ mod tests {
     fn archive_appends_and_rejects_bad_ids() {
         let dir = std::env::temp_dir().join(format!("trim-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let trimmed = Trimmed { rounds: vec![json!([1])], activity: vec![("a".into(), event(1, 1, "t"))] };
+        let trimmed = Trimmed { rounds: vec![json!([1])], activity: vec![("a".into(), event(1, 1, "t"))], view: None };
         archive(&dir, "s-1", &trimmed).unwrap();
         archive(&dir, "s-1", &trimmed).unwrap();
         let text = std::fs::read_to_string(dir.join("trimmed-s-1.jsonl")).unwrap();

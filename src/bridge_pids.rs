@@ -51,6 +51,27 @@ fn alive(pid: u32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// Pid del padre según el contenido de `/proc/<pid>/stat` (el nombre va entre paréntesis y puede tener espacios).
+fn ppid_from_stat(stat: &str) -> Option<u32> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// El cliente del puente ya no existe: su padre murió (el puente pasó a `init`) o no se puede leer.
+///
+/// Con dos escritorios a la vez, el puente de uno tiene padre vivo y no es «colgado» para el otro.
+///
+/// @param ppid pid del padre, si se pudo leer.
+/// @param parent_alive comprueba si un pid sigue vivo.
+fn is_orphaned(ppid: Option<u32>, parent_alive: impl Fn(u32) -> bool) -> bool {
+    ppid.is_none_or(|parent| parent <= 1 || !parent_alive(parent))
+}
+
+/// El puente `pid` perdió a su cliente.
+fn client_gone(pid: u32) -> bool {
+    let ppid = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| ppid_from_stat(&stat));
+    is_orphaned(ppid, alive)
+}
+
 /// Envía una señal; ignora el resultado (el proceso pudo terminar ya).
 fn signal(pid: u32, signal: libc::c_int) {
     if let Ok(pid) = libc::pid_t::try_from(pid) {
@@ -59,9 +80,10 @@ fn signal(pid: u32, signal: libc::c_int) {
     }
 }
 
-/// Termina los puentes registrados distintos de `own_pid` y limpia los archivos de los muertos.
+/// Termina los puentes huérfanos registrados distintos de `own_pid` y limpia los archivos de los muertos.
 ///
-/// Un puente vivo recibe SIGTERM y, si no termina en `TERM_GRACE`, SIGKILL. Un archivo cuyo pid
+/// Solo se toca un puente cuyo cliente ya no existe (su padre murió); el de otro escritorio vivo se respeta.
+/// Un puente huérfano recibe SIGTERM y, si no termina en `TERM_GRACE`, SIGKILL. Un archivo cuyo pid
 /// ya no es un puente (murió o el pid se reutilizó) se borra sin tocar el proceso.
 ///
 /// @param service_dir carpeta de estado del servicio.
@@ -73,8 +95,10 @@ pub fn kill_stale(service_dir: &Path, own_pid: u32) -> usize {
     for entry in entries.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
         if pid != own_pid && is_bridge(pid) {
-            signal(pid, libc::SIGTERM);
-            killed.push(pid);
+            if client_gone(pid) {
+                signal(pid, libc::SIGTERM);
+                killed.push(pid);
+            }
         } else if pid != own_pid {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -137,13 +161,28 @@ mod tests {
         }
         let own = std::process::id();
         std::fs::write(pids.join(own.to_string()), b"").unwrap();
-        assert_eq!(kill_stale(&dir, own), 1);
-        assert!(stale.wait().is_ok_and(|status| !status.success()), "el puente colgado terminó por señal");
+        assert_eq!(kill_stale(&dir, own), 0, "el puente de un cliente vivo (otro escritorio) no se mata");
+        assert!(stale.try_wait().unwrap().is_none());
+        assert!(pids.join(stale.id().to_string()).exists(), "y conserva su registro");
         assert!(innocent.try_wait().unwrap().is_none(), "un proceso ajeno que reutilizó el pid sigue vivo");
-        assert!(!pids.join(stale.id().to_string()).exists() && !pids.join("4000000").exists());
+        assert!(!pids.join(innocent.id().to_string()).exists() && !pids.join("4000000").exists(), "se limpian los registros que no son puentes");
         assert!(pids.join(own.to_string()).exists(), "el propio no se toca");
+        let _ = stale.kill();
+        let _ = stale.wait();
         let _ = innocent.kill();
         let _ = innocent.wait();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_bridge_is_stale_only_when_its_client_is_gone() {
+        let stat = "123 (agent claude) S 456 123 123 0 -1 4194560";
+        assert_eq!(ppid_from_stat(stat), Some(456));
+        assert_eq!(ppid_from_stat("sin formato"), None);
+        assert!(!is_orphaned(Some(456), |_| true), "padre vivo: el cliente sigue ahí");
+        assert!(is_orphaned(Some(456), |_| false), "padre muerto");
+        assert!(is_orphaned(Some(1), |_| true), "reasignado a init");
+        assert!(is_orphaned(None, |_| true), "sin dato no se puede asegurar que viva");
+        assert!(!client_gone(std::process::id()), "este proceso tiene un padre vivo");
     }
 }

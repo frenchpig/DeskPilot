@@ -534,9 +534,15 @@ impl Sessions {
                 isolate_damaged_history(directory, id, record, "el límite del historial excede el archivo de conversación")?;
             }
             record.archive_ready = true;
-            let trimmed = if safe { crate::session_trim::strip_heavy(&mut record.snapshot.panels) } else { crate::session_trim::trim_panels(&mut record.snapshot.panels) };
+            let mut trimmed = if safe { crate::session_trim::strip_heavy(&mut record.snapshot.panels) } else { crate::session_trim::trim_panels(&mut record.snapshot.panels) };
+            if safe {
+                // La vista descartada se archiva (sin la conversación, que vive en su archivo) para no perderla.
+                trimmed.view = record.view.take().map(|mut view| {
+                    if let Some(map) = view.as_object_mut() { map.remove("chat"); }
+                    view
+                });
+            }
             crate::session_trim::archive(directory, &id.0, &trimmed).map_err(unavailable)?;
-            if safe { record.view = None; }
             record.queue.paused = true;
             record.snapshot.panels["queue"] = record.queue.view();
             record.snapshot.panels["history_epoch"] = json!(record.visible_after);
@@ -1018,10 +1024,11 @@ impl Sessions {
     /// @param params parámetros del `sessions_watch`.
     /// @throws `unavailable` con `retry_after_ms` si el vigilante está en modo degradado o hay demasiados resyncs.
     fn resync_reply(&mut self, params: &Value) -> Result<Value> {
-        if let Err(retry_after_ms) = self.guard.note_resync(std::time::Instant::now()) {
+        let light = params["light"].as_bool().unwrap_or(false);
+        if let Err(retry_after_ms) = self.guard.note_resync(std::time::Instant::now(), light) {
             return Err(ProtocolError::new(ErrorCode::Unavailable, format!("servicio saturado; reintenta en {retry_after_ms} ms")).with_retry_after(retry_after_ms));
         }
-        let snapshots: Vec<Value> = if params["light"].as_bool().unwrap_or(false) {
+        let snapshots: Vec<Value> = if light {
             self.saved.values().map(|s| json!({"summary":s.snapshot.summary,"interactions":s.snapshot.interactions})).collect()
         } else {
             self.saved.values().map(|s| json!(s.snapshot)).collect()
@@ -3595,11 +3602,13 @@ mod tests {
         let fixture = Fixture::new();
         let mut sessions = Sessions::open(&fixture.dir).unwrap();
         for _ in 0..crate::service_guard::RESYNC_MAX_IN_WINDOW {
-            sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap();
+            sessions.dispatch("sessions_watch", &json!({})).unwrap();
         }
-        let rejected = sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap_err();
+        let rejected = sessions.dispatch("sessions_watch", &json!({})).unwrap_err();
         assert_eq!((rejected.code, rejected.retry_after_ms), (ErrorCode::Unavailable, Some(crate::service_guard::DEGRADED_RETRY_AFTER_MS)));
         assert!(sessions.health().1, "el servicio queda en modo degradado");
+        let light = sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap();
+        assert_eq!(light["resync"], true, "el escritorio que reconecta recibe sus sesiones aun en modo degradado");
         let with_cursor = sessions.dispatch("sessions_watch", &json!({"cursor":sessions.journal.cursor()})).unwrap();
         assert_eq!(with_cursor["resync"], false, "los incrementales no se rechazan");
     }
@@ -3641,7 +3650,10 @@ mod tests {
         assert!(safe.saved[&id].view.is_none(), "sin vista restaurada");
         assert!(safe.resume_queue.is_empty(), "sin reanudaciones planeadas");
         let archived = std::fs::read_to_string(fixture.dir.join(format!("trimmed-{}.jsonl", id.0))).unwrap();
-        assert_eq!(archived.lines().count(), 2, "una ronda y un evento archivados");
+        assert_eq!(archived.lines().count(), 3, "una ronda, un evento y la vista archivados");
+        let view_line: Value = serde_json::from_str(archived.lines().last().unwrap()).unwrap();
+        assert_eq!(view_line["kind"], "view");
+        assert!(view_line["view"].get("chat").is_none() && view_line["view"].get("busy").is_some(), "la vista se conserva sin la conversación");
     }
 
     #[test]

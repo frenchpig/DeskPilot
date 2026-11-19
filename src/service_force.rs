@@ -56,6 +56,14 @@ fn pidfile_pid(dir: &Path) -> Option<i64> {
     fs::read_to_string(dir.join(PID_FILE)).ok()?.trim().parse().ok()
 }
 
+/// El servicio anterior de `dir` murió sin cerrarse: dejó su `service.pid` (un cierre limpio lo borra) y
+/// ese proceso ya no es un `service run` vivo.
+///
+/// Es la prueba de que el servicio cayó de verdad, a diferencia de una conexión que falla por lentitud.
+pub(super) fn previous_run_crashed(dir: &Path) -> bool {
+    pidfile_pid(dir).is_some_and(|pid| !is_service_process(pid))
+}
+
 /// Pid según `status`, con plazo: un servicio colgado puede no contestar nunca.
 fn status_pid(dir: &Path) -> Option<i64> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -166,6 +174,20 @@ mod tests {
         let dir = temp_dir("not-service");
         fs::write(dir.join(PID_FILE), format!("{me}\n")).unwrap();
         assert_eq!(pidfile_pid(&dir).filter(|pid| is_service_process(*pid)), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_leftover_pidfile_of_a_dead_service_proves_a_crash() {
+        let dir = temp_dir("crash");
+        assert!(!previous_run_crashed(&dir), "sin pidfile no hubo caída (primer arranque o cierre limpio)");
+        fs::write(dir.join(PID_FILE), "4000000\n").unwrap();
+        assert!(previous_run_crashed(&dir), "pidfile de un proceso que ya no existe");
+        let me = i64::from(std::process::id());
+        fs::write(dir.join(PID_FILE), format!("{me}\n")).unwrap();
+        assert!(previous_run_crashed(&dir), "ese pid existe pero no es un service run");
+        remove_pidfile(&dir);
+        assert!(!previous_run_crashed(&dir));
         fs::remove_dir_all(dir).unwrap();
     }
 

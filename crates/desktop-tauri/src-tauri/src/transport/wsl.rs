@@ -74,9 +74,11 @@ impl WslConfig {
 }
 
 /// Caídas seguidas a partir de las cuales se limpian los puentes colgados antes de reconectar.
-pub const KILL_STALE_AFTER_DROPS: u32 = 1;
-/// Caídas seguidas a partir de las cuales el servicio se arranca en modo seguro.
-pub const SAFE_MODE_AFTER_DROPS: u32 = 2;
+/// El puente solo mata a los huérfanos (cuyo cliente murió), así que no afecta a otro escritorio vivo.
+pub const KILL_STALE_AFTER_DROPS: u32 = 3;
+/// Caídas seguidas a partir de las cuales se pide el modo seguro. Es destructivo (descarta paneles y vistas),
+/// así que además el servicio solo lo aplica si su arranque anterior cayó de verdad.
+pub const SAFE_MODE_AFTER_DROPS: u32 = 6;
 /// Plazo de la limpieza de puentes colgados.
 const KILL_STALE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Texto que se añade a la etiqueta del enlace mientras se usa el modo seguro.
@@ -281,9 +283,12 @@ mod tests {
     #[test]
     fn tras_caidas_seguidas_se_limpia_y_luego_se_pide_modo_seguro() {
         assert_eq!(reconnect_plan(0), (false, false));
-        assert_eq!(reconnect_plan(1), (true, false));
-        assert_eq!(reconnect_plan(2), (true, true));
-        assert_eq!(reconnect_plan(9), (true, true));
+        assert_eq!(reconnect_plan(1), (false, false), "un tropiezo (WSL lento) no limpia nada");
+        assert_eq!(reconnect_plan(2), (false, false));
+        assert_eq!(reconnect_plan(KILL_STALE_AFTER_DROPS), (true, false));
+        assert_eq!(reconnect_plan(SAFE_MODE_AFTER_DROPS - 1), (true, false));
+        assert_eq!(reconnect_plan(SAFE_MODE_AFTER_DROPS), (true, true));
+        assert_eq!(reconnect_plan(20), (true, true));
     }
 
     #[test]

@@ -88,8 +88,14 @@ impl Guard {
 
     /// Anota un resync completo de `sessions_watch` y decide si se atiende.
     ///
-    /// @returns `Err(retry_after_ms)` si hay que rechazarlo (modo degradado o exceso de resyncs).
-    pub fn note_resync(&mut self, now: Instant) -> Result<(), u64> {
+    /// El resync `light` (solo resúmenes) es barato y es lo que necesita un escritorio al reconectar: se
+    /// atiende siempre, también en modo degradado, y no cuenta para degradar. Solo se limita el completo.
+    ///
+    /// @param light el cliente pidió la forma ligera.
+    /// @returns `Err(retry_after_ms)` si hay que rechazarlo (modo degradado o exceso de resyncs completos).
+    pub fn note_resync(&mut self, now: Instant, light: bool) -> Result<(), u64> {
+        self.resyncs_since_metrics += 1;
+        if light { return Ok(()); }
         while self.resyncs.front().is_some_and(|at| now.duration_since(*at) > RESYNC_WINDOW) {
             self.resyncs.pop_front();
         }
@@ -97,7 +103,6 @@ impl Guard {
             return Err(DEGRADED_RETRY_AFTER_MS);
         }
         self.resyncs.push_back(now);
-        self.resyncs_since_metrics += 1;
         if self.resyncs.len() > RESYNC_MAX_IN_WINDOW {
             self.enter_degraded(now, "resyncs");
             return Err(DEGRADED_RETRY_AFTER_MS);
@@ -263,15 +268,24 @@ mod tests {
     fn too_many_resyncs_degrade_and_reject_until_calm() {
         let t0 = Instant::now();
         let mut guard = Guard::new(t0);
-        for _ in 0..RESYNC_MAX_IN_WINDOW { assert!(guard.note_resync(t0).is_ok()); }
-        assert_eq!(guard.note_resync(t0), Err(DEGRADED_RETRY_AFTER_MS));
+        for _ in 0..RESYNC_MAX_IN_WINDOW { assert!(guard.note_resync(t0, false).is_ok()); }
+        assert_eq!(guard.note_resync(t0, false), Err(DEGRADED_RETRY_AFTER_MS));
         assert!(guard.degraded());
+        assert!(guard.note_resync(t0, true).is_ok(), "el resync ligero se atiende también en modo degradado");
         assert_eq!(guard.persist_interval(Duration::from_secs(3)), Duration::from_secs(12));
         guard.poll(t0 + Duration::from_secs(10), || Some(1));
         assert!(guard.degraded(), "no sale antes del plazo mínimo");
         guard.poll(t0 + DEGRADED_MIN_HOLD + RESYNC_WINDOW, || Some(1));
         assert!(!guard.degraded());
-        assert!(guard.note_resync(t0 + DEGRADED_MIN_HOLD + RESYNC_WINDOW).is_ok());
+        assert!(guard.note_resync(t0 + DEGRADED_MIN_HOLD + RESYNC_WINDOW, false).is_ok());
+    }
+
+    #[test]
+    fn light_resyncs_never_degrade_the_service() {
+        let t0 = Instant::now();
+        let mut guard = Guard::new(t0);
+        for _ in 0..RESYNC_MAX_IN_WINDOW * 3 { assert!(guard.note_resync(t0, true).is_ok()); }
+        assert!(!guard.degraded());
     }
 
     #[test]
