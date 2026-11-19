@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { durationText, observeTool, resetTimings } from './tool-timing.ts';
+import { durationText, observeTool, resetTimings, totalDurationText } from './tool-timing.ts';
 
 describe('duración de las herramientas', () => {
   beforeEach(resetTimings);
@@ -20,5 +20,12 @@ describe('duración de las herramientas', () => {
     const t = (ms: number) => ({ start: 0, end: ms });
     expect([1_400, 9_900, 12_000, 65_000].map((ms) => durationText(t(ms), 0))).toEqual(['1,4 s', '9,9 s', '12 s', '1 min 05 s']);
     expect(durationText({ start: 1_000, end: null }, 3_000)).toBe('2,0 s');
+  });
+
+  it('suma solo lo medido y marca en curso con el reloj', () => {
+    expect(totalDurationText([null, null], 0)).toBeNull();
+    expect(totalDurationText([], 0)).toBeNull();
+    expect(totalDurationText([{ start: 0, end: 1_500 }, null, { start: 1_000, end: 3_500 }], 0)).toBe('4,0 s');
+    expect(totalDurationText([{ start: 0, end: 4_000 }, { start: 5_000, end: null }], 8_000)).toBe('7,0 s');
   });
 });

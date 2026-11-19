@@ -22,6 +22,7 @@ import type { SettingsDoc } from './SettingsDoc';
 import type { SnapshotDelta } from './SnapshotDelta';
 import type { ShellResult } from './ShellResult';
 import type { SyncMsg } from './SyncMsg';
+import type { ToolDetail } from './ToolDetail';
 import type { UsageSnapshot } from './UsageSnapshot';
 import type { WindowEffect } from './WindowEffect';
 import type { WslConfig } from './WslConfig';
@@ -40,6 +41,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     session_state: (args: { session: string }) => invoke<unknown>('session_state', args),
     sessions_history: (args: { session: string; before?: number | null; limit?: number | null }) => invoke<HistoryPage>('sessions_history', args),
     session_search: (args: { session: string; query: string }) => invoke<HistoryPage>('session_search', args),
+    session_tool_detail: (args: { session: string; tool_id: string }) => invoke<ToolDetail>('session_tool_detail', args),
     session_command: (args: { command: Command; request_id?: string | null }) => invoke<unknown>('session_command', args),
     session_panel: (args: { session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }) => invoke<PanelReply>('session_panel', args),
     models_list: (args: { agent: 'claude' | 'codex' | 'cursor'; config?: string | null }) => invoke<ModelsList>('models_list', args),

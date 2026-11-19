@@ -175,6 +175,41 @@
     .tool__live li { display: flex; align-items: baseline; font: 12px var(--font-mono); }
     .tool__live li::before { content: ''; flex: none; width: 3px; height: 9px; margin-right: 5px; align-self: center; background: var(--be-led-on); }
     .tool__live strong { font: 700 12px var(--font-ui); color: var(--be-black); }
+    .tool__name { font: 400 12px var(--font-ui); color: var(--fg-muted); }
+    .tool__label { color: var(--be-black); }
+    .tool__dir { color: var(--fg-muted); }
+    .tool__base { font-weight: 700; }
+
+    /* Detalle = campos hundidos del panel de BeOS: título en negrita sobre un campo con bisel interior; el fallo marca el filo rojo. */
+    .tdet__title { font: 700 11px var(--font-ui); text-transform: none; letter-spacing: 0; color: var(--be-black); }
+    .tdet__pre { color: var(--be-black); background: var(--be-white, #fff); border-radius: 0; box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-in); }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--be-black); box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-in), inset 4px 0 0 var(--be-red); padding-left: calc(var(--space-3) + 4px); }
+    .tdet__diff .dl--add { color: var(--be-black); background: color-mix(in srgb, var(--be-led-on) 35%, transparent); }
+    .tdet__diff .dl--del { color: var(--be-black); background: color-mix(in srgb, var(--be-red) 22%, transparent); }
+    :is(.tdet__add) { color: var(--be-black); }
+    :is(.tdet__del) { color: var(--be-red); }
+    .tdet__file, :is(.tdet__empty, .tdet__note, .tdet__trunc) { color: var(--fg-muted); }
+    .tdet__note[data-tone='danger'] { color: var(--be-red); }
+
+    /* Pasos = una ventana de BeOS con pestañas: cada paso es una pestaña-fila amarilla con su manija; el grupo hereda el bisel. */
+    .stg { position: relative; background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-out); }
+    .stg[data-state='failed'] { box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-out), inset 4px 0 0 var(--be-red); }
+    .stg__head { padding: 5px 18px 5px var(--space-3); color: var(--be-black); background: var(--be-yellow, #ffcb00); border-radius: 0; box-shadow: inset 0 -1px 0 var(--be-dark); }
+    .stg__icon { color: var(--be-black); }
+    .stg__title { font: 700 12px var(--font-ui); text-transform: none; letter-spacing: 0; color: var(--be-black); }
+    :is(.stg__n, .stg__time) { font: 12px var(--font-mono); color: var(--be-black); }
+    .stg__fail { font: 700 12px var(--font-ui); color: var(--be-red); }
+    .stg__live { border-radius: 0; width: 9px; height: 9px; border: 1px solid var(--be-black); background: var(--be-led-on); }
+    .stg__caret { color: var(--be-black); }
+    .stg__list { padding: 2px 0; }
+    .stg__item + .stg__item { box-shadow: inset 0 1px 0 var(--be-dark); }
+    .stg__item[data-matched='true'] { background: var(--be-yellow, #ffcb00); outline-color: var(--be-black); }
+    .stg__more { padding-left: var(--space-3); color: var(--fg-muted); }
+    .tool[data-nested] { background: transparent; box-shadow: none; }
+    .tool[data-nested]::after { content: none; }
+    .think { border-left: 0; background: var(--be-face); box-shadow: 0 0 0 1px var(--be-dark), var(--bevel-in); }
+    .think__label { color: var(--be-black); }
+    .think__peek, .think__body { color: var(--fg-muted); font-style: normal; }
 
     /* Permiso = BAlert: franja de iconos a la izquierda, botones a la derecha. */
     .card { position: relative; padding: 12px 14px 12px 56px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }

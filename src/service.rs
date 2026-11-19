@@ -28,7 +28,7 @@ pub const FEATURES: &[&str] = &[
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
     "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup", "drain_v1",
-    "permissions_v1",
+    "permissions_v1", "tool_detail_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -41,7 +41,7 @@ const SESSION_RETRY_AFTER: Duration = Duration::from_secs(1);
 const SESSION_METHODS: &[&str] = &[
     "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
     "sessions_search", "sessions_watch", "sessions_state", "sessions_attach", "sessions_attachment",
-    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list",
+    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list", "session_tool_detail",
 ];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(45);

@@ -3,17 +3,17 @@
 ┃┏━ > AGENT ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┃┃ DIR ~/proyecto                      ┃█
 ┃┃ voy a trabajar                                                             ┃┃┃ CTX ####################..┊...  76% ┃█
 ┃┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛┃┃     151k/200k tokens · $0.0500 · t… ┃█
-┃ [E EDIT ] escribiendo a.rs …                                                 ┃┃ SEM ##############┃####.......  74% ┃█
-┃ [> EXEC ] ejecutando cargo test …                                            ┃┃     ↻ 3 d 0 h · +17 % sobre ritmo   ┃█
-┃ [+ SPAWN] agente Explore: revisar …                                          ┃┃ 5H  ┃#######..................  29% ┃█
-┃                                                                              ┃┃     ↻ 3 d 0 h · +29 % sobre ritmo   ┃█
-┃                                                                              ┃┃ [ <> modo: … ]  [ * … ]             ┃█
-┃                                                                              ┃┃ [ CFG config ]                      ┃█
+┃ [E EDIT ] escribiendo a.rs x                                                 ┃┃ SEM ##############┃####.......  74% ┃█
+┃    ▏ sin resultado (turno terminado)                                         ┃┃     ↻ 3 d 0 h · +17 % sobre ritmo   ┃█
+┃ [> EXEC ] ejecutando cargo test x                                            ┃┃ 5H  ┃#######..................  29% ┃█
+┃    ▏ sin resultado (turno terminado)                                         ┃┃     ↻ 3 d 0 h · +29 % sobre ritmo   ┃█
+┃ [+ SPAWN] agente Explore: revisar x                                          ┃┃ [ <> modo: … ]  [ * … ]             ┃█
+┃    ▏ sin resultado (turno terminado)                                         ┃┃ [ CFG config ]                      ┃█
 ┃                                                                              ┃┃ [ ⇣ compactar ]  [ ^ ship it ]      ┃█
 ┃                                                                              ┃┃ [ ■ interrumpir ]                   ┃█
-┃                                                                              ┃┃  ┌───┐   > agente Explore: revisar  ┃█
-┃                                                                              ┃┃  │>_ │   .................. 0/0 nod ┃█
-┃                                                                              ┃┃  └┬─┬┘++ 0b············             ┃█
+┃                                                                              ┃┃  ┌───┐   > esperando input          ┃█
+┃                                                                              ┃┃  │_  │   .................. 0/0 nod ┃█
+┃                                                                              ┃┃  └┬─┬┘   0b············             ┃█
 ┃                                                                              ┃┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛█
 ┃                                                                              ┃┌▐ PLAN 0/2 ............ ▌────────────┐║
 ┃                                                                              ┃│ ┏━ \ FASE 1 · Construir 0s ━━━━━━━┓ │║

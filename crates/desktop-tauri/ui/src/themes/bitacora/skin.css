@@ -144,6 +144,50 @@
     .tool__label { font-family: var(--font-ui); font-style: italic; }
     .tool__spin { border-style: dotted; }
     .tool__live { border-top: 1px dotted var(--line-strong); padding-left: 22px; font-family: var(--font-mono); }
+    .tool__dir { color: var(--tinta-3); }
+    .tool__base { color: var(--oxido); }
+
+    /* Detalle = apuntes al margen: el título a mano, el contenido en tinta mono sobre papel de calco y filo de óxido. */
+    .tdet__title { font-family: var(--font-hand); font-size: 18px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    .tdet__file { font-family: var(--font-mono); font-size: 12px; }
+    .tdet__pre { color: var(--tinta); background: var(--papel-codigo); border: 0; border-left: 3px solid var(--oxido); border-radius: 0; }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--papel-error); border-left-color: var(--papel-error); }
+    .tdet__add { color: var(--papel-ok); }
+    .tdet__del { color: var(--papel-error); }
+    .tdet__diff .dl--add { color: var(--papel-ok); background: color-mix(in oklch, var(--papel-ok) 12%, transparent); }
+    .tdet__diff .dl--del { color: var(--papel-error); background: color-mix(in oklch, var(--papel-error) 10%, transparent); text-decoration: line-through; }
+    :is(.tdet__empty, .tdet__note, .tdet__trunc) { color: var(--tinta-3); font-family: var(--font-hand); font-size: 17px; }
+    .tdet__note[data-tone='danger'] { color: var(--papel-error); }
+
+    /* Pasos = una lista escrita a mano: hoja pautada con cada paso numerado «1.», «2.» en tinta de óxido. */
+    .stg {
+      position: relative; color: var(--tinta); font-size: 15px; background: var(--papel-0);
+      border: 1.5px solid var(--tinta-2); border-left: 9px solid var(--brasa); border-radius: 2px; box-shadow: 3px 3px 0 oklch(0.3 0.05 60 / 0.2);
+    }
+    .stg[data-state='running'] { border-left-color: var(--oro); border-style: dashed; border-left-style: solid; }
+    .stg[data-state='failed'] { border-left-color: var(--papel-error); }
+    .stg[data-state='done'] { border-left-color: var(--papel-ok); }
+    .stg__head { color: var(--tinta-2); }
+    .stg__icon { display: none; }
+    .stg__title { font-family: var(--font-hand); font-size: 22px; font-weight: 700; line-height: 1; text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    :is(.stg__n, .stg__time) { font-family: var(--font-mono); color: var(--tinta-2); }
+    .stg__fail { font-family: var(--font-hand); font-size: 18px; color: var(--papel-error); }
+    .stg__live { background: var(--oro); border-radius: 50% 40% 55% 45%; }
+    .stg__caret { color: var(--oxido); }
+    .stg__list { counter-reset: paso; border-top: 1px dotted var(--line-strong); }
+    .stg__item { position: relative; padding-left: 28px; border-bottom: 1px dotted var(--line-strong); }
+    .stg__item:last-child { border-bottom: 0; }
+    .stg__item[data-step='tool']::before {
+      counter-increment: paso; content: counter(paso) '.'; position: absolute; left: 6px; top: 4px;
+      font-family: var(--font-hand); font-size: 20px; line-height: 1.3; color: var(--oxido);
+    }
+    .stg__item[data-matched='true'] { background: var(--papel-nota); outline-color: var(--oxido); }
+    .stg__more { padding-left: 28px; font-family: var(--font-hand); font-size: 17px; color: var(--tinta-3); }
+    .tool[data-nested] { background: transparent; border: 0; box-shadow: none; }
+    .tool[data-nested]::before, .tool[data-nested]::after { content: none; }
+    .think { color: var(--tinta-2); border-left: 3px double var(--oxido); background: var(--papel-nota); }
+    .think__peek, .think__body { font-family: var(--font-hand); font-size: 18px; font-style: normal; color: var(--tinta-2); }
+    .think__count { font-family: var(--font-mono); }
 
     /* Permiso en espera: tarjeta con el anillo del bucle (72 % del ciclo de 22 min) y su manecilla */
     :is(.card, .qform, .plan, .queue) {

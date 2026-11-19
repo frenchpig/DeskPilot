@@ -16,6 +16,7 @@ export const FEATURES = {
   panelItems: 'panel_items_v1',
   delta: 'snapshot_delta_v1',
   permissions: 'permissions_v1',
+  toolDetail: 'tool_detail_v1',
 } as const;
 
 /** Qué capacidad exige cada comando; los que no figuran los atiende cualquier servicio. */

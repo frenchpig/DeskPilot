@@ -138,7 +138,6 @@
     .tool__name { text-transform: uppercase; letter-spacing: 0.06em; }
     :is(.tool__label, .tool__state) { color: inherit; }
     .tool__state-text { padding: 0 6px; text-transform: uppercase; font-size: 13px; letter-spacing: 0.06em; box-shadow: inset 0 0 0 2px currentColor; }
-    .tool[data-status='Pending'] { box-shadow: var(--outline-2), inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); }
     .tool[data-status='Running'] { padding-bottom: 8px; border: 0; }
     .tool[data-status='Running']::after { position: absolute; left: 0; bottom: 0; width: calc(100% + 8px); height: 6px; -webkit-mask-image: var(--stripes); mask-image: var(--stripes); animation: mn-march calc(0.6s * var(--ms) + 0.001s) steps(4) infinite; }
     .tool[data-status='Failed'] { background: var(--ink); color: var(--paper); border: 0; }
@@ -149,7 +148,36 @@
     .tool__live li:nth-child(even)::before { animation-delay: calc(0.4s * var(--ms)); }
     .tool__live li { align-items: center; }
     .tool__live strong { font-weight: 700; }
-    .tool__detail, .tool__full { border-color: var(--ink); }
+    .tool__full { border-color: var(--ink); }
+    :is(.tool__dir, .tool__name) { opacity: 0.75; }
+    .tool__base { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+    /* Detalle = cuadro de texto de 1 bit: contorno de tinta sobre papel; el fallo lo invierte, como la fila que falló. */
+    .tdet__title { text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink); }
+    .tdet__file, :is(.tdet__empty, .tdet__note, .tdet__trunc) { color: var(--ink); }
+    .tdet__pre { color: var(--ink); background: var(--paper); border-radius: 0; box-shadow: var(--outline-2); font-size: 18px; }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--paper); background: var(--ink); }
+    :is(.tdet__add, .tdet__del) { color: var(--ink); }
+    .tdet__diff .dl--add { box-shadow: inset 4px 0 0 var(--ink); }
+    .tdet__note[data-tone='danger'] { color: var(--ink); text-decoration: underline; }
+
+    /* Pasos = una ventana clásica: barra de título rayada con el nombre en un recuadro de papel; filas con trama punteada. */
+    .stg { margin: 2px 6px 6px 2px; border: 0; border-radius: 0; background: var(--paper); box-shadow: var(--outline-2), 4px 4px 0 0 var(--ink); }
+    .stg__head { padding: 3px var(--space-3); color: var(--ink); background: repeating-linear-gradient(0deg, var(--ink) 0 1px, var(--paper) 1px 3px); border-radius: 0; }
+    .stg__head > * { background: var(--paper); padding: 0 6px; }
+    .stg__head > .stg__fill { padding: 0; background: transparent; }
+    .stg__icon { display: none; }
+    .stg__title { text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink); }
+    :is(.stg__n, .stg__time, .stg__fail) { color: var(--ink); }
+    .stg__fail { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; }
+    .stg__live { border-radius: 0; background: var(--ink); animation: mn-blink calc(0.8s * var(--ms) + 0.001s) steps(1) infinite; }
+    .stg__list { padding: 0; }
+    .stg__item + .stg__item { border-top: 2px dotted var(--ink); }
+    .stg__item[data-matched='true'] { outline: 2px solid var(--ink); background: var(--paper); box-shadow: inset 6px 0 0 var(--ink); }
+    .stg__more { padding-top: 2px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink); }
+    .tool[data-nested] { margin: 0; box-shadow: none; overflow: visible; }
+    .think[data-done='true'] { margin-inline: var(--space-3); box-shadow: var(--outline-2); padding: 2px var(--space-3); }
+    .think__body { font-size: 18px; font-style: normal; }
 
     /* Diálogo de permiso, pregunta y plan: ventana de sistema con barra de título invertida y sombra dura */
     :is(.card, .qform, .plan, .queue) { padding: 0 0 var(--space-3); margin: 2px 6px 6px 2px; border: 0; border-radius: 0; background: var(--paper); box-shadow: var(--outline-2), 6px 6px 0 0 var(--ink); }

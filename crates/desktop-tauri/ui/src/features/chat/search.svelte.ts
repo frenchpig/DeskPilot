@@ -16,6 +16,7 @@ export function entryText(item: ChatItem): string {
   switch (itemKind(item)) {
     case 'User': return (item as { User: string }).User;
     case 'Assistant': return (item as { Assistant: string }).Assistant;
+    case 'Thinking': return (item as { Thinking: string }).Thinking;
     case 'Note': return (item as { Note: string }).Note;
     case 'Error': return (item as { Error: string }).Error;
     default: {

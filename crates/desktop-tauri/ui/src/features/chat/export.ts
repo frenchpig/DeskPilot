@@ -33,6 +33,7 @@ export function chatMarkdown(entries: readonly ChatEntry[], meta: ExportMeta): s
         for (const line of t.detail.split('\n').filter((l) => l !== '')) out += `  > ${line}\n`;
         break;
       }
+      case 'Thinking': out += `\n> _Razonamiento_\n> ${quote((item as { Thinking: string }).Thinking)}\n\n`; break;
       case 'Note': out += `\n> ${quote((item as { Note: string }).Note)}\n\n`; break;
       case 'Error': out += `\n> **Error:** ${quote((item as { Error: string }).Error)}\n\n`; break;
     }

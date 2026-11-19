@@ -145,11 +145,41 @@
   :root[data-skin='goo'] .tool__prefix { font: 400 12px var(--font-ui); font-style: normal; }
   :root[data-skin='goo'] .tool__name { font: 400 10.5px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; }
   :root[data-skin='goo'] .tool[data-status='Running'] { border-color: oklch(0.83 0.115 205 / 0.5); box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.5), 0 0 22px oklch(0.83 0.115 205 / 0.18); }
-  :root[data-skin='goo'] .tool[data-status='Pending'] { border-color: oklch(0.83 0.14 78 / 0.5); }
   :root[data-skin='goo'] .tool[data-status='Failed'] { border-color: oklch(0.75 0.15 28 / 0.55); }
   :root[data-skin='goo'] .tool__spin { --tint: var(--goo-lens); width: 13px; height: 13px; animation: none; box-shadow: 0 0 10px oklch(0.83 0.115 205 / 0.7); }
   :root[data-skin='goo'] .tool__live { gap: 4px; padding-bottom: var(--space-3); }
-  :root[data-skin='goo'] .tool__detail { border-radius: 14px; box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.6); }
+  :root[data-skin='goo'] .tool__name { opacity: 0.7; }
+  :root[data-skin='goo'] .tool__dir { opacity: 0.7; }
+  :root[data-skin='goo'] .tool__base { color: var(--goo-lens); }
+
+  /* Detalle = cavidad de gel: campo hundido de bordes blandos; el fallo tiñe la cavidad de coral. */
+  :root[data-skin='goo'] .tdet__title { font: 400 10px var(--font-display); letter-spacing: 0.14em; }
+  :root[data-skin='goo'] .tdet__pre { border-radius: 16px 12px 16px 12px / 12px 16px 12px 16px; box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.6); }
+  :root[data-skin='goo'] .tdet__sec[data-tone='danger'] .tdet__pre { color: oklch(0.8 0.13 28); box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.6), inset 0 0 14px oklch(0.75 0.15 28 / 0.25); }
+  :root[data-skin='goo'] .tdet__diff .dl--add { color: var(--goo-lens); background: oklch(0.83 0.115 205 / 0.1); }
+  :root[data-skin='goo'] .tdet__diff .dl--del { color: oklch(0.8 0.13 28); background: oklch(0.75 0.15 28 / 0.12); }
+
+  /* Pasos = una gota grande que contiene las gotas de cada paso unidas por un hilo viscoso. */
+  :root[data-skin='goo'] .stg { border: 1px solid oklch(1 0 0 / 0.08); border-radius: 30px 24px 30px 24px / 24px 30px 24px 30px; box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.5), 0 1px 0 oklch(1 0 0 / 0.06); }
+  :root[data-skin='goo'] .stg[data-state='running'] { border-color: oklch(0.83 0.115 205 / 0.5); box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.5), 0 0 22px oklch(0.83 0.115 205 / 0.18); }
+  :root[data-skin='goo'] .stg[data-state='failed'] { border-color: oklch(0.75 0.15 28 / 0.55); }
+  :root[data-skin='goo'] .stg__head { padding: 9px var(--space-4); border-radius: inherit; }
+  :root[data-skin='goo'] .stg__icon { color: var(--goo-lens); }
+  :root[data-skin='goo'] .stg__title { font: 400 10.5px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; }
+  :root[data-skin='goo'] .stg__fail { color: oklch(0.8 0.13 28); }
+  :root[data-skin='goo'] .stg__live { background: var(--goo-lens); box-shadow: 0 0 10px oklch(0.83 0.115 205 / 0.7); }
+  :root[data-skin='goo'] .stg__list { position: relative; padding-bottom: var(--space-3); }
+  :root[data-skin='goo'] .stg__list::before { content: ''; position: absolute; left: 26px; top: 0; bottom: 18px; width: 4px; border-radius: 4px; background: linear-gradient(180deg, oklch(0.83 0.115 205 / 0.4), oklch(0.83 0.115 205 / 0.08)); }
+  :root[data-skin='goo'] .stg__item { position: relative; }
+  :root[data-skin='goo'] .stg__item::before { content: ''; position: absolute; left: 20px; top: 15px; width: 16px; height: 14px; border-radius: 55% 45% 50% 50% / 50% 55% 45% 50%; background: radial-gradient(circle at 35% 30%, oklch(0.95 0.05 205), oklch(0.83 0.115 205 / 0.55) 70%); pointer-events: none; }
+  :root[data-skin='goo'] .stg__item[data-step='thinking']::before { background: radial-gradient(circle at 35% 30%, oklch(0.95 0.04 300), oklch(0.7 0.1 300 / 0.5) 70%); }
+  :root[data-skin='goo'] .stg__item[data-matched='true'] { border-radius: 20px; }
+  :root[data-skin='goo'] .stg__item > .tool[data-nested] .tool__line { padding-left: 48px; }
+  :root[data-skin='goo'] .stg__item > .think { margin-left: 44px; }
+  :root[data-skin='goo'] .stg__more { padding-left: 48px; }
+  :root[data-skin='goo'] .tool[data-nested] { box-shadow: none; }
+  :root[data-skin='goo'] .think { border-left: 0; border-radius: 22px 18px 22px 18px / 18px 22px 18px 22px; background: oklch(0.3 0.04 300 / 0.35); box-shadow: inset 0 2px 5px oklch(0 0 0 / 0.35); }
+  :root[data-skin='goo'] .think__body { font-style: italic; }
 
   /* Permiso: una losa con un filo ámbar. */
   :root[data-skin='goo'] .card { padding: var(--space-4) var(--space-5); border: 1px solid oklch(1 0 0 / 0.08); border-radius: 30px 20px 30px 20px / 20px 30px 20px 30px; background: linear-gradient(160deg, oklch(0.31 0.02 285), oklch(0.24 0.013 285)); box-shadow: var(--elev-3), var(--hl), inset 0 3px 0 oklch(0.83 0.14 78 / 0.55); }
@@ -306,7 +336,7 @@
   :root[data-skin='goo'] :is(.btn, .chip) { text-transform: none; letter-spacing: 0; }
 
   /* ---------- Radios fijos: el cálculo base (btn-radius / n) daría óvalos con radio de píldora ---------- */
-  :root[data-skin='goo'] :is(.tool__detail, .kbd, .md-code, .md-img, .att__thumb, .diff__scroll, .card__diff, .code) { border-radius: 12px; }
+  :root[data-skin='goo'] :is(.kbd, .md-code, .md-img, .att__thumb, .diff__scroll, .card__diff, .code) { border-radius: 12px; }
   :root[data-skin='goo'] .md__table-wrap { border-radius: 14px; }
   :root[data-skin='goo'] .sbar__ticker { font-style: normal; }
   :root[data-skin='goo'] .sbar__dot { --tint: var(--goo-green); width: 10px; height: 10px; }

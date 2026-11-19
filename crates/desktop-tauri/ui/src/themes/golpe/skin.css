@@ -166,7 +166,6 @@
     /* Llamada a herramienta: ficha de objeto con barra de estado */
     .tool { --tool-c: var(--g-paper); position: relative; overflow: hidden; margin-inline: 28px; border: 0; border-radius: 0; border-left: 7px solid var(--tool-c); clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); }
     .tool[data-status='Running'] { --tool-c: var(--g-red); }
-    .tool[data-status='Pending'] { --tool-c: var(--g-yellow); }
     .tool[data-status='Failed'] { --tool-c: var(--g-red-hot); background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(221, 0, 17, 0.3) 10px 14px); }
     .tool[data-status='Running']::after { content: ''; position: absolute; top: 0; bottom: 0; left: -40px; width: calc(100% + 80px); pointer-events: none; background: repeating-linear-gradient(115deg, transparent 0 16px, rgba(221, 0, 17, 0.24) 16px 26px); animation: gp-march calc(0.8s * var(--ms) + 0.001s) linear infinite; }
     .tool > * { position: relative; z-index: 1; }
@@ -174,12 +173,44 @@
     .tool__kind { color: var(--tool-c); }
     .tool__name { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 14px; }
     .tool__state { font-family: var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; font-size: 12.5px; }
-    .tool__state[data-status='Pending'] { color: var(--g-yellow); }
     .tool__state[data-status='Running'] { color: var(--g-paper); }
     .tool__spin { width: 20px; height: 11px; border: 0; border-radius: 0; background: var(--g-red); clip-path: polygon(30% 0, 100% 0, 70% 100%, 0 100%); animation: gp-dash calc(0.5s * var(--ms) + 0.001s) steps(4) infinite alternate; }
     .tool__live { padding-left: 38px; font-family: var(--font-mono); }
     .tool__more { padding-right: 24px; }
     .tool__agent[data-live='true'] { color: var(--g-paper); }
+    .tool__name { opacity: 0.75; }
+    .tool__dir { color: var(--g-ink-4, var(--fg-subtle)); }
+    .tool__base { color: var(--g-yellow); }
+
+    /* Detalle = ficha de datos: rótulos de display sobre el filo rojo, campo de tinta; el fallo se enciende en rojo vivo. */
+    .tdet__title { font-family: var(--font-display); font-weight: 400; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--g-paper); }
+    .tdet__title::before { content: ''; flex: none; align-self: center; width: 12px; height: 3px; background: var(--g-red); transform: skewX(-30deg); }
+    .tdet__pre { color: var(--g-paper); background: var(--g-ink-0); border-radius: 0; border-left: 4px solid var(--g-paper); }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--g-red-hot); border-left-color: var(--g-red-hot); }
+    .tdet__diff .dl--add { color: var(--g-yellow); background: rgba(249, 219, 56, 0.1); }
+    .tdet__diff .dl--del { color: var(--g-red-hot); background: rgba(221, 0, 17, 0.14); }
+    .tdet__add { color: var(--g-yellow); }
+    .tdet__del { color: var(--g-red-hot); }
+
+    /* Pasos = una ficha continua con el mismo corte en diagonal; cada paso se separa con un tajo rojo. */
+    .stgrow { padding: 8px 0; }
+    .stg { --tool-c: var(--g-paper); position: relative; overflow: hidden; margin-inline: 28px; border: 0; border-radius: 0; border-left: 7px solid var(--tool-c); clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); }
+    .stg[data-state='running'] { --tool-c: var(--g-red); }
+    .stg[data-state='failed'] { --tool-c: var(--g-red-hot); }
+    .stg__head { padding: 8px 28px 8px 12px; }
+    .stg__icon { color: var(--tool-c); }
+    .stg__title { font-family: var(--font-display); font-weight: 400; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; }
+    :is(.stg__n, .stg__time) { font-family: var(--font-display); letter-spacing: 0.06em; }
+    .stg__fail { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--g-paper); background: var(--g-red); padding: 0 8px 0 6px; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+    .stg__live { border-radius: 0; width: 18px; height: 8px; background: var(--g-red); clip-path: polygon(30% 0, 100% 0, 70% 100%, 0 100%); }
+    .stg__item + .stg__item::before { content: ''; display: block; height: 2px; margin: 0 28px 0 12px; background: var(--g-red); transform: skewX(-30deg); opacity: 0.7; }
+    .stg__item[data-matched='true'] { background: rgba(249, 219, 56, 0.14); outline-color: var(--g-yellow); }
+    .stg__more { padding-right: 28px; font-family: var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; }
+    .tool[data-nested] { margin-inline: 0; border-left: 0; clip-path: none; overflow: visible; background: transparent; }
+    .tool[data-nested] .tool__line { padding-right: 28px; }
+    .think { margin-inline: 28px; border-left: 0; background: var(--g-ink-2); clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); padding-right: 24px; box-shadow: inset 5px 0 0 var(--g-yellow); }
+    .stg__item .think { margin-inline: 0; }
+    .think__label { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--g-yellow); }
 
     /* Tarjeta de permiso: «tómate tu tiempo» */
     .card { padding: 12px 32px 14px 20px; color: var(--g-ink-0); background: var(--g-paper); border: 0; border-radius: 0; box-shadow: none; transform: rotate(-0.6deg); clip-path: polygon(0 6px, 100% 0, calc(100% - 14px) 100%, 8px calc(100% - 6px)); }

@@ -131,16 +131,56 @@
   :root[data-skin='unix'] :is(.tool__name, .tool__agent-name) { color: var(--term-fg); }
   :root[data-skin='unix'] .tool__state { color: var(--term-muted); }
   :root[data-skin='unix'] .tool__state[data-status='Running'] { color: var(--term-run); }
-  :root[data-skin='unix'] .tool__state[data-status='Pending'] { color: var(--term-pend); }
-  :root[data-skin='unix'] .tool__state[data-status='Done'] { color: var(--term-ok); }
+  :root[data-skin='unix'] .tool__state[data-status='Done'] { color: var(--term-muted); }
   :root[data-skin='unix'] .tool__state[data-status='Failed'] { color: var(--term-fail); }
   :root[data-skin='unix'] .tool__agent[data-live='true'] { color: var(--term-run); }
   :root[data-skin='unix'] .tool__caret { color: var(--term-muted); }
   :root[data-skin='unix'] .tool__spin { border-radius: 0; }
-  :root[data-skin='unix'] .tool__detail { color: var(--term-fail); background: #07101f; }
   :root[data-skin='unix'] .tool__live { color: var(--term-muted); }
   :root[data-skin='unix'] .tool__live strong { color: var(--term-fg); font-weight: 600; }
   :root[data-skin='unix'] .tool .btn { color: var(--fg); }
+  :root[data-skin='unix'] .tool__name { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__label { color: var(--term-fg); }
+  :root[data-skin='unix'] .tool__dir { color: var(--term-muted); }
+  :root[data-skin='unix'] .tool__base { color: var(--term-run); }
+
+  /* Detalle = salida de terminal: «$ entrada» y la salida debajo; neutra salvo que la orden fallara. */
+  :root[data-skin='unix'] .tdet__title { color: var(--term-muted); font-family: var(--font-mono); text-transform: none; letter-spacing: 0; }
+  :root[data-skin='unix'] .tdet__sec[data-title='Entrada'] .tdet__title::before, :root[data-skin='unix'] .tdet__sec[data-title='Pregunta'] .tdet__title::before { content: '$ '; color: var(--term-ok); }
+  :root[data-skin='unix'] .tdet__sec[data-title='Salida'] .tdet__title::before, :root[data-skin='unix'] .tdet__sec[data-title='Respuesta'] .tdet__title::before { content: '> '; color: var(--term-run); }
+  :root[data-skin='unix'] .tdet__pre { color: var(--term-fg); background: #07101f; border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--term-fail); border-color: var(--term-fail); }
+  :root[data-skin='unix'] .tdet__add { color: var(--term-ok); }
+  :root[data-skin='unix'] .tdet__del { color: var(--term-fail); }
+  :root[data-skin='unix'] .tdet__diff .dl--add { color: var(--term-ok); background: rgba(123, 232, 154, 0.1); }
+  :root[data-skin='unix'] .tdet__diff .dl--del { color: var(--term-fail); background: rgba(255, 138, 151, 0.1); }
+  :root[data-skin='unix'] :is(.tdet__empty, .tdet__note, .tdet__trunc) { color: var(--term-muted); font-family: var(--font-mono); }
+  :root[data-skin='unix'] .tdet__note[data-tone='danger'] { color: var(--term-fail); }
+
+  /* Pasos = árbol de terminal (├─ └─) bajo una línea de comando; el razonamiento es un comentario «#». */
+  :root[data-skin='unix'] .stg { color: var(--term-fg); font-family: var(--font-mono); background: var(--tool-bg); border: 1px solid var(--irix-frame); border-radius: 0; box-shadow: var(--bevel-in); }
+  :root[data-skin='unix'] .stg[data-state='running'] { border-color: var(--term-run); }
+  :root[data-skin='unix'] .stg[data-state='failed'] { border-color: var(--term-fail); }
+  :root[data-skin='unix'] .stg__head { color: var(--term-muted); font-size: var(--fs-1); }
+  :root[data-skin='unix'] .stg__head::before { content: '$'; color: var(--term-ok); font-weight: 600; }
+  :root[data-skin='unix'] .stg__icon { display: none; }
+  :root[data-skin='unix'] .stg__title { color: var(--term-fg); text-transform: none; letter-spacing: 0; }
+  :root[data-skin='unix'] :is(.stg__n, .stg__time) { color: var(--term-muted); }
+  :root[data-skin='unix'] .stg__fail { color: var(--term-fail); }
+  :root[data-skin='unix'] .stg__live { border-radius: 0; background: var(--term-run); }
+  :root[data-skin='unix'] .stg__caret { color: var(--term-muted); }
+  :root[data-skin='unix'] .stg__list { padding: 0 var(--space-3) var(--space-1); }
+  :root[data-skin='unix'] .stg__item { position: relative; padding-left: 3.4ch; }
+  :root[data-skin='unix'] .stg__item::before { content: '├─'; position: absolute; left: 0; top: 6px; font-size: var(--fs-1); line-height: 1.5; color: var(--term-muted); }
+  :root[data-skin='unix'] .stg__item:last-child::before { content: '└─'; }
+  :root[data-skin='unix'] .stg__item:not(:last-child)::after { content: ''; position: absolute; left: 0.55ch; top: calc(6px + 1.6em); bottom: -2px; border-left: 1px dotted var(--term-muted); }
+  :root[data-skin='unix'] .stg__item[data-matched='true'] { background: rgba(127, 216, 255, 0.14); outline-color: var(--term-run); }
+  :root[data-skin='unix'] .stg__more { color: var(--term-muted); padding-left: 3.4ch; }
+  :root[data-skin='unix'] .tool[data-nested] { box-shadow: none; }
+  :root[data-skin='unix'] .think { color: var(--term-muted); font-family: var(--font-mono); border-left: 0; }
+  :root[data-skin='unix'] .think__label { text-transform: none; letter-spacing: 0; }
+  :root[data-skin='unix'] .think[data-done='true'] .think__label::before { content: '# '; color: var(--term-pend); }
+  :root[data-skin='unix'] .think__body { font-family: var(--font-mono); font-style: normal; color: var(--term-muted); }
 
   /* Permiso = ventana modal de Indigo Magic con su barra de título. */
   :root[data-skin='unix'] .card { padding: 0 0 12px; background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-2); }

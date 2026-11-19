@@ -44,6 +44,7 @@ pub fn run() {
             commands::sessions::session_state,
             commands::sessions::sessions_history,
             commands::sessions::session_search,
+            commands::sessions::session_tool_detail,
             commands::sessions::session_command,
             commands::sessions::session_panel,
             commands::sessions::models_list,

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::event::ToolUse;
+use crate::event::{Event, ToolUse, tool_results};
 use crate::insights::{parse_plan, strip_plan_block};
-use crate::model::{ChatItem, ToolStatus, describe};
+use crate::model::{ChatItem, ToolStatus, describe, failure_excerpt};
 use crate::store::mangle_cwd;
 
 pub use agent_team_core::history::History;
@@ -76,6 +76,22 @@ fn assistant_item(block: &Value, last_plan: &mut Option<String>) -> Option<ChatI
     }
 }
 
+/// Aplica los `tool_result` de una línea a las herramientas ya reconstruidas: un resultado con error las
+/// marca como fallidas y guarda el extracto de su salida, igual que en vivo.
+fn settle_tools(chat: &mut VecDeque<ChatItem>, v: &Value) {
+    for event in tool_results(v) {
+        let Event::ToolResult { id, is_error: true, text, .. } = event else { continue };
+        let found = chat.iter_mut().rev().find_map(|item| match item {
+            ChatItem::Tool { id: tool_id, status, detail, .. } if *tool_id == id => Some((status, detail)),
+            _ => None,
+        });
+        if let Some((status, detail)) = found {
+            *status = ToolStatus::Failed;
+            *detail = failure_excerpt(&text);
+        }
+    }
+}
+
 /// Campos que deciden si una línea del transcript puede dar algo al chat.
 #[derive(serde::Deserialize)]
 struct Probe {
@@ -106,6 +122,7 @@ pub fn load(path: &Path, limit: usize) -> History {
             continue;
         }
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        settle_tools(&mut chat, &v);
         for item in items_of(&v, &mut last_plan) {
             if first_user.is_none()
                 && let ChatItem::User(text) = &item
@@ -151,6 +168,15 @@ no es json
         assert!(matches!(&h.chat[2], ChatItem::Tool { name, status: ToolStatus::Done, .. } if name == "Bash"));
         assert_eq!(h.chat[3], ChatItem::Assistant("Listo.".into()));
         assert!(h.last_plan.as_deref().is_some_and(|p| p.contains("[~] Arreglar")));
+    }
+
+    #[test]
+    fn un_tool_result_con_error_marca_la_herramienta_como_fallida() {
+        let transcript = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/a/b.rs"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"linea 1\nerror: boom"},{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}"#;
+        let h = load(&write("err", transcript), 100);
+        assert!(matches!(&h.chat[0], ChatItem::Tool { status: ToolStatus::Failed, detail, .. } if detail.contains("error: boom")), "{:?}", h.chat);
+        assert!(matches!(&h.chat[1], ChatItem::Tool { status: ToolStatus::Done, detail, .. } if detail.is_empty()));
     }
 
     #[test]

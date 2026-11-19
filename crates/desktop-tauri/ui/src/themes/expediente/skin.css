@@ -106,6 +106,44 @@
   :root[data-skin='expediente'] .tool__state-text::after { content: ']'; margin-left: 2px; }
   :root[data-skin='expediente'] .tool__spin { width: 11px; height: 11px; border: 0; border-radius: 2px; background: radial-gradient(circle, var(--ex-ink) 1.3px, transparent 1.8px), var(--ex-ochre); }
   :root[data-skin='expediente'] .tool__live li { align-items: baseline; }
+  :root[data-skin='expediente'] .tool__name { font: 400 12px var(--font-display); color: var(--fg-subtle); }
+  :root[data-skin='expediente'] .tool__label { font-style: normal; }
+  :root[data-skin='expediente'] .tool__dir { font-style: italic; }
+  :root[data-skin='expediente'] .tool__base { color: var(--voz-3); }
+
+  /* Detalle = el expediente del caso: encabezados de formulario en versalitas, el texto como transcripción tipográfica. */
+  :root[data-skin='expediente'] .tdet__title { font: 800 10px var(--font-display); letter-spacing: 0.14em; color: var(--voz-3); }
+  :root[data-skin='expediente'] .tdet__pre { border: 1px solid var(--line); border-left: 3px double var(--voz-3); border-radius: 1px; }
+  :root[data-skin='expediente'] .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--danger); border-left-color: var(--danger); }
+  :root[data-skin='expediente'] .tdet__diff .dl--add { background: color-mix(in oklch, var(--ok) 12%, transparent); }
+  :root[data-skin='expediente'] .tdet__diff .dl--del { background: color-mix(in oklch, var(--danger) 14%, transparent); }
+
+  /* Pasos = un debate interno: cada paso lo dice una voz distinta (se reparten como en la lista de subagentes) con su nombre. */
+  :root[data-skin='expediente'] .stg { border: 1px solid var(--line); border-left: 5px double var(--voz-3); border-radius: 1px; box-shadow: 3px 3px 0 oklch(0.07 0.02 250 / 0.45); }
+  :root[data-skin='expediente'] .stg[data-state='failed'] { border-left-color: var(--danger); }
+  :root[data-skin='expediente'] .stg__head { border-bottom: 1px solid var(--line); }
+  :root[data-skin='expediente'] .stg__icon { color: var(--voz-3); }
+  :root[data-skin='expediente'] .stg__title { font: 800 11px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--voz-3); }
+  :root[data-skin='expediente'] .stg__title::before { content: 'Debate interno · '; font-weight: 400; color: var(--fg-subtle); }
+  :root[data-skin='expediente'] .stg__fail { font: 700 10.5px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--danger); }
+  :root[data-skin='expediente'] .stg__live { border-radius: 2px; background: var(--ex-ochre); }
+  :root[data-skin='expediente'] .stg__item { --voz: var(--voz-3); --voz-n: 'ENCICLOPEDIA'; display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; }
+  :root[data-skin='expediente'] .stg__item::before { content: var(--voz-n); padding: 10px 0 0 var(--space-3); font: 800 9px var(--font-display); letter-spacing: 0.12em; color: var(--voz); }
+  :root[data-skin='expediente'] .stg__item + .stg__item { border-top: 1px solid var(--line); }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 1) { --voz: var(--voz-1); --voz-n: 'LÓGICA'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 2) { --voz: var(--voz-2); --voz-n: 'DRAMA'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 4) { --voz: var(--voz-4); --voz-n: 'PERCEPCIÓN'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 5) { --voz: var(--voz-5); --voz-n: 'VOLICIÓN'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 6) { --voz: var(--voz-6); --voz-n: 'EMPATÍA'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 7) { --voz: var(--voz-7); --voz-n: 'RETÓRICA'; }
+  :root[data-skin='expediente'] .stg__item:nth-child(8n + 8) { --voz: var(--voz-8); --voz-n: 'REFLEJOS'; }
+  :root[data-skin='expediente'] .stg__item .tool__base, :root[data-skin='expediente'] .stg__item .tool__kind { color: var(--voz); }
+  :root[data-skin='expediente'] .stg__item[data-matched='true'] { background: color-mix(in oklch, var(--voz) 12%, transparent); outline-color: var(--voz); }
+  :root[data-skin='expediente'] .stg__more { padding-left: 96px; font: 700 10.5px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; }
+  :root[data-skin='expediente'] .tool[data-nested] { box-shadow: none; border: 0; background: transparent; }
+  :root[data-skin='expediente'] .think { border-left: 3px double var(--voz-1); }
+  :root[data-skin='expediente'] .think__label { font: 800 10.5px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--voz-1); }
+  :root[data-skin='expediente'] .think__body, :root[data-skin='expediente'] .think__peek { font-style: italic; }
 
   /* Permiso = opciones de diálogo numeradas */
   :root[data-skin='expediente'] .card { background: oklch(0.24 0.03 240 / 0.92); border: 1px solid var(--line-strong); border-top: 4px double var(--ex-ochre); border-radius: 1px; box-shadow: 4px 4px 0 oklch(0.07 0.02 250 / 0.5); }

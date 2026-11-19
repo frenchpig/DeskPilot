@@ -18,7 +18,7 @@ test.describe('voz de las pieles', () => {
     await openApp(page, { skin: 'expediente', motion: 'none' });
     const prefix = page.locator('.tool__prefix').first();
     await expect(prefix).toBeVisible();
-    await expect(prefix).toHaveText(/^(Tirada|Éxito|Check fallido)$/);
+    await expect(prefix).toHaveText(/^(Tirada|Check fallido)$/);
     await expect(prefix).toHaveAttribute('aria-hidden', 'true');
     const mood = page.locator('[data-box="header"] .status__mood');
     await expect(mood).toHaveText('A la espera de tu palabra');

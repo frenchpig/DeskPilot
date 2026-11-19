@@ -6,6 +6,7 @@ import { IpcError } from '../../lib/ipc/client.ts';
 import type { ChatEntry } from '../../lib/types.ts';
 import type { MockContext, MockHandler } from '../shell/boot.ts';
 import { extras, type QueueItem, type SessionExtras } from './extras.svelte.ts';
+import { mockToolDetail } from './mock-detail.ts';
 import { localSearch } from './search.svelte.ts';
 import type { ShipPhase } from './ship.ts';
 import { shipRuns } from './ship-runs.svelte.ts';
@@ -86,6 +87,11 @@ export function mockHandlers(): Record<string, MockHandler> {
     session_search: async (a, ctx) => {
       const found = localSearch(await allEntries(a.session, ctx), String(a.query));
       return { entries: found, next_before: null };
+    },
+    session_tool_detail: async (a, ctx) => {
+      const found = (await allEntries(String(a.session), ctx)).find((e) => 'Tool' in e.item && e.item.Tool.id === a.tool_id);
+      if (!found || !('Tool' in found.item)) throw new IpcError('not_found', 'La herramienta ya no está en el historial.');
+      return mockToolDetail(found.item.Tool);
     },
     // Solo el índice de archivos es de esta feature; worktrees y flujos los simula quien los pinta (panels).
     session_panel: (a, _ctx, next) => (a.panel === 'file_index' ? { content: FILES } : next()),

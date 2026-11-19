@@ -5,4 +5,4 @@ import type { ToolStatus } from "./ToolStatus";
 /**
  * Espejo de `agent_team_core::model::ChatItem`.
  */
-export type ChatItem = { "User": string } | { "Assistant": string } | { "Tool": { id: string, name: string, label: string, kind: ToolKind, status: ToolStatus, detail: string, } } | { "Note": string } | { "Error": string };
+export type ChatItem = { "User": string } | { "Assistant": string } | { "Tool": { id: string, name: string, label: string, kind: ToolKind, status: ToolStatus, detail: string, } } | { "Note": string } | { "Error": string } | { "Thinking": string };

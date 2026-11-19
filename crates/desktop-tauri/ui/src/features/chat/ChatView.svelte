@@ -26,6 +26,8 @@
   import QueueStrip from './QueueStrip.svelte';
   import SearchBar from './SearchBar.svelte';
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
+  import StepGroup from './StepGroup.svelte';
+  import { buildRows, rowOfSequence } from './steps.ts';
   import ThinkingRow from './ThinkingRow.svelte';
   import { chatView } from './view.svelte.ts';
   import TerminalDock from './TerminalDock.svelte';
@@ -53,7 +55,9 @@
   const hasStream = $derived(slice.streaming.length > 0);
   const hasThink = $derived(slice.thinking.length > 0 && !hasStream);
   const busy = $derived(hasStream || summary?.status === 'busy');
-  const entryCount = $derived(slice.entries.length);
+  /** Filas de la lista: las herramientas consecutivas van juntas en un grupo de pasos. */
+  const rows = $derived(buildRows(slice.entries));
+  const rowCount = $derived(rows.length);
   const head = $derived(interactions.head(session));
   const meta = $derived(session ? sessions.meta[session] : undefined);
   const older = $derived(session !== null && chat.loadingOlder.has(session));
@@ -66,7 +70,7 @@
   const swarmFailed = $derived(pinnedFailures(swarmAgents, swarmDismissed, agentKey));
   /** Mientras el turno está en curso y no llega texto ni razonamiento, el último «mensaje» es la mascota trabajando (como la TUI). */
   const working = $derived(activity !== null && !hasStream && !hasThink);
-  const count = $derived(entryCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
+  const count = $derived(rowCount + (hasThink ? 1 : 0) + (hasStream ? 1 : 0) + (working ? 1 : 0));
   /** Texto del botón «ir al final»: si hay actividad, la nombra. */
   const tailLabel = $derived(activity ? `Actividad nueva · ${activityText(activity)}` : 'Ir al final');
   const INTERRUPT_GRACE_MS = 10_000;
@@ -97,9 +101,12 @@
     return () => clearTimeout(timer);
   });
 
-  /** Clave estable: la secuencia del servidor, no la posición. */
+  /** Clave estable: la secuencia del servidor (o la del primer paso del grupo), no la posición. */
   function keyOf(index: number): string | number {
-    if (index < entryCount) return slice.entries[index].sequence;
+    if (index < rowCount) {
+      const row = rows[index];
+      return row.kind === 'entry' ? slice.entries[row.index].sequence : row.key;
+    }
     if (hasThink) return THINK_KEY;
     return hasStream ? STREAM_KEY : WORK_KEY;
   }
@@ -126,7 +133,8 @@
         clearHighlight();
         return;
       }
-      void jumpToSequence(id, sequence, scroller).then((ok) => {
+      const rowMap = { indexOf: (s: number) => rowOfSequence(rows, slice.entries, s), count: () => count };
+      void jumpToSequence(id, sequence, scroller, rowMap).then((ok) => {
         const row = ok ? root?.querySelector<HTMLElement>(`[data-seq="${sequence}"]`) : null;
         if (row) highlightIn(row, query);
       });
@@ -199,16 +207,28 @@
     {#key session}
       <VirtualList {count} {keyOf} label="Conversación" estimate={110} {tailLabel} onreachtop={() => session && void rt().sync.loadOlder(session)}>
         {#snippet row(i)}
-          {#if i < entryCount}
-            {@const entry = slice.entries[i]}
-            <ChatRow
-              item={entry.item}
-              sequence={entry.sequence}
-              matched={search.open && search.current === entry.sequence}
-              selecting={chatView.selecting}
-              selected={chatView.selected.has(entry.sequence)}
-              ontoggle={(seq) => chatView.toggleSelected(seq)}
-            />
+          {#if i < rowCount}
+            {@const model = rows[i]}
+            {#if model.kind === 'entry'}
+              {@const entry = slice.entries[model.index]}
+              <ChatRow
+                item={entry.item}
+                sequence={entry.sequence}
+                matched={search.open && search.current === entry.sequence}
+                selecting={chatView.selecting}
+                selected={chatView.selected.has(entry.sequence)}
+                ontoggle={(seq) => chatView.toggleSelected(seq)}
+              />
+            {:else}
+              <StepGroup
+                groupKey={model.key}
+                steps={model.indices.map((k) => slice.entries[k])}
+                matched={search.open ? search.current : null}
+                selecting={chatView.selecting}
+                selected={chatView.selected}
+                ontoggle={(seq) => chatView.toggleSelected(seq)}
+              />
+            {/if}
           {:else if hasThink}
             <ThinkingRow text={slice.thinking} />
           {:else if hasStream}
