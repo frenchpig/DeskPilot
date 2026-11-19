@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LibraryEntry } from '../../lib/ipc/types.ts';
-import { firstHeading, fold, formatAge, groupDocs, groupLabel, searchEntries, sortDocs } from './docs.ts';
+import { IpcError, type IpcClient } from '../../lib/ipc/client.ts';
+import { firstHeading, fold, formatAge, GRAPH_GROUP, GRAPH_REPORT, groupDocs, groupLabel, hasGraph, openGraph, searchEntries, sortDocs } from './docs.ts';
 
 const doc = (path: string, title: string, extra: Partial<LibraryEntry> = {}): LibraryEntry => ({ path, title, modified: 0, ...extra });
 
@@ -72,5 +73,20 @@ describe('documentos', () => {
     expect(firstHeading('texto\n\n## Plan de migración  \n# Otro')).toBe('Plan de migración');
     expect(firstHeading('sin encabezados\n#hashtag')).toBeNull();
     expect(firstHeading('')).toBeNull();
+  });
+
+  it('detecta el grafo de graphify por su reporte y le da nombre a su grupo', () => {
+    expect(hasGraph(DOCS)).toBe(false);
+    expect(hasGraph([...DOCS, doc(GRAPH_REPORT, 'Graph Report', { group: GRAPH_GROUP })])).toBe(true);
+    expect(groupLabel(GRAPH_GROUP)).toBe('Grafo de código');
+  });
+
+  it('openGraph devuelve la ruta abierta o el mensaje del servicio', async () => {
+    const call = vi.fn().mockResolvedValueOnce('/tmp/p-graph.html').mockRejectedValueOnce(new IpcError('not_found', 'archivo no encontrado'));
+    const ipc = { call } as unknown as IpcClient;
+    await expect(openGraph(ipc, '/w/p')).resolves.toEqual({ ok: true, path: '/tmp/p-graph.html' });
+    await expect(openGraph(ipc, null)).resolves.toEqual({ ok: false, message: 'archivo no encontrado' });
+    expect(call).toHaveBeenNthCalledWith(1, 'graph_open', { cwd: '/w/p' });
+    expect(call).toHaveBeenNthCalledWith(2, 'graph_open', { cwd: null });
   });
 });

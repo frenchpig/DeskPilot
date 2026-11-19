@@ -263,6 +263,7 @@ export class MockIpc implements IpcClient {
       case 'docs_list': return DOC_ENTRIES;
       case 'plans_read': return this.read(PLAN_FILES, args.path as string);
       case 'docs_read': return this.read(DOC_FILES, args.path as string);
+      case 'graph_open': return '/tmp/deskpilot-graphify/proyecto-graph.html';
       case 'usage_get': return { now: MOCK_NOW, agents: AGENT_USAGE };
       case 'mission_board': return MISSION_BOARD;
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };

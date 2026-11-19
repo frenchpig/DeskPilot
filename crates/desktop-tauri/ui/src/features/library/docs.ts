@@ -1,7 +1,40 @@
+import { toIpcError, type IpcClient } from '../../lib/ipc/client.ts';
 import type { LibraryEntry } from '../../lib/ipc/types.ts';
 
 /** Nombre del archivo que encabeza la lista, como en `docs::list_docs`. */
 const README = 'README.md';
+/** Carpeta de graphify: el servicio lista su reporte con este grupo (`docs::GRAPH_DIR`). */
+export const GRAPH_GROUP = 'graphify-out';
+/** Reporte de graphify, tal como lo lista el servicio. */
+export const GRAPH_REPORT = `${GRAPH_GROUP}/GRAPH_REPORT.md`;
+
+/** Resultado de abrir el grafo interactivo: la ruta del archivo abierto o el motivo del fallo. */
+export type GraphOutcome = { ok: true; path: string } | { ok: false; message: string };
+
+/**
+ * Indica si el proyecto tiene grafo de graphify, según la lista de documentos.
+ *
+ * @param entries documentos de `docs_list`.
+ * @returns `true` si figura el reporte de graphify.
+ */
+export function hasGraph(entries: readonly LibraryEntry[]): boolean {
+  return entries.some((e) => e.path === GRAPH_REPORT);
+}
+
+/**
+ * Abre en el navegador del sistema el grafo interactivo (`graphify-out/graph.html`) del proyecto.
+ *
+ * @param ipc cliente.
+ * @param cwd carpeta del proyecto; `null` usa la de la sesión visible.
+ * @returns la ruta abierta o el mensaje de error del servicio.
+ */
+export async function openGraph(ipc: IpcClient, cwd: string | null): Promise<GraphOutcome> {
+  try {
+    return { ok: true, path: await ipc.call('graph_open', { cwd }) };
+  } catch (e) {
+    return { ok: false, message: toIpcError(e).message };
+  }
+}
 
 /** Documentos de una misma carpeta bajo `docs/`; `name` vacío agrupa README y los documentos directos. */
 export interface DocGroup {
@@ -81,6 +114,7 @@ export function searchEntries(entries: readonly LibraryEntry[], query: string): 
  * @returns el nombre a mostrar.
  */
 export function groupLabel(group: string): string {
+  if (group === GRAPH_GROUP) return 'Grafo de código';
   return group === '' ? 'General' : group;
 }
 

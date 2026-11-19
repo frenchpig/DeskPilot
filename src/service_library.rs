@@ -3,7 +3,8 @@
 //!
 //! Toda ruta que llega del cliente se trata como no confiable: se rechazan `..`, NUL y rutas
 //! relativas, y lo que se lee debe quedar, ya canonicalizado (symlinks resueltos), dentro de una raíz
-//! permitida, ser `.md` y pesar a lo sumo `docs::MAX_OPEN_BYTES`.
+//! permitida, ser `.md` y pesar a lo sumo `docs::MAX_OPEN_BYTES` (o ser el `graph.html` de graphify,
+//! de hasta `MAX_GRAPH_BYTES`).
 use agent_team_protocol::{ErrorCode, ProtocolError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -26,7 +27,11 @@ type Result<T> = std::result::Result<T, ProtocolError>;
 pub const METHODS: &[&str] = &["usage_get", "github_clone", "startup_check"];
 /// Lecturas sin estado: se atienden en el hilo de la conexión (`read`) para no bloquear el bucle
 /// del servicio con disco lento.
-pub const OFFLOADED: &[&str] = &["plans_list", "plans_read", "docs_list", "docs_read", "fs_dirs", "github_repos"];
+pub const OFFLOADED: &[&str] = &["plans_list", "plans_read", "docs_list", "docs_read", "graph_html", "fs_dirs", "github_repos"];
+/// Grafo interactivo que deja graphify dentro de `docs::GRAPH_DIR`.
+const GRAPH_HTML: &str = "graph.html";
+/// Tamaño máximo del grafo interactivo que se entrega al cliente.
+const MAX_GRAPH_BYTES: u64 = 32 * 1024 * 1024;
 /// Tiempo tras el que una verificación sin consultar se descarta y se relanza.
 const STARTUP_STALE: Duration = Duration::from_secs(10);
 /// Longitud máxima de una ruta recibida.
@@ -83,6 +88,7 @@ pub fn read(method: &str, params: &Value) -> Value {
         "plans_read" => plans_read(params),
         "docs_list" => docs_list(params),
         "docs_read" => docs_read(params),
+        "graph_html" => graph_html(params),
         "fs_dirs" => fs_dirs(params),
         "github_repos" => github_repos(params),
         _ => Err(invalid("operación de biblioteca desconocida")),
@@ -269,11 +275,23 @@ fn is_within(roots: &[PathBuf], path: &Path) -> bool {
 /// @returns el texto UTF-8 del archivo.
 /// @throws `InvalidRequest` por `..`, extensión, tamaño, tipo o codificación; `NotFound` si no existe o escapa de las raíces.
 fn read_text_within(roots: &[PathBuf], path: &Path) -> Result<String> {
+    read_within(roots, path, "md", docs::MAX_OPEN_BYTES)
+}
+
+/// Lee un archivo de texto con extensión `ext` y a lo sumo `max` bytes que, ya canonicalizado, queda dentro de `roots`.
+///
+/// @param roots raíces permitidas.
+/// @param path ruta pedida por el cliente.
+/// @param ext extensión exigida (sin punto), tanto a la ruta pedida como a la real.
+/// @param max tamaño máximo en bytes.
+/// @returns el texto UTF-8 del archivo.
+/// @throws `InvalidRequest` por `..`, extensión, tamaño, tipo o codificación; `NotFound` si no existe o escapa de las raíces.
+fn read_within(roots: &[PathBuf], path: &Path, ext: &str, max: u64) -> Result<String> {
     reject_parent(path)?;
     let real = path.canonicalize().map_err(|_| not_found("archivo no encontrado"))?;
-    let md = |p: &Path| p.extension().is_some_and(|ext| ext == "md");
-    if !md(path) || !md(&real) {
-        return Err(invalid("solo se leen archivos .md"));
+    let has_ext = |p: &Path| p.extension().is_some_and(|e| e == ext);
+    if !has_ext(path) || !has_ext(&real) {
+        return Err(invalid(format!("solo se leen archivos .{ext}")));
     }
     if !is_within(roots, &real) {
         return Err(not_found("archivo fuera de las carpetas permitidas"));
@@ -292,11 +310,11 @@ fn read_text_within(roots: &[PathBuf], path: &Path) -> Result<String> {
         return Err(not_found("el archivo cambió mientras se abría"));
     }
     let meta = file.metadata().map_err(unavailable)?;
-    if !meta.is_file() || meta.len() > docs::MAX_OPEN_BYTES {
-        return Err(invalid(format!("el archivo debe ser regular y de hasta {} KiB", docs::MAX_OPEN_BYTES / 1024)));
+    if !meta.is_file() || meta.len() > max {
+        return Err(invalid(format!("el archivo debe ser regular y de hasta {} KiB", max / 1024)));
     }
     let mut text = String::new();
-    file.take(docs::MAX_OPEN_BYTES + 1).read_to_string(&mut text).map_err(|_| invalid("el archivo no es UTF-8 legible"))?;
+    file.take(max + 1).read_to_string(&mut text).map_err(|_| invalid("el archivo no es UTF-8 legible"))?;
     Ok(text)
 }
 
@@ -347,6 +365,14 @@ fn docs_read(params: &Value) -> Result<Value> {
     let text = read_text_within(std::slice::from_ref(&root), &root.join(rel))?;
     let (meta, body) = docs::parse_frontmatter(&text);
     Ok(json!({"rel":rel,"title":meta.title,"description":meta.description,"markdown":body}))
+}
+
+/// `graph_html{cwd}`: grafo interactivo de graphify (`graphify-out/graph.html`) del proyecto.
+fn graph_html(params: &Value) -> Result<Value> {
+    let root = directory_arg(params, "cwd")?;
+    let path = root.join(docs::GRAPH_DIR).join(GRAPH_HTML);
+    let html = read_within(std::slice::from_ref(&root), &path, "html", MAX_GRAPH_BYTES)?;
+    Ok(json!({"html":html}))
 }
 
 /// `fs_dirs{path?}`: subcarpetas de una carpeta (por defecto `~/`), para el selector de proyectos.
@@ -485,6 +511,26 @@ mod tests {
         assert_eq!(error_code(&call("docs_read", json!({"cwd":"relativa","rel":"README.md"}))), "invalid_request");
         assert_eq!(error_code(&call("docs_read", json!({"cwd":"/tmp/../etc","rel":"hosts.md"}))), "invalid_request");
         assert_eq!(error_code(&call("docs_read", json!({"cwd":"/tmp\0x","rel":"a.md"}))), "invalid_request");
+    }
+
+    #[test]
+    fn graph_html_lee_el_grafo_del_proyecto_y_rechaza_enlaces() {
+        let project = Temp::new("grafo");
+        let cwd = project.0.to_str().unwrap();
+        assert_eq!(error_code(&call("graph_html", json!({"cwd":cwd}))), "not_found");
+        project.write("graphify-out/GRAPH_REPORT.md", "# Graph Report\n");
+        project.write("graphify-out/graph.html", "<html>grafo</html>");
+        let listed = ok(call("docs_list", json!({"cwd":cwd})));
+        assert_eq!(listed["docs"][0]["group"], "graphify-out");
+        let report = ok(call("docs_read", json!({"cwd":cwd,"rel":"graphify-out/GRAPH_REPORT.md"})));
+        assert_eq!(report["markdown"], "# Graph Report\n");
+        assert_eq!(ok(call("graph_html", json!({"cwd":cwd})))["html"], "<html>grafo</html>");
+        let enlazado = Temp::new("grafo-enlace");
+        let outside = Temp::new("grafo-fuera");
+        outside.write("graph.html", "<html>fuera</html>");
+        symlink(&outside.0, enlazado.0.join("graphify-out")).unwrap();
+        assert_eq!(error_code(&call("graph_html", json!({"cwd":enlazado.0.to_str().unwrap()}))), "not_found");
+        assert_eq!(error_code(&call("graph_html", json!({"cwd":"relativa"}))), "invalid_request");
     }
 
     #[test]

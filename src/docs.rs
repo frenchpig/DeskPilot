@@ -11,6 +11,12 @@ use crate::fuzzy;
 
 const DOCS_SUBDIR: &str = "docs";
 const README: &str = "README.md";
+/// Carpeta que deja graphify; también es el grupo con el que se lista su reporte.
+pub const GRAPH_DIR: &str = "graphify-out";
+/// Reporte de graphify dentro de `GRAPH_DIR`.
+const GRAPH_REPORT: &str = "GRAPH_REPORT.md";
+/// Título con el que se lista el reporte de graphify.
+const GRAPH_TITLE: &str = "Reporte del grafo";
 /// Profundidad máxima bajo `docs/` (1 = archivos directos).
 const MAX_DEPTH: usize = 4;
 /// Tope de documentos listados, para no recorrer árboles enormes.
@@ -82,7 +88,11 @@ fn doc_file(root: &Path, path: PathBuf) -> DocFile {
     }
     let (meta, body) = parse_frontmatter(&head);
     let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-    let group = rel.strip_prefix("docs/").and_then(|r| r.rsplit_once('/')).map(|(g, _)| g.to_string()).unwrap_or_default();
+    let group = match rel.strip_prefix("docs/") {
+        Some(r) => r.rsplit_once('/').map(|(g, _)| g.to_string()).unwrap_or_default(),
+        None if rel.starts_with(&format!("{GRAPH_DIR}/")) => GRAPH_DIR.to_string(),
+        None => String::new(),
+    };
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     DocFile {
         title: meta.title.or_else(|| first_heading(body)).unwrap_or(name),
@@ -112,18 +122,28 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Lista la documentación de un proyecto: `README.md` primero, luego `docs/` por carpeta, `order` y nombre.
+/// Lista la documentación de un proyecto: `README.md` primero, luego `docs/` por carpeta, `order` y nombre,
+/// y el reporte de graphify (`graphify-out/GRAPH_REPORT.md`) si el proyecto tiene grafo.
 ///
 /// @param root raíz del proyecto (cwd de la sesión).
-/// @returns los docs; vacío si no hay README ni `docs/` legibles.
+/// @returns los docs; vacío si no hay README, `docs/` ni reporte legibles.
 pub fn list_docs(root: &Path) -> Vec<DocFile> {
+    let is_file = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
     let mut paths = Vec::new();
     let readme = root.join(README);
-    if fs::symlink_metadata(&readme).is_ok_and(|m| m.is_file()) {
+    if is_file(&readme) {
         paths.push(readme);
     }
     walk(&root.join(DOCS_SUBDIR), 1, &mut paths);
+    let report = root.join(GRAPH_DIR).join(GRAPH_REPORT);
+    if is_file(&report) {
+        paths.push(report.clone());
+    }
     let mut docs: Vec<DocFile> = paths.into_iter().map(|p| doc_file(root, p)).collect();
+    // graphify titula su reporte «Graph Report - <ruta> (<fecha>)»: en la lista se muestra con nombre propio.
+    for doc in docs.iter_mut().filter(|d| d.path == report) {
+        doc.title = GRAPH_TITLE.to_string();
+    }
     docs.sort_by(|a, b| (a.rel != README, &a.group, a.order, &a.rel).cmp(&(b.rel != README, &b.group, b.order, &b.rel)));
     docs
 }
@@ -221,6 +241,19 @@ mod tests {
         assert_eq!(docs[1].description, "Portada");
         assert_eq!(docs[4].group, "decisiones");
         assert_eq!(docs[4].rel, "docs/decisiones/0001-rust.md");
+    }
+
+    #[test]
+    fn lista_el_reporte_de_graphify_en_su_grupo() {
+        let d = dir("grafo");
+        fs::create_dir_all(d.join("graphify-out")).expect("grafo");
+        fs::write(d.join("README.md"), "# Proyecto").expect("readme");
+        fs::write(d.join("graphify-out/GRAPH_REPORT.md"), "# Graph Report").expect("reporte");
+        fs::write(d.join("graphify-out/otro.md"), "# no").expect("otro");
+        let docs = list_docs(&d);
+        let rels: Vec<&str> = docs.iter().map(|x| x.rel.as_str()).collect();
+        assert_eq!(rels, ["README.md", "graphify-out/GRAPH_REPORT.md"]);
+        assert_eq!((docs[1].group.as_str(), docs[1].title.as_str()), (GRAPH_DIR, GRAPH_TITLE));
     }
 
     #[test]

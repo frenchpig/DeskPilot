@@ -73,6 +73,7 @@ pub const COMMANDS: &[Sig] = &[
     plain("plans_read", "{ path: string; cwd?: string | null }", "string"),
     plain("docs_list", "{ cwd?: string | null }", "LibraryEntry[]"),
     plain("docs_read", "{ path: string; cwd?: string | null }", "string"),
+    plain("graph_open", "{ cwd?: string | null }", "string"),
     plain("usage_get", "", "UsageSnapshot"),
     plain("fs_dirs", "{ path?: string | null }", "DirListing"),
     plain("github_repos", "{ repository: string }", "GithubRepos"),
