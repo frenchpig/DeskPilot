@@ -2,6 +2,7 @@ mod app;
 use agent_team_platform::attach;
 mod backend;
 mod bridge;
+mod bridge_pids;
 use agent_team_platform::clipboard;
 mod codex;
 mod cursor;

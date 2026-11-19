@@ -459,7 +459,17 @@ enum Upload {
 impl Sessions {
     /// Restaura vistas como interrumpidas, sin lanzar procesos ni repetir permisos.
     /// Falla ante un archivo corrupto para evitar sobrescribirlo.
+    #[cfg(test)]
     pub fn open(directory: &Path) -> Result<Self> {
+        Self::open_with(directory, false)
+    }
+
+    /// Como `open`; con `safe` arranca sin restaurar paneles pesados ni la vista de cada sesión
+    /// (lo retirado se archiva en `trimmed-<sesión>.jsonl`) y sin planear reanudaciones.
+    ///
+    /// @param directory carpeta de datos del servicio.
+    /// @param safe modo seguro, para recuperar un servicio que se cae al arrancar.
+    pub fn open_with(directory: &Path, safe: bool) -> Result<Self> {
         let path = directory.join("sessions.json");
         let mut schema = 0;
         let mut deleted = std::collections::BTreeSet::<SessionId>::new();
@@ -503,8 +513,9 @@ impl Sessions {
                 isolate_damaged_history(directory, id, record, "el límite del historial excede el archivo de conversación")?;
             }
             record.archive_ready = true;
-            let trimmed = crate::session_trim::trim_panels(&mut record.snapshot.panels);
+            let trimmed = if safe { crate::session_trim::strip_heavy(&mut record.snapshot.panels) } else { crate::session_trim::trim_panels(&mut record.snapshot.panels) };
             crate::session_trim::archive(directory, &id.0, &trimmed).map_err(unavailable)?;
+            if safe { record.view = None; }
             record.queue.paused = true;
             record.snapshot.panels["queue"] = record.queue.view();
             record.snapshot.panels["history_epoch"] = json!(record.visible_after);
@@ -528,7 +539,7 @@ impl Sessions {
             }
         }
         crate::store::remove_stale_tmp(&path);
-        let resume_plan = plan_resumes(&mut saved);
+        let resume_plan = if safe { std::collections::VecDeque::new() } else { plan_resumes(&mut saved) };
         let mut sessions = Self {
             directory: directory.into(), saved, deleted, live: BTreeMap::new(),
             receipts: Receipts::open(directory.join("session-commands.json"))?,
@@ -3483,6 +3494,26 @@ mod tests {
         assert_eq!(archived.lines().count(), 15, "cinco rondas y diez eventos conservados en el archivo");
         let rewritten: Value = serde_json::from_slice(&std::fs::read(fixture.dir.join("sessions.json")).unwrap()).unwrap();
         assert_eq!(rewritten["sessions"][&id.0]["snapshot"]["panels"]["past_rounds"].as_array().unwrap().len(), crate::session_trim::MAX_PAST_ROUNDS);
+    }
+
+    #[test]
+    fn safe_mode_opens_without_heavy_panels_view_or_resume_plan_and_archives_them() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let saved = sessions.saved.get_mut(&id).unwrap();
+        saved.snapshot.panels["past_rounds"] = json!([[{"id":"a"}]]);
+        saved.snapshot.panels["agent_activity"] = json!({"hijo":[{"id":"1","text":"x","at":1}]});
+        saved.resume_on_start = true;
+        sessions.persist().unwrap();
+        drop(sessions);
+        let safe = Sessions::open_with(&fixture.dir, true).unwrap();
+        let panels = &safe.saved[&id].snapshot.panels;
+        assert_eq!((panels["past_rounds"].clone(), panels["agent_activity"].clone()), (json!([]), json!({})));
+        assert!(safe.saved[&id].view.is_none(), "sin vista restaurada");
+        assert!(safe.resume_queue.is_empty(), "sin reanudaciones planeadas");
+        let archived = std::fs::read_to_string(fixture.dir.join(format!("trimmed-{}.jsonl", id.0))).unwrap();
+        assert_eq!(archived.lines().count(), 2, "una ronda y un evento archivados");
     }
 
     #[test]

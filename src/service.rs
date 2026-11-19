@@ -211,14 +211,36 @@ pub fn exe_replaced() -> bool {
 /// lancen sus agentes se confundirían con ese proceso.
 fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Path) -> Command {
     let mut command = Command::new(binary);
+    command.args(["service", "run"]);
+    if SAFE_START.load(Ordering::SeqCst) {
+        command.arg(SAFE_FLAG);
+    }
     command
-        .args(["service", "run"])
         .env("AGENT_TEAM_SERVICE_DIR", dir)
         .env("PATH", service_path::service_path(home))
         .env_remove(crate::host::ENV_RESTART_CHILD)
         .env_remove(crate::host::ENV_SESSION_ID)
         .current_dir(home);
     command
+}
+
+/// Opción de `service run` que arranca sin restaurar paneles ni vistas y sin reanudar sesiones.
+const SAFE_FLAG: &str = "--safe";
+/// Variable de entorno equivalente a `--safe` (para quien no controla los argumentos).
+const SAFE_ENV: &str = "AGENT_TEAM_SAFE_MODE";
+/// El proceso pidió que el servicio que arranque lo haga en modo seguro (`bridge --safe`).
+static SAFE_START: AtomicBool = AtomicBool::new(false);
+
+/// Pide que el próximo servicio que arranque este proceso (con `ensure`) use el modo seguro.
+pub fn request_safe_start() {
+    SAFE_START.store(true, Ordering::SeqCst);
+}
+
+/// El modo seguro está pedido por argumento (`--safe`) o por entorno.
+///
+/// @param args argumentos de `service run`.
+fn safe_requested(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == SAFE_FLAG) || std::env::var(SAFE_ENV).is_ok_and(|v| v == "1")
 }
 
 /// Tamaño a partir del cual `service.log` pasa a `service.log.1` al arrancar el servicio.
@@ -426,8 +448,12 @@ fn install_stop_handlers() {
 /// Al terminar el bucle guarda lo diferido de las sesiones antes de soltar el lock, para que un
 /// servicio nuevo lea `sessions.json` completo.
 ///
-/// @throws si falla el arranque, un tick, el guardado final o el cierre del socket.
-fn serve() -> Result<()> {
+/// En modo `safe` las sesiones se abren sin restaurar paneles ni vista y sin reanudar ninguna
+/// (lo retirado se archiva); sirve para recuperar un servicio que se cae al arrancar.
+///
+/// @param safe arrancar en modo seguro.
+/// @throws si falla el arranque, el guardado final o el cierre del socket.
+fn serve(safe: bool) -> Result<()> {
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
@@ -453,10 +479,10 @@ fn serve() -> Result<()> {
     recover_missions(&mut store, graceful_start)?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
-    let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
+    let mut sessions = crate::shared_sessions::Sessions::open_with(&dir, safe).map_err(|e| e.to_string())?;
     let interrupted_on_start = sessions.interrupted_on_start();
     let start_cause = start_cause(graceful_start, interrupted_on_start);
-    crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start}", std::process::id()));
+    crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start} safe_mode={safe}", std::process::id()));
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
     let closing = Arc::new(AtomicBool::new(false));
@@ -507,7 +533,7 @@ fn serve() -> Result<()> {
                 let (persist_failures, degraded, rss) = sessions.health();
                 let failures = runtime_gate.failures().max(sessions_gate.failures()).max(persist_failures);
                 Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start,
-                    "health":{"degraded":degraded,"consecutive_failures":failures,"persistent_failure":failures >= PERSISTENT_FAILURES,"rss_bytes":rss}}))
+                    "health":{"safe_mode":safe,"degraded":degraded,"consecutive_failures":failures,"persistent_failure":failures >= PERSISTENT_FAILURES,"rss_bytes":rss}}))
             } else if req.method == "drain" {
                 start_drain(&req.params, &mut drain, &mut sessions, &mut runtime)
             } else if req.method == "stop" {
@@ -1070,14 +1096,14 @@ fn cli(args: &[String]) -> Result<Value> {
     let verb = args.get(1).map(String::as_str).unwrap_or("status");
     if args.first().is_some_and(|s| s == "service") {
         return match verb {
-            "run" => serve().map(|()| json!({"stopped":true})),
+            "run" => serve(safe_requested(args)).map(|()| json!({"stopped":true})),
             "start" => {
                 ensure()?;
                 call("status", json!({}))
             }
             "status" | "stop" => call(verb, json!({})),
             "restart" => service_restart::restart_cli(args),
-            _ => Err("uso: service start|status|stop|restart --graceful [--timeout S]|run".into()),
+            _ => Err("uso: service start|status|stop|restart --graceful [--timeout S]|run [--safe]".into()),
         };
     }
     ensure()?;

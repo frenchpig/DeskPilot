@@ -59,6 +59,28 @@ pub fn trim_panels(panels: &mut Value) -> Trimmed {
     trimmed
 }
 
+/// Retira por completo las rondas pasadas y la actividad de subagentes (modo seguro del servicio).
+///
+/// @param panels paneles persistidos de una sesión; se modifican en sitio.
+/// @returns todo lo retirado, para archivarlo.
+pub fn strip_heavy(panels: &mut Value) -> Trimmed {
+    let mut trimmed = Trimmed::default();
+    if let Some(Value::Array(rounds)) = panels.get_mut("past_rounds").map(Value::take) {
+        trimmed.rounds = rounds;
+        panels["past_rounds"] = json!([]);
+    }
+    if let Some(Value::Object(activity)) = panels.get_mut("agent_activity").map(Value::take) {
+        for (child, events) in activity {
+            if let Value::Array(events) = events {
+                trimmed.activity.extend(events.into_iter().map(|event| (child.clone(), event)));
+            }
+        }
+        panels["agent_activity"] = json!({});
+        panels["agent_activity_total"] = json!(0);
+    }
+    trimmed
+}
+
 /// Instante de un evento de actividad, 0 si falta.
 fn at(event: &Value) -> u64 {
     event["at"].as_u64().unwrap_or(0)
