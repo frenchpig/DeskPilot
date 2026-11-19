@@ -162,8 +162,8 @@
     & .tool__prefix { margin-right: 6px; color: var(--lcd-amber); letter-spacing: 0.08em; text-transform: uppercase; }
     & .tool__label { color: var(--lcd-dim); }
     & .tool__state { font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
-    & .tool__state[data-status='Running'], & .tool__state[data-status='Completed'] { color: var(--lcd-fg); }
-    & .tool__state[data-status='Pending'] { color: var(--lcd-amber); }
+    & .tool__state[data-status='Running'] { color: var(--lcd-fg); }
+    & .tool__state[data-status='Done'] { color: var(--lcd-dim); }
     & .tool__state[data-status='Failed'] { color: var(--lcd-red); }
     & .tool[data-status='Failed'] { border-color: var(--lcd-red); }
     & .tool[data-status='Running']::after { content: ''; position: absolute; left: 0; bottom: 0; width: 22%; height: 3px; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); transform: translateX(160%); }
@@ -171,6 +171,41 @@
     & .tool__live > li { counter-increment: sub; align-items: center; }
     & .tool__live > li::before { content: counter(sub, decimal-leading-zero) '.'; margin-right: 6px; color: var(--lcd-amber); }
     & .tool__live strong { font-weight: 400; color: var(--lcd-fg); }
+    & .tool__name { color: var(--lcd-dim); }
+    & .tool__label { color: var(--lcd-fg); }
+    & .tool__dir { color: var(--lcd-dim); }
+    & .tool__base { color: var(--lcd-amber); }
+
+    /* Detalle = pantalla LCD: título de campo ámbar en mayúsculas y texto verde; el fallo se pasa a rojo LCD. */
+    & .tdet__title { font-family: var(--font-lcd); font-size: 16px; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lcd-amber); }
+    & .tdet__pre { font-size: 14px; color: var(--lcd-fg); background: oklch(0.14 0.03 150); border: 1px solid oklch(0.45 0.1 150 / 0.7); border-radius: 0; }
+    & .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--lcd-red); border-color: var(--lcd-red); }
+    & :is(.tdet__file, .tdet__empty, .tdet__note, .tdet__trunc) { font-family: var(--font-lcd); font-size: 16px; color: var(--lcd-dim); }
+    & .tdet__add, & .tdet__diff .dl--add { color: var(--lcd-fg); }
+    & .tdet__del, & .tdet__diff .dl--del { color: var(--lcd-red); }
+    & .tdet__diff .dl--add, & .tdet__diff .dl--del { background: transparent; }
+    & .tdet__note[data-tone='danger'] { color: var(--lcd-red); }
+
+    /* Pasos = lista de reproducción: cada paso es una pista «01.» «02.», la cabecera es el contador del dispositivo. */
+    & .stg { position: relative; overflow: hidden; border: 1px solid oklch(0.45 0.1 150 / 0.7); border-radius: 0; background: var(--tool-bg); }
+    & .stg[data-state='failed'] { border-color: var(--lcd-red); }
+    & .stg[data-state='running'] { border-color: var(--lcd-fg); }
+    & .stg__head { font-family: var(--font-lcd); font-size: 19px; border-bottom: 1px solid oklch(0.45 0.1 150 / 0.5); }
+    & .stg__icon { color: var(--lcd-amber); }
+    & .stg__title { font-family: var(--font-lcd); font-size: 19px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lcd-fg); }
+    & :is(.stg__n, .stg__time) { font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
+    & .stg__fail { font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-red); text-transform: uppercase; }
+    & .stg__live { border-radius: 0; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); }
+    & .stg__caret { color: var(--lcd-amber); }
+    & .stg__list { counter-reset: pista; }
+    & .stg__item { position: relative; padding-left: 4ch; }
+    & .stg__item[data-step='tool']::before { counter-increment: pista; content: counter(pista, decimal-leading-zero); position: absolute; left: 6px; top: 7px; font-family: var(--font-lcd); font-size: 17px; line-height: 1.3; color: var(--lcd-amber); }
+    & .stg__item[data-matched='true'] { background: oklch(0.3 0.08 150 / 0.4); outline-color: var(--lcd-fg); }
+    & .stg__more { padding-left: 4ch; font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
+    & .tool[data-nested] { border: 0; }
+    & .think { border-left: 0; font-family: var(--font-lcd); font-size: 17px; color: var(--lcd-dim); }
+    & .think[data-done='true'] .think__label::before { content: '~ '; color: var(--lcd-amber); }
+    & :is(.think__peek, .think__body) { font-family: var(--font-lcd); font-style: normal; color: var(--lcd-dim); }
 
     /* Permiso pendiente: ventana con barra estriada; «||» parpadea. */
     & .card { padding: 0 0 12px; border: 1px solid var(--ll-metal-line); border-radius: 2px; background: var(--lcd); box-shadow: var(--lcd-box), var(--elev-2); font-size: 19px; }
@@ -380,7 +415,7 @@
       &[data-mood='waiting'] .status__mood { animation: ll-blink 1s steps(1) infinite; }
       & .err > svg { animation: ll-blink 1s steps(1) infinite; }
       & .caret { animation-timing-function: steps(1); }
-      & .tool[data-status='Pending'] .tool__state-text { animation: ll-blink 1s steps(1) infinite; }
+      & .tool[data-status='Running'] .tool__state-text { animation: ll-blink 1s steps(1) infinite; }
       & .tool[data-status='Running']::after { animation: ll-seek 1.8s steps(24) infinite; }
       & .sa[data-live='true']::before { animation: ll-bar 0.7s steps(6) infinite alternate; }
       & .sa[data-live='true']::after { animation: ll-bar 1.1s steps(6) infinite alternate-reverse; }

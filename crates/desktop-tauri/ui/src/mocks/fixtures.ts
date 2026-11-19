@@ -154,7 +154,6 @@ const HAND_WRITTEN: ChatItem[] = [
   tool('h13', 'Bash', 'cargo test -p desktop-tauri supervisor -- --nocapture', 'Shell', 'Done'),
   tool('h14', 'Edit', 'crates/desktop-tauri/src-tauri/src/transport/supervisor.rs', 'Edit', 'Done'),
   tool('h15', 'TodoWrite', '3 tareas, en curso: Supervisor con backoff', 'Other', 'Done'),
-  { Assistant: 'Listo el supervisor: reintenta `session_command` con el mismo `request_id` y las pruebas de corte pasan.' },
   tool('h7', 'Agent', 'Revisar la lista de rechazo del puente (stop, service, run)', 'Spawn', 'Done'),
   tool('h8', 'WebFetch', 'v2.tauri.app/reference/config', 'Web', 'Done'),
   { Note: 'Rama feat/desktop-tauri, 3 commits por delante de master.' },

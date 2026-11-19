@@ -138,12 +138,55 @@
     .tool[data-status='Failed'] .tool__prefix { color: var(--v-red); }
     .tool__name { font-weight: 400; color: var(--v-cyan); }
     .tool__label { color: var(--v-gray); }
-    .tool__label::before { content: 'con ' / ''; color: var(--v-dim); }
+    .tool:not([data-status='Done']) .tool__label::before { content: 'con ' / ''; color: var(--v-dim); }
     .tool__state { font-size: var(--fs-2); }
     .tool__spin { width: 11px; height: 14px; border: 0; border-radius: 0; background: currentColor; clip-path: var(--hourglass); }
     .tool__live { padding-left: calc(var(--space-3) + 6px); font-size: var(--fs-2); }
-    .tool[data-status='Completed'] .tool__state-text { color: var(--v-green); }
+    .tool[data-status='Running'] .tool__state-text { display: none; }
+    .tool__state[data-status='Done'] { color: var(--v-green); }
     .tool[data-status='Failed'] .tool__state-text { color: var(--v-red); }
+    .tool__dir { color: var(--v-dim); }
+    .tool__base { color: var(--v-gray); text-decoration: underline; text-underline-offset: 3px; }
+
+    /* Detalle = el cuadro de texto de la aventura: negro con marco, la entrada y la salida como líneas de diálogo con contorno. */
+    .tdet__title { font-size: var(--fs-2); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--v-cyan); text-shadow: var(--outline); }
+    .tdet__title::after { content: ':'; }
+    .tdet__file { color: var(--v-gray); }
+    .tdet__pre { color: var(--v-gray); background: #000; border: 2px solid var(--line-strong); border-radius: 0; text-shadow: var(--outline); }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--v-red); }
+    .tdet__add, .tdet__diff .dl--add { color: var(--v-green); }
+    .tdet__del, .tdet__diff .dl--del { color: var(--v-red); }
+    .tdet__diff .dl--add, .tdet__diff .dl--del { background: transparent; }
+    :is(.tdet__empty, .tdet__note, .tdet__trunc) { color: var(--v-dim); }
+    .tdet__note[data-tone='danger'] { color: var(--v-red); }
+
+    /* Pasos = las opciones de un diálogo: una línea por paso, cada una con la tinta de un personaje y su viñeta. */
+    .stg { background: #000; border: 2px solid var(--line-strong); border-radius: 0; }
+    .stg[data-state='failed'] { border-color: var(--v-red); }
+    .stg__head { padding: 4px var(--space-3); font-size: var(--fs-3); }
+    .stg__icon { color: var(--v-magenta); }
+    .stg__title { font-size: var(--fs-3); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--v-magenta); text-shadow: var(--outline); }
+    :is(.stg__n, .stg__time) { color: var(--v-gray); }
+    .stg__fail { color: var(--v-red); text-shadow: var(--outline); }
+    .stg__live { border-radius: 0; width: 11px; height: 14px; background: var(--v-cyan); clip-path: var(--hourglass); }
+    .stg__caret { color: var(--v-gray); }
+    .stg__item { --c: var(--v-cyan); position: relative; }
+    .stg__item:nth-child(8n + 1) { --c: var(--c1); }
+    .stg__item:nth-child(8n + 2) { --c: var(--c2); }
+    .stg__item:nth-child(8n + 3) { --c: var(--c3); }
+    .stg__item:nth-child(8n + 4) { --c: var(--c4); }
+    .stg__item:nth-child(8n + 5) { --c: var(--c5); }
+    .stg__item:nth-child(8n + 6) { --c: var(--c6); }
+    .stg__item:nth-child(8n + 7) { --c: var(--c7); }
+    .stg__item:nth-child(8n + 8) { --c: var(--c8); }
+    .stg__item[data-step='tool'] .tool__name { color: var(--c); text-shadow: var(--outline); }
+    .stg__item[data-matched='true'] { background: #1c1c2c; outline-color: var(--v-yellow, var(--c)); }
+    .stg__more { padding-left: var(--space-3); color: var(--v-dim); }
+    .tool[data-nested] { border: 0; }
+    .think { border-left: 0; color: var(--v-gray); text-shadow: var(--outline); }
+    .think__label { color: var(--v-dim); }
+    .think[data-done='true'] .think__label::before { content: '… '; }
+    .think__body, .think__peek { font-style: italic; }
     /* Tinta de personaje por posición: filas de herramienta, tarjetas del tablero de subagentes y sus retratos de la barra. */
     :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 1) { --c: var(--c1); }
     :is(:is(.tool__live, .slive__list, .slive__board, .active) > li, .slive__avatars > .slive__av):nth-child(8n + 2) { --c: var(--c2); }

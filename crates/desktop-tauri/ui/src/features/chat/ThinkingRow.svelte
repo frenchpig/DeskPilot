@@ -29,7 +29,7 @@
     {:else}
       <span class="think__label">Pensando</span><span class="think__peek">{last}</span>
     {/if}
-    <span class="caret" aria-hidden="true"></span>
+    {#if !done}<span class="caret" aria-hidden="true"></span>{/if}
   </summary>
   <pre class="think__body">{text}</pre>
 </details>

@@ -47,26 +47,26 @@
   }
 </script>
 
-<div class="steprow" data-kind="Steps">
+<div class="stgrow" data-kind="Steps">
   {#if selecting}
-    <label class="steprow__pick"><input type="checkbox" checked={allPicked} onchange={pickAll} aria-label="Seleccionar estos pasos" /></label>
+    <label class="stgrow__pick"><input type="checkbox" checked={allPicked} onchange={pickAll} aria-label="Seleccionar estos pasos" /></label>
   {/if}
-  <div class="steps" data-open={open} data-state={state}>
-    <button class="steps__head" type="button" aria-expanded={open} aria-label="Pasos del agente: {summary.tools} {summary.tools === 1 ? 'herramienta' : 'herramientas'}{total ? `, ${total}` : ''}{summary.failed > 0 ? `, ${summary.failed} ${summary.failed === 1 ? 'falló' : 'fallaron'}` : ''}. {open ? 'Plegar' : 'Ver todos los'} pasos" onclick={toggle}>
-      <ListBullets size={15} aria-hidden="true" class="steps__icon" />
-      <span class="steps__title">Pasos</span>
-      <span class="steps__n num">{summary.tools}</span>
-      {#if total}<span class="steps__time num">{total}</span>{/if}
-      {#if summary.failed > 0}<span class="steps__fail num">{summary.failed} {summary.failed === 1 ? 'fallo' : 'fallos'}</span>{/if}
-      {#if summary.running > 0 && !open}<span class="steps__live" aria-hidden="true"></span>{/if}
-      <span class="steps__fill"></span>
-      <CaretDown size={12} weight="bold" aria-hidden="true" class="steps__caret" />
+  <div class="stg" data-open={open} data-state={state}>
+    <button class="stg__head" type="button" aria-expanded={open} aria-label="Pasos del agente: {summary.tools} {summary.tools === 1 ? 'herramienta' : 'herramientas'}{total ? `, ${total}` : ''}{summary.failed > 0 ? `, ${summary.failed} ${summary.failed === 1 ? 'falló' : 'fallaron'}` : ''}. {open ? 'Plegar' : 'Ver todos los'} pasos" onclick={toggle}>
+      <ListBullets size={15} aria-hidden="true" class="stg__icon" />
+      <span class="stg__title">Pasos</span>
+      <span class="stg__n num">{summary.tools}</span>
+      {#if total}<span class="stg__time num">{total}</span>{/if}
+      {#if summary.failed > 0}<span class="stg__fail num">{summary.failed} {summary.failed === 1 ? 'fallo' : 'fallos'}</span>{/if}
+      {#if summary.running > 0 && !open}<span class="stg__live" aria-hidden="true"></span>{/if}
+      <span class="stg__fill"></span>
+      <CaretDown size={12} weight="bold" aria-hidden="true" class="stg__caret" />
     </button>
-    <ol class="steps__list">
+    <ol class="stg__list">
       {#each shown as k (steps[k].sequence)}
         {@const step = steps[k]}
         {@const item = widenItem(step.item)}
-        <li class="step" data-seq={step.sequence} data-matched={matched === step.sequence} data-step={'Tool' in item ? 'tool' : 'thinking'}>
+        <li class="stg__item" data-seq={step.sequence} data-matched={matched === step.sequence} data-step={'Tool' in item ? 'tool' : 'thinking'}>
           {#if 'Tool' in item}
             <ToolRow nested id={item.Tool.id} name={item.Tool.name} label={item.Tool.label} kind={item.Tool.kind} status={item.Tool.status} detail={item.Tool.detail} />
           {:else if 'Thinking' in item}
@@ -75,7 +75,7 @@
         </li>
       {/each}
       {#if !open && hidden > 0}
-        <li class="steps__more" aria-hidden="true">{hidden} {hidden === 1 ? 'paso más' : 'pasos más'}</li>
+        <li class="stg__more" aria-hidden="true">{hidden} {hidden === 1 ? 'paso más' : 'pasos más'}</li>
       {/if}
     </ol>
   </div>
@@ -83,29 +83,29 @@
 
 <style>
   @layer components {
-    .steprow { position: relative; padding: 6px 0; }
-    .steprow__pick { position: absolute; left: var(--space-2); top: var(--space-3); display: inline-flex; z-index: 1; }
-    .steprow__pick input { accent-color: var(--accent); color-scheme: inherit; }
-    .steps { margin: 0 var(--space-5); background: var(--tool-bg); border: 1px solid var(--line); border-radius: var(--btn-radius); font-size: var(--fs-2); }
-    .steps[data-state='running'] { border-color: var(--accent); }
-    .steps[data-state='failed'] { border-color: var(--danger); }
-    .steps__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; padding: 6px var(--space-3); text-align: left; border-radius: inherit; color: var(--fg-muted); }
-    .steps__head :global(.steps__icon) { flex: none; }
-    .steps__title { flex: none; font-weight: 600; font-size: var(--fs-1); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); color: var(--fg); }
-    .steps__n, .steps__time { flex: none; font-size: var(--fs-1); color: var(--fg-subtle); }
-    .steps__fail { flex: none; font-size: var(--fs-1); color: var(--danger); }
-    .steps__live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: steps-pulse 1.2s ease-in-out infinite; }
-    @keyframes steps-pulse { 50% { opacity: 0.35; } }
+    .stgrow { position: relative; padding: 6px 0; }
+    .stgrow__pick { position: absolute; left: var(--space-2); top: var(--space-3); display: inline-flex; z-index: 1; }
+    .stgrow__pick input { accent-color: var(--accent); color-scheme: inherit; }
+    .stg { margin: 0 var(--space-5); background: var(--tool-bg); border: 1px solid var(--line); border-radius: var(--btn-radius); font-size: var(--fs-2); }
+    .stg[data-state='running'] { border-color: var(--accent); }
+    .stg[data-state='failed'] { border-color: var(--danger); }
+    .stg__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; padding: 6px var(--space-3); text-align: left; border-radius: inherit; color: var(--fg-muted); }
+    .stg__head :global(.stg__icon) { flex: none; }
+    .stg__title { flex: none; font-weight: 600; font-size: var(--fs-1); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); color: var(--fg); }
+    .stg__n, .stg__time { flex: none; font-size: var(--fs-1); color: var(--fg-subtle); }
+    .stg__fail { flex: none; font-size: var(--fs-1); color: var(--danger); }
+    .stg__live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: stg-pulse 1.2s ease-in-out infinite; }
+    @keyframes stg-pulse { 50% { opacity: 0.35; } }
     @media (prefers-reduced-motion: reduce) {
-      .steps__live { animation: none; }
+      .stg__live { animation: none; }
     }
-    .steps__fill { flex: 1; }
-    .steps__head :global(.steps__caret) { flex: none; color: var(--fg-subtle); transition: transform var(--dur-fast) var(--ease-move); }
-    .steps[data-open='true'] .steps__head :global(.steps__caret) { transform: rotate(180deg); }
-    .steps__list { margin: 0; padding: 0 0 var(--space-1); list-style: none; display: grid; }
-    .step { min-width: 0; }
-    .step[data-matched='true'] { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--accent-soft); }
-    .step :global(.think) { margin: 0 var(--space-3); }
-    .steps__more { padding: 0 var(--space-3) var(--space-1) calc(var(--space-3) + 21px); font-size: var(--fs-1); color: var(--fg-subtle); }
+    .stg__fill { flex: 1; }
+    .stg__head :global(.stg__caret) { flex: none; color: var(--fg-subtle); transition: transform var(--dur-fast) var(--ease-move); }
+    .stg[data-open='true'] .stg__head :global(.stg__caret) { transform: rotate(180deg); }
+    .stg__list { margin: 0; padding: 0 0 var(--space-1); list-style: none; display: grid; }
+    .stg__item { min-width: 0; }
+    .stg__item[data-matched='true'] { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--accent-soft); }
+    .stg__item :global(.think) { margin: 0 var(--space-3); }
+    .stg__more { padding: 0 var(--space-3) var(--space-1) calc(var(--space-3) + 21px); font-size: var(--fs-1); color: var(--fg-subtle); }
   }
 </style>
