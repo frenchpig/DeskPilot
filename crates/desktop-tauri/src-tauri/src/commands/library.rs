@@ -158,6 +158,48 @@ pub async fn docs_read(core: CoreState<'_>, path: String, cwd: Option<String>) -
     reply["markdown"].as_str().map(str::to_owned).ok_or_else(|| CallError::InvalidResponse { message: "falta el markdown del documento".into() })
 }
 
+/// Nombre del archivo temporal del grafo: la última carpeta del proyecto, solo con caracteres seguros.
+///
+/// @param cwd carpeta del proyecto (ruta del servicio, con `/`).
+/// @returns por ejemplo `agent-team-claude-graph.html`; `proyecto-graph.html` si no queda nada.
+pub fn graph_file_name(cwd: &str) -> String {
+    let last = cwd.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let safe: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    let stem = safe.trim_matches('.');
+    format!("{}-graph.html", if stem.is_empty() { "proyecto" } else { stem })
+}
+
+/// Abre en el navegador del sistema el grafo interactivo de graphify (`graphify-out/graph.html`) del proyecto.
+///
+/// El servicio entrega el HTML (puede vivir en WSL); se guarda en la carpeta temporal de esta máquina y se abre
+/// desde ahí. Solo se llama por un clic explícito.
+///
+/// @returns la ruta del archivo abierto.
+/// @throws el rechazo del servicio si el proyecto no tiene grafo; `Unavailable` si no se puede escribir o abrir.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn graph_open(core: CoreState<'_>, cwd: Option<String>) -> CmdResult<String> {
+    let cwd = project_cwd(inner(&core), cwd)?;
+    let reply = core.session_rpc("graph_html", json!({"cwd": cwd})).await?;
+    let html = reply["html"].as_str().ok_or_else(|| CallError::InvalidResponse { message: "falta el HTML del grafo".into() })?;
+    let dir = std::env::temp_dir().join("deskpilot-graphify");
+    let path = dir.join(graph_file_name(&cwd));
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, html)).map_err(|e| CallError::unavailable(format!("no se pudo guardar el grafo: {e}")))?;
+    open_in_browser(&path)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Abre un archivo local con la aplicación predeterminada del sistema.
+#[cfg(feature = "webview")]
+fn open_in_browser(path: &std::path::Path) -> CmdResult<()> {
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| CallError::unavailable(format!("no se pudo abrir el grafo: {e}")))
+}
+
+/// Sin webview no hay navegador al que delegar: el archivo queda guardado y se informa la ruta.
+#[cfg(not(feature = "webview"))]
+fn open_in_browser(_path: &std::path::Path) -> CmdResult<()> {
+    Ok(())
+}
+
 /// Uso y ventanas de límite de las cuentas.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn usage_get(core: CoreState<'_>) -> CmdResult<UsageSnapshot> {
@@ -300,6 +342,14 @@ pub async fn markdown_render(core: CoreState<'_>, text: String, session: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_grafo_temporal_usa_un_nombre_seguro() {
+        assert_eq!(graph_file_name("/home/u/agent-team-claude"), "agent-team-claude-graph.html");
+        assert_eq!(graph_file_name("/home/u/mi proyecto/"), "miproyecto-graph.html");
+        assert_eq!(graph_file_name("/home/u/.."), "proyecto-graph.html");
+        assert_eq!(graph_file_name("/"), "proyecto-graph.html");
+    }
 
     #[test]
     fn el_uso_se_proyecta_sin_inventar_ventanas() {

@@ -108,6 +108,12 @@ DOC_FILES['docs/ejemplo-grande.md'] = {
   modified: 1_791_940_000,
   body: `# Ejemplo grande\n\nUn bloque de más de 20 KB para probar el resaltado fuera del hilo principal.\n\n\`\`\`rust\n${BIG_CODE}\n\`\`\`\n`,
 };
+DOC_FILES['graphify-out/GRAPH_REPORT.md'] = {
+  title: 'Reporte del grafo',
+  modified: 1_791_930_000,
+  group: 'graphify-out',
+  body: `# Graph Report - .  (2026-11-18)\n\n## Corpus Check\n- 412 archivos · ~380.000 palabras\n\n## Summary\n- 6.120 nodos · 14.300 aristas · 48 comunidades detectadas\n\n## God Nodes\n1. \`SharedSessions\` - 212 aristas\n2. \`Core\` - 160 aristas\n`,
+};
 
 export const PLAN_FILES: Record<string, MockFile> = {
   'plans/transporte-y-supervisor.md': {

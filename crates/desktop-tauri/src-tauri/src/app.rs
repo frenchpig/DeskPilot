@@ -72,6 +72,7 @@ pub fn run() {
             commands::library::plans_read,
             commands::library::docs_list,
             commands::library::docs_read,
+            commands::library::graph_open,
             commands::library::usage_get,
             commands::library::fs_dirs,
             commands::library::github_repos,

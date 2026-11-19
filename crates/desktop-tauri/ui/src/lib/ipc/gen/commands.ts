@@ -68,6 +68,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     plans_read: (args: { path: string; cwd?: string | null }) => invoke<string>('plans_read', args),
     docs_list: (args: { cwd?: string | null }) => invoke<LibraryEntry[]>('docs_list', args),
     docs_read: (args: { path: string; cwd?: string | null }) => invoke<string>('docs_read', args),
+    graph_open: (args: { cwd?: string | null }) => invoke<string>('graph_open', args),
     usage_get: () => invoke<UsageSnapshot>('usage_get'),
     fs_dirs: (args: { path?: string | null }) => invoke<DirListing>('fs_dirs', args),
     github_repos: (args: { repository: string }) => invoke<GithubRepos>('github_repos', args),
