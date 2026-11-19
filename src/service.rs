@@ -4,6 +4,8 @@ use crate::missions::*;
 use crate::service_guard::{PERSISTENT_FAILURES, RetryGate};
 use crate::shared_sessions::Sessions;
 use agent_team_protocol::EndReason;
+#[path = "service_force.rs"]
+mod service_force;
 #[path = "service_library.rs"]
 mod service_library;
 #[path = "service_path.rs"]
@@ -473,6 +475,7 @@ fn serve(safe: bool) -> Result<()> {
     }
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    service_force::write_pidfile(&dir)?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
     let graceful_start = service_restart::take_graceful(&dir);
@@ -617,6 +620,7 @@ fn serve(safe: bool) -> Result<()> {
     let _ = UnixStream::connect(&socket);
     let _ = acceptor.join();
     fs::remove_file(socket).map_err(|e| e.to_string())?;
+    service_force::remove_pidfile(&dir);
     drop(lock);
     Ok(())
 }
@@ -1103,7 +1107,7 @@ fn cli(args: &[String]) -> Result<Value> {
             }
             "status" | "stop" => call(verb, json!({})),
             "restart" => service_restart::restart_cli(args),
-            _ => Err("uso: service start|status|stop|restart --graceful [--timeout S]|run [--safe]".into()),
+            _ => Err("uso: service start|status|stop|restart --graceful|--force [--timeout S]|run [--safe]".into()),
         };
     }
     ensure()?;
