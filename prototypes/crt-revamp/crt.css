@@ -89,11 +89,12 @@ body[data-motion='none'] .fx-roll { display: none; }
 .row .m { grid-column: 2 / 4; font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row:hover { background: rgba(255, 176, 0, .12); border-color: var(--line); }
 .row.on { background: var(--acc); color: var(--bg); text-shadow: none; } .row.on .m { color: #5a3c00; } .row.on .chip { border-color: var(--bg); color: var(--bg); }
-.row.wait { border-color: var(--line2); background: var(--s2); animation: waitpulse 2.2s steps(2) infinite; }
+.row.wait { border-color: var(--line2); background: var(--s2); }
+.row.wait::after { content: ''; position: absolute; inset: -1px; border: 1px solid var(--warn); pointer-events: none; opacity: 0; animation: waitpulse 2.2s steps(2) infinite; }
 .row.wait::before { content: ''; position: absolute; left: -7px; top: 0; bottom: 0; width: 3px; background: var(--warn); }
-.row.ghost-fade { animation: ghost 1.4s ease-out; }
-@keyframes ghost { from { background: rgba(255, 176, 0, .5); } to { background: transparent; } }
-@keyframes waitpulse { 50% { border-color: var(--warn); } }
+.row.ghost-fade::after { content: ''; position: absolute; inset: -1px; background: rgba(255, 176, 0, .5); pointer-events: none; animation: ghost 1.4s ease-out forwards; }
+@keyframes ghost { from { opacity: 1; } to { opacity: 0; } }
+@keyframes waitpulse { 50% { opacity: 1; } }
 .proj { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px 2px; color: var(--mut); font-weight: 600; }
 .proj .n { margin-left: auto; font-weight: 400; color: var(--dim); white-space: nowrap; font-size: 12px; }
 .proj .plus { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--line); color: var(--mut); }
@@ -145,8 +146,9 @@ button.chip { cursor: pointer; } button.chip:hover { background: var(--acc); col
 .swarm .ag .tm { color: var(--dim); font-variant-numeric: tabular-nums; } .swarm .ag.done { color: var(--dim); }
 canvas.inv { width: 20px; height: 15px; image-rendering: pixelated; }
 .more { color: var(--mut); text-decoration: underline; text-underline-offset: 3px; font-size: 12px; } .more:hover { color: var(--acc); }
-.perm { border: 2px solid var(--acc); padding: 12px 14px; display: grid; gap: 8px; background: var(--s2); animation: permb 1.3s steps(2) infinite; box-shadow: 0 0 18px rgba(255, 176, 0, .25); }
-@keyframes permb { 50% { border-color: var(--warn); box-shadow: 0 0 28px rgba(255, 210, 74, .4); } }
+.perm { border: 2px solid var(--acc); padding: 12px 14px; display: grid; gap: 8px; background: var(--s2); position: relative; box-shadow: 0 0 18px rgba(255, 176, 0, .25); }
+.perm::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--warn); box-shadow: 0 0 28px rgba(255, 210, 74, .4); pointer-events: none; opacity: 0; animation: permb 1.3s steps(2) infinite; }
+@keyframes permb { 50% { opacity: 1; } }
 .perm code { display: block; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); font: 13px 'IBM Plex Mono', monospace; color: var(--fg); }
 .cur { color: var(--acc); animation: blink .9s steps(1) infinite; }
 .perm .acts { display: flex; gap: 8px; flex-wrap: wrap; }

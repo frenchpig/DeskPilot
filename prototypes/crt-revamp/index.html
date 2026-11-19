@@ -219,17 +219,6 @@
   <div class="drawer-bg" id="drawer-bg" hidden></div>
 </div>
 <div class="fx fx-scan"></div><div class="fx fx-roll"></div><div class="fx fx-glare"></div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <filter id="glitch" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
-    <feTurbulence id="gt" type="fractalNoise" baseFrequency="0.0004 0.28" numOctaves="1" seed="2" result="n"/>
-    <feDisplacementMap id="gd" in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="B" result="d"/>
-    <feColorMatrix in="d" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
-    <feOffset id="go-r" in="r" dx="0" result="ro"/>
-    <feColorMatrix in="d" values="0 0 0 0 0  0 1 0 0 0  0 1 0 0 0  0 0 0 1 0" result="c"/>
-    <feOffset id="go-c" in="c" dx="0" result="co"/>
-    <feBlend in="ro" in2="co" mode="screen"/>
-  </filter>
-</defs></svg>
 </div></div>
 
 <script type="importmap">
