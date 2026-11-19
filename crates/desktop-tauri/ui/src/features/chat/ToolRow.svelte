@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Component } from 'svelte';
+  import { untrack, type Component } from 'svelte';
   import CaretDown from 'phosphor-svelte/lib/CaretDown';
   import Check from 'phosphor-svelte/lib/Check';
   import ClipboardText from 'phosphor-svelte/lib/ClipboardText';
@@ -84,7 +84,10 @@
 
   /** Al abrir una fila se pide su detalle (también al terminar la herramienta, que cambia su clave). */
   $effect(() => {
-    if (open && canDetail && session && id) void toolDetails.load(rt().ipc, session, id, status);
+    if (open && canDetail && session && id) {
+      const [ipc, current] = [rt().ipc, status];
+      void untrack(() => toolDetails.load(ipc, session, id, current));
+    }
   });
 
   function retry(): void {
