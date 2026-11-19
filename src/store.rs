@@ -121,8 +121,14 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<(), StoreError
             .map_err(|e| io_err(format!("crear {}", parent.display()), e))?;
     }
     let tmp = with_suffix(path, &format!(".{}.tmp", std::process::id()));
+    // Un temporal previo (o un enlace plantado con su nombre) se retira y el nuevo se crea en exclusiva:
+    // `create_new` no sigue enlaces, así que nunca se trunca otro archivo.
+    match fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io_err(format!("retirar {}", tmp.display()), e)),
+        _ => {}
+    }
     let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

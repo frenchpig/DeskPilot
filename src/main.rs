@@ -31,6 +31,7 @@ mod session_archive;
 mod remote_session;
 mod desktop_settings;
 mod desktop_projects;
+mod permission_rules;
 mod pathpick;
 mod panel_items;
 mod plans;

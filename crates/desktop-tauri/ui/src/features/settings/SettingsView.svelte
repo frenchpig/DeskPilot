@@ -9,10 +9,12 @@
   import { groupBySection, searchFields } from './catalog.ts';
   import { ConfigEditor } from './config-editor.svelte.ts';
   import SettingRow from './SettingRow.svelte';
+  import PermissionsScreen from './PermissionsScreen.svelte';
   import StartupScreen from './StartupScreen.svelte';
-  import { INSTALL_SECTION, settingsUi } from './ui-state.svelte.ts';
+  import { INSTALL_SECTION, PERMISSIONS_SECTION, settingsUi } from './ui-state.svelte.ts';
 
   const INSTALL = INSTALL_SECTION;
+  const PERMISSIONS = PERMISSIONS_SECTION;
 
   const editor = new ConfigEditor({
     onSaved: (field) => {
@@ -37,7 +39,7 @@
 
   onMount(() => {
     void editor.load(rt().ipc).then(() => {
-      if (current !== INSTALL && !sections.some((s) => s.id === current)) settingsUi.section = sections[0]?.id ?? INSTALL;
+      if (current !== INSTALL && current !== PERMISSIONS && !sections.some((s) => s.id === current)) settingsUi.section = sections[0]?.id ?? INSTALL;
     });
   });
 
@@ -72,6 +74,9 @@
           </li>
         {/each}
         <li class="menu__sep">
+          <button class="menu__item hv" type="button" aria-current={!searching && current === PERMISSIONS ? 'true' : undefined} onclick={() => { query = ''; settingsUi.section = PERMISSIONS; }}>Permisos</button>
+        </li>
+        <li>
           <button class="menu__item hv" type="button" aria-current={!searching && current === INSTALL ? 'true' : undefined} onclick={() => { query = ''; settingsUi.section = INSTALL; }}>Instalación</button>
         </li>
       </ul>
@@ -114,6 +119,8 @@
 
       {#if !searching && current === INSTALL}
         <StartupScreen />
+      {:else if !searching && current === PERMISSIONS}
+        <PermissionsScreen />
       {:else if editor.phase === 'error'}
         <p class="state state--error" role="alert">No se pudieron leer los ajustes. {editor.loadError}</p>
       {:else if editor.phase !== 'ready'}

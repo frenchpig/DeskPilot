@@ -7,7 +7,7 @@ import { dialogs } from '../shell/dialogs.svelte.ts';
 import { SIZES, SIZE_COPY } from './appearance.ts';
 import { sizePref } from './appearance.svelte.ts';
 import { SETTINGS_VIEW } from './ids.ts';
-import { INSTALL_SECTION, settingsUi } from './ui-state.svelte.ts';
+import { INSTALL_SECTION, PERMISSIONS_SECTION, settingsUi } from './ui-state.svelte.ts';
 
 const MOTION_TITLES: Record<MotionLevel, string> = { full: 'Movimiento completo', subtle: 'Movimiento sutil', none: 'Sin movimiento' };
 
@@ -34,6 +34,13 @@ export function commands(): Command[] {
     { id: 'skin.next', title: 'Siguiente piel', group: 'Piel', run: () => prefs.setSkin(SKIN_ORDER[(SKIN_ORDER.indexOf(prefs.skin) + 1) % SKIN_ORDER.length]) },
     { id: 'settings.open', title: 'Abrir la apariencia', group: 'Vista', key: 'theme', run: () => void goToView('appearance') },
     { id: 'config.open', title: 'Abrir los ajustes', group: 'Vista', key: 'settings', run: () => void goToView(SETTINGS_VIEW) },
+    {
+      id: 'config.permissions', title: 'Permisos de los agentes', group: 'Vista',
+      run: () => {
+        settingsUi.section = PERMISSIONS_SECTION;
+        void goToView(SETTINGS_VIEW);
+      },
+    },
     {
       id: 'config.install', title: 'Verificar la instalación', group: 'Vista',
       run: () => {

@@ -5,13 +5,17 @@ import type { SlashCommand } from './extras.svelte.ts';
 /** Sugerencias que se muestran a la vez. */
 export const MAX_ITEMS = 8;
 
-/** Comandos `/` que resuelve la app sin pasar por el agente (`export.rs::LOCAL_COMMANDS`). */
+/**
+ * Comandos `/` que resuelve la app sin pasar por el agente (`export.rs::LOCAL_COMMANDS`). `/permissions` es solo
+ * del escritorio: el `/permissions` de Claude es interactivo y no funciona en modo `stream-json`.
+ */
 export const LOCAL_COMMANDS: readonly SlashCommand[] = [
   { name: 'export', description: '(local) guarda la conversación en Markdown' },
   { name: 'worktrees', description: '(local) worktrees del proyecto y sus cambios recientes' },
   { name: 'mision', description: '(local) equipos, planes y misiones coordinadas' },
   { name: 'equipo', description: '(local) activa un equipo de pestañas' },
   { name: 'team', description: '(local) activa un equipo de pestañas' },
+  { name: 'permissions', description: '(local) reglas de permisos de los agentes' },
 ];
 
 export type SuggestKind = 'command' | 'file';

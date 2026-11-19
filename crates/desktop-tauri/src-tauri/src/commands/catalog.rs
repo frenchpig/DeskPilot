@@ -92,6 +92,12 @@ pub const COMMANDS: &[Sig] = &[
         "{ path?: string | null; section: string; key: string; text?: string | null; reset: boolean; revision: string; confirm_risk: boolean }",
         "unknown",
     ),
+    plain("permissions_get", "{ cwd?: string | null }", "PermissionsDoc"),
+    plain(
+        "permissions_update",
+        "{ cwd?: string | null; scope: string; list: string; revision: string; add?: string | null; remove?: string | null }",
+        "PermissionScope",
+    ),
     plain("local_config_get", "", "LocalConfig"),
     plain("local_config_set", "{ config: LocalConfig }", "void"),
     plain("wsl_detect", "{ distro?: string | null }", "WslConfig"),
@@ -117,7 +123,7 @@ pub const COMMANDS: &[Sig] = &[
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
-    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
+    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
     "ShellResult", "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 
