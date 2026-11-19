@@ -1,5 +1,5 @@
-import { C, text, icon, ICONS, ROCKET, TERMINAL, OWL, CASSETTE, INVADER, PUF, sprite, paint, drawMascot, anim } from '../crt-app/sprites.js';
-import { halfBlocks, gauge, spark } from '../tui-app/tui-lib.js';
+import { C, text, icon, ICONS, ROCKET, TERMINAL, OWL, CASSETTE, INVADER, PUF, sprite, paint, drawMascot, anim } from '../skins/crt-sprites.js';
+import { halfBlocks, gauge, spark } from '../skins/tui-lib.js';
 
 const $ = (s) => document.querySelector(s);
 const swatches = (target, list) => { $(target).innerHTML = list.map(([n, hex, role]) => `<div style="background:${hex};color:${parseInt(hex.slice(1, 3), 16) > 140 ? '#000' : '#fff'}"><b>${n}</b>${hex}<span>${role}</span></div>`).join(''); };
