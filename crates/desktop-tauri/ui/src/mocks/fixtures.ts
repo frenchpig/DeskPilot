@@ -1,7 +1,9 @@
 import type {
-  ChatEntry, ChatItem, Interaction, MockSnapshot, PermissionPayload, ProjectNode, QuestionPayload, SessionSummary, ToolKind,
+  ChatEntry, Interaction, MockSnapshot, PermissionPayload, ProjectNode, QuestionPayload, SessionSummary, ToolKind,
 } from '../lib/types.ts';
 import { asJson } from '../lib/types.ts';
+
+type ChatItem = ChatEntry['item'];
 
 const CAPS = { compact: true, permissions: true, questions: true, images: true, model_selection: true, collaboration_mode: true, accepts_while_busy: true };
 
@@ -81,6 +83,9 @@ export const PROJECTS: ProjectNode[] = [
 const tool = (id: string, name: string, label: string, kind: ToolKind, status: 'Running' | 'Done' | 'Failed', detail = ''): ChatItem =>
   ({ Tool: { id, name, label, kind, status, detail } });
 
+/** Razonamiento persistido; el cast sale al regenerar `ipc/gen` con `ChatItem::Thinking`. */
+const thinking = (text: string): ChatItem => ({ Thinking: text }) as unknown as ChatItem;
+
 const ASSISTANT_TABLE = `Leí el protocolo y esto es lo que la interfaz necesita del servicio:
 
 | Método | Hoy | Hace falta |
@@ -142,6 +147,14 @@ const HAND_WRITTEN: ChatItem[] = [
   tool('h5', 'Edit', 'crates/desktop-tauri/src-tauri/Cargo.toml', 'Edit', 'Done'),
   tool('h6', 'Bash', 'cargo check -p desktop-tauri', 'Shell', 'Done'),
   { Assistant: ASSISTANT_CODE },
+  thinking('El supervisor debe reintentar solo session_command, porque es la única orden que el servicio deduplica por request_id.\nSi reintentara lecturas largas sin tope, un servicio caído acumularía peticiones.\nConviene fijar el tope de cinco intentos y probar los tres cortes antes de tocar el transporte de Windows.'),
+  tool('h10', 'Skill', 'commit · fase 1: transporte y supervisor', 'Other', 'Done'),
+  tool('h11', 'AskUserQuestion', '¿Qué política de reintento usa el supervisor? (+1)', 'Other', 'Done'),
+  tool('h12', 'mcp__context7__resolve-library-id', 'context7 · resolve-library-id tauri', 'Other', 'Done'),
+  tool('h13', 'Bash', 'cargo test -p desktop-tauri supervisor -- --nocapture', 'Shell', 'Done'),
+  tool('h14', 'Edit', 'crates/desktop-tauri/src-tauri/src/transport/supervisor.rs', 'Edit', 'Done'),
+  tool('h15', 'TodoWrite', '3 tareas, en curso: Supervisor con backoff', 'Other', 'Done'),
+  { Assistant: 'Listo el supervisor: reintenta `session_command` con el mismo `request_id` y las pruebas de corte pasan.' },
   tool('h7', 'Agent', 'Revisar la lista de rechazo del puente (stop, service, run)', 'Spawn', 'Done'),
   tool('h8', 'WebFetch', 'v2.tauri.app/reference/config', 'Web', 'Done'),
   { Note: 'Rama feat/desktop-tauri, 3 commits por delante de master.' },

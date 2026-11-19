@@ -12,7 +12,7 @@ describe('fixtures con la forma de SessionSnapshot', () => {
 
   it('cubre todas las variantes de ChatItem', () => {
     const kinds = new Set(snap.history.entries.map((e) => itemKind(e.item)));
-    expect([...kinds].sort()).toEqual(['Assistant', 'Error', 'Note', 'Tool', 'User']);
+    expect([...kinds].sort()).toEqual(['Assistant', 'Error', 'Note', 'Thinking', 'Tool', 'User']);
   });
 
   it('las herramientas cubren todos los estados y tipos usados por la UI', () => {
