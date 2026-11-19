@@ -39,6 +39,13 @@ impl WslConfig {
     ///
     /// @throws `InvalidRequest` si falta la ruta del binario o no es absoluta.
     pub fn bridge_spec(&self) -> Result<StdioSpec, CallError> {
+        self.command_spec(&["bridge"])
+    }
+
+    /// Línea de comando de `wsl.exe` que ejecuta el binario del servicio con `tail` como argumentos.
+    ///
+    /// @throws `InvalidRequest` si falta la ruta del binario, no es absoluta o la distro es inválida.
+    pub fn command_spec(&self, tail: &[&str]) -> Result<StdioSpec, CallError> {
         let binary = self.binary.as_deref().filter(|b| b.starts_with('/') && !b.contains('\0')).ok_or_else(|| {
             CallError::invalid("falta la ruta absoluta del binario agent-team-claude dentro de WSL")
         })?;
@@ -50,7 +57,8 @@ impl WslConfig {
             args.push("-d".into());
             args.push(distro.into());
         }
-        args.extend(["--exec".into(), binary.into(), "bridge".into()]);
+        args.extend(["--exec".into(), binary.into()]);
+        args.extend(tail.iter().map(OsString::from));
         let label = format!("wsl:{}", self.distro.as_deref().unwrap_or("predeterminada"));
         Ok(StdioSpec { program: "wsl.exe".into(), args, envs: Vec::new(), label, hello_timeout: HELLO_TIMEOUT })
     }
@@ -107,6 +115,29 @@ impl WslStdioTransport {
     }
 }
 
+/// Plazo total del reinicio por la fuerza (SIGTERM, SIGKILL y arranque del servicio nuevo).
+const FORCE_RESTART_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Argumentos de `service restart --force` con el plazo de SIGTERM dado.
+pub fn force_restart_args(term_grace: Duration) -> [String; 5] {
+    ["service".into(), "restart".into(), "--force".into(), "--timeout".into(), term_grace.as_secs().to_string()]
+}
+
+/// Ejecuta `command` sin consola ni entrada, con un plazo, y exige que termine con éxito.
+///
+/// @throws `Unavailable` si no se puede lanzar, falla o excede el plazo.
+pub async fn run_force_command(mut command: tokio::process::Command) -> Result<(), CallError> {
+    command.kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    match tokio::time::timeout(FORCE_RESTART_TIMEOUT, command.status()).await {
+        Err(_) => Err(CallError::unavailable("el reinicio forzado del servicio excedió el plazo")),
+        Ok(Err(e)) => Err(CallError::unavailable(format!("no se pudo lanzar el reinicio forzado: {e}"))),
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(CallError::unavailable(format!("el reinicio forzado del servicio falló ({status})"))),
+    }
+}
+
 impl Transport for WslStdioTransport {
     fn label(&self) -> String {
         if self.safe.load(Ordering::Relaxed) { format!("{}{SAFE_LABEL_SUFFIX}", self.label) } else { self.label.clone() }
@@ -126,6 +157,17 @@ impl Transport for WslStdioTransport {
             if clean {
                 self.kill_stale().await;
             }
+        })
+    }
+
+    fn force_restart(&self, term_grace: Duration) -> BoxFuture<'_, Result<(), CallError>> {
+        Box::pin(async move {
+            let args = force_restart_args(term_grace);
+            let tail: Vec<&str> = args.iter().map(String::as_str).collect();
+            let spec = self.config.command_spec(&tail)?;
+            let mut command = tokio::process::Command::new(&spec.program);
+            command.args(&spec.args);
+            run_force_command(command).await
         })
     }
 }

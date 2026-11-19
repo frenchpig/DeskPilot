@@ -28,7 +28,7 @@ pub use crate::sync_types::*;
 
 use crate::error::{CallError, unwrap_envelope};
 use crate::perf::Perf;
-use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceWatch, StartCause};
+use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceHealth, ServiceWatch, StartCause};
 use crate::transport::{FEATURE_BOARD_REV, FEATURE_SNAPSHOT_DELTA, FEATURE_WATCH_WAIT, LinkState, Supervisor};
 
 /// Destino de los mensajes; devuelve `false` cuando nadie escucha (la ventana se cerró).
@@ -785,29 +785,35 @@ impl Ctx {
     /// Sondea `status` si el enlace está conectado a un servicio con `drain_v1`.
     ///
     /// @returns la observación, o `None` si la consulta falló sin ser una caída (no cambia la fase).
-    async fn observe_service(&self) -> Option<Observation> {
-        let Some(conn) = self.link.connection().filter(|c| !c.is_closed()) else { return Some(Observation::Down) };
+    async fn observe_service(&self) -> (Option<Observation>, Option<ServiceHealth>) {
+        let Some(conn) = self.link.connection().filter(|c| !c.is_closed()) else { return (Some(Observation::Down), None) };
         if !conn.info().has(FEATURE_DRAIN) {
-            return Some(Observation::NoDrain);
+            return (Some(Observation::NoDrain), Some(ServiceHealth::default()));
         }
         match self.link.call("status", json!({}), self.tuning.service_timeout).await {
-            Ok(value) => observe_status(&value),
-            Err(CallError::Unavailable { .. }) => Some(Observation::Down),
-            Err(_) => None,
+            Ok(value) => (observe_status(&value), Some(ServiceHealth::from_status(&value))),
+            Err(CallError::Unavailable { .. }) => (Some(Observation::Down), None),
+            Err(_) => (None, None),
         }
     }
 }
 
-/// Sigue el reinicio gracioso del servicio y avisa a la UI solo cuando la fase cambia.
+/// Sigue el reinicio gracioso y la salud del servicio y avisa a la UI solo cuando cambian.
 async fn service_loop(ctx: Arc<Ctx>) {
     let mut watch = ServiceWatch::default();
+    let mut health = ServiceHealth::default();
     let mut rx = ctx.link.state();
     while ctx.alive() {
         rx.borrow_and_update();
-        if let Some(observation) = ctx.observe_service().await
+        let (observation, seen) = ctx.observe_service().await;
+        if let Some(observation) = observation
             && let Some(notice) = watch.observe(observation, Instant::now(), ctx.tuning.service_updated_ttl)
         {
             ctx.emit(SyncMsg::Service(notice));
+        }
+        if let Some(seen) = seen.filter(|seen| *seen != health) {
+            health = seen;
+            ctx.emit(SyncMsg::Health(seen));
         }
         tokio::select! {
             () = tokio::time::sleep(ctx.tuning.service_poll) => {}

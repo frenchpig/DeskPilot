@@ -134,6 +134,16 @@ impl Supervisor {
         self.inner.kick.notify_one();
     }
 
+    /// Reinicia el servicio por la fuerza con el transporte actual y reconecta enseguida.
+    ///
+    /// @param term_grace espera tras SIGTERM antes de SIGKILL.
+    /// @throws `Unavailable` si el transporte no puede hacerlo o el reinicio falla.
+    pub async fn force_restart(&self, term_grace: Duration) -> Result<(), CallError> {
+        let result = self.inner.current_transport().force_restart(term_grace).await;
+        self.reconnect_now();
+        result
+    }
+
     /// Salta la espera del backoff y reintenta ya (botón «reintentar»).
     pub fn reconnect_now(&self) {
         self.inner.kick.notify_one();

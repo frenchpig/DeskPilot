@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, mpsc};
 
 use super::*;
-use crate::service_notice::ServicePhase;
+use crate::service_notice::{ServiceHealth, ServicePhase};
 use crate::transport::{BoxFuture, Connection, LinkInfo, SupervisorConfig, Transport};
 
 const SESSION: &str = "s1";
@@ -77,6 +77,8 @@ struct Fake {
     snapshot_error: Mutex<Option<String>>,
     /// `Some(n)`: el servicio drena con `n` turnos activos (lo anuncia `status`).
     drain: Mutex<Option<u32>>,
+    /// Bloque `health` que anuncia `status` (`None` = servicio sin él).
+    health: Mutex<Option<Value>>,
     /// El servicio no responde a `status` (se está reiniciando).
     status_down: AtomicBool,
     /// `Some((causa, sesiones))`: `status` anuncia cómo arrancó esta instancia y cuántas sesiones quedaron cortadas.
@@ -115,6 +117,7 @@ impl Fake {
             snapshot_delay: Mutex::new(None),
             snapshot_error: Mutex::new(None),
             drain: Mutex::new(None),
+            health: Mutex::new(None),
             status_down: AtomicBool::new(false),
             start: Mutex::new(None),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
@@ -193,6 +196,9 @@ impl Fake {
                 if let Some((cause, interrupted)) = *self.start.lock().unwrap() {
                     status["start_cause"] = json!(cause);
                     status["interrupted_on_start"] = json!(interrupted);
+                }
+                if let Some(health) = self.health.lock().unwrap().clone() {
+                    status["health"] = health;
                 }
                 Ok(status)
             }
@@ -966,6 +972,22 @@ async fn tras_una_caida_el_aviso_cuenta_las_sesiones_interrumpidas_en_vez_de_pro
     let notices: Vec<_> = h.run(Duration::from_secs(3)).await.into_iter().filter_map(|m| if let SyncMsg::Service(n) = m { Some(n) } else { None }).collect();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!((notices[0].phase, notices[0].interrupted), (ServicePhase::Recovered, Some(2)));
+}
+
+fn healths(msgs: &[SyncMsg]) -> Vec<ServiceHealth> {
+    msgs.iter().filter_map(|m| if let SyncMsg::Health(h) = m { Some(*h) } else { None }).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn la_salud_del_servicio_se_avisa_solo_al_cambiar() {
+    let mut h = harness(&drain_features());
+    assert!(healths(&h.run(Duration::from_secs(5)).await).is_empty(), "un servicio sano no avisa");
+    *h.fake.health.lock().unwrap() = Some(json!({"safe_mode": false, "degraded": true, "persistent_failure": false}));
+    let degraded = healths(&h.run(Duration::from_secs(3)).await);
+    assert_eq!(degraded, [ServiceHealth { safe_mode: false, degraded: true, persistent_failure: false }]);
+    assert!(healths(&h.run(Duration::from_secs(10)).await).is_empty(), "sin cambios no repite");
+    *h.fake.health.lock().unwrap() = None;
+    assert_eq!(healths(&h.run(Duration::from_secs(3)).await), [ServiceHealth::default()], "al sanar se avisa para quitar el aviso");
 }
 
 #[tokio::test(start_paused = true)]

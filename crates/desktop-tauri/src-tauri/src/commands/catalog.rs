@@ -106,6 +106,7 @@ pub const COMMANDS: &[Sig] = &[
     // system
     plain("link_status", "", "ConnectionStatus"),
     plain("perf_dump", "", "PerfDump"),
+    plain("service_restart", "{ drain_s?: number | null }", "RestartOutcome"),
     plain("bridge_wslpath", "{ path: string; to?: 'linux' | 'windows' | null }", "WslPathResult"),
     plain("set_visible_session", "{ session: string | null; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }", "void"),
     plain("sync_select_mission", "{ mission: string | null }", "void"),

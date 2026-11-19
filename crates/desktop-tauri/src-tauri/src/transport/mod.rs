@@ -117,6 +117,14 @@ pub trait Transport: Send + Sync + 'static {
     fn prepare_connect(&self, _consecutive_drops: u32) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+
+    /// Reinicia el servicio por la fuerza (`service restart --force`): SIGTERM, SIGKILL pasado `term_grace` y
+    /// relanzado. Corta los turnos en curso; es el último recurso cuando el servicio no responde al drenaje.
+    ///
+    /// @throws `Unavailable` si el transporte no puede hacerlo o el reinicio falla.
+    fn force_restart(&self, _term_grace: Duration) -> BoxFuture<'_, Result<(), CallError>> {
+        Box::pin(async { Err(CallError::unavailable("este transporte no puede reiniciar el servicio por la fuerza")) })
+    }
 }
 
 /// Clasifica un fallo de método reservado o trama del puente como error de petición local.
