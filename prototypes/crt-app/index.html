@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Team · UI completa en lenguaje CRT pixelart</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-scan="on" data-roll="on" data-glow="on">
+  <div id="boot" class="boot"><pre id="boot-text"></pre><span class="boot__skip">[cualquier tecla: saltar]</span></div>
+
+  <div class="app" id="app" data-view="chat" data-side="on" data-offline="off">
+    <nav class="rail" id="rail" aria-label="Vistas"></nav>
+    <aside class="tree" id="tree" aria-label="Sesiones"></aside>
+    <main class="center" id="center"></main>
+    <aside class="side" id="side" aria-label="Inspector"></aside>
+    <footer class="status" id="status"></footer>
+  </div>
+
+  <div class="modal" id="ship-modal" hidden>
+    <div class="modal__box">
+      <div class="modal__bar"><b>SHIP IT</b><span id="ship-label"></span><button id="ship-close" type="button">cerrar</button></div>
+      <canvas id="ship" class="px" width="128" height="96"></canvas>
+    </div>
+  </div>
+
+  <div class="modal" id="palette" hidden>
+    <div class="pal">
+      <div class="pal__in"><span>&gt;</span><input id="pal-input" type="text" placeholder="escribe un comando…" autocomplete="off" spellcheck="false"></div>
+      <ul id="pal-list"></ul>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <canvas id="focus-static" class="focus-static" width="80" height="45" aria-hidden="true"></canvas>
+  <div class="glare" id="glare" aria-hidden="true"></div>
+  <div class="crt-scan" aria-hidden="true"></div>
+  <div class="crt-roll" aria-hidden="true"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

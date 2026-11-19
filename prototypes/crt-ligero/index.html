@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prototipo · Modo ligero CRT pixelart</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="proto.css">
+  <link rel="stylesheet" href="extras.css">
+</head>
+<body>
+  <div id="boot" class="boot" aria-live="polite"><pre id="boot-text"></pre><span class="boot__skip">[cualquier tecla: saltar]</span></div>
+
+  <main class="page">
+    <header class="top">
+      <h1>MODO LIGERO · CRT <span class="blink">█</span></h1>
+      <div class="ctl">
+        <button id="replay" type="button">↻ arranque BIOS</button>
+        <label><input id="accents" type="checkbox" checked> acentos (verde/rojo)</label>
+        <label><input id="roll" type="checkbox" checked> roll bar</label>
+        <label><input id="scan" type="checkbox" checked> scanlines</label>
+        <label><input id="sound" type="checkbox"> sonido 8-bit</label>
+        <button id="btn-static" type="button">estática de foco</button>
+        <button id="btn-glare" type="button">reflejo</button>
+      </div>
+      <p class="hint">Easter egg: ↑ ↑ ↓ ↓ ← → ← → B A · Clic en el casete para que suene.</p>
+    </header>
+
+    <section class="panel">
+      <h2>1 · ShipIt pixelart <small>(canvas 128×96, paleta ámbar de 4 tonos)</small></h2>
+      <div class="ship">
+        <canvas id="ship" width="128" height="96"></canvas>
+        <div class="ship__side">
+          <div class="phases" id="phases"></div>
+          <p class="note" id="ship-label">—</p>
+          <label class="auto"><input id="auto" type="checkbox"> ciclo automático</label>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>2 · Mascotas sprite 16×16 <small>(3 personajes × 5 estados)</small></h2>
+      <div class="grid" id="mascots"></div>
+    </section>
+
+    <section class="panel">
+      <h2>3 · Micro-animaciones de interfaz</h2>
+      <div class="micro">
+        <div class="box"><h3>Texto que se escribe</h3><p id="typing" class="typing"></p></div>
+        <div class="box" id="degauss-box"><h3>Degauss al cambiar de vista</h3><button id="degauss" type="button">cambiar vista</button><p>La vista ondula y se estabiliza.</p></div>
+        <div class="box"><h3>Glitch RGB en error</h3><p class="glitch" data-t="ERR 0x7F">ERR 0x7F</p><button id="glitch" type="button">provocar error</button></div>
+        <div class="box"><h3>Progreso de bloques</h3><p id="bar" class="bar"></p></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>4 · Estados de la app</h2>
+      <div class="cards">
+        <div class="box"><h3>Carga: disquete y reloj de arena</h3><canvas id="c-loader" class="px" width="96" height="48"></canvas></div>
+        <div class="box"><h3>Sin señal / carta de ajuste</h3><canvas id="c-nosignal" class="px" width="64" height="48"></canvas><div class="row"><button id="b-bars" type="button">alternar carta</button></div></div>
+        <div class="box"><h3>Offline y reconexión</h3><canvas id="c-offline" class="px" width="96" height="48"></canvas><div class="row"><button id="b-plug" type="button">desenchufar / enchufar</button></div></div>
+        <div class="box"><h3>Error crítico</h3><pre id="panic" class="panic"></pre></div>
+        <div class="box"><h3>Tarea completada</h3><canvas id="c-clear" class="px" width="96" height="48"></canvas><div class="row"><button id="b-clear" type="button">celebrar</button></div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>5 · Agentes y sesiones</h2>
+      <div class="cards">
+        <div class="box wide"><h3>Pensando: pac-man de progreso</h3><canvas id="c-pac" class="px" width="128" height="16"></canvas></div>
+        <div class="box"><h3>Pensando: bloques que caen</h3><canvas id="c-tetris" class="px" width="60" height="48"></canvas></div>
+        <div class="box wide"><h3>Subagentes invaders</h3><canvas id="c-invaders" class="px" width="128" height="48"></canvas><div class="row"><button id="b-invader" type="button">lanzar subagente</button></div></div>
+        <div class="box"><h3>Cambio de agente (cartucho)</h3><canvas id="c-cart" class="px" width="96" height="48"></canvas><div class="row" id="cart-btns"></div></div>
+        <div class="box wide"><h3>Idle largo: duerme y salvapantallas <small id="saver-hint">(deja el ratón quieto 6 s)</small></h3><div id="saver-wrap"><canvas id="c-saver" class="px" width="128" height="72"></canvas></div><div class="row" id="saver-btns"></div></div>
+        <div class="box"><h3>Búho que te sigue (haz clic)</h3><canvas id="c-owl" class="px owl" width="20" height="22"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>6 · Interfaz</h2>
+      <div class="cards">
+        <div class="box wide"><h3>Diff con cursor de bloque</h3><pre id="diff" class="diff"></pre></div>
+        <div class="box"><h3>Cambio de pestaña con glitch</h3><div class="tabs" id="tabs"></div><div id="tabpane" class="tabpane"></div></div>
+        <div class="box"><h3>Toast de impresora de línea</h3><button id="b-toast" type="button">notificar</button></div>
+        <div class="box"><h3>Hover con dither</h3><div class="row"><button class="dbtn" type="button">Aceptar</button><button class="dbtn" type="button">Reintentar</button></div></div>
+        <div class="box wide"><h3>Medidor VU y barras de LEDs</h3><canvas id="c-vu" class="px" width="128" height="48"></canvas></div>
+        <div class="box"><h3>Reloj de siete segmentos</h3><canvas id="c-clock" class="px" width="96" height="24"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel" id="three-section">
+      <h2>7 · three.js <small>(se carga al llegar aquí)</small></h2>
+      <p id="three-status" class="note">Esperando…</p>
+      <div class="cards">
+        <div class="box"><h3>Tubo con curvatura real</h3><canvas id="t-tube" class="smooth" width="480" height="360"></canvas></div>
+        <div class="box"><h3>Sala de mainframe pixelada</h3><canvas id="t-main" class="smooth" width="480" height="360"></canvas></div>
+        <div class="box"><h3>Cohete voxel 3D</h3><canvas id="t-rocket" class="smooth" width="360" height="360"></canvas></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div class="arcade-banner" id="arcade-banner" hidden>★ MODO ARCADE · INSERT COIN ★</div>
+  <canvas id="focus-static" class="focus-static" width="80" height="45" aria-hidden="true"></canvas>
+  <div class="glare" id="glare" aria-hidden="true"></div>
+  <div class="crt-scan" id="crt-scan" aria-hidden="true"></div>
+  <div class="crt-roll" id="crt-roll" aria-hidden="true"></div>
+  <script type="importmap">
+    { "imports": {
+      "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js",
+      "three/addons/": "/crates/desktop-tauri/ui/node_modules/three/examples/jsm/"
+    } }
+  </script>
+  <script type="module" src="main.js"></script>
+  <script type="module" src="extras.js"></script>
+</body>
+</html>
