@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -53,29 +54,79 @@ impl WslConfig {
         let label = format!("wsl:{}", self.distro.as_deref().unwrap_or("predeterminada"));
         Ok(StdioSpec { program: "wsl.exe".into(), args, envs: Vec::new(), label, hello_timeout: HELLO_TIMEOUT })
     }
+
+    /// Línea de comando del puente con una opción añadida (`--safe`, `--kill-stale`).
+    ///
+    /// @throws `InvalidRequest` en los mismos casos que `bridge_spec`.
+    pub fn bridge_spec_with(&self, flag: &str) -> Result<StdioSpec, CallError> {
+        let mut spec = self.bridge_spec()?;
+        spec.args.push(flag.into());
+        Ok(spec)
+    }
+}
+
+/// Caídas seguidas a partir de las cuales se limpian los puentes colgados antes de reconectar.
+pub const KILL_STALE_AFTER_DROPS: u32 = 1;
+/// Caídas seguidas a partir de las cuales el servicio se arranca en modo seguro.
+pub const SAFE_MODE_AFTER_DROPS: u32 = 2;
+/// Plazo de la limpieza de puentes colgados.
+const KILL_STALE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Texto que se añade a la etiqueta del enlace mientras se usa el modo seguro.
+const SAFE_LABEL_SUFFIX: &str = " · modo seguro";
+
+/// Qué hacer antes de reconectar tras `drops` caídas seguidas: `(limpiar puentes colgados, modo seguro)`.
+pub fn reconnect_plan(drops: u32) -> (bool, bool) {
+    (drops >= KILL_STALE_AFTER_DROPS, drops >= SAFE_MODE_AFTER_DROPS)
 }
 
 /// Transporte hacia el puente dentro de WSL.
 pub struct WslStdioTransport {
-    inner: StdioTransport,
+    config: WslConfig,
     label: String,
+    /// Los dos últimos intentos fallaron: el próximo puente pide arrancar el servicio en modo seguro.
+    safe: AtomicBool,
 }
 
 impl WslStdioTransport {
     /// @throws `InvalidRequest` si la configuración no basta para lanzar el puente.
     pub fn new(config: &WslConfig) -> Result<Self, CallError> {
         let spec = config.bridge_spec()?;
-        Ok(Self { label: spec.label.clone(), inner: StdioTransport::new(spec) })
+        Ok(Self { label: spec.label, config: config.clone(), safe: AtomicBool::new(false) })
+    }
+
+    /// Ejecuta `bridge --kill-stale` dentro de la distro para terminar puentes que quedaron colgados.
+    ///
+    /// Es de mejor esfuerzo: un fallo no impide reconectar.
+    async fn kill_stale(&self) {
+        let Ok(spec) = self.config.bridge_spec_with("--kill-stale") else { return };
+        let mut command = tokio::process::Command::new(&spec.program);
+        command.args(&spec.args).kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let _ = tokio::time::timeout(KILL_STALE_TIMEOUT, command.status()).await;
     }
 }
 
 impl Transport for WslStdioTransport {
     fn label(&self) -> String {
-        self.label.clone()
+        if self.safe.load(Ordering::Relaxed) { format!("{}{SAFE_LABEL_SUFFIX}", self.label) } else { self.label.clone() }
     }
 
     fn connect(&self) -> BoxFuture<'_, Result<Arc<dyn Connection>, CallError>> {
-        self.inner.connect()
+        Box::pin(async move {
+            let spec = if self.safe.load(Ordering::Relaxed) { self.config.bridge_spec_with("--safe")? } else { self.config.bridge_spec()? };
+            StdioTransport::new(spec).connect().await
+        })
+    }
+
+    fn prepare_connect(&self, consecutive_drops: u32) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let (clean, safe) = reconnect_plan(consecutive_drops);
+            self.safe.store(safe, Ordering::Relaxed);
+            if clean {
+                self.kill_stale().await;
+            }
+        })
     }
 }
 
@@ -183,6 +234,26 @@ mod tests {
         assert!(WslConfig { distro: None, binary: None }.bridge_spec().is_err());
         assert!(WslConfig { distro: None, binary: Some("agent-claude".into()) }.bridge_spec().is_err());
         assert!(WslConfig { distro: Some("--system".into()), binary: ok }.bridge_spec().is_err());
+    }
+
+    #[test]
+    fn tras_caidas_seguidas_se_limpia_y_luego_se_pide_modo_seguro() {
+        assert_eq!(reconnect_plan(0), (false, false));
+        assert_eq!(reconnect_plan(1), (true, false));
+        assert_eq!(reconnect_plan(2), (true, true));
+        assert_eq!(reconnect_plan(9), (true, true));
+    }
+
+    #[test]
+    fn el_puente_admite_opciones_al_final_y_la_etiqueta_marca_el_modo_seguro() {
+        let config = WslConfig { distro: Some("Ubuntu".into()), binary: Some("/home/u/.local/bin/agent-claude".into()) };
+        let args: Vec<_> = config.bridge_spec_with("--kill-stale").unwrap().args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args.last().map(String::as_str), Some("--kill-stale"));
+        assert_eq!(args[args.len() - 2], "bridge");
+        let transport = WslStdioTransport::new(&config).unwrap();
+        assert_eq!(transport.label(), "wsl:Ubuntu");
+        transport.safe.store(true, Ordering::Relaxed);
+        assert_eq!(transport.label(), "wsl:Ubuntu · modo seguro");
     }
 
     #[test]

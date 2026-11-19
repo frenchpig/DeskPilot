@@ -110,6 +110,13 @@ pub trait Transport: Send + Sync + 'static {
     ///
     /// @throws `Unavailable` si el servicio o el puente no responden; `IncompatibleVersion` si hablan otra versión.
     fn connect(&self) -> BoxFuture<'_, Result<Arc<dyn Connection>, CallError>>;
+
+    /// Se llama antes de cada intento de conexión con las caídas o fallos seguidos hasta ahora
+    /// (0 en el arranque o tras una conexión estable). Un transporte con puente propio puede limpiar
+    /// puentes colgados o pedir el modo seguro del servicio; por defecto no hace nada.
+    fn prepare_connect(&self, _consecutive_drops: u32) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// Clasifica un fallo de método reservado o trama del puente como error de petición local.
