@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMcp, shortName, splitPath, toolGlyph } from './tool-label.ts';
+import { bareLabel, isMcp, shortName, splitPath, toolGlyph } from './tool-label.ts';
 import { linesText, thinkingSummary } from './thinking.ts';
 
 describe('presentación de herramientas', () => {
@@ -26,6 +26,23 @@ describe('presentación de herramientas', () => {
     expect(splitPath('Bash', 'src/x')).toBeNull();
     expect(splitPath('Read', 'docs/mi plan.md')).toBeNull();
     expect(splitPath('Read', '')).toBeNull();
+  });
+
+  it('quita el verbo que repite el nombre de la herramienta', () => {
+    expect(bareLabel('Skill', 'skill commit: fase 1')).toBe('commit: fase 1');
+    expect(bareLabel('Agent', 'agente revisor: mira esto')).toBe('revisor: mira esto');
+    expect(bareLabel('Bash', 'ejecutando cargo test -p x')).toBe('cargo test -p x');
+    expect(bareLabel('AskUserQuestion', 'preguntando: ¿Cuál? (+1)')).toBe('¿Cuál? (+1)');
+    expect(bareLabel('WebFetch', 'leyendo https://a.b/c')).toBe('https://a.b/c');
+    expect(bareLabel('WebSearch', 'buscando en la web «tauri»')).toBe('«tauri»');
+  });
+
+  it('deja la etiqueta como está si no hay verbo redundante o no quedaría nada', () => {
+    expect(bareLabel('Bash', 'escribiendo por shell: echo > x')).toBe('escribiendo por shell: echo > x');
+    expect(bareLabel('Bash', 'ejecutando ')).toBe('ejecutando ');
+    expect(bareLabel('Read', 'leyendo x.rs')).toBe('leyendo x.rs');
+    expect(bareLabel('Otra', 'usando Otra')).toBe('usando Otra');
+    expect(bareLabel('AskUserQuestion', 'preguntando al usuario')).toBe('preguntando al usuario');
   });
 
   it('resume el razonamiento', () => {

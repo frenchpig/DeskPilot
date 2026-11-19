@@ -26,7 +26,7 @@
   import SwarmAgent from '../panels/SwarmAgent.svelte';
   import ToolDetailBody from './ToolDetailBody.svelte';
   import { detailKey, openKey, toolDetails } from './tool-detail.svelte.ts';
-  import { shortName, splitPath, toolGlyph, type ToolGlyph } from './tool-label.ts';
+  import { bareLabel, shortName, splitPath, toolGlyph, type ToolGlyph } from './tool-label.ts';
   import { durationText, observeTool } from './tool-timing.ts';
 
   interface Props {
@@ -48,6 +48,8 @@
   const glyph = $derived(toolGlyph(name, kind));
   const Icon = $derived(ICONS[glyph]);
   const path = $derived(splitPath(name, label));
+  /** El nombre ya va a su lado: la etiqueta pierde el verbo que lo repite. */
+  const shown = $derived(bareLabel(name, label));
   const STATUS_LABEL: Record<ToolStatus, string> = { Running: 'en curso', Done: 'listo', Failed: 'falló' };
 
   const session = $derived(sessions.activeId);
@@ -95,7 +97,7 @@
     <span class="tool__kind"><Icon size={15} weight="regular" aria-hidden="true" /></span>
     {#if prefix}<span class="tool__prefix" aria-hidden="true">{prefix}</span>{/if}
     <span class="tool__name">{shortName(name)}</span>
-    <span class="tool__label" title={label}>{#if path}<span class="tool__dir">{path.dir}</span><span class="tool__base">{path.base}</span>{:else}{label}{/if}</span>
+    <span class="tool__label" title={label}>{#if path}<span class="tool__dir">{path.dir}</span><span class="tool__base">{path.base}</span>{:else}{shown}{/if}</span>
     {#if spawnSummary}<span class="tool__sub num">{spawnSummary}</span>{/if}
     {#if duration}<span class="tool__time num">{duration}</span>{/if}
     <span class="tool__state" data-status={status}>

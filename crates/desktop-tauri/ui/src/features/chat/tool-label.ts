@@ -45,6 +45,33 @@ export function shortName(name: string): string {
   return name.startsWith('mcp__') ? 'MCP' : name;
 }
 
+/** Verbo inicial de la etiqueta del backend que repite lo que ya dice el nombre de la herramienta. */
+const REDUNDANT_LEAD: Readonly<Record<string, RegExp>> = {
+  Skill: /^skill /,
+  Agent: /^agente /,
+  Task: /^agente /,
+  Bash: /^ejecutando /,
+  AskUserQuestion: /^preguntando: /,
+  WebFetch: /^leyendo /,
+  WebSearch: /^buscando en la web /,
+  ToolSearch: /^buscando herramientas /,
+};
+
+/**
+ * Etiqueta sin el verbo inicial que ya dice el nombre de la herramienta (`Bash` + `ejecutando ls` → `ls`).
+ * Solo se usa donde el nombre se muestra junto a la etiqueta; las herramientas de archivo conservan su verbo (`splitPath`).
+ *
+ * @param name nombre de la herramienta.
+ * @param label etiqueta del backend.
+ * @returns la etiqueta recortada, o la original si no hay verbo redundante o no quedaría nada.
+ */
+export function bareLabel(name: string, label: string): string {
+  const lead = REDUNDANT_LEAD[name];
+  if (!lead) return label;
+  const rest = label.replace(lead, '');
+  return rest === '' ? label : rest;
+}
+
 /**
  * Parte la etiqueta de una herramienta de archivos en directorio (tenue) y nombre (destacado).
  *
