@@ -403,6 +403,10 @@ pub struct Sessions {
     interrupted_on_start: u32,
     /// Detecta saltos del reloj de pared entre ticks (suspensión del equipo).
     clock: ClockWatch,
+    /// Métricas de carga y modo degradado del servicio.
+    guard: crate::service_guard::Guard,
+    /// Espera creciente entre intentos de guardado tras un fallo de E/S; el servicio sigue vivo.
+    persist_gate: crate::service_guard::RetryGate,
 }
 
 /// Diferencia entre el reloj de pared y el monótono entre dos ticks a partir de la cual se da por hecho
@@ -499,6 +503,8 @@ impl Sessions {
                 isolate_damaged_history(directory, id, record, "el límite del historial excede el archivo de conversación")?;
             }
             record.archive_ready = true;
+            let trimmed = crate::session_trim::trim_panels(&mut record.snapshot.panels);
+            crate::session_trim::archive(directory, &id.0, &trimmed).map_err(unavailable)?;
             record.queue.paused = true;
             record.snapshot.panels["queue"] = record.queue.view();
             record.snapshot.panels["history_epoch"] = json!(record.visible_after);
@@ -545,6 +551,8 @@ impl Sessions {
             next_resume: std::time::Instant::now(),
             interrupted_on_start,
             clock: ClockWatch::new(),
+            guard: crate::service_guard::Guard::new(std::time::Instant::now()),
+            persist_gate: crate::service_guard::RetryGate::new(crate::service_guard::RETRY_MAX),
         };
         sessions.persist()?;
         Ok(sessions)
@@ -849,7 +857,7 @@ impl Sessions {
                     .transpose()?.map(|cursor| self.journal.replay(&cursor));
                 match replay {
                     Some(Replay::Events(events)) => Ok(json!({"cursor":self.journal.cursor(),"events":events,"resync":false})),
-                    _ => Ok(json!({"cursor":self.journal.cursor(),"resync":true,"snapshots":self.saved.values().map(|s| &s.snapshot).collect::<Vec<_>>()})),
+                    _ => self.resync_reply(params),
                 }
             }
             "sessions_state" => {
@@ -908,6 +916,26 @@ impl Sessions {
             }
             _ => Err(invalid("operación de sesión desconocida")),
         }
+    }
+
+    /// Respuesta de `sessions_watch` cuando el cliente no puede continuar desde su cursor.
+    ///
+    /// Con `light: true` cada entrada de `snapshots` lleva solo `summary` e `interactions`: el cliente
+    /// de escritorio no usa los paneles y con 100+ sesiones el resync completo pesaba decenas de MB.
+    /// Sin `light` se conserva la forma completa para clientes antiguos.
+    ///
+    /// @param params parámetros del `sessions_watch`.
+    /// @throws `unavailable` con `retry_after_ms` si el vigilante está en modo degradado o hay demasiados resyncs.
+    fn resync_reply(&mut self, params: &Value) -> Result<Value> {
+        if let Err(retry_after_ms) = self.guard.note_resync(std::time::Instant::now()) {
+            return Err(ProtocolError::new(ErrorCode::Unavailable, format!("servicio saturado; reintenta en {retry_after_ms} ms")).with_retry_after(retry_after_ms));
+        }
+        let snapshots: Vec<Value> = if params["light"].as_bool().unwrap_or(false) {
+            self.saved.values().map(|s| json!({"summary":s.snapshot.summary,"interactions":s.snapshot.interactions})).collect()
+        } else {
+            self.saved.values().map(|s| json!(s.snapshot)).collect()
+        };
+        Ok(json!({"cursor":self.journal.cursor(),"resync":true,"snapshots":snapshots}))
     }
 
     /// Indica si un `sessions_watch` con espera larga debe aparcarse: pide espera (`wait_ms > 0`)
@@ -1133,12 +1161,35 @@ impl Sessions {
             dirty = true;
         }
         self.persist_pending |= dirty;
-        self.save_usage()?;
-        self.append_history()?;
-        if self.persist_pending && (self.persist_now || closed || self.last_persist.elapsed() >= PERSIST_INTERVAL) {
-            self.persist()?;
-        }
+        self.guarded_flush(closed);
         Ok(())
+    }
+
+    /// Guarda lo pendiente al final de un tick sin propagar fallos de E/S: un disco lleno o un guardado
+    /// roto se registran y se reintentan con espera creciente en vez de tumbar el servicio.
+    ///
+    /// El intervalo de guardado se alarga en modo degradado y la revisión periódica del vigilante
+    /// (RSS, métricas) corre aquí.
+    ///
+    /// @param closed una sesión terminó en este tick: se guarda sin esperar al intervalo.
+    fn guarded_flush(&mut self, closed: bool) {
+        let now = std::time::Instant::now();
+        self.guard.poll(now, crate::service_guard::rss_bytes);
+        if !self.persist_gate.ready(now) { return; }
+        let interval = self.guard.persist_interval(PERSIST_INTERVAL);
+        let due = self.persist_pending && (self.persist_now || closed || self.last_persist.elapsed() >= interval);
+        let result = self.save_usage().and_then(|()| self.append_history()).and_then(|()| if due { self.persist() } else { Ok(()) });
+        match result {
+            Ok(()) => self.persist_gate.succeeded(),
+            Err(error) => self.persist_gate.failed(now, "persist", error),
+        }
+    }
+
+    /// Fallos de guardado seguidos y modo degradado, para el estado que anuncia el servicio.
+    ///
+    /// @returns `(fallos seguidos, degradado, RSS en bytes)`.
+    pub fn health(&self) -> (u32, bool, Option<u64>) {
+        (self.persist_gate.failures(), self.guard.degraded(), self.guard.rss())
     }
 
     /// Escribe de inmediato lo diferido por el bucle de eventos; no hace nada si no hay cambios pendientes.
@@ -1669,8 +1720,10 @@ impl Sessions {
     fn persist(&mut self) -> Result<()> {
         self.save_usage()?;
         self.append_history()?;
+        let started = std::time::Instant::now();
         let text = serde_json::to_string(&SessionsOnDisk { schema_version: 2, sessions: &self.saved, deleted: &self.deleted }).map_err(unavailable)?;
         crate::store::write_atomic(&self.directory.join("sessions.json"), &text).map_err(unavailable)?;
+        self.guard.note_persist(std::time::Instant::now(), started.elapsed(), text.len() as u64);
         self.persist_pending = false;
         self.persist_now = false;
         self.last_persist = std::time::Instant::now();
@@ -2073,15 +2126,14 @@ fn reason_label(reason: EndReason) -> String {
     serde_json::to_value(reason).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
-/// Eventos de actividad de subagentes que conserva `record_agent_activity` en total.
-const MAX_ACTIVITY_EVENTS: usize = 512;
+use crate::session_trim::{MAX_ACTIVITY_CHILDREN, MAX_ACTIVITY_EVENTS, MAX_ACTIVITY_PER_CHILD, MAX_ACTIVITY_TEXT_CHARS};
 
 /// Eventos guardados en un mapa de actividad por hijo.
 fn activity_len(activity: &serde_json::Map<String, Value>) -> usize {
     activity.values().filter_map(Value::as_array).map(Vec::len).sum()
 }
 
-/// Conserva hasta 200 eventos por hijo y 128 hijos; limita cada texto para acotar disco y snapshots.
+/// Conserva los eventos por hijo, hijos y texto que fijan los topes de `session_trim`; acota disco y snapshots.
 /// El total vive en `panels.agent_activity_total` para no recontar los eventos en cada llamada
 /// (si falta, p. ej. en archivos antiguos, se cuenta una vez).
 ///
@@ -2106,7 +2158,7 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
     let known_total = panels["agent_activity_total"].as_u64().map(|total| total as usize);
     let activity = panels["agent_activity"].as_object_mut().unwrap();
     let mut total = known_total.unwrap_or_else(|| activity_len(activity));
-    if activity.len() >= 128 && !activity.contains_key(parent) {
+    if activity.len() >= MAX_ACTIVITY_CHILDREN &&!activity.contains_key(parent) {
         let oldest = activity.iter().min_by_key(|(_, events)| events.as_array().and_then(|events| events.last()).and_then(|event| event["at"].as_u64()).unwrap_or(0)).map(|(id, _)| id.clone());
         if let Some(removed) = oldest.and_then(|id| activity.remove(&id)) {
             total = total.saturating_sub(removed.as_array().map_or(0, Vec::len));
@@ -2115,7 +2167,7 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
     let events = activity.entry(parent.to_string()).or_insert_with(|| json!([]));
     if !events.is_array() { *events = json!([]); }
     let events = events.as_array_mut().unwrap();
-    if events.len() >= 200 {
+    if events.len() >= MAX_ACTIVITY_PER_CHILD {
         events.remove(0);
         total = total.saturating_sub(1);
     }
@@ -2125,9 +2177,9 @@ fn record_agent_activity(panels: &mut Value, event: &crate::event::Event, task_p
         _ => ("", "", ""),
     };
     let agent_id = match event { Event::TaskStarted { task_id, .. } | Event::TaskDone { task_id, .. } => task_id.as_str(), _ => "" };
-    events.push(json!({"id":sequence.to_string(),"kind":kind,"text":text.chars().take(4000).collect::<String>(),"at":crate::store::now_secs(),
+    events.push(json!({"id":sequence.to_string(),"kind":kind,"text":text.chars().take(MAX_ACTIVITY_TEXT_CHARS).collect::<String>(),"at":crate::store::now_secs(),
         "tool_id":tool_id.chars().take(256).collect::<String>(),"tool_name":tool_name.chars().take(128).collect::<String>(),
-        "file":file.chars().take(1024).collect::<String>(),"agent_id":agent_id,"truncated":text.chars().count() > 4000}));
+        "file":file.chars().take(1024).collect::<String>(),"agent_id":agent_id,"truncated":text.chars().count() > MAX_ACTIVITY_TEXT_CHARS}));
     total += 1;
     // El límite global evita que un swarm grande haga crecer cada snapshot sin control.
     while total > MAX_ACTIVITY_EVENTS {
@@ -2338,11 +2390,11 @@ mod tests {
         let mut panels = json!({});
         record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: None, text: "principal".into() }, None);
         assert!(panels.get("agent_activity").is_none());
-        for _ in 0..205 {
-            record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some("child".into()), text: "ñ".repeat(5000) }, None);
+        for _ in 0..MAX_ACTIVITY_PER_CHILD + 5 {
+            record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some("child".into()), text: "ñ".repeat(MAX_ACTIVITY_TEXT_CHARS + 1000) }, None);
         }
-        assert_eq!(panels["agent_activity"]["child"].as_array().unwrap().len(), 200);
-        assert_eq!(panels["agent_activity"]["child"][0]["text"].as_str().unwrap().chars().count(), 4000);
+        assert_eq!(panels["agent_activity"]["child"].as_array().unwrap().len(), MAX_ACTIVITY_PER_CHILD);
+        assert_eq!(panels["agent_activity"]["child"][0]["text"].as_str().unwrap().chars().count(), MAX_ACTIVITY_TEXT_CHARS);
         assert_eq!(panels["agent_activity"]["child"][0]["truncated"], true);
         record_agent_activity(&mut panels, &crate::event::Event::ToolUse { parent: Some("inspect".into()), tool: crate::event::ToolUse { id: "tool-1".into(), name: "Read".into(), input: json!({"file_path":"/repo/app.rs"}) } }, None);
         record_agent_activity(&mut panels, &crate::event::Event::ToolResult { parent: Some("inspect".into()), id: "tool-1".into(), is_error: true, text: "sin permiso".into() }, None);
@@ -2354,9 +2406,9 @@ mod tests {
         assert_eq!(panels["agent_activity"]["new-call"].as_array().unwrap().len(), 2);
         assert!(panels["agent_activity"].get("reused-child").is_none());
         for child in 0..4 {
-            for _ in 0..200 { record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some(format!("child-{child}")), text: "avance".into() }, None); }
+            for _ in 0..MAX_ACTIVITY_PER_CHILD * 2 { record_agent_activity(&mut panels, &crate::event::Event::AssistantText { parent: Some(format!("child-{child}")), text: "avance".into() }, None); }
         }
-        assert_eq!(panels["agent_activity"].as_object().unwrap().values().map(|v| v.as_array().unwrap().len()).sum::<usize>(), 512);
+        assert_eq!(panels["agent_activity"].as_object().unwrap().values().map(|v| v.as_array().unwrap().len()).sum::<usize>(), MAX_ACTIVITY_EVENTS);
     }
 
     #[test]
@@ -3384,6 +3436,76 @@ mod tests {
     }
 
     #[test]
+    fn a_light_resync_carries_only_summary_and_interactions_and_the_full_one_stays_for_old_clients() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.saved.get_mut(&id).unwrap().snapshot.panels["agent_activity"] = json!({"hijo":[{"id":"1","text":"x"}]});
+        let light = sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap();
+        let entry = &light["snapshots"][0];
+        assert_eq!(light["resync"], true);
+        assert_eq!(entry["summary"]["id"], id.0);
+        assert!(entry.get("interactions").is_some());
+        assert!(entry.get("panels").is_none() && entry.get("history").is_none(), "sin paneles ni historial");
+        let full = sessions.dispatch("sessions_watch", &json!({})).unwrap();
+        assert!(full["snapshots"][0].get("panels").is_some(), "sin `light` se conserva la forma completa");
+    }
+
+    #[test]
+    fn too_many_resyncs_are_rejected_with_a_retry_hint() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        for _ in 0..crate::service_guard::RESYNC_MAX_IN_WINDOW {
+            sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap();
+        }
+        let rejected = sessions.dispatch("sessions_watch", &json!({"light":true})).unwrap_err();
+        assert_eq!((rejected.code, rejected.retry_after_ms), (ErrorCode::Unavailable, Some(crate::service_guard::DEGRADED_RETRY_AFTER_MS)));
+        assert!(sessions.health().1, "el servicio queda en modo degradado");
+        let with_cursor = sessions.dispatch("sessions_watch", &json!({"cursor":sessions.journal.cursor()})).unwrap();
+        assert_eq!(with_cursor["resync"], false, "los incrementales no se rechazan");
+    }
+
+    #[test]
+    fn open_trims_oversized_panels_and_archives_what_it_cuts() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let panels = &mut sessions.saved.get_mut(&id).unwrap().snapshot.panels;
+        panels["past_rounds"] = json!((0..crate::session_trim::MAX_PAST_ROUNDS + 5).map(|n| json!([{"id":n}])).collect::<Vec<_>>());
+        panels["agent_activity"] = json!({"hijo":(0..MAX_ACTIVITY_PER_CHILD + 10).map(|n| json!({"id":n.to_string(),"text":"t","at":n})).collect::<Vec<_>>()});
+        sessions.persist().unwrap();
+        drop(sessions);
+        let reopened = Sessions::open(&fixture.dir).unwrap();
+        let panels = &reopened.saved[&id].snapshot.panels;
+        assert_eq!(panels["past_rounds"].as_array().unwrap().len(), crate::session_trim::MAX_PAST_ROUNDS);
+        assert_eq!(panels["agent_activity"]["hijo"].as_array().unwrap().len(), MAX_ACTIVITY_PER_CHILD);
+        let archived = std::fs::read_to_string(fixture.dir.join(format!("trimmed-{}.jsonl", id.0))).unwrap();
+        assert_eq!(archived.lines().count(), 15, "cinco rondas y diez eventos conservados en el archivo");
+        let rewritten: Value = serde_json::from_slice(&std::fs::read(fixture.dir.join("sessions.json")).unwrap()).unwrap();
+        assert_eq!(rewritten["sessions"][&id.0]["snapshot"]["panels"]["past_rounds"].as_array().unwrap().len(), crate::session_trim::MAX_PAST_ROUNDS);
+    }
+
+    #[test]
+    fn a_persist_failure_is_logged_and_retried_instead_of_failing_the_tick() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        sessions.persist_pending = true;
+        sessions.persist_now = true;
+        let blocked = fixture.dir.join("sessions.json");
+        std::fs::remove_file(&blocked).unwrap();
+        std::fs::create_dir(&blocked).unwrap();
+        sessions.tick().expect("un fallo de guardado no es fatal");
+        assert_eq!(sessions.health().0, 1);
+        assert!(sessions.persist_pending, "lo pendiente sigue pendiente");
+        std::fs::remove_dir(&blocked).unwrap();
+        sessions.persist_gate = crate::service_guard::RetryGate::new(crate::service_guard::RETRY_MAX);
+        sessions.tick().unwrap();
+        assert_eq!((sessions.health().0, sessions.persist_pending), (0, false));
+        assert!(sessions.saved.contains_key(&id));
+    }
+
+    #[test]
     fn agent_activity_total_tracks_evictions_and_old_files() {
         let mut panels = json!({"agent_activity":{"viejo":[{"at":1},{"at":2}]}});
         let event = |child: usize| crate::event::Event::AssistantText { parent: Some(format!("c{child}")), text: "x".into() };
@@ -3396,7 +3518,7 @@ mod tests {
         assert!(activity_len(activity) <= MAX_ACTIVITY_EVENTS);
         for child in 0..200 { record_agent_activity(&mut panels, &event(child), None); }
         let activity = panels["agent_activity"].as_object().unwrap();
-        assert!(activity.len() <= 128);
+        assert!(activity.len() <= MAX_ACTIVITY_CHILDREN);
         assert!(activity_len(activity) <= MAX_ACTIVITY_EVENTS);
         assert_eq!(panels["agent_activity_total"].as_u64().unwrap() as usize, activity_len(activity), "el contador sigue al recuento real");
     }

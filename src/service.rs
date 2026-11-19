@@ -1,6 +1,7 @@
 //! Servicio local privado: un escritor, IPC versionado y clientes CLI/MCP/TUI.
 use crate::mission_runtime::Runtime;
 use crate::missions::*;
+use crate::service_guard::{PERSISTENT_FAILURES, RetryGate};
 use crate::shared_sessions::Sessions;
 use agent_team_protocol::EndReason;
 #[path = "service_library.rs"]
@@ -44,6 +45,10 @@ const SESSION_METHODS: &[&str] = &[
     "sessions_detach", "sessions_delegate", "sessions_panel", "models_list",
 ];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
+/// Tope de una respuesta serializada; por encima se devuelve `too_large` en vez de enviarla.
+const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+/// Espera máxima entre reintentos tras un fallo del tick (el bucle sigue atendiendo peticiones).
+const TICK_RETRY_MAX: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(50);
 pub const MCP_OPERATIONS: &[&str] = &[
@@ -328,6 +333,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicB
 
 /// Sirve una petición por conexión, con límites de tamaño y tiempo.
 fn receive(mut stream: UnixStream, tx: Sender<Request>) {
+    let mut method_name = String::new();
     let result = (|| -> Result<Value> {
         stream
             .set_read_timeout(Some(IO_TIMEOUT))
@@ -338,6 +344,7 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
         let (method, params) = decode_request(&line)?;
+        method_name.clone_from(&method);
         if service_library::OFFLOADED.contains(&method.as_str()) {
             return Ok(json!({"version":PROTOCOL,"result":service_library::read(&method, &params)}));
         }
@@ -354,7 +361,30 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
         Ok(value) => value,
         Err(error) => json!({"version":PROTOCOL,"error":error}),
     };
-    let _ = writeln!(stream, "{response}");
+    let _ = writeln!(stream, "{}", cap_response(&method_name, response, MAX_RESPONSE));
+}
+
+/// Serializa una respuesta y, si supera `max` bytes, la sustituye por un error `too_large`.
+///
+/// Los métodos de sesiones y de la biblioteca usan la envoltura tipada `{result:{error:{code,message}}}`
+/// (que el cliente no reintenta); el resto, el error textual de siempre.
+///
+/// @param method método de la petición, para elegir la forma del error.
+/// @param response respuesta completa `{version, result|error}`.
+/// @param max tope en bytes de la línea serializada.
+fn cap_response(method: &str, response: Value, max: usize) -> String {
+    let text = response.to_string();
+    if text.len() <= max {
+        return text;
+    }
+    let message = format!("respuesta de {method} demasiado grande ({} bytes; tope {max}); pide una porción menor", text.len());
+    crate::lifecycle::log(None, "response_too_large", format_args!("method={method} bytes={} max={max}", text.len()));
+    let typed = SESSION_METHODS.contains(&method) || service_library::METHODS.contains(&method) || service_library::OFFLOADED.contains(&method);
+    if typed {
+        json!({"version":PROTOCOL,"result":{"error":{"code":"too_large","message":message}}}).to_string()
+    } else {
+        json!({"version":PROTOCOL,"error":message}).to_string()
+    }
 }
 
 /// Valida tamaño, JSON y versión antes de que una petición alcance el estado o los procesos.
@@ -443,6 +473,8 @@ fn serve() -> Result<()> {
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     let mut woken: Option<Request> = None;
+    let mut runtime_gate = RetryGate::new(TICK_RETRY_MAX);
+    let mut sessions_gate = RetryGate::new(TICK_RETRY_MAX);
     while !stop {
         if acceptor.is_finished() {
             return Err("el aceptador de conexiones terminó".into());
@@ -472,7 +504,10 @@ fn serve() -> Result<()> {
             }
             let result = if req.method == "status" {
                 let busy = sessions.active_turns() + runtime.running_count();
-                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start}))
+                let (persist_failures, degraded, rss) = sessions.health();
+                let failures = runtime_gate.failures().max(sessions_gate.failures()).max(persist_failures);
+                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start,
+                    "health":{"degraded":degraded,"consecutive_failures":failures,"persistent_failure":failures >= PERSISTENT_FAILURES,"rss_bytes":rss}}))
             } else if req.method == "drain" {
                 start_drain(&req.params, &mut drain, &mut sessions, &mut runtime)
             } else if req.method == "stop" {
@@ -506,12 +541,19 @@ fn serve() -> Result<()> {
             }
         }
         if !stop {
-            runtime.tick(&mut store)?;
-            if published != Some(store.data.revision) {
-                published = Some(store.data.revision);
-                publish_teams(&store, &mut sessions)?;
+            let now = Instant::now();
+            if runtime_gate.ready(now) {
+                match tick_missions(&mut runtime, &mut store, &mut sessions, &mut published) {
+                    Ok(()) => runtime_gate.succeeded(),
+                    Err(error) => runtime_gate.failed(now, "runtime_tick", error),
+                }
             }
-            sessions.tick().map_err(|e| e.to_string())?;
+            if sessions_gate.ready(now) {
+                match sessions.tick() {
+                    Ok(()) => sessions_gate.succeeded(),
+                    Err(error) => sessions_gate.failed(now, "sessions_tick", error),
+                }
+            }
             library.tick();
         }
         let mut remaining = Vec::new();
@@ -619,6 +661,18 @@ fn start_drain(params: &Value, drain: &mut Option<service_restart::Drain>, sessi
     let busy = sessions.active_turns() + runtime.running_count();
     let remaining = drain.as_ref().map_or(0, |d| d.remaining(now).as_secs());
     Ok(json!({"draining":true,"busy":busy,"timeout_s":remaining}))
+}
+
+/// Avanza el motor de misiones y publica los equipos si cambiaron.
+///
+/// @throws si falla el guardado del almacén o la publicación; el bucle lo registra y reintenta.
+fn tick_missions(runtime: &mut Runtime, store: &mut Store, sessions: &mut Sessions, published: &mut Option<u64>) -> Result<()> {
+    runtime.tick(store)?;
+    if *published != Some(store.data.revision) {
+        publish_teams(store, sessions)?;
+        *published = Some(store.data.revision);
+    }
+    Ok(())
 }
 
 /// Una espera (`mission_watch` o `mission_board`) que ya vio el estado actual y puede aparcarse.
@@ -1099,6 +1153,17 @@ mod tests {
         assert_eq!(start_cause(true, 2), "graceful_restart", "la constancia de cierre ordenado manda");
         assert_eq!(start_cause(false, 2), "after_crash");
         assert_eq!(start_cause(false, 0), "fresh");
+    }
+
+    #[test]
+    fn a_response_over_the_cap_becomes_a_typed_too_large_error() {
+        let big = json!({"version":PROTOCOL,"result":{"ok":"x".repeat(200)}});
+        assert_eq!(cap_response("sessions_watch", big.clone(), 10_000), big.to_string(), "bajo el tope pasa tal cual");
+        let capped: Value = serde_json::from_str(&cap_response("sessions_watch", big.clone(), 100)).unwrap();
+        assert_eq!(capped["result"]["error"]["code"], "too_large");
+        assert!(capped["result"].get("ok").is_none());
+        let textual: Value = serde_json::from_str(&cap_response("mission_get", big, 100)).unwrap();
+        assert!(textual["error"].as_str().unwrap().contains("demasiado grande"));
     }
 
     #[test]
