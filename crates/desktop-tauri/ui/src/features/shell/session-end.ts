@@ -45,8 +45,12 @@ const REASON_TEXT: Readonly<Record<EndReason, string>> = {
   user_interrupt: 'Interrumpida por ti',
   user_closed: 'Cerrada por ti',
   resume_failed: 'No se pudo reanudar',
+  hibernated: 'Dormida',
   unknown: 'Interrumpida, motivo desconocido',
 };
+
+/** Aclaración de una sesión dormida: no es un fin, se despierta sola al escribirle. */
+const HIBERNATED_TITLE = 'Dormida por inactividad para liberar memoria. Se reanuda sola al escribirle.';
 
 /** Código o señal al inicio del detalle de un fallo: «código 1», «señal SIGKILL», «exit code 2», «signal 9». */
 const CODE_IN_DETAIL = /^(?:exit(?:ed)?\s+)?(c[oó]digo|code|se[ñn]al|signal)\s*[:=]?\s*([\w-]+)/i;
@@ -135,7 +139,7 @@ export function markOf(phase: Phase, info: EndInfo): MarkView {
   }
   if (phase !== 'interrupted' && phase !== 'ended') return { s: phase, tone: null, text: null, title: null };
   const text = endText(phase, info);
-  const title = info.end_detail ?? null;
+  const title = info.end_reason === 'hibernated' ? HIBERNATED_TITLE : (info.end_detail ?? null);
   if (isFailure(info.end_reason)) return { s: 'interrupted', tone: 'fail', text, title };
   if (phase === 'interrupted') return { s: 'starting', tone: 'paused', text, title };
   return { s: 'ended', tone: null, text, title };

@@ -96,6 +96,9 @@ pub enum EndReason {
     UserClosed,
     /// La reanudación automática falló.
     ResumeFailed,
+    /// El servicio durmió la sesión tras un rato ociosa para liberar memoria; se reanuda sola al escribirle.
+    /// No es un fin ni un fallo.
+    Hibernated,
     /// El servicio murió sin dejar constancia (caída, kill -9) o el dato es de una versión anterior.
     Unknown,
 }

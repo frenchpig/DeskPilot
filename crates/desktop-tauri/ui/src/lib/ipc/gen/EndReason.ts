@@ -3,4 +3,4 @@
 /**
  * Causa del fin del proceso del agente. Solo `AgentCrash` y `ResumeFailed` son fallos reales.
  */
-export type EndReason = "agent_exit_ok" | "agent_crash" | "service_shutdown" | "service_restart" | "system_suspend" | "user_interrupt" | "user_closed" | "resume_failed" | "unknown";
+export type EndReason = "agent_exit_ok" | "agent_crash" | "service_shutdown" | "service_restart" | "system_suspend" | "user_interrupt" | "user_closed" | "resume_failed" | "hibernated" | "unknown";

@@ -285,6 +285,10 @@ struct Live {
     exit_seen: Option<std::time::Instant>,
     /// Instante de la última interrupción pedida por el usuario; explica una salida inmediata posterior.
     interrupted_at: Option<std::time::Instant>,
+    /// Inactividad tras la que la sesión se duerme; cero la desactiva (`[sessions] hibernate_after_mins`).
+    hibernate_after: std::time::Duration,
+    /// Desde cuándo la sesión no hace nada ni da señales; `None` mientras trabaja o espera a la persona.
+    idle_since: Option<std::time::Instant>,
 }
 
 /// Cuánto se espera a que llegue el aviso de salida del lector antes de dar por terminado un proceso
@@ -301,7 +305,24 @@ impl Live {
     /// @returns `true` si había un aviso de silencio activo que ahora se retira.
     fn hear_from_agent(&mut self) -> bool {
         self.last_signal = std::time::Instant::now();
+        self.idle_since = None;
         self.silent_since.take().is_some()
+    }
+
+    /// Lleva la cuenta de la inactividad y dice si ya toca dormir la sesión.
+    ///
+    /// Solo cuenta como ociosa una sesión sin turno, subagentes ni procesos de fondo, sin permiso o pregunta
+    /// pendientes y sin mensajes en cola; cualquier señal del agente reinicia la cuenta.
+    ///
+    /// @param queued la sesión tiene mensajes en cola por entregar.
+    /// @returns `true` si lleva `hibernate_after` ociosa.
+    fn note_idle(&mut self, queued: bool) -> bool {
+        if self.hibernate_after.is_zero() { return false; }
+        if Sessions::is_active(self) || !self.state.queued.is_empty() || !self.state.queued_asks.is_empty() || queued {
+            self.idle_since = None;
+            return false;
+        }
+        self.idle_since.get_or_insert_with(std::time::Instant::now).elapsed() >= self.hibernate_after
     }
 
     /// El agente está trabajando por su cuenta: ni espera una respuesta del usuario ni está ocioso.
@@ -666,6 +687,54 @@ impl Sessions {
         if let Some((_, plan)) = self.resuming.remove(id) {
             self.resume_failed(plan, "el proceso terminó al reanudar", std::time::Instant::now());
         }
+    }
+
+    /// Duerme la sesión si lleva el tiempo configurado ociosa y se puede reanudar después.
+    ///
+    /// No actúa durante un drenaje, mientras la sesión se reanuda sola ni si aún no tiene hilo del proveedor
+    /// (dormirla perdería el contexto).
+    ///
+    /// @returns `true` si la sesión pasó a dormida.
+    fn hibernate_if_due(&mut self, id: &SessionId) -> bool {
+        if self.draining || self.resuming.contains_key(id) { return false; }
+        let Some(saved) = self.saved.get(id) else { return false };
+        let (queued, resumable) = (!saved.queue.items.is_empty(), saved.resume.is_some());
+        let Some(live) = self.live.get_mut(id) else { return false };
+        if !live.note_idle(queued) || !resumable { return false; }
+        self.hibernate(id);
+        true
+    }
+
+    /// Termina el proceso del agente (con sus MCP) y deja la sesión `Interrupted` con el motivo `Hibernated`.
+    ///
+    /// Es una pausa para liberar memoria, no un fin ni un fallo: conserva el hilo del proveedor y el historial,
+    /// no deja marca de reanudación automática y no cuenta como caída al reabrir el servicio. Escribir en la
+    /// sesión (`wake`) o recuperarla la reanuda.
+    fn hibernate(&mut self, id: &SessionId) {
+        let Some(live) = self.live.remove(id) else { return };
+        let Some(saved) = self.saved.get_mut(id) else { return };
+        capture_history(saved, &live);
+        drop(live);
+        settle_dead_session(saved);
+        let summary = &mut saved.snapshot.summary;
+        summary.status = SessionStatus::Interrupted;
+        summary.revision += 1;
+        summary.end_reason = Some(EndReason::Hibernated);
+        summary.end_detail = None;
+        self.journal.push(SessionEvent::Upsert(summary.clone()));
+        crate::lifecycle::log(Some(&id.0), "hibernated", "");
+        self.persist_now = true;
+    }
+
+    /// Reanuda una sesión dormida para atender una orden que necesita el agente vivo.
+    ///
+    /// @throws si el servicio drena, se alcanzó el límite de sesiones o no se pudo lanzar el agente; la
+    ///         sesión sigue dormida y la orden no se aplica.
+    fn wake(&mut self, id: &SessionId) -> Result<()> {
+        if self.live.contains_key(id) || self.saved[id].snapshot.summary.end_reason != Some(EndReason::Hibernated) { return Ok(()); }
+        self.restart(id)?;
+        crate::lifecycle::log(Some(&id.0), "woken", "");
+        Ok(())
     }
 
     /// Lanza, de forma escalonada, las reanudaciones pendientes tras un reinicio gracioso.
@@ -1152,7 +1221,7 @@ impl Sessions {
             if let Some((reason, detail)) = death {
                 closed = true;
                 self.bury(&id, reason, &detail);
-            } else if self.deliver_queued(&id)? {
+            } else if self.deliver_queued(&id)? || self.hibernate_if_due(&id) {
                 dirty = true;
             }
         }
@@ -1232,6 +1301,7 @@ impl Sessions {
             Command::Create { .. } => unreachable!(),
         };
         if !self.saved.contains_key(&id) { return Err(not_found()); }
+        if needs_live_agent(&command) { self.wake(&id)?; }
         match command {
             Command::Rename { label, .. } => self.saved.get_mut(&id).expect("sesión").snapshot.summary.label = label,
             Command::PauseQueue { .. } => self.saved.get_mut(&id).expect("sesión").queue.paused = true,
@@ -1801,6 +1871,8 @@ fn launch(session: &SessionId, agent: BackendKind, cwd: &str, config: Option<&st
         state, host, events, history_base: 0, model_before: None, approve_mode, permission_modes, models_task,
         silent_after: std::time::Duration::from_secs(cfg.sessions.silent_after_secs),
         last_signal: std::time::Instant::now(), silent_since: None, last_stderr: None, exit_seen: None, interrupted_at: None,
+        hibernate_after: std::time::Duration::from_secs(cfg.sessions.hibernate_after_mins.saturating_mul(60)),
+        idle_since: None,
     })
 }
 
@@ -2025,6 +2097,15 @@ fn settle_dead_session(saved: &mut Saved) {
         view["queued"] = json!([]);
         view["queued_asks"] = json!([]);
     }
+}
+
+/// Órdenes que solo tienen sentido con el agente vivo: sobre una sesión dormida la despiertan antes de aplicarse.
+fn needs_live_agent(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Send { .. } | Command::SetModel { .. } | Command::SetPermissionMode { .. } | Command::SetCollaborationMode { .. }
+            | Command::Compact { .. } | Command::LoadPlan { .. } | Command::ImplementPlan { .. }
+    )
 }
 
 /// Pasa a `Interrupted` una sesión que el servicio anterior dejó sin proceso y fija su motivo.
@@ -3730,6 +3811,106 @@ mod tests {
         live.silent_after = Duration::ZERO;
         live.state.busy = true;
         assert!(!live.note_silence(), "cero desactiva el aviso");
+    }
+
+    /// Sesión con script ocioso, hilo del proveedor y umbral de hibernación corto.
+    fn idle_with_thread(fixture: &Fixture, sessions: &mut Sessions, name: &str) -> SessionId {
+        let id = create_scripted(fixture, sessions, scripted(fixture, name, "read a\nread b\nsleep 30"));
+        sessions.saved.get_mut(&id).unwrap().resume = Some("hilo".into());
+        sessions.live.get_mut(&id).unwrap().hibernate_after = Duration::from_millis(50);
+        id
+    }
+
+    #[test]
+    fn an_idle_session_hibernates_without_counting_as_an_end_or_a_failure_and_survives_reopening() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = idle_with_thread(&fixture, &mut sessions, "nap");
+        until(&mut sessions, |s| s.live.is_empty());
+        let summary = summary_of(&sessions, &id);
+        assert_eq!((summary.status.clone(), summary.end_reason), (SessionStatus::Interrupted, Some(EndReason::Hibernated)));
+        assert!(!EndReason::Hibernated.is_failure());
+        assert!(!sessions.saved[&id].resume_on_start, "dormir no deja marca de reanudación automática");
+        assert_eq!(sessions.saved[&id].resume.as_deref(), Some("hilo"), "se conserva el hilo para reanudar");
+        sessions.flush().unwrap();
+        drop(sessions);
+        let reopened = Sessions::open(&fixture.dir).unwrap();
+        assert_eq!(summary_of(&reopened, &id).end_reason, Some(EndReason::Hibernated), "sigue dormida tras reabrir");
+        assert_eq!(reopened.interrupted_on_start(), 0, "no es una caída");
+        assert!(reopened.resume_queue.is_empty());
+    }
+
+    #[test]
+    fn hibernation_waits_for_real_inactivity() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = idle_with_thread(&fixture, &mut sessions, "busy-nap");
+        let queued = || crate::session_queue::Item { id: "q".into(), text: "luego".into(), files: vec![], uncertain: false };
+        let live = sessions.live.get_mut(&id).unwrap();
+        live.hibernate_after = Duration::from_millis(1);
+        live.state.busy = true;
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(!live.note_idle(false), "con un turno en curso no se duerme");
+        live.state.busy = false;
+        assert!(!live.note_idle(true), "con cola no se duerme");
+        assert!(live.idle_since.is_none(), "y la cuenta se reinicia");
+        live.state.apply(crate::event::Event::TaskStarted { task_id: "t".into(), tool_use_id: "u".into(), description: "fondo".into(), agent_type: "worker".into() });
+        assert!(!live.note_idle(false), "con un subagente o proceso de fondo sin terminar no se duerme");
+        live.state.apply(crate::event::Event::TaskDone { task_id: "t".into(), status: "completed".into(), summary: String::new() });
+        assert!(!live.note_idle(false), "la cuenta arranca ahora");
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(live.note_idle(false));
+        live.hear_from_agent();
+        assert!(live.idle_since.is_none(), "una señal del agente reinicia la cuenta");
+        live.hibernate_after = Duration::ZERO;
+        assert!(!live.note_idle(false), "cero lo desactiva");
+        let queue = &mut sessions.saved.get_mut(&id).unwrap().queue;
+        queue.paused = true;
+        queue.items.push_back(queued());
+        sessions.live.get_mut(&id).unwrap().hibernate_after = Duration::from_millis(1);
+        std::thread::sleep(Duration::from_millis(5));
+        for _ in 0..3 { sessions.tick().unwrap(); std::thread::sleep(Duration::from_millis(5)); }
+        assert!(sessions.live.contains_key(&id), "la cola de la sesión impide dormirla");
+    }
+
+    #[test]
+    fn a_session_without_a_provider_thread_or_during_a_drain_is_not_hibernated() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = idle_with_thread(&fixture, &mut sessions, "no-thread");
+        sessions.saved.get_mut(&id).unwrap().resume = None;
+        for _ in 0..8 { sessions.tick().unwrap(); std::thread::sleep(Duration::from_millis(10)); }
+        assert!(sessions.live.contains_key(&id), "sin hilo no hay con qué reanudar");
+        sessions.saved.get_mut(&id).unwrap().resume = Some("hilo".into());
+        sessions.begin_drain(None);
+        for _ in 0..8 { sessions.tick().unwrap(); std::thread::sleep(Duration::from_millis(10)); }
+        assert!(sessions.live.contains_key(&id), "durante un drenaje no se duerme");
+    }
+
+    #[test]
+    fn sending_to_a_hibernated_session_wakes_it_and_delivers_the_message() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = idle_with_thread(&fixture, &mut sessions, "wake");
+        until(&mut sessions, |s| s.live.is_empty());
+        say(&mut sessions, &id);
+        assert!(sessions.live.contains_key(&id), "el envío reanuda el agente");
+        let summary = summary_of(&sessions, &id);
+        assert_eq!((summary.status.clone(), summary.end_reason), (SessionStatus::Busy, None), "el mensaje llegó al agente");
+        assert!(sessions.saved[&id].queue.items.is_empty(), "no queda en cola");
+    }
+
+    #[test]
+    fn controls_that_need_no_agent_do_not_wake_a_hibernated_session() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = idle_with_thread(&fixture, &mut sessions, "stay");
+        until(&mut sessions, |s| s.live.is_empty());
+        command(&mut sessions, "rename", Command::Rename { session: id.clone(), label: "otra".into() }).unwrap();
+        assert!(sessions.live.is_empty());
+        assert_eq!(summary_of(&sessions, &id).end_reason, Some(EndReason::Hibernated));
+        assert!(needs_live_agent(&Command::Send { session: id.clone(), text: String::new(), attachments: vec![] }));
+        assert!(!needs_live_agent(&Command::Interrupt { session: id }));
     }
 
     #[test]

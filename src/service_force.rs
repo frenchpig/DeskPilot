@@ -144,7 +144,7 @@ mod tests {
         assert!(is_service_cmdline(b"agent-claude\0service\0run\0--safe\0"));
         assert!(!is_service_cmdline(b"agent-claude\0bridge\0"));
         assert!(!is_service_cmdline(b"agent-claude\0service\0status\0"));
-        assert!(!is_service_cmdline(b"sleep\060\0"));
+        assert!(!is_service_cmdline(b"sleep\0infinity\0"));
         assert!(!is_service_cmdline(b""));
     }
 

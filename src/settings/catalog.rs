@@ -151,6 +151,7 @@ const MODES_HELP: &str = "modos disponibles: el atajo de modo rota solo entre el
 const OPTIONS: &[OptionMeta] = &[
     opt("sessions", "orchestrator", "activa la skill orquestador en sesiones normales de Claude, Codex y Cursor; Misiones conserva team-coordinator").new_sessions(),
     opt("sessions", "silent_after_secs", "segundos sin señales de un agente ocupado para avisar «sin respuesta» (0 = sin aviso); solo informa, no cierra la sesión").new_sessions().check(Check::Range(0, 86_400)),
+    opt("sessions", "hibernate_after_mins", "minutos ociosa (sin turno, subagentes, preguntas ni cola) tras los que una sesión se duerme: el servicio cierra el proceso del agente y lo reanuda al escribirle (0 = nunca)").new_sessions().check(Check::Range(0, 10_080)),
     // Comunes a los tres agentes.
     opt(AGENT, "bin", "programa del agente que se lanza: nombre en el PATH o ruta").new_sessions().check(Check::Command),
     opt(AGENT, "model_cycle", "modelos por los que rota el atajo de modelo, en orden, separados por comas"),
