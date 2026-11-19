@@ -199,7 +199,45 @@ struct WatchReply {
     #[serde(default)]
     events: Vec<EventEnvelope>,
     #[serde(default)]
-    snapshots: Vec<agent_team_protocol::SessionSnapshot>,
+    snapshots: Vec<ResyncEntry>,
+}
+
+/// Entrada de un resync: el escritorio solo usa `summary` (el servicio con `light` omite el resto;
+/// uno antiguo manda el snapshot completo y los demás campos se ignoran).
+#[derive(Deserialize)]
+struct ResyncEntry {
+    summary: SessionSummary,
+}
+
+/// Fracción de variación aleatoria de la espera entre reintentos (0,2 = ±20 %).
+const WATCH_JITTER: f64 = 0.2;
+/// Factor del plazo de una petición de resync (sin cursor) respecto a `watch_timeout`: tolera un servicio lento
+/// para no apilar un segundo resync mientras el primero aún se atiende.
+const RESYNC_TIMEOUT_FACTOR: u32 = 2;
+
+/// Espera antes de reintentar `sessions_watch` tras un fallo.
+///
+/// Respeta `retry_after_ms` del servicio; si no lo hay, crece exponencialmente desde `error_pause`
+/// hasta `error_pause_max` con jitter. Un `too_large` no se reintenta con prisa: espera el tope.
+///
+/// @param failures fallos seguidos incluido este (1 = primero).
+/// @param unit número en [0, 1) que desplaza el jitter; 0,5 no lo altera.
+fn watch_backoff(tuning: &Tuning, failures: u32, error: &CallError, unit: f64) -> Duration {
+    if let Some(ms) = error.retry_after_ms() {
+        return Duration::from_millis(ms);
+    }
+    if matches!(error, CallError::Protocol { code: agent_team_protocol::ErrorCode::TooLarge, .. }) {
+        return tuning.error_pause_max;
+    }
+    let factor = 1u32.checked_shl(failures.saturating_sub(1).min(16)).unwrap_or(u32::MAX);
+    let base = tuning.error_pause.saturating_mul(factor).min(tuning.error_pause_max);
+    base.mul_f64((1.0 + WATCH_JITTER * (2.0 * unit.clamp(0.0, 1.0) - 1.0)).max(0.0)).min(tuning.error_pause_max)
+}
+
+/// Número pseudoaleatorio en [0, 1) para el jitter, a partir de los nanosegundos del reloj.
+fn jitter_unit() -> f64 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    f64::from(nanos % 1000) / 1000.0
 }
 
 /// Aplica el diario a la lista de sesiones. Devuelve si la lista cambió y los ids de sesión tocados.
@@ -225,25 +263,30 @@ fn apply_events(list: &mut BTreeMap<String, SessionSummary>, events: Vec<EventEn
 
 async fn watch_loop(ctx: Arc<Ctx>) {
     let mut cursor: Option<Cursor> = None;
+    let mut failures: u32 = 0;
     while ctx.alive() {
         let Some(caps) = ctx.caps() else {
             ctx.wait_link().await;
             continue;
         };
         let started = Instant::now();
-        let mut params = json!({});
+        let mut params = json!({"light": true});
+        let mut timeout = ctx.tuning.watch_timeout;
         if let Some(cursor) = &cursor {
             params["cursor"] = json!(cursor);
             if caps.wait {
                 params["wait_ms"] = json!(ctx.tuning.watch_wait_ms);
             }
+        } else {
+            timeout = timeout.saturating_mul(RESYNC_TIMEOUT_FACTOR);
         }
         let outcome = ctx
-            .call_session("sessions_watch", params, ctx.tuning.watch_timeout)
+            .call_session("sessions_watch", params, timeout)
             .await
             .and_then(|value| serde_json::from_value::<WatchReply>(value).map_err(|e| CallError::InvalidResponse { message: e.to_string() }));
         match outcome {
             Ok(reply) => {
+                failures = 0;
                 ctx.note_instance(&reply.cursor.instance);
                 cursor = Some(reply.cursor);
                 let (changed, touched) = {
@@ -264,7 +307,12 @@ async fn watch_loop(ctx: Arc<Ctx>) {
                 }
             }
             Err(error) => {
-                ctx.pause_after(&error).await;
+                if error.is_unsent() && !matches!(ctx.link.current_state(), LinkState::Connected { .. }) {
+                    ctx.wait_link().await;
+                    continue;
+                }
+                failures = failures.saturating_add(1);
+                tokio::time::sleep(watch_backoff(&ctx.tuning, failures, &error, jitter_unit())).await;
                 continue;
             }
         }

@@ -977,3 +977,28 @@ async fn un_servicio_sin_drain_v1_no_se_sondea_ni_avisa() {
     assert!(service_phases(&msgs).is_empty(), "{msgs:?}");
     assert!(h.fake.calls_of("status").is_empty(), "sin la característica no se sondea");
 }
+
+#[test]
+fn el_reintento_del_watch_crece_con_jitter_y_respeta_retry_after_y_too_large() {
+    let tuning = Tuning::default();
+    let transient = CallError::OutcomeUnknown { message: "cae".into() };
+    let pauses: Vec<_> = (1..=6).map(|n| watch_backoff(&tuning, n, &transient, 0.5)).collect();
+    assert_eq!(pauses[0], tuning.error_pause);
+    assert!(pauses.windows(2).all(|w| w[1] >= w[0]), "creciente: {pauses:?}");
+    assert_eq!(*pauses.last().unwrap(), tuning.error_pause_max, "acotado en error_pause_max");
+    assert!(watch_backoff(&tuning, 1, &transient, 0.0) < watch_backoff(&tuning, 1, &transient, 0.99), "el jitter desplaza la espera");
+    assert!(watch_backoff(&tuning, 30, &transient, 0.99) <= tuning.error_pause_max);
+    let busy = CallError::Protocol { code: agent_team_protocol::ErrorCode::Unavailable, message: "saturado".into(), retry_after_ms: Some(5000) };
+    assert_eq!(watch_backoff(&tuning, 1, &busy, 0.5), Duration::from_secs(5));
+    let big = CallError::Protocol { code: agent_team_protocol::ErrorCode::TooLarge, message: "grande".into(), retry_after_ms: None };
+    assert_eq!(watch_backoff(&tuning, 1, &big, 0.5), tuning.error_pause_max);
+}
+
+#[tokio::test(start_paused = true)]
+async fn el_resync_pide_la_forma_liviana() {
+    let mut h = harness(&all_features());
+    h.run(Duration::from_secs(2)).await;
+    let first = h.fake.calls_of("sessions_watch");
+    assert_eq!(first[0].0["light"], json!(true), "el escritorio pide solo summary e interactions");
+    assert!(first[0].0.get("cursor").is_none());
+}
