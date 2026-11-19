@@ -1,5 +1,6 @@
 /** Captura y restauración de la posición de lectura de la conversación (ancla a un mensaje, no a píxeles). */
-import { indexOfSequence, scrollToRow } from '../../features/chat/jump.ts';
+import { scrollToRow } from '../../features/chat/jump.ts';
+import { buildRows, rowOfSequence } from '../../features/chat/steps.ts';
 import { chat } from '../stores/index.ts';
 import type { ScrollAnchor } from './state.ts';
 
@@ -60,8 +61,9 @@ export async function waitForScroller(root: ParentNode = document): Promise<HTML
 export async function restoreAnchor(scroller: HTMLElement, anchor: ScrollAnchor, session: string): Promise<boolean> {
   if (anchor.bottom || anchor.seq === null) return false;
   const { entries, streaming } = chat.slice(session);
-  const index = indexOfSequence(entries, anchor.seq);
-  if (index < 0 || !(await scrollToRow(scroller, index, entries.length + (streaming ? 1 : 0)))) return false;
+  const rows = buildRows(entries);
+  const index = rowOfSequence(rows, entries, anchor.seq);
+  if (index < 0 || !(await scrollToRow(scroller, index, rows.length + (streaming ? 1 : 0)))) return false;
   await settleOffset(scroller, index, anchor.offset);
   return true;
 }

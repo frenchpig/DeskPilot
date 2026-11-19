@@ -1,5 +1,6 @@
 /** Ir a un mensaje concreto de una lista virtualizada (resultado de búsqueda), cargando historia anterior si hace falta. */
 import { chat, rt } from '../../lib/stores/index.ts';
+import { buildRows, rowOfSequence } from './steps.ts';
 
 const MAX_PAGES = 60;
 const MAX_TRIES = 14;
@@ -74,10 +75,13 @@ export interface RowMap {
   count: () => number;
 }
 
-/** Una fila por entrada, más la de la respuesta en curso. */
+/** Las filas de la lista de la conversación (pasos agrupados), más la de la respuesta en curso. */
 function entryRows(session: string): RowMap {
   return {
-    indexOf: (sequence) => indexOfSequence(chat.slice(session).entries, sequence),
-    count: () => chat.slice(session).entries.length + (chat.slice(session).streaming ? 1 : 0),
+    indexOf: (sequence) => {
+      const { entries } = chat.slice(session);
+      return rowOfSequence(buildRows(entries), entries, sequence);
+    },
+    count: () => buildRows(chat.slice(session).entries).length + (chat.slice(session).streaming ? 1 : 0),
   };
 }

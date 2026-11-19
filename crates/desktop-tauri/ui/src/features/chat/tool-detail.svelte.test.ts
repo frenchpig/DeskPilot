@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IpcError, type IpcClient } from '../../lib/ipc/client.ts';
 import type { ToolDetail } from '../../lib/types.ts';
@@ -46,6 +47,28 @@ describe('detalle de herramientas', () => {
     for (let i = 0; i < MAX_CACHED + 5; i++) await store.load(client(call), 's1', `t${i}`, 'Done');
     expect(store.entry(detailKey('s1', 't0', 'Done'))).toBeUndefined();
     expect(store.entry(detailKey('s1', `t${MAX_CACHED + 4}`, 'Done'))?.state).toBe('ready');
+  });
+
+  it('volver a pedir un detalle ya cargado lo marca reciente sin despertar a quien lo observa', async () => {
+    const call = async (_c: string, a: { tool_id: string }) => sample(a.tool_id);
+    await store.load(client(call), 's1', 't0', 'Done');
+    let runs = 0;
+    const stop = $effect.root(() => {
+      $effect(() => {
+        store.entry(detailKey('s1', 't0', 'Done'));
+        runs += 1;
+      });
+    });
+    flushSync();
+    const before = runs;
+    for (let i = 1; i < MAX_CACHED; i++) await store.load(client(call), 's1', `t${i}`, 'Done');
+    await store.load(client(call), 's1', 't0', 'Done');
+    await store.load(client(call), 's1', 'nuevo', 'Done');
+    flushSync();
+    stop();
+    expect(runs).toBe(before);
+    expect(store.entry(detailKey('s1', 't0', 'Done'))?.state).toBe('ready');
+    expect(store.entry(detailKey('s1', 't1', 'Done'))).toBeUndefined();
   });
 
   it('la expansión se conserva por clave', () => {
