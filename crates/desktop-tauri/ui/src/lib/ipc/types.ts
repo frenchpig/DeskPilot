@@ -6,7 +6,7 @@ import type { Commands } from './gen/index.ts';
 
 export type {
   Command as SessionCommand, ConnectionStatus, ConnState as ConnectionState, DeltaMsg, HistoryPage, InteractionReply, LibraryEntry,
-  LocalConfig, MarkdownDoc, MissionBoard, MissionSummary, PanelsMsg, PerfDump, PreviousSession, ResyncMsg, ServiceNotice, ServicePhase, SettingsDoc,
+  LocalConfig, MarkdownDoc, MissionBoard, MissionSummary, PanelsMsg, PerfDump, PermissionScope, PermissionsDoc, PreviousSession, ResyncMsg, ServiceNotice, ServicePhase, SettingsDoc,
   SnapshotDelta, SyncMsg, UsageAgent, UsageContext, UsageSnapshot, UsageWindow, WindowEffect, WslConfig,
 } from './gen/index.ts';
 

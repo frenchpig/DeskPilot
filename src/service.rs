@@ -28,6 +28,7 @@ pub const FEATURES: &[&str] = &[
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
     "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup", "drain_v1",
+    "permissions_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -481,6 +482,8 @@ fn serve() -> Result<()> {
                 crate::desktop_settings::dispatch(&req.method, &req.params)
             } else if matches!(req.method.as_str(), "projects_get" | "projects_add" | "projects_rename" | "projects_remove") {
                 crate::desktop_projects::dispatch(&req.method, &req.params)
+            } else if matches!(req.method.as_str(), "permissions_get" | "permissions_update") {
+                crate::permission_rules::dispatch(&req.method, &req.params)
             } else if SESSION_METHODS.contains(&req.method.as_str()) {
                 Ok(sessions_reply(&mut sessions, &req))
             } else if service_library::METHODS.contains(&req.method.as_str()) {

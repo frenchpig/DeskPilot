@@ -22,6 +22,7 @@ Claude, Cursor y Codex deben exponer la **misma superficie** (Ask, Plan con acep
 | Aceptar / Rechazar plan | `y`/`n` en permiso ExitPlanMode | Visor: `y` aceptar · `n`/Esc rechazar | mismo visor | Cursor `-p` auto-responde el `interaction_query`; el TUI muestra el plan al terminar el turno. |
 | `/clear` | nativo (`conversation_reset`) | **local** (olvida `--resume` + `Event::Reset`) | **local** (`Event::Reset`) | |
 | Permisos por herramienta | interactivos | no en `-p` (modos al lanzar) | aprobaciones app-server | Diferencia de protocolo, documentada. |
+| Reglas de permisos (Ajustes → Permisos, `/permissions` en el escritorio) | `permissions.allow/ask/deny` de usuario, proyecto y proyecto local | `permissions.allow/deny` de `~/.cursor/cli-config.json` (sin `ask`) | **excepción**: sin listas de reglas | Codex se gobierna con modo de aprobación y sandbox (sección Codex de Ajustes). Las reglas valen para sesiones nuevas o reanudadas. |
 
 ## Planes
 

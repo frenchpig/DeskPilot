@@ -38,6 +38,8 @@ export type { ModelsList } from './ModelsList';
 export type { PanelReply } from './PanelReply';
 export type { PanelsMsg } from './PanelsMsg';
 export type { PerfDump } from './PerfDump';
+export type { PermissionScope } from './PermissionScope';
+export type { PermissionsDoc } from './PermissionsDoc';
 export type { PreviousSession } from './PreviousSession';
 export type { ProjectCatalog } from './ProjectCatalog';
 export type { ProjectEntry } from './ProjectEntry';

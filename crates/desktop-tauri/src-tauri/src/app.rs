@@ -86,6 +86,8 @@ pub fn run() {
             commands::settings::settings_get,
             commands::settings::settings_preview,
             commands::settings::settings_save,
+            commands::settings::permissions_get,
+            commands::settings::permissions_update,
             commands::settings::local_config_get,
             commands::settings::local_config_set,
             commands::settings::wsl_detect,

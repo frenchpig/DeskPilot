@@ -12,7 +12,7 @@ use agent_team_desktop::commands::library::{CloneJob, DirListing, GithubRepos, L
 use agent_team_desktop::commands::shell::ShellResult;
 use agent_team_desktop::commands::system::WslPathResult;
 use agent_team_desktop::commands::sessions::{ModelsList, PanelReply, PreviousSession};
-use agent_team_desktop::commands::settings::SettingsDoc;
+use agent_team_desktop::commands::settings::{PermissionScope, PermissionsDoc, SettingsDoc};
 use agent_team_desktop::config::LocalConfig;
 use agent_team_desktop::error::CallError;
 use agent_team_desktop::markdown::MarkdownDoc;
@@ -42,6 +42,7 @@ fn export_all(cfg: &Config) {
         CallError, LinkInfo, LinkState, SyncMsg, Attachment, PreviousSession, PerfDump, LatencyStats,
         LocalConfig, WslConfig, WindowEffect, MarkdownDoc, SnapshotDelta, LibraryEntry, UsageSnapshot, SettingsDoc,
         DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, PanelReply, ModelsList, ShellResult,
+        PermissionScope, PermissionsDoc,
     );
 }
 

@@ -13,6 +13,8 @@ import type { MissionBoard } from './MissionBoard';
 import type { ModelsList } from './ModelsList';
 import type { PanelReply } from './PanelReply';
 import type { PerfDump } from './PerfDump';
+import type { PermissionScope } from './PermissionScope';
+import type { PermissionsDoc } from './PermissionsDoc';
 import type { PreviousSession } from './PreviousSession';
 import type { ProjectCatalog } from './ProjectCatalog';
 import type { SessionSummary } from './SessionSummary';
@@ -80,6 +82,8 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     settings_get: (args: { path?: string | null }) => invoke<SettingsDoc>('settings_get', args),
     settings_preview: (args: { path?: string | null; section: string; key: string; text?: string | null; reset: boolean }) => invoke<unknown>('settings_preview', args),
     settings_save: (args: { path?: string | null; section: string; key: string; text?: string | null; reset: boolean; revision: string; confirm_risk: boolean }) => invoke<unknown>('settings_save', args),
+    permissions_get: (args: { cwd?: string | null }) => invoke<PermissionsDoc>('permissions_get', args),
+    permissions_update: (args: { cwd?: string | null; scope: string; list: string; revision: string; add?: string | null; remove?: string | null }) => invoke<PermissionScope>('permissions_update', args),
     local_config_get: () => invoke<LocalConfig>('local_config_get'),
     local_config_set: (args: { config: LocalConfig }) => invoke<void>('local_config_set', args),
     wsl_detect: (args: { distro?: string | null }) => invoke<WslConfig>('wsl_detect', args),

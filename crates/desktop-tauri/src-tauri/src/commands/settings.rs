@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::{CmdResult, CoreState, require};
+use super::{CmdResult, CoreState, require, typed};
 use crate::config::LocalConfig;
 use crate::core::default_transport;
 use crate::error::CallError;
@@ -37,14 +37,15 @@ fn edit_params(path: Option<String>, section: &str, key: &str, text: Option<Stri
     Ok(params)
 }
 
-/// Texto con que el servicio rechaza un guardado cuyo `revision` ya no es la del archivo.
-const STALE_REVISION_MARKER: &str = "el perfil cambió";
+/// Textos con que el servicio rechaza un guardado cuyo `revision` ya no es la del archivo
+/// (perfil y permisos).
+const STALE_REVISION_MARKERS: [&str; 2] = ["el perfil cambió", "los permisos cambiaron"];
 
 /// Convierte el rechazo textual por revisión obsoleta en un `Conflict` tipado, para que la UI
 /// distinga «el archivo cambió fuera de la app» de un valor inválido. Otros errores pasan intactos.
 pub fn stale_revision_as_conflict(error: CallError) -> CallError {
     match error {
-        CallError::Remote { message } if message.contains(STALE_REVISION_MARKER) => {
+        CallError::Remote { message } if STALE_REVISION_MARKERS.iter().any(|m| message.contains(m)) => {
             CallError::Protocol { code: ErrorCode::Conflict, message, retry_after_ms: None }
         }
         other => other,
@@ -105,6 +106,92 @@ pub async fn settings_save(
     params["revision"] = json!(revision);
     params["confirm_risk"] = json!(confirm_risk);
     core.rpc("settings_save", params).await.map_err(stale_revision_as_conflict)
+}
+
+/// Archivo de ajustes de un agente con sus reglas de permisos (`allow`, `ask`, `deny`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PermissionScope {
+    /// `user`, `project`, `local` (Claude) o `cursor`.
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub exists: bool,
+    /// Listas que admite el agente (Cursor no tiene `ask`).
+    pub lists: Vec<String>,
+    /// `false` si el archivo no se pudo leer o interpretar; entonces `error` explica por qué.
+    pub editable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub ask: Vec<String>,
+    #[serde(default)]
+    pub deny: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+}
+
+/// Ámbitos de permisos: los de usuario y, con proyecto, los del proyecto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PermissionsDoc {
+    pub scopes: Vec<PermissionScope>,
+    /// Motivo por el que no se pudieron listar los ámbitos del proyecto (p. ej. su carpeta ya no existe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_error: Option<String>,
+}
+
+/// Longitud máxima de una regla; el servicio aplica la misma.
+const RULE_MAX: usize = 1024;
+
+fn cwd_params(cwd: Option<String>) -> CmdResult<Value> {
+    match cwd {
+        Some(cwd) => {
+            require(&cwd, "cwd", 4096)?;
+            Ok(json!({"cwd": cwd}))
+        }
+        None => Ok(json!({})),
+    }
+}
+
+/// Reglas de permisos de Claude y Cursor para el usuario y, con `cwd`, para ese proyecto.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn permissions_get(core: CoreState<'_>, cwd: Option<String>) -> CmdResult<PermissionsDoc> {
+    typed(core.rpc("permissions_get", cwd_params(cwd)?).await?)
+}
+
+/// Añade (`add`) o quita (`remove`) una regla de una lista. Falla con `Conflict` si `revision` quedó obsoleta.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn permissions_update(
+    core: CoreState<'_>,
+    cwd: Option<String>,
+    scope: String,
+    list: String,
+    revision: String,
+    add: Option<String>,
+    remove: Option<String>,
+) -> CmdResult<PermissionScope> {
+    require(&scope, "scope", 32)?;
+    require(&list, "list", 32)?;
+    require(&revision, "revision", 128)?;
+    let mut params = cwd_params(cwd)?;
+    for (key, rule) in [("add", add), ("remove", remove)] {
+        if let Some(rule) = rule {
+            require(&rule, key, RULE_MAX)?;
+            params[key] = json!(rule);
+        }
+    }
+    params["scope"] = json!(scope);
+    params["list"] = json!(list);
+    params["revision"] = json!(revision);
+    typed(core.rpc("permissions_update", params).await.map_err(stale_revision_as_conflict)?)
 }
 
 /// Configuración local del escritorio.
@@ -174,6 +261,8 @@ mod tests {
             stale_revision_as_conflict(stale),
             CallError::Protocol { code: ErrorCode::Conflict, message: "el perfil cambió; recarga antes de guardar".into(), retry_after_ms: None }
         );
+        let permissions = CallError::Remote { message: "los permisos cambiaron; recarga antes de guardar".into() };
+        assert!(matches!(stale_revision_as_conflict(permissions), CallError::Protocol { code: ErrorCode::Conflict, .. }));
         let invalid = CallError::Remote { message: "opciones: plan, default".into() };
         assert_eq!(stale_revision_as_conflict(invalid.clone()), invalid);
         let down = CallError::unavailable("sin servicio");

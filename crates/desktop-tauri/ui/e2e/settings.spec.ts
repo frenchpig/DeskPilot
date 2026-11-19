@@ -19,7 +19,7 @@ test.describe('ajustes', () => {
     await openSettings(page);
     await expect(page.getByText('/home/ada/.config/agent-team-claude/config.toml')).toBeVisible();
     const names = (await page.getByRole('navigation', { name: 'Secciones de ajustes' }).getByRole('button').allTextContents()).map((n) => n.trim());
-    expect(names).toEqual(['Sesiones', 'Claude', 'Codex', 'Cursor', 'Interfaz', 'Panel', 'Colores', 'Atajos', 'Instalación']);
+    expect(names).toEqual(['Sesiones', 'Claude', 'Codex', 'Cursor', 'Interfaz', 'Panel', 'Colores', 'Atajos', 'Permisos', 'Instalación']);
     await section(page, 'Claude').click();
     await expect(row(page, 'claude.permission_mode').getByRole('combobox')).toHaveValue('default');
     await expect(row(page, 'claude.max_sessions').getByRole('textbox')).toHaveValue('8');
@@ -176,5 +176,60 @@ test.describe('instalación', () => {
     await page.keyboard.type('verificar la instalacion');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Instalación compartida' })).toBeVisible();
+  });
+});
+
+test.describe('permisos', () => {
+  const scope = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+
+  test('lista los ámbitos y añade una regla acotada al usuario', async ({ page }) => {
+    await openSettings(page);
+    await section(page, 'Permisos').click();
+    await expect(page.getByRole('heading', { name: 'Permisos', level: 3 })).toBeVisible();
+    await expect(scope(page, 'Claude · usuario')).toContainText('Bash(git status:*)');
+    await expect(scope(page, 'Claude · proyecto (local)')).toContainText('Se crea al añadir');
+    await expect(scope(page, 'Cursor · usuario')).not.toContainText('Preguntar');
+    await page.getByLabel('Herramienta').fill('Write');
+    await page.getByLabel('Alcance (opcional)').fill('~/.claude/revisiones-merge/aprobada');
+    await expect(page.getByText('Permitir Write(~/.claude/revisiones-merge/aprobada) en Claude · usuario')).toBeVisible();
+    await page.getByRole('button', { name: 'Añadir', exact: true }).click();
+    await expect(scope(page, 'Claude · usuario')).toContainText('Write(~/.claude/revisiones-merge/aprobada)');
+    await expect(page.getByText(/^Añadida «Write.*Se aplica a las sesiones nuevas o reanudadas\.$/)).toBeVisible();
+    await expect(page.getByLabel('Herramienta')).toHaveValue('');
+  });
+
+  test('una regla amplia exige un segundo clic y quitar pide confirmación', async ({ page }) => {
+    await openSettings(page);
+    await section(page, 'Permisos').click();
+    await page.getByLabel('Herramienta').fill('Bash');
+    await page.getByLabel('Alcance (opcional)').fill('*');
+    await page.getByRole('button', { name: 'Añadir', exact: true }).click();
+    await expect(page.getByText('«Bash(*)» permite usar Bash en cualquier caso sin preguntar. Pulsa otra vez para confirmarla.')).toBeVisible();
+    await expect(scope(page, 'Claude · usuario')).not.toContainText('Bash(*)');
+    await page.getByRole('button', { name: 'Añadir de todos modos' }).click();
+    await expect(scope(page, 'Claude · usuario')).toContainText('Bash(*)');
+    await scope(page, 'Claude · usuario').getByRole('button', { name: 'Quitar Bash(rm -rf:*)' }).click();
+    await scope(page, 'Claude · usuario').getByRole('button', { name: 'Quitar', exact: true }).click();
+    await expect(scope(page, 'Claude · usuario')).not.toContainText('Bash(rm -rf:*)');
+  });
+
+  test('la sintaxis inválida no deja añadir', async ({ page }) => {
+    await openSettings(page);
+    await section(page, 'Permisos').click();
+    await page.getByLabel('Herramienta').fill('Ba sh');
+    await expect(page.getByText('«Ba sh» no es un nombre de herramienta válido.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Añadir', exact: true })).toBeDisabled();
+  });
+
+  test('/permissions en el chat abre la sección sin enviarlo al agente', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none', skin: 'tui' });
+    await installServiceStub(page);
+    const box = page.getByLabel('Mensaje para el agente');
+    await box.fill('/permis');
+    await box.press('Enter');
+    await expect(box).toHaveValue('/permissions ');
+    await box.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Permisos', level: 3 })).toBeVisible();
+    expect(await callsOf(page, 'session_command')).toEqual([]);
   });
 });

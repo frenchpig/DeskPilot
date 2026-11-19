@@ -7,6 +7,7 @@ import { DEFAULT_KEYS } from '../keys/config.ts';
 import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapshot, swarmAgents, swarmWorking } from '../../mocks/fixtures.ts';
 import { DEFAULT_STUB_SEED, createServiceStub, type StubService } from '../../mocks/service-stub.ts';
 import { DOC_ENTRIES,DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
+import { MockPermissions } from '../../mocks/permissions.ts';
 import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
@@ -90,6 +91,8 @@ export class MockIpc implements IpcClient {
   private attachmentCounter = 0;
   /** Ajustes del servicio e instalación (revisión, riesgo, avance por sondeo), como `src/desktop_settings.rs`. */
   private service: StubService = createServiceStub(DEFAULT_STUB_SEED);
+  /** Reglas de permisos de los agentes, como `src/permission_rules.rs`. */
+  private permissions = new MockPermissions();
   /** Contador de llamadas por comando; lo usan las pruebas para comprobar qué viajó por IPC. */
   readonly calls: { cmd: string; args: unknown }[] = [];
 
@@ -105,6 +108,7 @@ export class MockIpc implements IpcClient {
     this.stopStream();
     this.seen.clear();
     this.service = createServiceStub(DEFAULT_STUB_SEED);
+    this.permissions = new MockPermissions();
     this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s, active_agents: s.id === MAIN_SESSION ? swarmWorking(this.opts.swarm) : s.active_agents })));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
@@ -213,7 +217,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1', 'permissions_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -259,6 +263,8 @@ export class MockIpc implements IpcClient {
       case 'settings_preview':
       case 'settings_save':
       case 'startup_check': return this.stub(cmd, args);
+      case 'permissions_get': return this.permissions.get((args.cwd as string | null | undefined) ?? null);
+      case 'permissions_update': return this.permissions.update(args);
       case 'plans_list': return PLAN_ENTRIES;
       case 'docs_list': return DOC_ENTRIES;
       case 'plans_read': return this.read(PLAN_FILES, args.path as string);
