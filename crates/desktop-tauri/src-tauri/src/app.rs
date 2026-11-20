@@ -9,6 +9,7 @@ use tauri::webview::PageLoadEvent;
 use crate::commands;
 use crate::config::LocalConfig;
 use crate::core::{Core, default_transport};
+use crate::dictation;
 use crate::transport::wsl;
 use crate::window_fx;
 
@@ -105,6 +106,7 @@ pub fn run() {
             commands::system::sync_start,
             commands::system::app_version,
             window_fx::window_effect_set,
+            dictation::dictation_open,
             commands::shell::shell_run,
             commands::shell::shell_cancel,
         ])

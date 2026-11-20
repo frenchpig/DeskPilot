@@ -116,6 +116,7 @@ pub const COMMANDS: &[Sig] = &[
     Sig { name: "sync_start", args: "", ret: "void", kind: Kind::Channel },
     plain("app_version", "", "string"),
     plain("window_effect_set", "{ effect: WindowEffect }", "boolean"),
+    plain("dictation_open", "", "void"),
     // terminal de la persona (no pasa por el agente)
     plain("shell_run", "{ cwd: string; command: string; job?: string | null }", "ShellResult"),
     plain("shell_cancel", "{ job: string }", "boolean"),

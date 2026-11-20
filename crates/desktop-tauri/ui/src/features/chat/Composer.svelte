@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Microphone from 'phosphor-svelte/lib/Microphone';
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRight';
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
   import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
@@ -163,6 +164,9 @@
     } else if (e.key === 'j' && e.ctrlKey && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       insertNewline();
+    } else if (e.code === 'KeyH' && e.altKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      void dictate();
     } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.ctrlKey && !e.altKey) {
       recall(e);
     }
@@ -178,6 +182,16 @@
     } else if (e.key === 'ArrowDown' && onLastLine() && history.navigating) {
       const next = history.forward();
       if (next !== null) { e.preventDefault(); setText(next); }
+    }
+  }
+
+  /** Enfoca el compositor y abre el dictado de Windows (Win+H): el texto dictado entra como tecleado. */
+  async function dictate(): Promise<void> {
+    area?.focus();
+    try {
+      await rt().ipc.call('dictation_open');
+    } catch (e) {
+      palette.say(e instanceof Error ? e.message : 'No se pudo abrir el dictado de Windows.');
     }
   }
 
@@ -265,6 +279,7 @@
   <div class="composer__bar">
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
+    <button class="btn btn--icon" type="button" aria-label="Dictar mensaje" aria-keyshortcuts="Alt+H" title="Dictar con la voz de Windows (Alt+H)" onmousedown={(e) => e.preventDefault()} onclick={() => void dictate()}><Microphone size={16} aria-hidden="true" /></button>
     <button class="btn btn--icon" type="button" aria-label={terminal.open ? 'Cerrar la terminal' : 'Abrir la terminal'} aria-pressed={terminal.open} title="Terminal: corre comandos con tus permisos, no con los del agente" onclick={() => terminal.toggle()}><TerminalWindow size={16} aria-hidden="true" /></button>
     <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
     <ShipIt {session} {busy} />

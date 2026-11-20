@@ -101,6 +101,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     sync_start: (onMessage: (msg: SyncMsg) => void) => invoke<void>('sync_start', { channel: newChannel(onMessage) }),
     app_version: () => invoke<string>('app_version'),
     window_effect_set: (args: { effect: WindowEffect }) => invoke<boolean>('window_effect_set', args),
+    dictation_open: () => invoke<void>('dictation_open'),
     shell_run: (args: { cwd: string; command: string; job?: string | null }) => invoke<ShellResult>('shell_run', args),
     shell_cancel: (args: { job: string }) => invoke<boolean>('shell_cancel', args),
   };

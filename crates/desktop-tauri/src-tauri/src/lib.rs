@@ -9,6 +9,7 @@ pub mod commands;
 pub mod config;
 pub mod core;
 pub mod diag;
+pub mod dictation;
 pub mod error;
 pub mod markdown;
 pub mod perf;

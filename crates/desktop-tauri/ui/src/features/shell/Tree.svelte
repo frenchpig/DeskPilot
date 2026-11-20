@@ -155,7 +155,7 @@
     .tree__act { width: 28px; height: 28px; }
     .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
     .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
-    .tree__scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-2); }
+    .tree__scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: var(--space-2); }
     /* Rótulo de sección: lo urgente («Te esperan») separado de la lista por proyecto. */
     .tree__sec { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) var(--space-2) var(--space-1); font-size: var(--fs-1); font-weight: 600; color: var(--fg-subtle, var(--fg-muted)); text-transform: uppercase; letter-spacing: 0.06em; }
     .tree__sec:first-child { margin-top: var(--space-1); }
@@ -169,7 +169,7 @@
     .proj__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .proj__count { color: var(--fg-subtle); }
     .proj__add { width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }
-    .proj__list { display: grid; gap: 1px; margin-top: 2px; }
+    .proj__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 2px; }
     .sess-item { position: relative; display: flex; align-items: center; border-radius: var(--btn-radius); }
     .sess { min-width: 0; font-size: var(--fs-2); }
     .mis { display: flex; }
@@ -177,7 +177,10 @@
     .mis[data-tone='warn'] .mis__glyph { color: var(--warn); }
     .mis[data-tone='danger'] .mis__glyph { color: var(--danger); }
     .mis[data-tone='ok'] .mis__glyph { color: var(--ok); }
-    .sess__text { flex: 1; min-width: 0; display: grid; }
+    .sess__text { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+    /* El estado nunca le gana el ancho al título: como mucho la mitad de la fila y su texto se recorta. */
+    .sess :global(.status) { flex: 0 1 auto; min-width: 0; max-width: 50%; }
+    .sess :global(.status__text) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sess__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
     .sess__act[data-status='waiting'] { color: var(--warn); }
