@@ -1,5 +1,6 @@
 /** Ir a un mensaje concreto de una lista virtualizada (resultado de búsqueda), cargando historia anterior si hace falta. */
 import { chat, rt } from '../../lib/stores/index.ts';
+import { buildRows, rowOfSequence } from './steps.ts';
 
 const MAX_PAGES = 60;
 const MAX_TRIES = 14;
@@ -56,14 +57,31 @@ export async function scrollToRow(scroller: HTMLElement, index: number, count: n
  * @param session sesión.
  * @param sequence secuencia del mensaje.
  * @param scroller contenedor con desplazamiento.
+ * @param rows cómo se reparten las secuencias en las filas de la lista (por defecto, una fila por entrada); con pasos
+ * agrupados varias secuencias comparten fila.
  * @returns `true` si se llegó a la fila.
  */
-export async function jumpToSequence(session: string, sequence: number, scroller: HTMLElement): Promise<boolean> {
-  for (let page = 0; page < MAX_PAGES && indexOfSequence(chat.slice(session).entries, sequence) < 0; page++) {
+export async function jumpToSequence(session: string, sequence: number, scroller: HTMLElement, rows: RowMap = entryRows(session)): Promise<boolean> {
+  for (let page = 0; page < MAX_PAGES && rows.indexOf(sequence) < 0; page++) {
     if (chat.slice(session).nextBefore === null || (await rt().sync.loadOlder(session)) === 0) break;
   }
-  const { entries, streaming } = chat.slice(session);
-  const index = indexOfSequence(entries, sequence);
-  if (index < 0) return false;
-  return scrollToRow(scroller, index, entries.length + (streaming ? 1 : 0));
+  const index = rows.indexOf(sequence);
+  return index < 0 ? false : scrollToRow(scroller, index, rows.count());
+}
+
+/** Posición de una secuencia en las filas de la lista y cuántas filas hay. */
+export interface RowMap {
+  indexOf: (sequence: number) => number;
+  count: () => number;
+}
+
+/** Las filas de la lista de la conversación (pasos agrupados), más la de la respuesta en curso. */
+function entryRows(session: string): RowMap {
+  return {
+    indexOf: (sequence) => {
+      const { entries } = chat.slice(session);
+      return rowOfSequence(buildRows(entries), entries, sequence);
+    },
+    count: () => buildRows(chat.slice(session).entries).length + (chat.slice(session).streaming ? 1 : 0),
+  };
 }

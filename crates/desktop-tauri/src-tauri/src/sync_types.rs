@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::service_notice::ServiceNotice;
+use crate::service_notice::{ServiceHealth, ServiceNotice};
 use crate::transport::LinkState;
 
 /// Estado de la conexión tal como lo muestra la barra de estado.
@@ -228,6 +228,8 @@ pub enum SyncMsg {
     SessionError(SessionErrorMsg),
     /// Fase del reinicio gracioso del servicio; solo se emite con un servicio que anuncia `drain_v1`.
     Service(ServiceNotice),
+    /// Salud del servicio (modo seguro, degradado o fallo persistente); solo se emite cuando cambia.
+    Health(ServiceHealth),
 }
 
 #[cfg(test)]

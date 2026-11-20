@@ -13,6 +13,7 @@ pub mod dictation;
 pub mod error;
 pub mod markdown;
 pub mod perf;
+pub mod service_control;
 pub mod service_notice;
 pub mod sync;
 pub mod sync_types;

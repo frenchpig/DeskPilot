@@ -31,6 +31,34 @@ pub enum ServicePhase {
     Recovered,
 }
 
+/// Salud del servicio según `status.health`; todo en `false` es un servicio sano (o uno antiguo que no la informa).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct ServiceHealth {
+    /// Arrancó en modo seguro: sin restaurar paneles ni reanudar sesiones.
+    pub safe_mode: bool,
+    /// Modo degradado: el vigilante recorta trabajo (persistencia más lenta, resyncs rechazados).
+    pub degraded: bool,
+    /// Un tick o el guardado de las sesiones lleva fallando varias veces seguidas.
+    pub persistent_failure: bool,
+}
+
+impl ServiceHealth {
+    /// Lee el bloque `health` de `status`; sin él (servicio antiguo) todo queda en `false`.
+    pub fn from_status(status: &serde_json::Value) -> Self {
+        let health = &status["health"];
+        Self {
+            safe_mode: health["safe_mode"] == true,
+            degraded: health["degraded"] == true,
+            persistent_failure: health["persistent_failure"] == true,
+        }
+    }
+
+    /// `true` si hay algo que avisar.
+    pub fn is_unhealthy(&self) -> bool {
+        self.safe_mode || self.degraded || self.persistent_failure
+    }
+}
+
 /// Mensaje hacia la UI con la fase vigente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 pub struct ServiceNotice {
@@ -261,5 +289,16 @@ mod tests {
         watch.observe(status("a", true, 1), now, TTL);
         watch.observe(Observation::Down, now, TTL);
         assert_eq!(phase(watch.observe(Observation::NoDrain, now, TTL)), Some(ServicePhase::Updated));
+    }
+
+    #[test]
+    fn la_salud_se_lee_de_status_y_un_servicio_antiguo_cuenta_como_sano() {
+        let status = serde_json::json!({"health": {"safe_mode": true, "degraded": false, "persistent_failure": true}});
+        let health = ServiceHealth::from_status(&status);
+        assert_eq!(health, ServiceHealth { safe_mode: true, degraded: false, persistent_failure: true });
+        assert!(health.is_unhealthy());
+        let old = ServiceHealth::from_status(&serde_json::json!({"pid": 1}));
+        assert_eq!(old, ServiceHealth::default());
+        assert!(!old.is_unhealthy());
     }
 }

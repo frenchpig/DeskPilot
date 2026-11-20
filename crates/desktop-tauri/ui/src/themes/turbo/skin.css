@@ -271,8 +271,12 @@
     .tool__state[data-status='Done'] { color: var(--tb-green-hi); }
     .tool__state[data-status='Failed'] { color: var(--tb-red-hi); }
     .tool__state svg { display: none; }
-    .tool__state[data-status='Done'] .tool__state-text::before { content: '√ '; }
+    .tool__state[data-status='Done']::before { content: '√'; }
     .tool__state[data-status='Failed'] .tool__state-text::before { content: '× '; }
+    .tool__name { color: var(--tb-cyan); font-weight: 400; }
+    .tool__label { color: var(--tb-white); }
+    .tool__dir { color: var(--fg-muted); }
+    .tool__base { color: var(--tb-yellow); }
     .tool__spin {
       --dh: 18px; display: flex; align-items: flex-start; width: 2ch; height: var(--dh); overflow: hidden;
       border: 0; border-radius: 0; animation: none; font-size: var(--fs-1);
@@ -286,9 +290,46 @@
     .tool__spin::after { transform: translateY(-70%); }
     .tool__live { gap: 0; padding: 0 1ch 6px calc(1ch + 4ch); color: var(--fg-muted); font-size: var(--fs-1); }
     .tool__more, .tool__full, .tool__agent, .tool__agent-name, .tool__agent-act { color: var(--fg-muted); }
-    .tool__detail { color: var(--tb-red-hi); }
     .tool .btn { box-shadow: 2px 2px 0 0 var(--tb-black); }
     .tool__caret { color: var(--tb-gray); }
+
+    /* Detalle = ventana de mensajes del compilador: títulos amarillos, salida en un campo negro; rojo solo si falló. */
+    .tdet__title { color: var(--tb-yellow); font-weight: 400; text-transform: none; letter-spacing: 0; }
+    .tdet__file, .tdet__empty, .tdet__note, .tdet__trunc { color: var(--fg-muted); }
+    .tdet__pre { color: var(--tb-white); background: var(--tb-black); border: 1px solid var(--tb-gray); }
+    .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--tb-red-hi); border-color: var(--tb-red-hi); }
+    .tdet__add, .tdet__diff .dl--add { color: var(--tb-green-hi); }
+    .tdet__del, .tdet__diff .dl--del { color: var(--tb-red-hi); }
+    .tdet__diff .dl--add, .tdet__diff .dl--del { background: transparent; }
+    .tdet__note[data-tone='danger'] { color: var(--tb-red-hi); }
+
+    /* Pasos = ventana de Turbo Pascal: barra de título gris con [■], árbol ├─ └─ de cyan y el razonamiento como { comentario }. */
+    .stg { margin-left: var(--space-3); max-width: 78ch; background: var(--tb-navy); border: 1px solid var(--tb-gray); box-shadow: 4px 4px 0 0 var(--tb-black); }
+    .stg[data-state='running'] { border-color: var(--tb-yellow); }
+    .stg[data-state='failed'] { border-color: var(--tb-red-hi); }
+    .stg__head { padding: 0 1ch; gap: 1ch; color: var(--tb-black); background: var(--tb-gray); }
+    .stg__head::before { content: '[■]'; color: var(--tb-green); }
+    .stg__icon { display: none; }
+    .stg__title { color: var(--tb-black); font-weight: 400; text-transform: none; letter-spacing: 0; }
+    :is(.stg__n, .stg__time) { color: var(--tb-black); }
+    .stg__fail { color: var(--tb-red); font-weight: 700; }
+    .stg__live { border-radius: 0; background: var(--tb-yellow); }
+    .stg__caret { color: var(--tb-black); }
+    .stg__list { padding: 2px 1ch; }
+    .stg__item { position: relative; padding-left: 4ch; }
+    .stg__item::before { content: '├─'; position: absolute; left: 0; top: 3px; color: var(--tb-cyan); }
+    .stg__item:last-child::before { content: '└─'; }
+    .stg__item:not(:last-child)::after { content: ''; position: absolute; left: 0.5ch; top: calc(3px + 1.6em); bottom: -2px; border-left: 1px solid var(--tb-cyan); }
+    .stg__item[data-matched='true'] { background: var(--tb-cyan); outline-color: var(--tb-yellow); }
+    .stg__item[data-matched='true'] :is(.tool__name, .tool__label, .tool__base, .tool__dir, .tool__time) { color: var(--tb-black); }
+    .stg__more { padding-left: 4ch; color: var(--fg-muted); }
+    .tool[data-nested] { border: 0; background: transparent; box-shadow: none; max-width: none; margin-left: 0; }
+    .think { border-left: 0; color: var(--tb-green-hi); }
+    .think[data-done='true'] .think__label { font-weight: 400; }
+    .think[data-done='true'] .think__label::before { content: '{ '; }
+    .think[data-done='true'] .think__count::after { content: ' }'; }
+    .think__peek, .think__body { font-style: normal; color: var(--tb-green-hi); }
+    .think__body { font-family: var(--font-mono); }
 
     /* Permiso = diálogo modal gris con barra de título azul; el resto de formularios, navy con marco doble. */
     .card { padding: 0 var(--space-4) var(--space-3); color: var(--tb-black); background: var(--tb-gray); border: 3px double var(--tb-white); box-shadow: 8px 8px 0 0 var(--tb-black); }

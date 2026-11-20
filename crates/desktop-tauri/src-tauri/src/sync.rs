@@ -28,7 +28,7 @@ pub use crate::sync_types::*;
 
 use crate::error::{CallError, unwrap_envelope};
 use crate::perf::Perf;
-use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceWatch, StartCause};
+use crate::service_notice::{FEATURE_DRAIN, Observation, ServiceHealth, ServiceWatch, StartCause};
 use crate::transport::{FEATURE_BOARD_REV, FEATURE_SNAPSHOT_DELTA, FEATURE_WATCH_WAIT, LinkState, Supervisor};
 
 /// Destino de los mensajes; devuelve `false` cuando nadie escucha (la ventana se cerró).
@@ -199,7 +199,45 @@ struct WatchReply {
     #[serde(default)]
     events: Vec<EventEnvelope>,
     #[serde(default)]
-    snapshots: Vec<agent_team_protocol::SessionSnapshot>,
+    snapshots: Vec<ResyncEntry>,
+}
+
+/// Entrada de un resync: el escritorio solo usa `summary` (el servicio con `light` omite el resto;
+/// uno antiguo manda el snapshot completo y los demás campos se ignoran).
+#[derive(Deserialize)]
+struct ResyncEntry {
+    summary: SessionSummary,
+}
+
+/// Fracción de variación aleatoria de la espera entre reintentos (0,2 = ±20 %).
+const WATCH_JITTER: f64 = 0.2;
+/// Factor del plazo de una petición de resync (sin cursor) respecto a `watch_timeout`: tolera un servicio lento
+/// para no apilar un segundo resync mientras el primero aún se atiende.
+const RESYNC_TIMEOUT_FACTOR: u32 = 2;
+
+/// Espera antes de reintentar `sessions_watch` tras un fallo.
+///
+/// Respeta `retry_after_ms` del servicio; si no lo hay, crece exponencialmente desde `error_pause`
+/// hasta `error_pause_max` con jitter. Un `too_large` no se reintenta con prisa: espera el tope.
+///
+/// @param failures fallos seguidos incluido este (1 = primero).
+/// @param unit número en [0, 1) que desplaza el jitter; 0,5 no lo altera.
+fn watch_backoff(tuning: &Tuning, failures: u32, error: &CallError, unit: f64) -> Duration {
+    if let Some(ms) = error.retry_after_ms() {
+        return Duration::from_millis(ms);
+    }
+    if matches!(error, CallError::Protocol { code: agent_team_protocol::ErrorCode::TooLarge, .. }) {
+        return tuning.error_pause_max;
+    }
+    let factor = 1u32.checked_shl(failures.saturating_sub(1).min(16)).unwrap_or(u32::MAX);
+    let base = tuning.error_pause.saturating_mul(factor).min(tuning.error_pause_max);
+    base.mul_f64((1.0 + WATCH_JITTER * (2.0 * unit.clamp(0.0, 1.0) - 1.0)).max(0.0)).min(tuning.error_pause_max)
+}
+
+/// Número pseudoaleatorio en [0, 1) para el jitter, a partir de los nanosegundos del reloj.
+fn jitter_unit() -> f64 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    f64::from(nanos % 1000) / 1000.0
 }
 
 /// Aplica el diario a la lista de sesiones. Devuelve si la lista cambió y los ids de sesión tocados.
@@ -225,25 +263,30 @@ fn apply_events(list: &mut BTreeMap<String, SessionSummary>, events: Vec<EventEn
 
 async fn watch_loop(ctx: Arc<Ctx>) {
     let mut cursor: Option<Cursor> = None;
+    let mut failures: u32 = 0;
     while ctx.alive() {
         let Some(caps) = ctx.caps() else {
             ctx.wait_link().await;
             continue;
         };
         let started = Instant::now();
-        let mut params = json!({});
+        let mut params = json!({"light": true});
+        let mut timeout = ctx.tuning.watch_timeout;
         if let Some(cursor) = &cursor {
             params["cursor"] = json!(cursor);
             if caps.wait {
                 params["wait_ms"] = json!(ctx.tuning.watch_wait_ms);
             }
+        } else {
+            timeout = timeout.saturating_mul(RESYNC_TIMEOUT_FACTOR);
         }
         let outcome = ctx
-            .call_session("sessions_watch", params, ctx.tuning.watch_timeout)
+            .call_session("sessions_watch", params, timeout)
             .await
             .and_then(|value| serde_json::from_value::<WatchReply>(value).map_err(|e| CallError::InvalidResponse { message: e.to_string() }));
         match outcome {
             Ok(reply) => {
+                failures = 0;
                 ctx.note_instance(&reply.cursor.instance);
                 cursor = Some(reply.cursor);
                 let (changed, touched) = {
@@ -264,7 +307,12 @@ async fn watch_loop(ctx: Arc<Ctx>) {
                 }
             }
             Err(error) => {
-                ctx.pause_after(&error).await;
+                if error.is_unsent() && !matches!(ctx.link.current_state(), LinkState::Connected { .. }) {
+                    ctx.wait_link().await;
+                    continue;
+                }
+                failures = failures.saturating_add(1);
+                tokio::time::sleep(watch_backoff(&ctx.tuning, failures, &error, jitter_unit())).await;
                 continue;
             }
         }
@@ -737,29 +785,35 @@ impl Ctx {
     /// Sondea `status` si el enlace está conectado a un servicio con `drain_v1`.
     ///
     /// @returns la observación, o `None` si la consulta falló sin ser una caída (no cambia la fase).
-    async fn observe_service(&self) -> Option<Observation> {
-        let Some(conn) = self.link.connection().filter(|c| !c.is_closed()) else { return Some(Observation::Down) };
+    async fn observe_service(&self) -> (Option<Observation>, Option<ServiceHealth>) {
+        let Some(conn) = self.link.connection().filter(|c| !c.is_closed()) else { return (Some(Observation::Down), None) };
         if !conn.info().has(FEATURE_DRAIN) {
-            return Some(Observation::NoDrain);
+            return (Some(Observation::NoDrain), Some(ServiceHealth::default()));
         }
         match self.link.call("status", json!({}), self.tuning.service_timeout).await {
-            Ok(value) => observe_status(&value),
-            Err(CallError::Unavailable { .. }) => Some(Observation::Down),
-            Err(_) => None,
+            Ok(value) => (observe_status(&value), Some(ServiceHealth::from_status(&value))),
+            Err(CallError::Unavailable { .. }) => (Some(Observation::Down), None),
+            Err(_) => (None, None),
         }
     }
 }
 
-/// Sigue el reinicio gracioso del servicio y avisa a la UI solo cuando la fase cambia.
+/// Sigue el reinicio gracioso y la salud del servicio y avisa a la UI solo cuando cambian.
 async fn service_loop(ctx: Arc<Ctx>) {
     let mut watch = ServiceWatch::default();
+    let mut health = ServiceHealth::default();
     let mut rx = ctx.link.state();
     while ctx.alive() {
         rx.borrow_and_update();
-        if let Some(observation) = ctx.observe_service().await
+        let (observation, seen) = ctx.observe_service().await;
+        if let Some(observation) = observation
             && let Some(notice) = watch.observe(observation, Instant::now(), ctx.tuning.service_updated_ttl)
         {
             ctx.emit(SyncMsg::Service(notice));
+        }
+        if let Some(seen) = seen.filter(|seen| *seen != health) {
+            health = seen;
+            ctx.emit(SyncMsg::Health(seen));
         }
         tokio::select! {
             () = tokio::time::sleep(ctx.tuning.service_poll) => {}

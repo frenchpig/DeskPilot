@@ -1,8 +1,11 @@
 //! Servicio local privado: un escritor, IPC versionado y clientes CLI/MCP/TUI.
 use crate::mission_runtime::Runtime;
 use crate::missions::*;
+use crate::service_guard::{PERSISTENT_FAILURES, RetryGate};
 use crate::shared_sessions::Sessions;
 use agent_team_protocol::EndReason;
+#[path = "service_force.rs"]
+mod service_force;
 #[path = "service_library.rs"]
 mod service_library;
 #[path = "service_path.rs"]
@@ -28,7 +31,7 @@ pub const FEATURES: &[&str] = &[
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
     "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup", "drain_v1",
-    "permissions_v1",
+    "permissions_v1", "tool_detail_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -41,9 +44,13 @@ const SESSION_RETRY_AFTER: Duration = Duration::from_secs(1);
 const SESSION_METHODS: &[&str] = &[
     "session_command", "sessions_list", "sessions_previous", "sessions_snapshot", "sessions_history",
     "sessions_search", "sessions_watch", "sessions_state", "sessions_attach", "sessions_attachment",
-    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list",
+    "sessions_detach", "sessions_delegate", "sessions_panel", "models_list", "session_tool_detail",
 ];
 const MAX_REQUEST: u64 = 2 * 1024 * 1024;
+/// Tope de una respuesta serializada; por encima se devuelve `too_large` en vez de enviarla.
+const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+/// Espera máxima entre reintentos tras un fallo del tick (el bucle sigue atendiendo peticiones).
+const TICK_RETRY_MAX: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(45);
 const TICK: Duration = Duration::from_millis(50);
 pub const MCP_OPERATIONS: &[&str] = &[
@@ -206,14 +213,37 @@ pub fn exe_replaced() -> bool {
 /// lancen sus agentes se confundirían con ese proceso.
 fn service_command(binary: PathBuf, dir: &std::path::Path, home: &std::path::Path) -> Command {
     let mut command = Command::new(binary);
+    command.args(["service", "run"]);
+    // El modo seguro descarta paneles y vistas: solo si el servicio anterior cayó de verdad, no por una conexión lenta.
+    if SAFE_START.load(Ordering::SeqCst) && service_force::previous_run_crashed(dir) {
+        command.arg(SAFE_FLAG);
+    }
     command
-        .args(["service", "run"])
         .env("AGENT_TEAM_SERVICE_DIR", dir)
         .env("PATH", service_path::service_path(home))
         .env_remove(crate::host::ENV_RESTART_CHILD)
         .env_remove(crate::host::ENV_SESSION_ID)
         .current_dir(home);
     command
+}
+
+/// Opción de `service run` que arranca sin restaurar paneles ni vistas y sin reanudar sesiones.
+const SAFE_FLAG: &str = "--safe";
+/// Variable de entorno equivalente a `--safe` (para quien no controla los argumentos).
+const SAFE_ENV: &str = "AGENT_TEAM_SAFE_MODE";
+/// El proceso pidió que el servicio que arranque lo haga en modo seguro (`bridge --safe`).
+static SAFE_START: AtomicBool = AtomicBool::new(false);
+
+/// Pide que el próximo servicio que arranque este proceso (con `ensure`) use el modo seguro.
+pub fn request_safe_start() {
+    SAFE_START.store(true, Ordering::SeqCst);
+}
+
+/// El modo seguro está pedido por argumento (`--safe`) o por entorno.
+///
+/// @param args argumentos de `service run`.
+fn safe_requested(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == SAFE_FLAG) || std::env::var(SAFE_ENV).is_ok_and(|v| v == "1")
 }
 
 /// Tamaño a partir del cual `service.log` pasa a `service.log.1` al arrancar el servicio.
@@ -328,6 +358,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicB
 
 /// Sirve una petición por conexión, con límites de tamaño y tiempo.
 fn receive(mut stream: UnixStream, tx: Sender<Request>) {
+    let mut method_name = String::new();
     let result = (|| -> Result<Value> {
         stream
             .set_read_timeout(Some(IO_TIMEOUT))
@@ -338,6 +369,7 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
             .read_line(&mut line)
             .map_err(|e| e.to_string())?;
         let (method, params) = decode_request(&line)?;
+        method_name.clone_from(&method);
         if service_library::OFFLOADED.contains(&method.as_str()) {
             return Ok(json!({"version":PROTOCOL,"result":service_library::read(&method, &params)}));
         }
@@ -354,7 +386,30 @@ fn receive(mut stream: UnixStream, tx: Sender<Request>) {
         Ok(value) => value,
         Err(error) => json!({"version":PROTOCOL,"error":error}),
     };
-    let _ = writeln!(stream, "{response}");
+    let _ = writeln!(stream, "{}", cap_response(&method_name, response, MAX_RESPONSE));
+}
+
+/// Serializa una respuesta y, si supera `max` bytes, la sustituye por un error `too_large`.
+///
+/// Los métodos de sesiones y de la biblioteca usan la envoltura tipada `{result:{error:{code,message}}}`
+/// (que el cliente no reintenta); el resto, el error textual de siempre.
+///
+/// @param method método de la petición, para elegir la forma del error.
+/// @param response respuesta completa `{version, result|error}`.
+/// @param max tope en bytes de la línea serializada.
+fn cap_response(method: &str, response: Value, max: usize) -> String {
+    let text = response.to_string();
+    if text.len() <= max {
+        return text;
+    }
+    let message = format!("respuesta de {method} demasiado grande ({} bytes; tope {max}); pide una porción menor", text.len());
+    crate::lifecycle::log(None, "response_too_large", format_args!("method={method} bytes={} max={max}", text.len()));
+    let typed = SESSION_METHODS.contains(&method) || service_library::METHODS.contains(&method) || service_library::OFFLOADED.contains(&method);
+    if typed {
+        json!({"version":PROTOCOL,"result":{"error":{"code":"too_large","message":message}}}).to_string()
+    } else {
+        json!({"version":PROTOCOL,"error":message}).to_string()
+    }
 }
 
 /// Valida tamaño, JSON y versión antes de que una petición alcance el estado o los procesos.
@@ -396,8 +451,12 @@ fn install_stop_handlers() {
 /// Al terminar el bucle guarda lo diferido de las sesiones antes de soltar el lock, para que un
 /// servicio nuevo lea `sessions.json` completo.
 ///
-/// @throws si falla el arranque, un tick, el guardado final o el cierre del socket.
-fn serve() -> Result<()> {
+/// En modo `safe` las sesiones se abren sin restaurar paneles ni vista y sin reanudar ninguna
+/// (lo retirado se archiva); sirve para recuperar un servicio que se cae al arrancar.
+///
+/// @param safe arrancar en modo seguro.
+/// @throws si falla el arranque, el guardado final o el cierre del socket.
+fn serve(safe: bool) -> Result<()> {
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
@@ -417,16 +476,17 @@ fn serve() -> Result<()> {
     }
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    service_force::write_pidfile(&dir)?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
     let graceful_start = service_restart::take_graceful(&dir);
     recover_missions(&mut store, graceful_start)?;
     let cfg = crate::config::Config::load(None)?;
     let mut runtime = Runtime::new(cfg);
-    let mut sessions = crate::shared_sessions::Sessions::open(&dir).map_err(|e| e.to_string())?;
+    let mut sessions = crate::shared_sessions::Sessions::open_with(&dir, safe).map_err(|e| e.to_string())?;
     let interrupted_on_start = sessions.interrupted_on_start();
     let start_cause = start_cause(graceful_start, interrupted_on_start);
-    crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start}", std::process::id()));
+    crate::lifecycle::log(None, "service_start", format_args!("pid={} cause={start_cause} interrupted_on_start={interrupted_on_start} safe_mode={safe}", std::process::id()));
     let instance = id()?;
     let (tx, rx) = mpsc::channel();
     let closing = Arc::new(AtomicBool::new(false));
@@ -443,6 +503,8 @@ fn serve() -> Result<()> {
     let mut published: Option<u64> = None;
     let mut watchers: Vec<(Request, Instant)> = Vec::new();
     let mut woken: Option<Request> = None;
+    let mut runtime_gate = RetryGate::new(TICK_RETRY_MAX);
+    let mut sessions_gate = RetryGate::new(TICK_RETRY_MAX);
     while !stop {
         if acceptor.is_finished() {
             return Err("el aceptador de conexiones terminó".into());
@@ -472,7 +534,10 @@ fn serve() -> Result<()> {
             }
             let result = if req.method == "status" {
                 let busy = sessions.active_turns() + runtime.running_count();
-                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start}))
+                let (persist_failures, degraded, rss) = sessions.health();
+                let failures = runtime_gate.failures().max(sessions_gate.failures()).max(persist_failures);
+                Ok(json!({"instance":instance,"protocol":PROTOCOL,"pid":std::process::id(),"features":FEATURES,"draining":drain.is_some(),"drain_busy":busy,"start_cause":start_cause,"interrupted_on_start":interrupted_on_start,
+                    "health":{"safe_mode":safe,"degraded":degraded,"consecutive_failures":failures,"persistent_failure":failures >= PERSISTENT_FAILURES,"rss_bytes":rss}}))
             } else if req.method == "drain" {
                 start_drain(&req.params, &mut drain, &mut sessions, &mut runtime)
             } else if req.method == "stop" {
@@ -506,12 +571,19 @@ fn serve() -> Result<()> {
             }
         }
         if !stop {
-            runtime.tick(&mut store)?;
-            if published != Some(store.data.revision) {
-                published = Some(store.data.revision);
-                publish_teams(&store, &mut sessions)?;
+            let now = Instant::now();
+            if runtime_gate.ready(now) {
+                match tick_missions(&mut runtime, &mut store, &mut sessions, &mut published) {
+                    Ok(()) => runtime_gate.succeeded(),
+                    Err(error) => runtime_gate.failed(now, "runtime_tick", error),
+                }
             }
-            sessions.tick().map_err(|e| e.to_string())?;
+            if sessions_gate.ready(now) {
+                match sessions.tick() {
+                    Ok(()) => sessions_gate.succeeded(),
+                    Err(error) => sessions_gate.failed(now, "sessions_tick", error),
+                }
+            }
             library.tick();
         }
         let mut remaining = Vec::new();
@@ -549,6 +621,7 @@ fn serve() -> Result<()> {
     let _ = UnixStream::connect(&socket);
     let _ = acceptor.join();
     fs::remove_file(socket).map_err(|e| e.to_string())?;
+    service_force::remove_pidfile(&dir);
     drop(lock);
     Ok(())
 }
@@ -619,6 +692,18 @@ fn start_drain(params: &Value, drain: &mut Option<service_restart::Drain>, sessi
     let busy = sessions.active_turns() + runtime.running_count();
     let remaining = drain.as_ref().map_or(0, |d| d.remaining(now).as_secs());
     Ok(json!({"draining":true,"busy":busy,"timeout_s":remaining}))
+}
+
+/// Avanza el motor de misiones y publica los equipos si cambiaron.
+///
+/// @throws si falla el guardado del almacén o la publicación; el bucle lo registra y reintenta.
+fn tick_missions(runtime: &mut Runtime, store: &mut Store, sessions: &mut Sessions, published: &mut Option<u64>) -> Result<()> {
+    runtime.tick(store)?;
+    if *published != Some(store.data.revision) {
+        publish_teams(store, sessions)?;
+        *published = Some(store.data.revision);
+    }
+    Ok(())
 }
 
 /// Una espera (`mission_watch` o `mission_board`) que ya vio el estado actual y puede aparcarse.
@@ -1016,14 +1101,14 @@ fn cli(args: &[String]) -> Result<Value> {
     let verb = args.get(1).map(String::as_str).unwrap_or("status");
     if args.first().is_some_and(|s| s == "service") {
         return match verb {
-            "run" => serve().map(|()| json!({"stopped":true})),
+            "run" => serve(safe_requested(args)).map(|()| json!({"stopped":true})),
             "start" => {
                 ensure()?;
                 call("status", json!({}))
             }
             "status" | "stop" => call(verb, json!({})),
             "restart" => service_restart::restart_cli(args),
-            _ => Err("uso: service start|status|stop|restart --graceful [--timeout S]|run".into()),
+            _ => Err("uso: service start|status|stop|restart --graceful|--force [--timeout S]|run [--safe]".into()),
         };
     }
     ensure()?;
@@ -1099,6 +1184,17 @@ mod tests {
         assert_eq!(start_cause(true, 2), "graceful_restart", "la constancia de cierre ordenado manda");
         assert_eq!(start_cause(false, 2), "after_crash");
         assert_eq!(start_cause(false, 0), "fresh");
+    }
+
+    #[test]
+    fn a_response_over_the_cap_becomes_a_typed_too_large_error() {
+        let big = json!({"version":PROTOCOL,"result":{"ok":"x".repeat(200)}});
+        assert_eq!(cap_response("sessions_watch", big.clone(), 10_000), big.to_string(), "bajo el tope pasa tal cual");
+        let capped: Value = serde_json::from_str(&cap_response("sessions_watch", big.clone(), 100)).unwrap();
+        assert_eq!(capped["result"]["error"]["code"], "too_large");
+        assert!(capped["result"].get("ok").is_none());
+        let textual: Value = serde_json::from_str(&cap_response("mission_get", big, 100)).unwrap();
+        assert!(textual["error"].as_str().unwrap().contains("demasiado grande"));
     }
 
     #[test]

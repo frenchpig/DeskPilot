@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, mpsc};
 
 use super::*;
-use crate::service_notice::ServicePhase;
+use crate::service_notice::{ServiceHealth, ServicePhase};
 use crate::transport::{BoxFuture, Connection, LinkInfo, SupervisorConfig, Transport};
 
 const SESSION: &str = "s1";
@@ -77,6 +77,8 @@ struct Fake {
     snapshot_error: Mutex<Option<String>>,
     /// `Some(n)`: el servicio drena con `n` turnos activos (lo anuncia `status`).
     drain: Mutex<Option<u32>>,
+    /// Bloque `health` que anuncia `status` (`None` = servicio sin él).
+    health: Mutex<Option<Value>>,
     /// El servicio no responde a `status` (se está reiniciando).
     status_down: AtomicBool,
     /// `Some((causa, sesiones))`: `status` anuncia cómo arrancó esta instancia y cuántas sesiones quedaron cortadas.
@@ -115,6 +117,7 @@ impl Fake {
             snapshot_delay: Mutex::new(None),
             snapshot_error: Mutex::new(None),
             drain: Mutex::new(None),
+            health: Mutex::new(None),
             status_down: AtomicBool::new(false),
             start: Mutex::new(None),
             features: features.iter().map(|f| (*f).to_owned()).collect(),
@@ -193,6 +196,9 @@ impl Fake {
                 if let Some((cause, interrupted)) = *self.start.lock().unwrap() {
                     status["start_cause"] = json!(cause);
                     status["interrupted_on_start"] = json!(interrupted);
+                }
+                if let Some(health) = self.health.lock().unwrap().clone() {
+                    status["health"] = health;
                 }
                 Ok(status)
             }
@@ -968,6 +974,22 @@ async fn tras_una_caida_el_aviso_cuenta_las_sesiones_interrumpidas_en_vez_de_pro
     assert_eq!((notices[0].phase, notices[0].interrupted), (ServicePhase::Recovered, Some(2)));
 }
 
+fn healths(msgs: &[SyncMsg]) -> Vec<ServiceHealth> {
+    msgs.iter().filter_map(|m| if let SyncMsg::Health(h) = m { Some(*h) } else { None }).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn la_salud_del_servicio_se_avisa_solo_al_cambiar() {
+    let mut h = harness(&drain_features());
+    assert!(healths(&h.run(Duration::from_secs(5)).await).is_empty(), "un servicio sano no avisa");
+    *h.fake.health.lock().unwrap() = Some(json!({"safe_mode": false, "degraded": true, "persistent_failure": false}));
+    let degraded = healths(&h.run(Duration::from_secs(3)).await);
+    assert_eq!(degraded, [ServiceHealth { safe_mode: false, degraded: true, persistent_failure: false }]);
+    assert!(healths(&h.run(Duration::from_secs(10)).await).is_empty(), "sin cambios no repite");
+    *h.fake.health.lock().unwrap() = None;
+    assert_eq!(healths(&h.run(Duration::from_secs(3)).await), [ServiceHealth::default()], "al sanar se avisa para quitar el aviso");
+}
+
 #[tokio::test(start_paused = true)]
 async fn un_servicio_sin_drain_v1_no_se_sondea_ni_avisa() {
     let mut h = harness(&all_features());
@@ -976,4 +998,29 @@ async fn un_servicio_sin_drain_v1_no_se_sondea_ni_avisa() {
     let msgs = h.run(Duration::from_secs(20)).await;
     assert!(service_phases(&msgs).is_empty(), "{msgs:?}");
     assert!(h.fake.calls_of("status").is_empty(), "sin la característica no se sondea");
+}
+
+#[test]
+fn el_reintento_del_watch_crece_con_jitter_y_respeta_retry_after_y_too_large() {
+    let tuning = Tuning::default();
+    let transient = CallError::OutcomeUnknown { message: "cae".into() };
+    let pauses: Vec<_> = (1..=6).map(|n| watch_backoff(&tuning, n, &transient, 0.5)).collect();
+    assert_eq!(pauses[0], tuning.error_pause);
+    assert!(pauses.windows(2).all(|w| w[1] >= w[0]), "creciente: {pauses:?}");
+    assert_eq!(*pauses.last().unwrap(), tuning.error_pause_max, "acotado en error_pause_max");
+    assert!(watch_backoff(&tuning, 1, &transient, 0.0) < watch_backoff(&tuning, 1, &transient, 0.99), "el jitter desplaza la espera");
+    assert!(watch_backoff(&tuning, 30, &transient, 0.99) <= tuning.error_pause_max);
+    let busy = CallError::Protocol { code: agent_team_protocol::ErrorCode::Unavailable, message: "saturado".into(), retry_after_ms: Some(5000) };
+    assert_eq!(watch_backoff(&tuning, 1, &busy, 0.5), Duration::from_secs(5));
+    let big = CallError::Protocol { code: agent_team_protocol::ErrorCode::TooLarge, message: "grande".into(), retry_after_ms: None };
+    assert_eq!(watch_backoff(&tuning, 1, &big, 0.5), tuning.error_pause_max);
+}
+
+#[tokio::test(start_paused = true)]
+async fn el_resync_pide_la_forma_liviana() {
+    let mut h = harness(&all_features());
+    h.run(Duration::from_secs(2)).await;
+    let first = h.fake.calls_of("sessions_watch");
+    assert_eq!(first[0].0["light"], json!(true), "el escritorio pide solo summary e interactions");
+    assert!(first[0].0.get("cursor").is_none());
 }

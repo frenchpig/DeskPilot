@@ -8,6 +8,7 @@ pub mod history;
 pub mod insights;
 pub mod model;
 pub mod robots;
+pub mod tool_detail;
 pub mod usage;
 pub mod wire_time;
 

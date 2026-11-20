@@ -174,6 +174,35 @@
     .msg__head { color: var(--fg-subtle); }
     .code, .tool, .md__table-wrap { border-style: solid; }
 
+    /* Pasos = un Block de ratatui: título ┤ Pasos ├ sobre el borde, hijos en árbol ├─ └─ y el razonamiento como párrafo atenuado. */
+    .stg { border-radius: 0; box-shadow: none; border: 1px solid var(--box-line); }
+    .stg[data-state='running'] { border-color: var(--accent); }
+    .stg[data-state='failed'] { border-color: var(--danger); }
+    .stg__head { padding: 0 1ch; gap: 1ch; }
+    .stg__icon { display: none; }
+    .stg__title { text-transform: none; letter-spacing: 0; font-weight: 700; color: var(--accent-text); }
+    .stg__title::before { content: '┤ ' / ''; color: var(--fg-subtle); font-weight: 400; }
+    .stg__title::after { content: ' ├' / ''; color: var(--fg-subtle); font-weight: 400; }
+    .stg__live { border-radius: 0; width: 1ch; background: var(--accent); }
+    .stg__list { padding: 0 1ch; }
+    .stg__item { position: relative; padding-left: 3ch; }
+    .stg__item::before { content: '├─' / ''; position: absolute; left: 0; top: 6px; color: var(--fg-subtle); }
+    .stg__item:last-child::before { content: '└─' / ''; }
+    .stg__item:not(:last-child)::after { content: ''; position: absolute; left: 0.5ch; top: calc(6px + 1.5em); bottom: -2px; border-left: 1px solid var(--line-strong); }
+    .stg__item[data-matched='true'] { outline-offset: -1px; }
+    .stg__more { padding-left: 3ch; }
+    .tool[data-nested] { border: 0; }
+    .think { border-left: 0; padding-left: 0; }
+    .think__sum::before { content: '▎' / ''; color: var(--line-strong); }
+    .think[data-done='true'] .think__label { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg-subtle); }
+    .think__body { font-family: var(--font-mono); font-style: normal; border-left: 1px solid var(--line-strong); padding-left: 1ch; }
+
+    /* Detalle = campos de texto con borde de línea; el título de cada uno va como etiqueta del campo. */
+    .tdet__title { text-transform: none; letter-spacing: 0; color: var(--fg-subtle); }
+    .tdet__title::before { content: '▸' / ''; color: var(--accent-text); }
+    .tdet__pre { border: 1px solid var(--box-line); border-radius: 0; }
+    .tdet__sec[data-tone='danger'] .tdet__pre { border-color: var(--danger); }
+
     /* Herramienta en curso: el spinner braille de v1.0 como carrete de 10 fotogramas movido con steps(). */
     .tool__spin { display: inline-block; width: 1ch; height: 1.5em; overflow: hidden; border: 0; border-radius: 0; animation: none; }
     .tool__spin::before {

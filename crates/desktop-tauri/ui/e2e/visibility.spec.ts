@@ -55,7 +55,7 @@ test.describe('actividad en vivo', () => {
     await expect(line).toHaveAttribute('aria-expanded', 'false');
     await line.click();
     await expect(line).toHaveAttribute('aria-expanded', 'true');
-    await expect(running.locator('.tool__full')).toContainText('cargo test -p desktop-tauri supervisor');
+    await expect(running.locator('.tool__more')).toContainText('cargo test -p desktop-tauri supervisor');
   });
 
   test('una pestaña de fondo que deja de trabajar muestra Listo hasta abrirla', async ({ page }) => {

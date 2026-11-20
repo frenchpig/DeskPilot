@@ -287,13 +287,21 @@ pub struct SessionsCfg {
     /// Segundos sin señales de un agente `Busy` tras los que el servicio avisa «sin respuesta»; 0 lo desactiva.
     /// Solo informa: nunca mata la sesión (una herramienta larga es legítima).
     pub silent_after_secs: u64,
+    /// Minutos de inactividad total tras los que el servicio duerme una sesión (termina el proceso del agente y
+    /// la reanuda al escribirle); 0 lo desactiva.
+    pub hibernate_after_mins: u64,
 }
 
 /// Silencio tras el que se avisa de un agente que no da señales, por defecto (holgado: hay herramientas largas).
 pub const DEFAULT_SILENT_AFTER_SECS: u64 = 300;
 
+/// Minutos ociosa tras los que una sesión se duerme, por defecto.
+pub const DEFAULT_HIBERNATE_AFTER_MINS: u64 = 20;
+
 impl Default for SessionsCfg {
-    fn default() -> Self { Self { orchestrator: true, silent_after_secs: DEFAULT_SILENT_AFTER_SECS } }
+    fn default() -> Self {
+        Self { orchestrator: true, silent_after_secs: DEFAULT_SILENT_AFTER_SECS, hibernate_after_mins: DEFAULT_HIBERNATE_AFTER_MINS }
+    }
 }
 
 /// Opciones de la línea de comandos que mandan sobre el archivo durante esta ejecución.

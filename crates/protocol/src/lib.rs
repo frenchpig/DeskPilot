@@ -96,7 +96,12 @@ pub enum EndReason {
     UserClosed,
     /// La reanudación automática falló.
     ResumeFailed,
+    /// El servicio durmió la sesión tras un rato ociosa para liberar memoria; se reanuda sola al escribirle.
+    /// No es un fin ni un fallo.
+    Hibernated,
     /// El servicio murió sin dejar constancia (caída, kill -9) o el dato es de una versión anterior.
+    /// También recoge los motivos que este cliente aún no conoce (variantes futuras).
+    #[serde(other)]
     Unknown,
 }
 
@@ -245,6 +250,8 @@ pub enum ErrorCode {
     Unsupported,
     Unavailable,
     OutcomeUnknown,
+    /// La respuesta serializada supera el tope del servicio; no es reintentable.
+    TooLarge,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,11 +259,21 @@ pub enum ErrorCode {
 pub struct ProtocolError {
     pub code: ErrorCode,
     pub message: String,
+    /// Espera sugerida antes de reintentar (servicio saturado o en modo degradado).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub retry_after_ms: Option<u64>,
 }
 
 impl ProtocolError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), retry_after_ms: None }
+    }
+
+    /// Añade la espera sugerida antes de reintentar.
+    pub fn with_retry_after(mut self, retry_after_ms: u64) -> Self {
+        self.retry_after_ms = Some(retry_after_ms);
+        self
     }
 }
 
@@ -392,5 +409,11 @@ mod tests {
         r.version = VERSION;
         r.request_id.clear();
         assert_eq!(Request::decode(&serde_json::to_vec(&r).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn un_motivo_de_fin_futuro_se_lee_como_desconocido() {
+        assert_eq!(serde_json::from_str::<EndReason>("\"hibernated\"").unwrap(), EndReason::Hibernated);
+        assert_eq!(serde_json::from_str::<EndReason>("\"motivo_del_futuro\"").unwrap(), EndReason::Unknown);
     }
 }

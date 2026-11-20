@@ -217,7 +217,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1', 'permissions_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1', 'permissions_v1', 'tool_detail_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -273,6 +273,7 @@ export class MockIpc implements IpcClient {
       case 'usage_get': return { now: MOCK_NOW, agents: AGENT_USAGE };
       case 'mission_board': return MISSION_BOARD;
       case 'markdown_render': return { v: 1, blocks: parseMarkdown(String(args.text ?? '')) };
+      case 'service_restart': return { mode: 'graceful' };
       case 'link_status': return this.status('connected');
       case 'link_reconnect': this.emit({ type: 'status', data: this.status('connected') }); return undefined;
       case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';

@@ -17,6 +17,8 @@ use agent_team_desktop::config::LocalConfig;
 use agent_team_desktop::error::CallError;
 use agent_team_desktop::markdown::MarkdownDoc;
 use agent_team_desktop::perf::{LatencyStats, PerfDump};
+use agent_team_desktop::service_control::{RestartMode, RestartOutcome};
+use agent_team_desktop::service_notice::ServiceHealth;
 use agent_team_desktop::sync::{SnapshotDelta, SyncMsg};
 use agent_team_desktop::transport::wsl::WslConfig;
 use agent_team_desktop::transport::{LinkInfo, LinkState};
@@ -38,11 +40,11 @@ fn export_all(cfg: &Config) {
         protocol::ChatEntry, protocol::HistoryPage, protocol::Interaction, protocol::InteractionKind,
         protocol::SessionSnapshot, protocol::Cursor, protocol::SessionEvent, protocol::EventEnvelope,
         protocol::InteractionReply, protocol::Command, protocol::Request, protocol::ErrorCode, protocol::ProtocolError,
-        ts_mirror::ChatItem, ts_mirror::Kind, ts_mirror::ToolStatus, ts_mirror::AgentKind, ts_mirror::AgentCfg,
+        ts_mirror::ChatItem, ts_mirror::ToolDetail, ts_mirror::Kind, ts_mirror::ToolStatus, ts_mirror::AgentKind, ts_mirror::AgentCfg,
         CallError, LinkInfo, LinkState, SyncMsg, Attachment, PreviousSession, PerfDump, LatencyStats,
         LocalConfig, WslConfig, WindowEffect, MarkdownDoc, SnapshotDelta, LibraryEntry, UsageSnapshot, SettingsDoc,
         DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, PanelReply, ModelsList, ShellResult,
-        PermissionScope, PermissionsDoc,
+        PermissionScope, PermissionsDoc, RestartMode, RestartOutcome, ServiceHealth,
     );
 }
 

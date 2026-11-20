@@ -2,11 +2,11 @@
  * Tipos de dominio de la UI. Los del protocolo salen de `ipc/gen/` (ts-rs, generados por la Fase 3);
  * aquí se reexportan y se añaden los modelos de vista que no existen en Rust (paneles, formularios).
  */
-import type { ChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
+import type { ChatEntry, ChatItem, Interaction, JsonValue, SessionSummary } from './ipc/gen/index.ts';
 
 export type {
   AgentCapabilities, AgentKind, ChatEntry, ChatItem, EndReason, HistoryPage, Interaction, InteractionKind, JsonValue, SessionStatus,
-  SessionSummary, ToolKind, ToolStatus,
+  SessionSummary, ToolDetail, ToolKind, ToolStatus,
 } from './ipc/gen/index.ts';
 
 /** Carga de un `Interaction` de tipo `permission` (`protocol` la deja como JSON libre). */
@@ -61,7 +61,7 @@ export interface Panels { plan: PlanPanel; diff: DiffPanel; usage: UsagePanel }
 /** Snapshot con los paneles ya en forma de vista (lo que construyen las fixtures de las maquetas). */
 export interface MockSnapshot {
   summary: SessionSummary;
-  history: { entries: { sequence: number; item: ChatItem }[]; next_before: number | null };
+  history: { entries: ChatEntry[]; next_before: number | null };
   interactions: Interaction[];
   model: string;
   permission_mode: string;
@@ -79,6 +79,6 @@ export interface ProjectNode { name: string; path: string; sessions: SessionSumm
  * @param item elemento del chat.
  * @returns nombre de la variante.
  */
-export function itemKind(item: ChatItem): 'User' | 'Assistant' | 'Tool' | 'Note' | 'Error' {
-  return Object.keys(item)[0] as 'User' | 'Assistant' | 'Tool' | 'Note' | 'Error';
+export function itemKind(item: ChatItem): 'User' | 'Assistant' | 'Tool' | 'Thinking' | 'Note' | 'Error' {
+  return Object.keys(item)[0] as 'User' | 'Assistant' | 'Tool' | 'Thinking' | 'Note' | 'Error';
 }

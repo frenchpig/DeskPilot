@@ -35,6 +35,7 @@ pub const COMMANDS: &[Sig] = &[
     plain("session_state", "{ session: string }", "unknown"),
     plain("sessions_history","{ session: string; before?: number | null; limit?: number | null }", "HistoryPage"),
     plain("session_search", "{ session: string; query: string }", "HistoryPage"),
+    plain("session_tool_detail", "{ session: string; tool_id: string }", "ToolDetail"),
     plain("session_command", "{ command: Command; request_id?: string | null }", "unknown"),
     plain("session_panel", "{ session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }", "PanelReply"),
     plain("models_list", "{ agent: 'claude' | 'codex' | 'cursor'; config?: string | null }", "ModelsList"),
@@ -106,6 +107,7 @@ pub const COMMANDS: &[Sig] = &[
     // system
     plain("link_status", "", "ConnectionStatus"),
     plain("perf_dump", "", "PerfDump"),
+    plain("service_restart", "{ drain_s?: number | null }", "RestartOutcome"),
     plain("bridge_wslpath", "{ path: string; to?: 'linux' | 'windows' | null }", "WslPathResult"),
     plain("set_visible_session", "{ session: string | null; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }", "void"),
     plain("sync_select_mission", "{ mission: string | null }", "void"),
@@ -125,8 +127,8 @@ pub const COMMANDS: &[Sig] = &[
 /// Tipos generados por ts-rs que usa `commands.ts`.
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
-    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "SessionSummary", "SettingsDoc", "SnapshotDelta",
-    "ShellResult", "SyncMsg", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
+    "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "RestartOutcome", "SessionSummary", "SettingsDoc", "SnapshotDelta",
+    "ShellResult", "SyncMsg", "ToolDetail", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

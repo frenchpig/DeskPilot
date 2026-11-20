@@ -207,17 +207,48 @@
   :root[data-skin='guru'] .tool__time { color: var(--ami-white); }
   :root[data-skin='guru'] .tool__sub { color: var(--ami-white); }
   :root[data-skin='guru'] .tool__state { color: var(--ami-white); font-size: 19px; }
-  :root[data-skin='guru'] .tool__state svg { display: none; }
+  :root[data-skin='guru'] .tool__state:not([data-status='Done']) svg { display: none; }
   :root[data-skin='guru'] .tool__state-text::before { content: '['; }
   :root[data-skin='guru'] .tool__state-text::after { content: ']'; }
   :root[data-skin='guru'] .tool__state[data-status='Failed'] { color: var(--ami-black); background: var(--ami-orange); padding: 0 4px; }
   :root[data-skin='guru'] .tool__spin { width: auto; height: auto; border: 0; border-radius: 0; background: none; font-size: 0; }
   :root[data-skin='guru'] .tool__spin::before { content: 'Zz'; font-size: 19px; line-height: 1; color: var(--ami-white); }
   :root[data-skin='guru'] .tool__live { padding: 0 var(--space-3) var(--space-2) var(--space-3); font-size: 18px; color: var(--ami-white); }
-  :root[data-skin='guru'] .tool__more, :root[data-skin='guru'] .tool__full, :root[data-skin='guru'] .tool__detail, :root[data-skin='guru'] .tool__agent-name, :root[data-skin='guru'] .tool__agent-act { color: var(--ami-white); }
-  :root[data-skin='guru'] .tool__detail { background: var(--ami-black); }
+  :root[data-skin='guru'] .tool__more, :root[data-skin='guru'] .tool__full, :root[data-skin='guru'] .tool__agent-name, :root[data-skin='guru'] .tool__agent-act { color: var(--ami-white); }
   :root[data-skin='guru'] .tool .btn { border-color: var(--ami-black); }
   :root[data-skin='guru'] .tool__caret { color: var(--ami-white); }
+  :root[data-skin='guru'] :is(.tool__name, .tool__dir) { opacity: 0.7; }
+  :root[data-skin='guru'] .tool__base { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* Detalle = ventana de consola del Workbench: campo negro con borde blanco; el fallo se marca con el naranja, nunca en rojo. */
+  :root[data-skin='guru'] .tdet__title { font-size: 17px; font-weight: 400; color: var(--ami-white); text-transform: none; letter-spacing: 0; }
+  :root[data-skin='guru'] .tdet__file, :root[data-skin='guru'] :is(.tdet__empty, .tdet__note, .tdet__trunc) { font-size: 17px; color: var(--ami-white); }
+  :root[data-skin='guru'] .tdet__pre { font-size: 18px; color: var(--ami-white); background: var(--ami-black); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .tdet__sec[data-tone='danger'] .tdet__pre { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] :is(.tdet__add, .tdet__del) { color: var(--ami-white); }
+  :root[data-skin='guru'] .tdet__diff .dl--add { color: var(--ami-white); background: var(--ami-blue); }
+  :root[data-skin='guru'] .tdet__diff .dl--del { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .tdet__note[data-tone='danger'] { color: var(--ami-orange); }
+
+  /* Pasos = ventana del Workbench: barra de título blanca con tinta azul, lista de cajón con regleta naranja a la izquierda. */
+  :root[data-skin='guru'] .stg { color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .stg[data-state='failed'] { border-color: var(--ami-orange); }
+  :root[data-skin='guru'] .stg__head { padding: 2px var(--space-3); font-size: 19px; color: var(--ami-blue); background: var(--ami-white); }
+  :root[data-skin='guru'] .stg__icon { display: none; }
+  :root[data-skin='guru'] .stg__title { font-size: 19px; font-weight: 400; color: var(--ami-blue); text-transform: none; letter-spacing: 0; }
+  :root[data-skin='guru'] :is(.stg__n, .stg__time) { font-size: 19px; color: var(--ami-blue); }
+  :root[data-skin='guru'] .stg__fail { font-size: 19px; color: var(--ami-black); background: var(--ami-orange); padding: 0 4px; }
+  :root[data-skin='guru'] .stg__live { border-radius: 0; background: var(--ami-orange); }
+  :root[data-skin='guru'] .stg__caret { color: var(--ami-blue); }
+  :root[data-skin='guru'] .stg__list { padding: 2px 0; }
+  :root[data-skin='guru'] .stg__item { margin-left: var(--space-3); border-left: 2px solid var(--ami-orange); }
+  :root[data-skin='guru'] .stg__item[data-matched='true'] { background: var(--ami-black); outline-color: var(--ami-white); }
+  :root[data-skin='guru'] .stg__more { font-size: 18px; color: var(--ami-white); padding-left: var(--space-3); }
+  :root[data-skin='guru'] .tool[data-nested] { border: 0; background: transparent; }
+  :root[data-skin='guru'] .think { color: var(--ami-white); border-left: 0; font-size: 19px; }
+  :root[data-skin='guru'] .think[data-done='true'] .think__label::before { content: 'Zz '; color: var(--ami-orange); }
+  :root[data-skin='guru'] :is(.think__peek, .think__body) { font-style: normal; color: var(--ami-white); }
+  :root[data-skin='guru'] .think__body { font-family: var(--font-mono); font-size: 18px; background: var(--ami-black); padding: var(--space-2); }
 
   /* Permiso = System Request: ventana blanca con barra de título negra. */
   :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); border-radius: 0; outline: 2px solid var(--ami-white); outline-offset: 0; box-shadow: none; }

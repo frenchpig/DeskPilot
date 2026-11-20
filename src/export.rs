@@ -50,6 +50,7 @@ pub fn chat_markdown(state: &State, title: &str) -> String {
             }
             ChatItem::Note(text) => out.push_str(&format!("\n> {}\n\n", text.replace('\n', "\n> "))),
             ChatItem::Error(text) => out.push_str(&format!("\n> **Error:** {}\n\n", text.replace('\n', "\n> "))),
+            ChatItem::Thinking(text) => out.push_str(&format!("\n> _Razonamiento:_ {}\n\n", text.replace('\n', "\n> "))),
         }
     }
     out

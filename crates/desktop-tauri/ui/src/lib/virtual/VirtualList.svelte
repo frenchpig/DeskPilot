@@ -36,7 +36,8 @@
   let stuck = true;
   /** Reflejo reactivo de `stuck`: el botón «ir al final» aparece cuando la lectura se despega del fondo. */
   let atBottom = $state(true);
-  let lastUserInput = 0;
+  /** Sin entrada del usuario aún: con `0`, los primeros milisegundos de la página contaban como «recién tocada» y un reajuste de alturas soltaba el seguimiento del final. */
+  let lastUserInput = -Infinity;
   let frame = 0;
   let firstKey: RowKey | undefined;
 

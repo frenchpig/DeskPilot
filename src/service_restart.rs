@@ -38,7 +38,7 @@ const LOG_FILE: &str = "restart.log";
 const PROGRESS: &str = "· ";
 /// Sufijo que Linux añade a `/proc/<pid>/exe` cuando el binario fue borrado o reemplazado.
 const DELETED_SUFFIX: &[u8] = b" (deleted)";
-const USAGE: &str = "uso: service restart --graceful [--timeout SEGUNDOS]";
+const USAGE: &str = "uso: service restart --graceful|--force [--timeout SEGUNDOS]";
 
 /// Plazo de un drenaje en curso.
 pub(super) struct Drain {
@@ -153,15 +153,15 @@ pub(super) fn detach_session(command: &mut Command) {
     }
 }
 
-/// Lee `--graceful` y `--timeout` de `service restart ...`.
+/// Lee `--graceful` (o `--force`) y `--timeout` de `service restart ...`.
 ///
-/// @throws si falta `--graceful`, sobra un argumento o el plazo no es un entero de segundos.
+/// @throws si falta `--graceful`/`--force`, sobra un argumento o el plazo no es un entero de segundos.
 fn parse_restart(args: &[String]) -> Result<Duration> {
     let (mut graceful, mut timeout) = (false, DEFAULT_DRAIN_TIMEOUT);
     let mut rest = args.iter().skip(2);
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "--graceful" => graceful = true,
+            "--graceful" | "--force" => graceful = true,
             "--timeout" => {
                 let seconds = rest.next().and_then(|v| v.parse::<u64>().ok()).ok_or(USAGE)?;
                 timeout = Duration::from_secs(seconds);
@@ -186,7 +186,7 @@ pub(super) fn restart_cli(args: &[String]) -> Result<Value> {
     let timeout = parse_restart(args)?;
     let dir = directory()?;
     if std::env::var_os(ENV_CHILD).is_some() {
-        return graceful_restart(&dir, timeout);
+        return if args.iter().any(|a| a == "--force") { super::service_force::force_restart(&dir, timeout) } else { graceful_restart(&dir, timeout) };
     }
     run_detached(&dir, args)
 }
@@ -324,7 +324,7 @@ fn wait_for_exit(dir: &Path, pid: i64, start: Option<u64>, timeout: Duration) ->
 }
 
 /// `true` si el proceso existe y no es un zombi.
-fn pid_alive(pid: i64) -> bool {
+pub(super) fn pid_alive(pid: i64) -> bool {
     let Ok(raw) = i32::try_from(pid) else { return false };
     // SAFETY: señal 0 solo comprueba la existencia del proceso.
     let exists = unsafe { libc::kill(raw, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
@@ -341,7 +341,7 @@ fn is_zombie(pid: i64) -> bool {
 
 /// Instante de arranque (ticks desde el boot, campo 22 de `/proc/<pid>/stat`); distingue a un proceso de
 /// otro que reutilice su pid. `None` si no se puede leer.
-fn process_start(pid: i64) -> Option<u64> {
+pub(super) fn process_start(pid: i64) -> Option<u64> {
     parse_start(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
@@ -351,7 +351,7 @@ fn parse_start(stat: &str) -> Option<u64> {
 }
 
 /// `true` si `pid` sigue vivo y es el proceso que arrancó en `start` (sin `start` solo se mira el pid).
-fn same_process_alive(pid: i64, start: Option<u64>) -> bool {
+pub(super) fn same_process_alive(pid: i64, start: Option<u64>) -> bool {
     pid_alive(pid) && start.is_none_or(|start| process_start(pid).is_none_or(|now| now == start))
 }
 
@@ -410,6 +410,7 @@ mod tests {
     fn restart_arguments_require_graceful_and_a_numeric_timeout() {
         assert_eq!(parse_restart(&args(&["service", "restart", "--graceful"])).unwrap(), DEFAULT_DRAIN_TIMEOUT);
         assert_eq!(parse_restart(&args(&["service", "restart", "--graceful", "--timeout", "7"])).unwrap(), Duration::from_secs(7));
+        assert_eq!(parse_restart(&args(&["service", "restart", "--force", "--timeout", "3"])).unwrap(), Duration::from_secs(3));
         assert!(parse_restart(&args(&["service", "restart"])).is_err());
         assert!(parse_restart(&args(&["service", "restart", "--graceful", "--timeout"])).is_err());
         assert!(parse_restart(&args(&["service", "restart", "--graceful", "--timeout", "x"])).is_err());

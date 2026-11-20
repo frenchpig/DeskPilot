@@ -10,7 +10,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
-  workers: 4,
+  workers: process.env.CI ? 4 : 2,
   reporter: [['list']],
   use: {
     baseURL,

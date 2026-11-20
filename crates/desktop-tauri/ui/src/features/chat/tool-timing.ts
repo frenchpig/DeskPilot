@@ -4,7 +4,7 @@
  * tienen duración y no se inventa ninguna.
  */
 
-interface Timing { start: number; end: number | null }
+export interface Timing { start: number; end: number | null }
 
 const timings = new Map<string, Timing>();
 const MAX_TRACKED = 500;
@@ -44,9 +44,30 @@ export function resetTimings(): void {
  * @returns «1,4 s», «12 s», «1 min 05 s» o `null` si no hay medición.
  */
 export function durationText(t: Timing | null, now: number): string | null {
-  if (!t) return null;
-  const ms = Math.max(0, (t.end ?? now) - t.start);
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
-  const s = Math.floor(ms / 1000);
+  return t ? msText((t.end ?? now) - t.start) : null;
+}
+
+/**
+ * Duración en texto corto.
+ *
+ * @param ms milisegundos.
+ * @returns «1,4 s», «12 s» o «1 min 05 s».
+ */
+export function msText(ms: number): string {
+  const clamped = Math.max(0, ms);
+  if (clamped < 10_000) return `${(clamped / 1000).toFixed(1).replace('.', ',')} s`;
+  const s = Math.floor(clamped / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+}
+
+/**
+ * Tiempo total de varias herramientas medidas (las que llegaron ya terminadas no suman).
+ *
+ * @param timings tiempos de cada herramienta.
+ * @param now instante actual (ms) para las que siguen en curso.
+ * @returns el total en texto, o `null` si ninguna se midió.
+ */
+export function totalDurationText(timings: readonly (Timing | null)[], now: number): string | null {
+  const measured = timings.filter((t): t is Timing => t !== null);
+  return measured.length === 0 ? null : msText(measured.reduce((sum, t) => sum + Math.max(0, (t.end ?? now) - t.start), 0));
 }

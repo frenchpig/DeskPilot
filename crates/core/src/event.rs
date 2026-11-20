@@ -45,8 +45,11 @@ pub struct SlashCommand {
 pub enum Event {
     Init { session_id: String, model: String, permission_mode: String },
     TextDelta { parent: Option<String>, text: String },
-    /// Razonamiento parcial de Cursor (`thinking` en el stream); no va al historial del chat.
+    /// Razonamiento parcial (`thinking` de Claude y Cursor, `reasoning` de Codex): solo se ve en vivo.
     ThinkingDelta { text: String },
+    /// Un bloque de razonamiento terminó. `text` es el bloque completo si el proveedor lo trae (en los
+    /// transcripts de Claude llega vacío); vacío cierra lo recibido por deltas.
+    Thinking { text: String },
     AssistantText { parent: Option<String>, text: String },
     ToolUse { parent: Option<String>, tool: ToolUse },
     AssistantUsage { parent: Option<String>, usage: Usage },
@@ -130,6 +133,7 @@ fn assistant(v: &Value) -> Vec<Event> {
     for block in message["content"].as_array().into_iter().flatten() {
         match block["type"].as_str() {
             Some("text") => out.push(Event::AssistantText { parent: p.clone(), text: text(block, "text") }),
+            Some("thinking") if p.is_none() => out.push(Event::Thinking { text: text(block, "thinking") }),
             Some("tool_use") => out.push(Event::ToolUse {
                 parent: p.clone(),
                 tool: ToolUse { id: text(block, "id"), name: text(block, "name"), input: block["input"].clone() },
@@ -165,6 +169,17 @@ fn user(v: &Value) -> Vec<Event> {
             _ => None,
         })
         .collect()
+}
+
+/// Solo los resultados de herramientas de un mensaje `user` ya parseado (para reconstruir un transcript).
+///
+/// @param v línea del transcript o del stream.
+/// @returns un `ToolResult` por bloque `tool_result`; vacío si no es un mensaje de usuario.
+pub fn tool_results(v: &Value) -> Vec<Event> {
+    if v["type"] != "user" {
+        return Vec::new();
+    }
+    user(v).into_iter().filter(|e| matches!(e, Event::ToolResult { .. })).collect()
 }
 
 /// Tipos de tarea (`task_type`) que son procesos en segundo plano y no subagentes: un comando lanzado en
@@ -264,13 +279,17 @@ fn rate_limit(v: &Value) -> Vec<Event> {
     vec![Event::RateLimit(limit)]
 }
 
-/// Texto que va llegando por streaming (solo `text_delta`; el razonamiento interno se descarta).
+/// Texto que va llegando por streaming: `text_delta` y, del agente principal, `thinking_delta`.
 fn stream(v: &Value) -> Vec<Event> {
     let delta = &v["event"]["delta"];
-    if v["event"]["type"] == "content_block_delta" && delta["type"] == "text_delta" {
-        return vec![Event::TextDelta { parent: parent(v), text: text(delta, "text") }];
+    if v["event"]["type"] != "content_block_delta" {
+        return Vec::new();
     }
-    Vec::new()
+    match delta["type"].as_str() {
+        Some("text_delta") => vec![Event::TextDelta { parent: parent(v), text: text(delta, "text") }],
+        Some("thinking_delta") if parent(v).is_none() => vec![Event::ThinkingDelta { text: text(delta, "thinking") }],
+        _ => Vec::new(),
+    }
 }
 
 /// Petición de permiso que el CLI manda por stdout (`--permission-prompt-tool stdio`).
@@ -411,9 +430,19 @@ mod tests {
     }
 
     #[test]
-    fn el_razonamiento_no_llega_como_texto() {
-        let thinking = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secreto"}}}"#;
-        assert!(parse_line(thinking).is_empty());
+    fn el_razonamiento_llega_como_delta_y_como_bloque_pero_no_como_texto() {
+        let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"pienso"}}}"#;
+        assert_eq!(parse_line(delta), vec![Event::ThinkingDelta { text: "pienso".into() }]);
+        let sub = r#"{"type":"stream_event","parent_tool_use_id":"t","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"de un subagente"}}}"#;
+        assert!(parse_line(sub).is_empty(), "el razonamiento de subagentes no se muestra");
+        let block = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"","signature":"x"},{"type":"text","text":"hola"}]}}"#;
+        assert_eq!(parse_line(block), vec![Event::Thinking { text: String::new() }, Event::AssistantText { parent: None, text: "hola".into() }]);
+    }
+
+    #[test]
+    fn los_resultados_de_herramientas_salen_de_un_mensaje_de_usuario() {
+        let line: Value = serde_json::from_str(r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"boom"}]}]}}"#).unwrap();
+        assert_eq!(tool_results(&line), vec![Event::ToolResult { parent: None, id: "t1".into(), is_error: true, text: "boom".into() }]);
     }
 
     #[test]
