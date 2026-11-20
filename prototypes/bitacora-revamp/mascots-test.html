@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mascotas · banco de pruebas</title>
+<style>
+  body { margin: 0; background: #111125; color: #f6eed8; font: 12px 'Space Mono', monospace; padding: 16px; }
+  .row { display: flex; gap: 14px; margin-bottom: 12px; align-items: flex-end; }
+  figure { margin: 0; text-align: center; }
+  canvas { background: #1c1c34; border-radius: 10px; display: block; }
+  .big canvas { width: 220px; height: 220px; }
+  .small canvas { width: 72px; height: 72px; }
+</style>
+</head>
+<body>
+<div class="row big" id="big"></div>
+<div class="row small" id="small"></div>
+<script type="importmap">
+  { "imports": {
+    "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js",
+    "anime": "/prototypes/bitacora-revamp/vendor/anime.esm.min.js"
+  } }
+</script>
+<script type="module">
+  import { mascotLoop } from './mascots.js';
+  const q = new URLSearchParams(location.search), kind = q.get('k') || 'malvavisco';
+  for (const [host, big, px] of [['big', true, 440], ['small', false, 112]]) {
+    for (const mood of ['running', 'waiting', 'idle', 'error']) {
+      const f = document.createElement('figure'), c = document.createElement('canvas'); c.width = c.height = px;
+      f.append(c, mood); document.getElementById(host).append(f);
+      mascotLoop(c, () => mood, () => kind, () => 'full', { big });
+    }
+  }
+</script>
+</body>
+</html>

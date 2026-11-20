@@ -1,0 +1,9 @@
+[
+  "galeria-vt.png", "galeria-buho.png", "galeria-casete.png",
+  "app-terminal-trabajando.png", "app-terminal-permiso.png", "app-terminal-vacio.png", "app-terminal-error.png",
+  "app-owl-trabajando.png", "app-owl-permiso.png", "app-owl-vacio.png", "app-owl-error.png",
+  "app-cassette-trabajando.png", "app-cassette-permiso.png", "app-cassette-vacio.png", "app-cassette-error.png",
+  "interaccion-mirada-derecha-arriba.png", "interaccion-mirada-izquierda-abajo.png", "interaccion-hover-lista.png",
+  "clic-reaccion-vacia-secuencia.png", "transicion-trabajando-a-error-secuencia.png", "transicion-vt-a-buho-secuencia.png", "transicion-error-a-vacia-secuencia.png",
+  "movimiento-ninguno-casete.png"
+]

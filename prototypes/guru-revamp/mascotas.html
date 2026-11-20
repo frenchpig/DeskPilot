@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskPilot · piel Gurú · galería de mascotas</title>
+<link rel="stylesheet" href="guru.css">
+<link rel="stylesheet" href="mascotas.css">
+</head>
+<body data-motion="full">
+<header class="gal-head">
+  <h1>Mascotas de Gurú</h1>
+  <p>Boing, Disquete y Puntero en sus cuatro estados. Pasa el ratón (mira, cambia la cara) o haz clic (reacciona).</p>
+  <div class="gal-ctl">
+    <button type="button" id="cycle">Cambiar de estado en vivo</button>
+    <button type="button" id="motion" aria-pressed="false">Movimiento reducido</button>
+    <a href="index.html">Volver al prototipo</a>
+  </div>
+</header>
+
+<main>
+  <section aria-labelledby="h-live">
+    <h2 id="h-live">En vivo: las tres mascotas cambian juntas de estado <span id="live-name" class="gal-tag" role="status">vacía</span></h2>
+    <div id="live" class="gal-live"></div>
+  </section>
+  <section aria-labelledby="h-small">
+    <h2 id="h-small">Versión pequeña (64 px)</h2>
+    <div id="small" class="gal-grid"></div>
+  </section>
+  <section aria-labelledby="h-big">
+    <h2 id="h-big">Versión grande (estado vacío, error)</h2>
+    <div id="big" class="gal-grid gal-grid--big"></div>
+  </section>
+</main>
+
+<script type="importmap">
+  { "imports": { "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js", "anime": "/prototypes/guru-revamp/vendor/anime.esm.min.js" } }
+</script>
+<script type="module" src="mascotas.js"></script>
+</body>
+</html>

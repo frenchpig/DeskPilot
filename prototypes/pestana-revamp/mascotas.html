@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascotas · piel Pestaña Amarilla</title>
+<link rel="stylesheet" href="pestana.css">
+<link rel="stylesheet" href="mascots.css">
+<style>
+  .gal { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .gal h1 { margin: 0 0 4px; font-size: 18px; } .gal p { margin: 0 0 12px; max-width: 80ch; }
+  .gal .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .gal button { padding: 2px 10px; min-height: 24px; background: var(--face); border: 1px solid var(--ink); border-radius: 2px; box-shadow: var(--bevel-out); font: inherit; }
+  .gal button:active { box-shadow: var(--bevel-in); } .gal button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .gal table { border-collapse: separate; border-spacing: 8px; width: 100%; }
+  .gal th { font-size: 12px; text-align: left; }
+  .gal td { background: var(--face); border: 1px solid var(--ink); box-shadow: var(--bevel-out); padding: 10px; vertical-align: middle; }
+  .gal .row { display: flex; align-items: flex-end; gap: 18px; }
+  .gal .sm { width: 54px; height: 54px; } .gal .lg { width: 150px; height: 150px; }
+</style>
+</head>
+<body data-motion="full">
+<main class="gal">
+  <h1>Mascotas: Ventana, Caja y Pila</h1>
+  <p>Cada figura en los cuatro ánimos (trabajando, permiso, vacía, error), tamaño del rail (54 px) y grande (estado vacío). Pasa el cursor para que te mire; haz clic para que reaccione; «Ciclar ánimos» muestra la transición entre estados.</p>
+  <div class="tools">
+    <button id="cycle" type="button">Ciclar ánimos</button>
+    <button id="motion" type="button" aria-pressed="false">Movimiento reducido</button>
+  </div>
+  <table id="grid"></table>
+</main>
+<script type="importmap">
+  { "imports": { "anime": "/prototypes/pestana-revamp/vendor/anime.esm.min.js" } }
+</script>
+<script type="module">
+  import { applyCssTokens } from './motion.config.js';
+  import { drawMascot, setMoodOne, KINDS, MOODS } from './mascots.js';
+  applyCssTokens();
+  const NAMES = { running: 'Trabajando', waiting: 'Permiso', idle: 'Vacía', error: 'Error' };
+  const grid = document.getElementById('grid');
+  const head = grid.insertRow();
+  head.append(Object.assign(document.createElement('th'), { textContent: 'Figura' }));
+  for (const m of MOODS) head.append(Object.assign(document.createElement('th'), { textContent: NAMES[m] }));
+  const cells = [];
+  for (const kind of KINDS) {
+    const tr = grid.insertRow();
+    tr.append(Object.assign(document.createElement('th'), { textContent: kind }));
+    for (const mood of MOODS) {
+      const td = tr.insertCell();
+      const row = Object.assign(document.createElement('div'), { className: 'row' });
+      for (const size of ['sm', 'lg']) {
+        const host = Object.assign(document.createElement('div'), { className: size });
+        host.setAttribute('role', 'img'); host.setAttribute('aria-label', `${kind}, ${NAMES[mood]}, ${size === 'sm' ? 'pequeña' : 'grande'}`);
+        host.dataset.cell = `${kind}-${mood}-${size}`;
+        row.append(host);
+        const svg = drawMascot(host, kind, size);
+        setMoodOne(svg, mood); cells.push({ svg, mood });
+      }
+      td.append(row);
+    }
+  }
+  let step = 0;
+  document.getElementById('cycle').onclick = () => {
+    step = (step + 1) % MOODS.length;
+    for (const c of cells) setMoodOne(c.svg, MOODS[(MOODS.indexOf(c.mood) + step) % MOODS.length]);
+  };
+  const mb = document.getElementById('motion');
+  mb.onclick = () => { const off = document.body.dataset.motion !== 'none'; document.body.dataset.motion = off ? 'none' : 'full'; mb.setAttribute('aria-pressed', String(off)); };
+</script>
+</body>
+</html>

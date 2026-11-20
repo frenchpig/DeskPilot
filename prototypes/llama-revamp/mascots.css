@@ -1,0 +1,99 @@
+/* Mascotas de la piel Llama. El estado llega por data-mood y el CSS solo mueve transform/opacity. JS (mascots.js) es dueño de .m-react, .m-look, .m-pupil, .m-lid y .m-ear: aquí no se les pone animación para que no choquen. */
+.m-host { position: relative; display: block; }
+.m-embers { position: absolute; inset: -8%; width: 116%; height: 116%; pointer-events: none; }
+.lk { position: relative; width: 100%; height: 100%; display: block; overflow: visible; cursor: pointer; }
+.lk * { transform-box: fill-box; transform-origin: center; }
+.lk .m-react { transform-origin: 50% 100%; }
+.lk .m-body { transform-origin: 50% 100%; animation: l-breathe var(--d-bob) ease-in-out infinite; }
+.lk .m-notes, .lk .m-q, .lk .m-z, .lk .m-x, .lk .m-wave, .lk .m-sweat, .lk .m-heart, .lk .m-sparks, .lk .m-scratch, .lk .m-chip, .lk .eye-x, .lk .mo { opacity: 0; }
+.lk .m-lid { transform: scaleY(0); transition: transform var(--d-base) ease-out; }
+.lk .m-bar { transform-origin: 50% 100%; transform: scaleY(.3); }
+.lk .m-head { transform-origin: 40% 90%; }
+.lk .m-legf, .lk .m-legf2, .lk .m-legb, .lk .m-arml, .lk .m-armr { transform-origin: 50% 8%; }
+.lk .m-whip { transform-origin: 90% 85%; }
+.lk .m-flame { transform-origin: 50% 100%; }
+
+/* ── trabajando: va a ritmo ── */
+.lk[data-mood='running'] .mo-run, .lk[data-mood='waiting'] .mo-wait, .lk[data-mood='idle'] .mo-idle, .lk[data-mood='error'] .mo-err { opacity: 1; }
+.lk[data-mood='running'] .m-body { animation: l-bounce var(--d-beat) ease-in-out infinite; }
+.lk[data-mood='running'] .m-head { animation: l-nod var(--d-beat) ease-in-out infinite; }
+.lk[data-mood='running'] .m-legf, .lk[data-mood='running'] .m-legb { animation: l-trot var(--d-beat) ease-in-out infinite; }
+.lk[data-mood='running'] .m-legf2 { animation: l-trot var(--d-beat) ease-in-out infinite reverse; }
+.lk[data-mood='running'] .m-whip { animation: l-whip 480ms ease-in-out infinite; }
+.lk[data-mood='running'] .m-flame { animation: l-flame 180ms steps(2) infinite; }
+.lk[data-mood='running'] .m-bar { animation: l-eq 520ms ease-in-out infinite alternate; } .lk .m-bar.b2 { animation-delay: -130ms !important; animation-duration: 430ms !important; } .lk .m-bar.b3 { animation-delay: -260ms !important; animation-duration: 610ms !important; } .lk .m-bar.b4 { animation-delay: -60ms !important; animation-duration: 380ms !important; } .lk .m-bar.b5 { animation-delay: -330ms !important; }
+.lk[data-mood='running'] .m-cup, .lk[data-mood='running'] .m-cupl, .lk[data-mood='running'] .m-cupr { animation: l-pulse var(--d-beat) ease-in-out infinite; }
+.lk[data-mood='running'] .m-wave { opacity: 1; animation: l-wave var(--d-beat) ease-out infinite; }
+.lk[data-mood='running'] .m-notes { opacity: 1; } .lk[data-mood='running'] .m-n1 { animation: l-note 1400ms ease-out infinite; } .lk[data-mood='running'] .m-n2 { animation: l-note 1400ms ease-out 700ms infinite; }
+.lk[data-mood='running'] .m-disc { animation: l-spin var(--d-spin) linear infinite; }
+.lk[data-mood='running'] .m-arml { animation: l-arm var(--d-beat) ease-in-out infinite; } .lk[data-mood='running'] .m-armr { animation: l-arm var(--d-beat) ease-in-out infinite reverse; }
+.lk[data-mood='running'] .m-sparks { opacity: 1; } .lk .m-sparks path { transform-origin: 50% 50%; } .lk[data-mood='running'] .m-sp1 { animation: l-twinkle 900ms ease-in-out infinite; } .lk[data-mood='running'] .m-sp2 { animation: l-twinkle 900ms ease-in-out 300ms infinite; } .lk[data-mood='running'] .m-sp3 { animation: l-twinkle 900ms ease-in-out 600ms infinite; }
+
+/* ── permiso: se detiene, mira y suda ── */
+.lk[data-mood='waiting'] .m-body { animation: l-tilt 2200ms ease-in-out infinite; }
+.lk[data-mood='waiting'] .m-head { transform: rotate(-9deg); }
+.lk[data-mood='waiting'] .m-q { opacity: 1; animation: blink 1.1s steps(2) infinite; }
+.lk[data-mood='waiting'] .m-sweat { opacity: 1; animation: l-drip 1500ms ease-in infinite; }
+.lk[data-mood='waiting'] .m-whip { animation: l-whip-slow 2400ms ease-in-out infinite; }
+.lk[data-mood='waiting'] .m-flame { animation: l-flame 420ms steps(2) infinite; }
+.lk[data-mood='waiting'] .m-bar { transform: scaleY(.55); animation: l-eq-slow 1400ms ease-in-out infinite alternate; }
+.lk[data-mood='waiting'] .m-cupl { transform: translateY(-5px) rotate(-14deg); } .lk[data-mood='waiting'] .m-cupr { transform: translateY(1px); }
+.lk[data-mood='waiting'] .m-disc { animation: l-wobble 2600ms ease-in-out infinite; }
+.lk[data-mood='waiting'] .m-armr { transform: rotate(-40deg); } .lk[data-mood='waiting'] .m-arml { transform: rotate(14deg); }
+
+/* ── vacía: dormida y respirando ── */
+.lk[data-mood='idle'] .m-body { animation: l-sleep 3200ms ease-in-out infinite; }
+.lk[data-mood='idle'] .m-head { transform: rotate(16deg) translateY(3px); }
+.lk[data-mood='idle'] .m-lid { transform: scaleY(1); }
+.lk[data-mood='idle'] .m-z { opacity: 1; } .lk[data-mood='idle'] .m-z1 { animation: l-rise 2600ms ease-in infinite; } .lk[data-mood='idle'] .m-z2 { animation: l-rise 2600ms ease-in 1300ms infinite; }
+.lk[data-mood='idle'] .m-flame { transform: scale(.45); opacity: .7; }
+.lk[data-mood='idle'] .m-whip { transform: rotate(16deg); }
+.lk[data-mood='idle'] .m-bar { transform: scaleY(.12); }
+.lk[data-mood='idle'] .m-cupl, .lk[data-mood='idle'] .m-cupr { transform: translateY(3px); }
+.lk[data-mood='idle'] .m-armr, .lk[data-mood='idle'] .m-arml { transform: rotate(8deg); }
+
+/* ── error: mareada y rota ── */
+.lk[data-mood='error'] .m-body { animation: l-shake 240ms linear infinite; }
+.lk[data-mood='error'] .m-head { transform: rotate(-14deg) translateY(2px); }
+.lk[data-mood='error'] .eye-n { opacity: 0; } .lk[data-mood='error'] .eye-x { opacity: 1; }
+.lk[data-mood='error'] .m-x { opacity: 1; animation: beat .7s ease-in-out infinite; }
+.lk[data-mood='error'] .m-scratch, .lk[data-mood='error'] .m-chip { opacity: 1; }
+.lk[data-mood='error'] .m-chip { animation: l-chip 700ms steps(3) infinite; }
+.lk[data-mood='error'] .m-disc { animation: l-stutter 1100ms steps(1) infinite; }
+.lk[data-mood='error'] .m-whip { animation: l-whip-dead 900ms ease-out infinite; }
+.lk[data-mood='error'] .m-flame { opacity: .35; transform: scale(.6); }
+.lk[data-mood='error'] .m-bar { animation: l-glitch 320ms steps(2) infinite; background: var(--bad); }
+.lk[data-mood='error'] .m-cupl { transform: translateY(2px) rotate(-8deg); } .lk[data-mood='error'] .m-cupr { transform: translateY(-3px) rotate(10deg); }
+.lk[data-mood='error'] .m-sweat { opacity: 1; }
+.lk[data-mood='error'] .m-armr, .lk[data-mood='error'] .m-arml { animation: l-flail 300ms linear infinite; }
+
+/* ── clic: restallido del látigo ── */
+.lk.crack .m-whip { animation: l-crack 520ms ease-out 1 !important; } .lk.crack .m-flame { animation: l-flame 90ms steps(2) 6 !important; opacity: 1; }
+
+@keyframes l-breathe { 50% { transform: translateY(-1.5px) scaleY(1.015); } }
+@keyframes l-bounce { 0%, 100% { transform: translateY(0) scale(1.02, .96); } 45% { transform: translateY(-5px) scale(.98, 1.03); } }
+@keyframes l-nod { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg) translateY(1px); } }
+@keyframes l-trot { 0%, 100% { transform: rotate(-22deg); } 50% { transform: rotate(22deg); } }
+@keyframes l-whip { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(18deg) scaleX(.92); } }
+@keyframes l-whip-slow { 50% { transform: rotate(8deg); } }
+@keyframes l-whip-dead { 0% { transform: rotate(30deg); } 30% { transform: rotate(8deg); } 100% { transform: rotate(30deg); } }
+@keyframes l-crack { 0% { transform: rotate(-30deg); } 25% { transform: rotate(36deg) scaleX(.85); } 55% { transform: rotate(-12deg); } 100% { transform: rotate(0); } }
+@keyframes l-flame { 0% { transform: scale(1, 1) translateY(0); opacity: 1; } 100% { transform: scale(.8, 1.2) translateY(-1px); opacity: .85; } }
+@keyframes l-eq { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
+@keyframes l-eq-slow { from { transform: scaleY(.4); } to { transform: scaleY(.7); } }
+@keyframes l-glitch { 0% { transform: scaleY(.9); } 50% { transform: scaleY(.15); } 100% { transform: scaleY(.6); } }
+@keyframes l-note { from { transform: translateY(8px); opacity: 0; } 25% { opacity: 1; } to { transform: translateY(-16px); opacity: 0; } }
+@keyframes l-spin { to { transform: rotate(360deg); } }
+@keyframes l-stutter { 0% { transform: rotate(0); } 25% { transform: rotate(40deg); } 30% { transform: rotate(36deg); } 60% { transform: rotate(100deg); } 62% { transform: rotate(96deg); } 90% { transform: rotate(150deg); } }
+@keyframes l-wobble { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes l-chip { 0% { transform: translate(0, 0); } 33% { transform: translate(2px, -1px); } 66% { transform: translate(-1px, 1px); } }
+@keyframes l-pulse { 50% { transform: scale(1.06); } }
+@keyframes l-wave { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
+@keyframes l-arm { 0%, 100% { transform: rotate(-28deg); } 50% { transform: rotate(28deg); } }
+@keyframes l-flail { 25% { transform: rotate(-18deg); } 75% { transform: rotate(18deg); } }
+@keyframes l-twinkle { 0%, 100% { transform: scale(.3) rotate(0); opacity: 0; } 50% { transform: scale(1.1) rotate(45deg); opacity: 1; } }
+@keyframes l-drip { from { transform: translateY(-3px); opacity: 0; } 25% { opacity: 1; } to { transform: translateY(14px); opacity: 0; } }
+@keyframes l-tilt { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-1px); } }
+@keyframes l-sleep { 50% { transform: scaleY(.965) translateY(1.5px); } }
+@keyframes l-rise { from { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(-14px); opacity: 0; } }
+@keyframes l-shake { 25% { transform: translateX(-2.5px) rotate(-2deg); } 75% { transform: translateX(2.5px) rotate(2deg); } }

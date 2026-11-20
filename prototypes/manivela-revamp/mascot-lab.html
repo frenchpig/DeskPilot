@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manivela · galería de mascotas</title>
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource-variable/pixelify-sans/wght.css">
+<link rel="stylesheet" href="manivela.css">
+<style>
+  body { padding: 20px; }
+  .lab { display: grid; grid-template-columns: 90px repeat(4, 1fr); gap: 10px 14px; align-items: center; max-width: 1200px; }
+  .lab h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: .1em; }
+  .lab .cell { border: 2px solid var(--ink); background: var(--paper); padding: 6px; display: grid; justify-items: center; gap: 6px; }
+  .lab .cell canvas.lg { width: 240px; height: 220px; } .lab .cell canvas.sm { width: 64px; height: 64px; }
+  .lab .cell.err { background: #15140e; }
+</style>
+</head>
+<body data-motion="full">
+<div class="lab" id="lab"></div>
+<script type="importmap">
+  { "imports": { "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js", "anime": "/prototypes/manivela-revamp/vendor/anime.esm.min.js" } }
+</script>
+<script type="module">
+  import { mascotLoop } from './mascots.js';
+  const moods = ['running', 'waiting', 'idle', 'error'], lab = document.getElementById('lab');
+  const only = new URLSearchParams(location.search).get('kind');
+  for (const kind of ['pato', 'gato', 'robot'].filter((k) => !only || k === only)) {
+    lab.insertAdjacentHTML('beforeend', `<h2>${kind}</h2>`);
+    for (const m of moods) {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const lg = document.createElement('canvas'), sm = document.createElement('canvas'); lg.className = 'sprite lg'; sm.className = 'sprite sm';
+      cell.append(lg, sm); lab.append(cell);
+      mascotLoop(lg, () => m, () => kind, 'lg'); mascotLoop(sm, () => m, () => kind);
+    }
+  }
+</script>
+</body>
+</html>

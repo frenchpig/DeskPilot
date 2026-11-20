@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Laboratorio de mascotas · Golpe</title>
+<link rel="stylesheet" href="golpe.css"><link rel="stylesheet" href="mascots.css">
+<style>
+  body { padding: 16px; display: grid; gap: 10px; background: var(--ink1); }
+  .row { display: grid; grid-template-columns: 70px repeat(4, 1fr); gap: 10px; align-items: center; }
+  .row b { font: 400 14px Anton, sans-serif; letter-spacing: .1em; }
+  .cell { display: flex; gap: 10px; align-items: end; justify-content: center; } .cell .s { width: 76px; height: 76px; flex: none; } .cell .l { width: 220px; height: 220px; flex: none; }
+  .hd { color: var(--red-hot); font: 400 16px Anton; text-align: center; text-transform: uppercase; letter-spacing: .1em; }
+</style></head>
+<body data-motion="full">
+<div class="row"><span></span><span class="hd">trabajando</span><span class="hd">permiso</span><span class="hd">vacía</span><span class="hd">error</span></div>
+<div id="lab" style="display:grid;gap:10px"></div>
+<script type="importmap">{ "imports": { "anime": "/prototypes/golpe-revamp/vendor/anime.esm.min.js" } }</script>
+<script type="module">
+import { applyCssTokens } from './motion.config.js';
+import { drawMascot, setMood, KINDS } from './mascots.js';
+applyCssTokens();
+const MOODS = ['running', 'waiting', 'idle', 'error'];
+const lab = document.getElementById('lab');
+for (const kind of KINDS) {
+  const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<b>${kind}</b>`;
+  for (const mood of MOODS) {
+    const c = document.createElement('div'); c.className = 'cell'; c.dataset.mood = mood;
+    c.innerHTML = '<div class="s"></div><div class="l"></div>'; row.append(c);
+    drawMascot(c.children[0], kind); drawMascot(c.children[1], kind, { big: true });
+    for (const s of c.querySelectorAll('svg')) s.dataset.mood = mood;
+  }
+  lab.append(row);
+}
+window.labReady = true;
+</script></body></html>

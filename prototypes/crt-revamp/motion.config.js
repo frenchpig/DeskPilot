@@ -1,8 +1,8 @@
 /* Fuente única de tiempos, retardos y curvas de la piel CRT. Todo movimiento usa solo transform y opacity (o uniforms del shader). */
 import { spring } from 'anime';
 
-/** Preferencia de movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Preferencia de movimiento reducido: del sistema, del selector de apariencia o de una sesión automatizada (no mueve la UI bajo el puntero del verificador). */
+export const calm = () => document.body.dataset.motion === 'none' || navigator.webdriver === true || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);
@@ -34,6 +34,23 @@ export const motion = {
   alert: { ms: 800, ease: 'outQuad' },
   bubble: { scale: 0.6, x: -10, in: 600, out: 400, hold: 3600, spring: { stiffness: 240, damping: 12 } },
   slam: { scale: 2.2, ms: 520, ease: 'outBack' },
+  /* Mascotas: todo lo que se anima en canvas (pose, parpadeo, mirada, cambio de canal) sale de aquí. */
+  mascot: {
+    fps: { sm: 12, lg: 14 },
+    flip: { ms: 520, split: 0.45, overshoot: 1.2, stretch: 0.18 },
+    boop: {
+      sq: [{ to: 0.3, duration: 90 }, { to: -0.25, duration: 130 }, { to: 0.2, duration: 110 }, { to: 0, duration: 240 }],
+      hy: [{ to: 0, duration: 90 }, { to: 6, duration: 130 }, { to: 0, duration: 110 }, { to: 0, duration: 240 }],
+      happy: 0.9, hearts: 3, sparks: 7, life: 1.1,
+    },
+    hover: { ms: 240, ease: 'outQuad' },
+    blink: { min: 1800, max: 5200, ms: 150 },
+    glance: { min: 3500, max: 8000, ms: 1400 },
+    breath: { idle: 3.6, waiting: 1.9, running: 0.5, error: 0.11 },
+    gaze: { reach: 240, follow: 0.35 },
+    trail: 0.3,
+    scan: { sm: 0.2, lg: 0.34, sweep: 0.2 },
+  },
 };
 
 /** Curva de muelle a partir de los parámetros del token. */

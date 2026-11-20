@@ -1,0 +1,93 @@
+/* Mascotas de Golpe de Teatro: cada estado (data-mood) cambia pose, expresión y movimiento. Solo transform y opacity; los tiempos salen de --d-* (motion.config.js). Los bucles viven en .m-rig y .m-head; .m-pose queda libre para el cut-in y las reacciones de anime.js. */
+.gk { width: 100%; height: 100%; display: block; overflow: hidden; }
+.gk * { transform-box: fill-box; transform-origin: center; }
+.gk .m-pose, .gk .m-rig { transform-box: view-box; transform-origin: 60px 108px; }
+.gk .m-head { transform-box: view-box; transform-origin: 60px 98px; }
+.gk[data-kind='cuervo'] .m-head { transform-origin: 60px 80px; } .gk[data-kind='tarjeta'] .m-head { transform-origin: 60px 100px; }
+.gk .m-wing-l { transform-box: view-box; transform-origin: 32px 84px; } .gk .m-wing-r { transform-box: view-box; transform-origin: 88px 84px; }
+.gk .m-flash { opacity: 0; } .gk .m-bigfx { display: none; } .gk[data-big] .m-bigfx { display: inline; }
+.gk .m-rays { transform-box: view-box; transform-origin: 60px 62px; animation: g-rays 28s linear infinite; }
+.gk .m-spark { animation: g-twinkle 1.9s ease-in-out infinite; } .gk .m-spark.s2 { animation-delay: -.6s; } .gk .m-spark.s3 { animation-delay: -1.2s; }
+@keyframes g-rays { to { transform: rotate(360deg); } } @keyframes g-twinkle { 0%, 100% { opacity: .1; transform: scale(.4); } 50% { opacity: 1; transform: scale(1.1) rotate(45deg); } }
+
+/* partes que reaccionan con rebote (seguimiento): los ojos quedan fuera para que el parpadeo no pelee con la transición */
+.gk .m-head, .gk .m-brow, .gk .m-hand, .gk .m-wing, .gk .m-beak-l { transition: transform var(--d-base) cubic-bezier(.3, 1.6, .5, 1); }
+.gk [class^='mo-'], .gk .m-eyes, .gk .m-eyex { transition: opacity var(--d-fast) linear; }
+
+/* ── efectos: cada estado enciende los suyos ── */
+.gk .m-speed, .gk .m-q, .gk .m-z, .gk .m-burst, .gk .m-bang, .gk .m-sweat, .gk .m-crack, .gk .m-eyex, .gk [class^='mo-'] { opacity: 0; }
+.gk .m-eyes { opacity: 1; }
+.gk[data-mood='running'] .m-speed { opacity: 1; animation: g-speed var(--d-run) linear infinite; }
+.gk[data-mood='waiting'] .m-q { opacity: 1; animation: g-qbob var(--d-bob) ease-in-out infinite; }
+.gk[data-mood='waiting'] .m-sweat, .gk[data-mood='error'] .m-sweat { opacity: 1; animation: g-drip 1.5s ease-in infinite; }
+.gk[data-mood='idle'] .m-z { opacity: 1; animation: g-rise 2600ms ease-in infinite; }
+.gk[data-mood='error'] .m-burst { opacity: 1; animation: g-beat .7s ease-in-out infinite; }
+.gk[data-mood='error'] .m-crack { opacity: 1; animation: g-crack 1.4s steps(2) infinite; }
+.gk[data-mood='error'] .m-eyes { opacity: 0; } .gk[data-mood='error'] .m-eyex { opacity: 1; }
+.gk[data-poke] .m-bang { animation: g-bang var(--d-slow) ease-out both; }
+@keyframes g-speed { from { transform: translateX(-12px); opacity: 0; } 50% { opacity: 1; } to { transform: translateX(8px); opacity: 0; } }
+@keyframes g-qbob { 50% { transform: translateY(-5px) rotate(6deg); } } @keyframes g-beat { 50% { transform: scale(1.25) rotate(8deg); } }
+@keyframes g-drip { 0% { transform: translateY(-3px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
+@keyframes g-rise { from { transform: translateY(8px) scale(.8); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(-16px) scale(1.15); opacity: 0; } }
+@keyframes g-crack { 50% { opacity: .35; } } @keyframes g-bang { 0% { transform: scale(.2) rotate(-20deg); opacity: 0; } 35% { transform: scale(1.15) rotate(6deg); opacity: 1; } 100% { transform: scale(1) rotate(0); opacity: 0; } }
+
+/* ── expresión: boca ── */
+.gk[data-mood='running'] .mo-run, .gk[data-mood='waiting'] .mo-wait, .gk[data-mood='idle'] .mo-idle, .gk[data-mood='error'] .mo-err { opacity: 1; }
+.gk:is([data-react], [data-poke]):not([data-mood='error']) [class^='mo-']:not(.mo-hov) { opacity: 0; }
+.gk:is([data-react], [data-poke]):not([data-mood='error']) .mo-hov { opacity: 1; }
+
+/* ── expresión: cejas y ojos ── */
+.gk[data-mood='running'] .m-brow-l { transform: rotate(16deg) translateY(2px); } .gk[data-mood='running'] .m-brow-r { transform: rotate(-16deg) translateY(2px); }
+.gk[data-mood='waiting'] .m-brow-l { transform: rotate(-12deg) translateY(-6px); } .gk[data-mood='waiting'] .m-brow-r { transform: rotate(-9deg) translateY(1px); }
+.gk[data-mood='idle'] .m-brow-l, .gk[data-mood='idle'] .m-brow-r { transform: translateY(4px); }
+.gk[data-mood='error'] .m-brow-l { transform: rotate(-20deg) translateY(-3px); } .gk[data-mood='error'] .m-brow-r { transform: rotate(20deg) translateY(-3px); }
+.gk[data-mood='idle'] .m-eye { transform: scaleY(.1); }
+.gk[data-mood='waiting'] .m-eye { transform: scale(1.18); }
+
+/* ── pose del cuerpo: bucle del rig y cabeza ── */
+.gk .m-rig { animation: g-breathe var(--d-breathe) ease-in-out infinite; }
+.gk[data-mood='running'] .m-rig { animation: g-run var(--d-run) ease-in-out infinite; }
+.gk[data-mood='waiting'] .m-rig { animation: g-wait var(--d-tilt) ease-in-out infinite; }
+.gk[data-mood='idle'] .m-rig { animation: g-breathe calc(var(--d-breathe) * 1.4) ease-in-out infinite; }
+.gk[data-mood='error'] .m-rig { animation: g-err var(--d-shake) linear infinite; }
+.gk[data-mood='running'] .m-head { transform: translate(3px, -1px) rotate(5deg); }
+.gk[data-mood='waiting'] .m-head { transform: rotate(-10deg) translateY(-1px); }
+.gk[data-mood='idle'] .m-head { transform: rotate(8deg) translateY(6px); }
+.gk[data-mood='error'] .m-head { transform: rotate(-5deg) translateY(2px); }
+.gk[data-mood='running'] .m-cut { animation: g-pulse var(--d-run) ease-in-out infinite; } .gk[data-mood='error'] .m-cut { transform: rotate(8deg) scale(1.08); }
+@keyframes g-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, 1.035); } }
+@keyframes g-run { 0%, 100% { transform: rotate(5deg) translate(2px, 0); } 50% { transform: rotate(8deg) translate(4px, -5px); } }
+@keyframes g-wait { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-2px); } }
+@keyframes g-err { 0%, 100% { transform: translate(-3px, 1px) rotate(-2deg) scaleY(.95); } 50% { transform: translate(3px, 0) rotate(2deg) scaleY(.95); } }
+@keyframes g-pulse { 50% { transform: scale(1.07); } }
+
+/* ── manos: Máscara (guantes abajo) y Tarjeta (a los lados) ── */
+.gk[data-kind='mascara'][data-mood='running'] .m-hand-r { transform: translate(8px, -50px) rotate(-12deg) scale(1.12); } .gk[data-kind='mascara'][data-mood='running'] .m-hand-l { transform: translate(-4px, -6px); }
+.gk[data-kind='mascara'][data-mood='waiting'] .m-hand-r { transform: translate(-14px, -18px) rotate(-20deg); } .gk[data-kind='mascara'][data-mood='waiting'] .m-hand-l { transform: translate(4px, -4px); }
+.gk[data-kind='mascara'][data-mood='idle'] .m-hand-r { transform: translate(-14px, -2px); } .gk[data-kind='mascara'][data-mood='idle'] .m-hand-l { transform: translate(14px, -2px); }
+.gk[data-kind='mascara'][data-mood='error'] .m-hand-r { transform: translate(-4px, -64px); } .gk[data-kind='mascara'][data-mood='error'] .m-hand-l { transform: translate(4px, -64px); }
+.gk[data-kind='tarjeta'][data-mood='running'] .m-hand-l { animation: g-pump-l var(--d-run) ease-in-out infinite; } .gk[data-kind='tarjeta'][data-mood='running'] .m-hand-r { animation: g-pump-r var(--d-run) ease-in-out infinite; }
+.gk[data-kind='tarjeta'][data-mood='waiting'] .m-hand-r { transform: translate(-14px, 16px) rotate(-20deg); } .gk[data-kind='tarjeta'][data-mood='waiting'] .m-hand-l { transform: translate(10px, 14px); }
+.gk[data-kind='tarjeta'][data-mood='idle'] .m-hand-r { transform: translate(-6px, 20px); } .gk[data-kind='tarjeta'][data-mood='idle'] .m-hand-l { transform: translate(6px, 20px); }
+.gk[data-kind='tarjeta'][data-mood='error'] .m-hand-r { transform: translate(-8px, -36px); } .gk[data-kind='tarjeta'][data-mood='error'] .m-hand-l { transform: translate(8px, -36px); }
+@keyframes g-pump-l { 0%, 100% { transform: translate(-4px, -22px); } 50% { transform: translate(0, 10px); } } @keyframes g-pump-r { 0%, 100% { transform: translate(0, 10px); } 50% { transform: translate(4px, -22px); } }
+.gk[data-kind='tarjeta'][data-mood='waiting'] .m-star { animation: g-beat 1.1s ease-in-out infinite; }
+.gk[data-kind='tarjeta'][data-mood='error'] .m-fold { transform: rotate(-24deg) translate(-2px, 4px); } .gk[data-kind='tarjeta'][data-mood='running'] .m-fold { animation: g-flapfold var(--d-run) ease-in-out infinite; }
+.gk[data-kind='tarjeta'] .m-legs { animation: none; } .gk[data-kind='tarjeta'][data-mood='running'] .m-legs { animation: g-legs var(--d-run) ease-in-out infinite; }
+@keyframes g-flapfold { 50% { transform: rotate(-14deg); } } @keyframes g-legs { 0%, 100% { transform: skewX(-8deg); } 50% { transform: skewX(8deg); } }
+
+/* ── Cuervo: alas y pico ── */
+.gk[data-kind='cuervo'] .m-wing-l { animation: g-flap-l var(--d-flap) ease-in-out infinite; } .gk[data-kind='cuervo'] .m-wing-r { animation: g-flap-r var(--d-flap) ease-in-out infinite; }
+.gk[data-kind='cuervo'][data-mood='running'] .m-wing-l { animation: g-flapfast-l var(--d-flapfast) ease-in-out infinite; } .gk[data-kind='cuervo'][data-mood='running'] .m-wing-r { animation: g-flapfast-r var(--d-flapfast) ease-in-out infinite; }
+.gk[data-kind='cuervo'][data-mood='waiting'] .m-wing-l, .gk[data-kind='cuervo'][data-mood='waiting'] .m-wing-r { animation: none; }
+.gk[data-kind='cuervo'][data-mood='waiting'] .m-wing-r { transform: rotate(-58deg) translate(-4px, -8px); } .gk[data-kind='cuervo'][data-mood='waiting'] .m-wing-l { transform: rotate(6deg); }
+.gk[data-kind='cuervo'][data-mood='idle'] .m-wing-l { transform: rotate(-16deg) translateX(6px); } .gk[data-kind='cuervo'][data-mood='idle'] .m-wing-r { transform: rotate(16deg) translateX(-6px); }
+.gk[data-kind='cuervo'][data-mood='error'] .m-wing-l { animation: g-wingshake-l .16s linear infinite; } .gk[data-kind='cuervo'][data-mood='error'] .m-wing-r { animation: g-wingshake-r .16s linear infinite; }
+.gk[data-kind='cuervo'][data-mood='running'] .m-beak-l { animation: g-squawk var(--d-flapfast) ease-in-out infinite; }
+.gk[data-kind='cuervo'][data-mood='waiting'] .m-beak-l { transform: translateY(2px); } .gk[data-kind='cuervo'][data-mood='error'] .m-beak-l { transform: translateY(7px); }
+.gk[data-kind='cuervo']:is([data-react], [data-poke]):not([data-mood='error']) .m-beak-l { transform: translateY(4px); }
+@keyframes g-flap-l { 0%, 80%, 100% { transform: rotate(0); } 86% { transform: rotate(38deg); } 91% { transform: rotate(-6deg); } 96% { transform: rotate(18deg); } }
+@keyframes g-flap-r { 0%, 80%, 100% { transform: rotate(0); } 86% { transform: rotate(-38deg); } 91% { transform: rotate(6deg); } 96% { transform: rotate(-18deg); } }
+@keyframes g-flapfast-l { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(40deg); } } @keyframes g-flapfast-r { 0%, 100% { transform: rotate(6deg); } 50% { transform: rotate(-40deg); } }
+@keyframes g-wingshake-l { 50% { transform: rotate(52deg) translateX(-2px); } 0%, 100% { transform: rotate(60deg); } } @keyframes g-wingshake-r { 50% { transform: rotate(-52deg) translateX(2px); } 0%, 100% { transform: rotate(-60deg); } }
+@keyframes g-squawk { 50% { transform: translateY(5px); } }

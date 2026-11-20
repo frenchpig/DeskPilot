@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es" data-skin="noche">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototipo · Preguntas en hoja y árbol de subagentes</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<header class="lab" aria-label="Controles del prototipo">
+  <strong class="lab__title">Prototipo · chat lateral</strong>
+  <div class="lab__group" role="group" aria-label="Escenarios">
+    <button class="btn" data-scenario="ask3">Pregunta con 3 pasos</button>
+    <button class="btn" data-scenario="ask1">Pregunta simple</button>
+    <button class="btn" data-scenario="swarm">Lanzar subagentes</button>
+    <button class="btn" data-scenario="pause" aria-pressed="false">Pausar</button>
+  </div>
+  <div class="lab__group" role="group" aria-label="Vista">
+    <label class="lab__field">Ancho del chat
+      <select id="chat-width"><option value="430">Estrecho (430 px)</option><option value="560">Medio (560 px)</option><option value="760">Ancho (760 px)</option></select>
+    </label>
+    <button class="btn" id="skin-toggle">Piel: noche</button>
+  </div>
+  <p class="lab__hint">Teclas en la hoja: <kbd>1</kbd>–<kbd>9</kbd> eligen · <kbd>Enter</kbd> avanza · <kbd>Esc</kbd> minimiza (no cancela)</p>
+</header>
+
+<div class="app">
+  <nav class="tree" aria-label="Sesiones">
+    <p class="tree__proj">agent-team-claude</p>
+    <ul>
+      <li class="is-on"><span class="dot dot--busy" aria-hidden="true"></span>Rediseño del chat</li>
+      <li><span class="dot" aria-hidden="true"></span>Perf backend</li>
+      <li><span class="dot" aria-hidden="true"></span>Modo Mundo</li>
+    </ul>
+  </nav>
+
+  <main class="chat" id="chat" aria-label="Chat">
+    <div class="agentbar">
+      <span class="agentbar__name">Claude</span>
+      <span class="chip">claude-opus-5-5</span>
+      <span class="chip chip--muted">auto</span>
+      <span class="agentbar__busy" id="busy" hidden><span class="pulse" aria-hidden="true"></span>trabajando</span>
+    </div>
+
+    <div class="chat__stage">
+      <ol class="msgs" id="msgs" aria-live="off">
+        <li class="msg msg--user"><p>Mejora cómo se ven las preguntas en el chat lateral y la vista de subagentes.</p></li>
+        <li class="msg msg--agent"><p>Voy a revisar <code>QuestionForm.svelte</code> y <code>SwarmLive.svelte</code> antes de proponer cambios.</p>
+          <div class="tool"><span class="tool__k">Read</span><span class="tool__a">features/chat/QuestionForm.svelte</span><span class="tool__ok">✓</span></div>
+          <div class="tool"><span class="tool__k">Grep</span><span class="tool__a">«swarmWorking» en features/</span><span class="tool__ok">✓</span></div>
+        </li>
+        <li class="msg msg--agent"><p>Antes de seguir necesito unas decisiones tuyas. Usa los escenarios de arriba para ver la hoja de preguntas.</p></li>
+      </ol>
+      <!-- La hoja de preguntas se monta aquí: cubre solo la conversación; el swarm y el compositor siguen visibles. -->
+      <div id="sheet-root"></div>
+    </div>
+
+    <div class="dock" id="dock"></div>
+    <section class="swarm" id="swarm" aria-label="Subagentes" hidden></section>
+
+    <form class="composer" id="composer" onsubmit="return false">
+      <label class="sr-only" for="composer-input">Mensaje para el agente</label>
+      <textarea id="composer-input" rows="2" placeholder="Escribe una orden… (si escribes aquí, la pregunta no te roba el foco)"></textarea>
+      <button class="btn btn--primary" type="submit">Enviar</button>
+    </form>
+  </main>
+
+  <aside class="side" aria-label="Panel lateral">
+    <section class="box" id="box-swarm" aria-labelledby="box-swarm-title">
+      <header class="box__head">
+        <h2 id="box-swarm-title">Subagentes</h2>
+        <div class="box__chips" id="box-chips"></div>
+      </header>
+      <div class="box__body" id="box-body"><p class="empty">Sin subagentes en esta ronda. Pulsa «Lanzar subagentes».</p></div>
+    </section>
+  </aside>
+</div>
+
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="live"></div>
+<div class="sr-only" role="alert" aria-atomic="true" id="live-alert"></div>
+
+<script src="data.js"></script>
+<script src="questions.js"></script>
+<script src="swarm.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

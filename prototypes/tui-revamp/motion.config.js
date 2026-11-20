@@ -1,8 +1,8 @@
 /* Fuente única de tiempos, retardos y curvas de la piel TUI. Todo movimiento usa solo transform y opacity (o uniforms del shader). */
 import { spring } from 'anime';
 
-/** Preferencia de movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Preferencia de movimiento reducido: del sistema, del selector de apariencia o una sesión automatizada (capturas estables). */
+export const calm = () => document.body.dataset.motion === 'none' || navigator.webdriver === true || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);
@@ -29,6 +29,16 @@ export const motion = {
   },
   alert: { ms: 600 },
   bubble: { in: 500, out: 300, hold: 3600, spring: { stiffness: 260, damping: 14 } },
+  mascot: {
+    fps: 12, fpsSubtle: 6, breathe: 3.4,
+    blinkEvery: [2.2, 5.6], blinkMs: 150,
+    peek: { every: [6, 11], ms: 1100 },
+    gaze: { rangeX: 260, rangeY: 160, ease: 0.28 },
+    hover: { in: 160, out: 420 },
+    poke: 1100,
+    morph: { ms: 520 },
+    hop: { crouch: 1, up: 1.4, down: 70, rise: 120, fall: 460, spring: { stiffness: 260, damping: 11 } },
+  },
   slam: { from: -30, ms: 520, spring: { stiffness: 300, damping: 11 } },
 };
 

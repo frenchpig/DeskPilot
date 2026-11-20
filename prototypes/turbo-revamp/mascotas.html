@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascotas · Turbo Azul</title>
+<link rel="stylesheet" href="turbo.css">
+<link rel="stylesheet" href="mascots.css">
+<style>
+  html, body { height: auto; overflow: auto; }
+  body { display: block; padding: 18px 22px 40px; background: #00a; color: #fff; }
+  h1 { margin: 0 0 4px; font-size: 18px; color: #ff5; } p { margin: 0 0 14px; color: #aaa; max-width: 90ch; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tools button { background: #0a0; color: #000; border: 0; padding: 2px 1.2ch; box-shadow: 3px 3px 0 #000; cursor: pointer; font: inherit; }
+  .tools button[aria-pressed='true'] { background: #ff5; }
+  table { border-collapse: separate; border-spacing: 10px; }
+  th { color: #5ff; text-align: left; font-weight: 400; }
+  td { background: #000070; border: 3px double #5ff; padding: 10px; vertical-align: bottom; }
+  .row { display: flex; align-items: flex-end; gap: 14px; }
+  .sm, .big { user-select: none; }
+  .sm { width: 64px; height: 64px; } .big { width: 192px; height: 192px; }
+  .cap { display: block; margin-top: 6px; color: #aaa; font-size: 12px; }
+</style>
+</head>
+<body data-motion="full">
+<h1>Mascotas · Turbo Azul</h1>
+<p>Bicho, Diálogo y Cursor en sus cuatro estados, versión pequeña (rail) y grande (estado vacío, error, arranque). Pasa el ratón por encima, haz clic y mueve el puntero: la mirada te sigue. «Transición» recorre los cuatro estados con anticipación y remate.</p>
+<div class="tools" role="group" aria-label="Controles">
+  <button id="cycle">Transición: recorrer estados</button>
+  <button id="calm" aria-pressed="false">Movimiento reducido</button>
+</div>
+<table id="grid"></table>
+<script type="importmap">
+  { "imports": { "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js", "anime": "/prototypes/turbo-revamp/vendor/anime.esm.min.js" } }
+</script>
+<script type="module">
+  import { applyCssTokens } from './motion.config.js';
+  import { drawMascot, setMood, KINDS } from './mascots.js';
+  applyCssTokens();
+  const MOODS = [['running', 'trabajando'], ['waiting', 'permiso'], ['idle', 'vacía'], ['error', 'error']];
+  const grid = document.getElementById('grid');
+  grid.innerHTML = `<tr><th></th>${MOODS.map(([, l]) => `<th>${l}</th>`).join('')}</tr>` + KINDS.map((kd) => `<tr><th>${kd}</th>${MOODS.map(([m]) => `<td><div class="row"><div class="sm" data-k="${kd}" data-m="${m}"></div><div class="big" data-k="${kd}" data-m="${m}"></div></div></td>`).join('')}</tr>`).join('');
+  for (const h of grid.querySelectorAll('[data-k]')) {
+    drawMascot(h, h.dataset.k, h.classList.contains('big') ? 'big' : 'sm');
+    h.firstElementChild.dataset.mood = h.dataset.m;
+  }
+  let i = 0;
+  document.getElementById('cycle').onclick = () => { setMood(MOODS[i++ % 4][0]); };
+  const c = document.getElementById('calm');
+  c.onclick = () => { const on = c.getAttribute('aria-pressed') !== 'true'; c.setAttribute('aria-pressed', String(on)); document.body.dataset.motion = on ? 'none' : 'full'; };
+</script>
+</body>
+</html>

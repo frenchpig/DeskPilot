@@ -1,0 +1,89 @@
+/* Mascotas de Turbo Azul: paleta VGA, visibilidad de partes por ánimo y bucles a saltos (steps). Solo transform y opacity; los tiempos vienen de motion.config.js como --d-*. mascots.js pone data-mood, data-blink y data-poke. */
+.tk { color: var(--cyan-hi, #5ff); width: 100%; height: 100%; display: block; overflow: visible; }
+.tk * { transform-box: fill-box; transform-origin: center; }
+.tk[data-mood='running'] { color: var(--green-hi, #5f5); }
+.tk[data-mood='waiting'] { color: var(--yellow, #ff5); }
+.tk[data-mood='idle'] { color: var(--cyan-hi, #5ff); }
+.tk[data-mood='error'] { color: var(--red-hi, #f55); }
+
+.p-c { fill: currentColor; } .p-s { fill: #000; fill-opacity: .32; } .p-h { fill: #fff; fill-opacity: .4; }
+.p-k { fill: #000; } .p-w { fill: #fff; } .p-y { fill: var(--yellow, #ff5); } .p-r { fill: #f55; } .p-er { fill: #a00; }
+.p-g { fill: var(--green, #0a0); } .p-n { fill: #000070; } .p-b { fill: #00a; } .p-a { fill: #aaa; } .p-q { fill: var(--cyan-hi, #5ff); }
+.p-sd { fill: #555; } .p-sel { fill: #00a; } .p-fr { stroke: #fff; } .p-line { stroke: currentColor; }
+
+/* ── qué se ve en cada ánimo ── */
+.tk :is([data-part='lid'], [data-part='eye-happy'], [data-part='eye-x'], [data-part^='brow-'], [data-part^='mouth-'], [data-part^='mark-'], [data-part='sweat'], [data-part^='smoke-'], [data-part='spark'], [data-part='crack'], [data-part='detail']) { display: none; }
+.tk[data-size='big'] [data-part='detail'] { display: inline; }
+.tk[data-mood='running'] :is([data-part='brow-run'], [data-part='mouth-run-a'], [data-part='mouth-run-b'], [data-part='mark-run'], [data-part='sweat']) { display: inline; }
+.tk[data-kind='dialogo'][data-mood='running'] :is([data-part='mouth-run-a'], [data-part='mouth-run-b']) { display: none; }
+.tk[data-kind='dialogo'][data-mood='running'] [data-part='mouth-prog'] { display: inline; }
+.tk[data-mood='waiting'] :is([data-part='brow-wait'], [data-part='mouth-wait'], [data-part='mark-waiting']) { display: inline; }
+.tk[data-mood='idle'] :is([data-part='mouth-idle'], [data-part='mark-ok'], [data-part='spark']) { display: inline; }
+.tk[data-mood='error'] :is([data-part='eye-x'], [data-part='brow-err'], [data-part='mouth-err'], [data-part='mark-error'], [data-part^='smoke-'], [data-part='crack']) { display: inline; }
+.tk[data-mood='error'] [data-part='eyes'] { display: none; }
+.tk[data-blink]:not([data-mood='error']) [data-part='eyes'] { display: none; }
+.tk[data-blink]:not([data-mood='error']):not([data-poke]) [data-part='lid'] { display: inline; }
+.tk[data-poke]:not([data-mood='error']) [data-part='eyes'] { display: none; }
+.tk[data-poke]:not([data-mood='error']) [data-part='eye-happy'] { display: inline; }
+.tk[data-poke='click']:not([data-mood='error']) [data-part='spark'] { display: inline; }
+
+/* ── movimiento: el DOS no interpola ── */
+[data-part='rig'], [data-part='figure'] { transform-origin: 50% 100%; }
+[data-part='run-fill'] { transform-origin: 0 50%; }
+[data-part='line'] { transform-origin: 0 50%; }
+.tk[data-mood='running'] [data-part='figure'] { animation: m-bob var(--d-step) steps(1) infinite; }
+.tk[data-mood='running'] [data-part='pupils'] { animation: m-read var(--d-read) steps(1) infinite; }
+.tk[data-mood='running'] [data-part='mouth-run-b'] { animation: m-flip calc(var(--d-step) * 2) steps(1) infinite; }
+.tk[data-mood='running'] [data-part='sweat'] { animation: m-drip var(--d-bob) steps(4) infinite; }
+.tk[data-mood='running'] [data-part='run-fill'] { animation: m-fill var(--d-type) steps(12) infinite; }
+.tk[data-mood='running'][data-kind='bicho'] [data-part='leg-a'] { animation: m-leg var(--d-step) steps(1) infinite; }
+.tk[data-mood='running'][data-kind='bicho'] [data-part='leg-b'] { animation: m-leg var(--d-step) steps(1) infinite reverse; }
+.tk[data-mood='running'][data-kind='bicho'] [data-part='antennae'] { animation: m-ant var(--d-step) steps(1) infinite; }
+.tk[data-mood='running'][data-kind='cursor'] [data-part='block'] { animation: m-caret var(--d-blink) steps(1) infinite; }
+.tk[data-mood='running'][data-kind='cursor'] [data-part='line'] { animation: m-type var(--d-type) steps(8) infinite; }
+.tk[data-mood='running'] [data-part='line'][data-i='1'] { animation-delay: calc(var(--d-type) * -.25); }
+.tk[data-mood='running'] [data-part='line'][data-i='2'] { animation-delay: calc(var(--d-type) * -.5); }
+.tk[data-mood='running'] [data-part='line'][data-i='3'] { animation-delay: calc(var(--d-type) * -.75); }
+
+.tk[data-mood='waiting'] [data-part='figure'] { animation: m-tilt var(--d-bob) steps(1) infinite; }
+.tk[data-mood='waiting'] [data-part='gaze'] { translate: 0 -4px; }
+.tk[data-mood='waiting'] [data-part='brow-wait'] { animation: m-hop var(--d-bob) steps(1) infinite; }
+.tk[data-mood='waiting'] [data-part='mark-waiting'] { animation: m-bob var(--d-bob) steps(1) infinite; }
+.tk[data-mood='waiting'][data-kind='bicho'] [data-part='antennae'] { transform: translateY(-4px); }
+.tk[data-mood='waiting'][data-kind='bicho'] [data-part='leg-a'] { animation: m-leg var(--d-bob) steps(1) infinite; }
+.tk[data-mood='waiting'][data-kind='cursor'] [data-part='block'] { animation: m-caret var(--d-blink) steps(1) infinite; }
+
+.tk[data-mood='idle'] [data-part='figure'] { animation: m-breathe var(--d-breathe) steps(1) infinite; }
+.tk[data-mood='idle'] [data-part='mark-ok'] { animation: m-bob var(--d-bob) steps(1) infinite; }
+.tk[data-mood='idle'] [data-part='spark'] > g { animation: m-twinkle var(--d-bob) steps(1) infinite; }
+.tk[data-mood='idle'] [data-part='spark-b'] { animation-delay: calc(var(--d-bob) * -.33); }
+.tk[data-mood='idle'] [data-part='spark-c'] { animation-delay: calc(var(--d-bob) * -.66); }
+.tk[data-mood='idle'][data-kind='bicho'] [data-part='ant-l'] { transform-origin: 80% 100%; animation: m-twitch var(--d-twitch) steps(1) infinite; }
+.tk[data-mood='idle'][data-kind='bicho'] [data-part='ant-r'] { transform-origin: 20% 100%; animation: m-twitch var(--d-twitch) steps(1) infinite reverse; }
+.tk[data-mood='idle'][data-kind='cursor'] [data-part='block'] { animation: m-caret var(--d-blink) steps(1) infinite; }
+
+.tk[data-mood='error'] [data-part='figure'] { animation: m-shake calc(var(--d-step) * .875) steps(1) infinite; }
+.tk[data-mood='error'] [data-part='smoke-a'] { animation: m-rise var(--d-rise) steps(5) infinite; }
+.tk[data-mood='error'] [data-part='smoke-b'] { animation: m-rise var(--d-rise) steps(5) infinite; animation-delay: calc(var(--d-rise) * -.5); }
+.tk[data-mood='error'][data-kind='bicho'] :is([data-part='leg-a'], [data-part='leg-b']) { transform: translateY(-4px); }
+.tk[data-mood='error'][data-kind='bicho'] [data-part='antennae'] { transform: translateY(8px); }
+
+@keyframes m-caret { 50% { opacity: .55; } }
+@keyframes m-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes m-type { from { transform: scaleX(.1); } to { transform: scaleX(1); } }
+@keyframes m-leg { 50% { transform: translateY(4px); } }
+@keyframes m-ant { 50% { transform: translateY(-4px); } }
+@keyframes m-bob { 50% { transform: translateY(-4px); } }
+@keyframes m-hop { 50% { transform: translateY(-4px); } }
+@keyframes m-tilt { 50% { transform: rotate(-3deg); } }
+@keyframes m-breathe { 50% { transform: translateY(2px) scaleY(.97); } }
+@keyframes m-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes m-read { 0% { transform: translate(-4px, 4px); } 25% { transform: translate(0, 4px); } 50% { transform: translate(4px, 4px); } 75% { transform: translate(0, 4px); } }
+@keyframes m-flip { 50% { opacity: 0; } }
+@keyframes m-drip { from { transform: translateY(0); opacity: 1; } to { transform: translateY(12px); opacity: 0; } }
+@keyframes m-twinkle { 0%, 60% { opacity: 1; } 70%, 90% { opacity: .1; } }
+@keyframes m-twitch { 0%, 90% { transform: rotate(0); } 93% { transform: rotate(12deg); } 96% { transform: rotate(-12deg); } }
+@keyframes m-rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-20px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) { .tk * { animation: none !important; } }
+body[data-motion='none'] .tk * { animation: none !important; }

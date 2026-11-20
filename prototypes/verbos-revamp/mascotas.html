@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verbos · galería de mascotas</title>
+<link rel="stylesheet" href="verbos.css">
+<style>
+  body { padding: 18px 22px 40px; background: var(--night); }
+  h1 { margin: 0 0 4px; font-weight: 400; font-size: 34px; color: var(--yellow); }
+  .sub { color: var(--dim); font-size: 20px; margin: 0 0 12px; max-width: 920px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .tools button { padding: 4px 12px; background: var(--ink); box-shadow: inset 0 0 0 2px var(--line); }
+  .tools button:hover, .tools button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--yellow); color: var(--yellow); }
+  .grid { display: grid; grid-template-columns: 90px repeat(4, 1fr); gap: 10px; align-items: stretch; max-width: 1180px; }
+  .hd { color: var(--cyan); font-size: 22px; align-self: end; }
+  .rowh { align-self: center; font-size: 26px; }
+  .cell { background: var(--black); box-shadow: inset 0 0 0 2px var(--line); padding: 10px; display: flex; gap: 14px; align-items: flex-end; justify-content: center; }
+  .cell .mx { cursor: pointer; }
+  .src { margin-top: 18px; color: var(--dim); font-size: 18px; max-width: 920px; }
+</style>
+</head>
+<body data-motion="full">
+<h1>Mascotas de Verbos</h1>
+<p class="sub">Cuatro estados × tres narradores × versión grande (estado vacío, error, arranque) y mini (avatar). Mueve el cursor: miran hacia él y parpadean. Pasa por encima o haz clic para provocar reacciones.</p>
+<div class="tools" role="group" aria-label="Controles de la galería">
+  <button id="talk" aria-pressed="false">Hablar</button>
+  <button id="calm" aria-pressed="false">Movimiento reducido</button>
+</div>
+<div class="grid" id="grid"></div>
+<p class="src">Inspiración: principios de animación aplicados a sprites (idle de 2–3 estados, parpadeo y respiración, squash con volumen constante) · cabezas pequeñas y hablar «snappy» de las aventuras SCUMM · tipografía cinética: letras que se mueven una a una.</p>
+<script type="importmap">{ "imports": { "anime": "/prototypes/verbos-revamp/vendor/anime.esm.min.js" } }</script>
+<script type="module">
+import { mount, talk, refresh, KINDS, NAMES, MOODS } from './mascots.js';
+const LABEL = { running: 'TRABAJANDO', waiting: 'PERMISO', idle: 'VACÍA', error: 'ERROR' };
+const grid = document.getElementById('grid');
+const add = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text) e.textContent = text; grid.append(e); return e; };
+add('span', 'hd', '');
+for (const m of MOODS) add('span', 'hd', LABEL[m]);
+for (const k of KINDS) {
+  add('span', 'rowh', NAMES[k]);
+  for (const m of MOODS) {
+    const cell = add('div', 'cell');
+    for (const size of ['big', 'mini']) { const h = document.createElement('div'); h.className = size === 'big' ? 'mx big' : 'mx'; h.setAttribute('aria-label', `${NAMES[k]} ${LABEL[m]} (${size})`); h.setAttribute('role', 'img'); cell.append(h); mount(h, k, m); }
+  }
+}
+for (const mini of document.querySelectorAll('.mx:not(.big) .px')) { mini.style.width = '72px'; mini.style.height = '72px'; }
+const flip = (b, on) => b.setAttribute('aria-pressed', String(on));
+const tb = document.getElementById('talk'), cb = document.getElementById('calm');
+tb.onclick = () => { const on = tb.getAttribute('aria-pressed') !== 'true'; flip(tb, on); talk(on); };
+cb.onclick = () => { const on = cb.getAttribute('aria-pressed') !== 'true'; flip(cb, on); document.body.dataset.motion = on ? 'none' : 'full'; refresh(); };
+</script>
+</body>
+</html>

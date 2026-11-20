@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskPilot · Revamp UI · piel Expediente</title>
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource-variable/playfair-display/wght.css">
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource-variable/playfair-display/wght-italic.css">
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource-variable/newsreader/wght.css">
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource-variable/newsreader/wght-italic.css">
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource/courier-prime/400.css">
+<link rel="stylesheet" href="/crates/desktop-tauri/ui/node_modules/@fontsource/courier-prime/700.css">
+<link rel="stylesheet" href="expediente.css">
+</head>
+<body data-motion="full">
+
+<div id="boot" class="boot" aria-live="polite"><div id="boot-text"></div><span class="boot__skip">[cualquier tecla: despertar de golpe]</span></div>
+
+<!-- Barra de control del prototipo (no forma parte de la app) -->
+<div class="ctl" role="toolbar" aria-label="Controles del prototipo">
+  <b>REVAMP UI · PIEL EXPEDIENTE</b>
+  <div class="grp" data-ctl="st"><span>estado</span>
+    <button aria-pressed="true" data-v="trabajando">trabajando</button><button aria-pressed="false" data-v="permiso">permiso</button><button aria-pressed="false" data-v="plan">plan</button><button aria-pressed="false" data-v="pregunta">pregunta</button><button aria-pressed="false" data-v="vacio">vacía</button><button aria-pressed="false" data-v="error">error</button><button aria-pressed="false" data-v="terminada">terminada</button><button aria-pressed="false" data-v="desconectado">desconectada</button></div>
+  <div class="grp" data-ctl="conn"><span>conexión</span><button aria-pressed="true" data-v="ok">ok</button><button aria-pressed="false" data-v="down">caída</button><button aria-pressed="false" data-v="old">servicio antiguo</button></div>
+  <div class="grp" data-ctl="view"><span>vista</span><button aria-pressed="true" data-v="chat">normal</button><button aria-pressed="false" data-v="firstrun">primer arranque</button><button aria-pressed="false" data-v="mundo">mundo</button></div>
+  <div class="grp" data-ctl="tree"><span>sesiones</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
+  <div class="grp" data-ctl="side"><span>inspector</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
+  <div class="grp" data-ctl="term"><span>terminal</span><button aria-pressed="true" data-v="closed">plegada</button><button aria-pressed="false" data-v="open">abierta</button></div>
+  <div class="grp" data-ctl="tabs"><span>recientes</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
+  <div class="grp" data-ctl="narrow"><span>ancho</span><button aria-pressed="true" data-v="off">1440</button><button aria-pressed="false" data-v="on">1000</button></div>
+  <div class="grp" data-ctl="grain"><span>grano de papel</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
+  <button id="replay" type="button">↻ despertar</button>
+</div>
+
+<div class="stage"><div class="desk-win" id="win">
+<div class="app" id="app" data-st="trabajando" data-view="chat" data-mode="ligero" data-layout="marcos" data-tree="on" data-side="on" data-term="closed" data-tabs="on" data-narrow="off" data-conn="ok" data-drawer="" data-size="md" data-grain="on" data-focus="center">
+
+  <!-- Banner de conexión (AV-01..03) -->
+  <div data-region="conn" role="alert" hidden>
+    <span data-conn-only="down">Sin conexión con el servicio local.</span>
+    <span data-conn-only="old" hidden>El servicio local es de una versión anterior y no admite todas las funciones.</span>
+    <button type="button" data-act="conn.retry" data-conn-only="down" data-fn="AV-01">Reintentar conexión</button>
+    <button type="button" data-act="conn.recheck" data-conn-only="old" data-fn="AV-02" hidden>Comprobar de nuevo</button>
+    <button type="button" data-act="view.go" data-arg="instalacion" data-conn-only="old" data-fn="AV-03" hidden>Ver qué falta</button>
+  </div>
+
+  <!-- 1 · Rail de vistas -->
+  <nav data-region="rail" aria-label="Vistas">
+    <button type="button" class="ico" data-act="view.go" data-arg="chat" data-fn="SH-03 SH-05" title="Chat" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg><i>Caso</i><b data-role="dot" data-state="permiso plan pregunta"></b></button>
+    <button type="button" class="ico" data-act="view.go" data-arg="conv" data-fn="SH-03 SH-06" title="Historial"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><i>Archivo</i></button>
+    <button type="button" class="ico" data-act="view.go" data-arg="mis" data-fn="SH-03 SH-08" title="Misiones · Alt M"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 5h12l-3 4 3 4H6"/></svg><i>Misiones</i></button>
+    <button type="button" class="ico" data-act="view.go" data-arg="uso" data-fn="SH-03 SH-07" title="Uso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.500-7 10-7 10z"/></svg><i>Salud</i></button>
+    <button type="button" class="ico" data-act="view.go" data-arg="bib" data-fn="SH-03 SH-09" title="Biblioteca · F1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h6v16H5zM13 4h6v16h-6zM8 8h0M16 8h0"/></svg><i>Biblioteca</i></button>
+    <span data-spacer></span>
+    <button type="button" class="ico" data-act="tree.toggle" data-fn="SH-02 SH-24" aria-expanded="true" title="Sesiones · Alt P"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v10H3z"/></svg><i>Casos</i></button>
+    <button type="button" class="ico" data-act="palette.open" data-fn="SH-04" title="Paleta de comandos · Ctrl K"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l5 4-5 4M12 17h7"/></svg><i>Comandos</i></button>
+    <button type="button" class="ico" data-act="view.go" data-arg="ajustes" data-fn="SH-03 SH-10" title="Ajustes · Alt S"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></svg><i>Ajustes</i></button>
+    <button type="button" data-role="avatar" id="mascot" title="Mascota: estado global (clic: cambiar figura)" aria-label="Mascota: cambiar figura"><span class="mascot" id="mascot-cv"></span></button>
+  </nav>
+
+  <!-- 2 · Casos abiertos (sesiones) -->
+  <aside data-region="tree" aria-label="Sesiones">
+    <h3 class="pane-t">Casos abiertos</h3>
+    <header data-role="tree-head">
+      <button type="button" data-variant="primary" data-act="launcher.open" data-fn="SE-09 SH-13">+ Nueva <kbd>F2</kbd></button>
+      <label data-role="search"><span aria-hidden="true">⌕</span><input type="text" data-oninput="tree.filter" placeholder="filtrar sesiones y proyectos" aria-label="Filtrar sesiones y proyectos" autocomplete="off"></label>
+    </header>
+    <div data-slot="tree-body"></div>
+    <footer data-role="tree-foot"><button type="button" data-act="project.pick" data-fn="SE-10 SH-15">Abrir proyecto…</button></footer>
+  </aside>
+
+  <!-- 3 · Centro: una sola vista activa -->
+  <main data-region="center">
+    <!-- Chat -->
+    <section data-view="chat" aria-label="Chat">
+      <header data-role="head">
+        <button type="button" data-role="title" data-act="session.rename-active" data-fn="CH-01" title="Renombrar sesión · Ctrl R"><b data-bind="title"></b><small data-bind="subtitle"></small></button>
+        <span data-role="chip" data-bind="statechip"></span>
+        <span data-spacer></span>
+        <span data-role="ctx" title="Contexto usado"><span data-role="lbl">Moral</span> <progress max="100" value="42" aria-label="Contexto usado"></progress> <b>42 %</b></span>
+        <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="model" aria-haspopup="menu" aria-expanded="false" data-fn="CH-02" title="Modelo · F7"><span data-bind="model"></span> ▾</button><div role="menu" data-menu="model" hidden></div></span>
+        <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="mode" aria-haspopup="menu" aria-expanded="false" data-fn="CH-03" title="Modo de permisos · Shift Tab"><span data-bind="mode"></span> ▾</button><div role="menu" data-menu="mode" hidden></div></span>
+        <span data-role="seg" role="group" aria-label="Colaboración" data-agent-only="codex" data-fn="CH-04" hidden><button type="button" data-act="chat.set-collab" data-arg="Normal" aria-pressed="true">Normal</button><button type="button" data-act="chat.set-collab" data-arg="Plan" aria-pressed="false">Plan</button></span>
+        <button type="button" data-act="chat.interrupt" data-fn="CH-05" data-state="trabajando permiso plan pregunta">Interrumpir <kbd>Ctrl C</kbd></button>
+        <button type="button" data-act="chat.restart" data-fn="CH-06" data-state="error terminada">Reiniciar y retomar <kbd>F4</kbd></button>
+        <button type="button" data-variant="primary" data-act="ship.go" data-fn="CO-12">Ship it</button>
+        <span data-role="menuwrap"><button type="button" data-variant="ghost" data-act="menu.toggle" data-arg="more" aria-haspopup="menu" aria-expanded="false" aria-label="Más acciones">⋯</button>
+          <div role="menu" data-menu="more" hidden>
+            <button type="button" role="menuitem" data-act="search.open" data-fn="CH-07 CT-33">Buscar en la conversación <kbd>Ctrl F</kbd></button>
+            <button type="button" role="menuitem" data-act="term.toggle" data-fn="CH-08">Abrir/cerrar terminal</button>
+            <button type="button" role="menuitem" data-act="chat.export" data-fn="CH-09">Exportar a Markdown…</button>
+            <button type="button" role="menuitem" data-act="chat.compact" data-fn="CH-11">Compactar contexto</button>
+            <button type="button" role="menuitem" data-act="select.toggle" data-fn="CT-04">Seleccionar mensajes <kbd>F9</kbd></button>
+            <button type="button" role="menuitem" data-act="chat.copy-last" data-fn="CT-09">Copiar última respuesta <kbd>Alt C</kbd></button>
+            <hr>
+            <button type="button" role="menuitemradio" aria-checked="true" data-act="chat.layout" data-arg="marcos" data-fn="CH-10">Disposición · Marcos <kbd>F3</kbd></button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-act="chat.layout" data-arg="zen" data-fn="CH-10">Disposición · Zen</button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-act="chat.layout" data-arg="original" data-fn="CH-10">Disposición · Original</button>
+          </div></span>
+      </header>
+
+      <div data-role="searchbar" hidden>
+        <input type="text" data-oninput="search.input" placeholder="Buscar en la conversación" aria-label="Buscar en la conversación">
+        <span data-bind="matches" aria-live="polite"></span>
+        <button type="button" data-act="search.step" data-arg="-1" data-fn="CT-33" aria-label="Anterior">↑</button>
+        <button type="button" data-act="search.step" data-arg="1" data-fn="CT-33" aria-label="Siguiente">↓</button>
+        <button type="button" data-act="search.close" data-fn="CT-33" aria-label="Cerrar búsqueda">✕</button>
+      </div>
+      <div data-role="selbar" hidden>
+        <b>Modo selección</b> <span><span data-bind="selcount">0</span> marcados</span>
+        <button type="button" data-act="select.copy" data-fn="CT-06" data-variant="primary">Copiar selección <kbd>Ctrl C</kbd></button>
+        <button type="button" data-act="select.exit" data-fn="CT-07">Salir</button>
+      </div>
+
+      <div data-role="recent" aria-label="Sesiones abiertas recientes"></div>
+
+      <section data-role="feed" tabindex="0" aria-label="Conversación">
+        <div data-role="col"></div>
+        <!-- Diagnóstico propio de la piel: tirada crítica fallida (solo en estado error) -->
+        <div class="panic" data-state="error" role="group" aria-label="Diagnóstico de la tirada">
+          <div class="panic-d"><canvas id="err-cv" width="368" height="286" aria-label="Dos dados que se rompen"></canvas><span class="seal err-seal" id="err-seal" aria-hidden="true">Fracaso crítico</span></div>
+          <div class="panic-t">
+            <b class="code" id="err-code">exit 1 · 0x7F</b>
+            <pre id="err-log"></pre>
+            <div data-role="actions">
+              <button type="button" data-variant="primary" data-act="chat.restart" data-skin="retry">Reintentar <kbd>F4</kbd></button>
+              <button type="button" data-skin="log">Ver registro</button>
+              <button type="button" data-variant="ghost" data-act="composer.fill" data-arg="Ayúdame a resolver el fallo de migrate en src/migrate.rs:88. ">Pedir ayuda al agente</button>
+            </div>
+          </div>
+        </div>
+        <div data-role="empty" data-state="vacio">
+          <span class="mascot big" id="big-mascot"></span>
+          <h4>Caso nuevo en agent-team-claude</h4>
+          <p>Escribe una orden, usa / para comandos o @ para archivos.</p>
+          <div data-role="chips"><button type="button" data-act="composer.fill" data-arg="/equipo-mejoras ">/equipo-mejoras</button><button type="button" data-act="composer.fill" data-arg="/commit ">/commit</button><button type="button" data-act="session.select" data-arg="s4">Retomar «CONTINUA»</button></div>
+        </div>
+        <button type="button" data-role="jump" data-act="feed.bottom" data-fn="CT-01" hidden>↓ Ir al final</button>
+      </section>
+
+      <div data-role="docks">
+        <section data-role="swarm" data-state="trabajando permiso plan pregunta" aria-label="Subagentes en vivo"></section>
+        <section data-role="sheet" data-state="pregunta" aria-label="Preguntas del agente"><div data-role="sheet-body"></div><div data-role="sheet-min" hidden><b>Pregunta pendiente</b> · 3 preguntas <button type="button" data-act="q.restore" data-fn="CT-30">Responder</button></div></section>
+        <section data-role="queue" aria-label="Cola de mensajes" hidden></section>
+        <section data-role="ship" aria-label="Despliegue" hidden></section>
+        <section data-role="dock-term" aria-label="Terminal">
+          <div data-role="term-bar"><button type="button" data-act="term.toggle" aria-expanded="false" data-fn="CO-11">Terminal</button><span data-role="chip">~/vacio/agent-team-claude</span><span data-spacer></span><small>Corre con tus permisos, no pasa por el agente</small><button type="button" data-act="term.close" data-fn="BT-04" aria-label="Cerrar terminal">✕</button></div>
+          <div data-role="term-body"><div data-role="term-log" data-fn="BT-01" aria-live="off">$ git status<br>On branch master</div><input type="text" data-role="term-input" data-fn="BT-01 BT-02 BT-03" placeholder="$ comando · ↑↓ historial · Esc cancela/cierra" aria-label="Comando de terminal" autocomplete="off" spellcheck="false"></div>
+        </section>
+      </div>
+
+      <div data-role="composer" data-drop="off">
+        <div data-role="box">
+          <div data-role="dropzone" data-fn="CO-09">Suelta imágenes o PDF para adjuntar</div>
+          <div data-role="strip" hidden></div>
+          <div data-role="completion" role="listbox" aria-label="Sugerencias" hidden></div>
+          <textarea data-role="input" rows="2" data-fn="CO-01 CO-02 CO-03" placeholder="Escribe una orden · / comandos · @ archivos" aria-label="Mensaje"></textarea>
+          <div data-role="tools">
+            <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="attach" aria-haspopup="menu" aria-expanded="false" aria-label="Adjuntar" title="Adjuntar (png, jpg, gif, webp, pdf · máx. 8 · 16 MiB)">+</button><div role="menu" data-menu="attach" hidden></div></span>
+            <button type="button" data-act="composer.fill" data-arg="@" aria-label="Mencionar archivo" data-fn="CO-04">@</button>
+            <button type="button" data-act="composer.fill" data-arg="/" aria-label="Comandos" data-fn="CO-04">/</button>
+            <button type="button" data-act="term.toggle" data-fn="CO-11" aria-label="Terminal" title="Terminal">&gt;_</button>
+            <span data-spacer></span>
+            <small data-role="draft" data-fn="CO-17" hidden>Borrador guardado</small>
+            <span data-role="hint"><kbd>Enter</kbd> envía · <kbd>Shift Enter</kbd> / <kbd>Ctrl J</kbd> salto · <kbd>↑</kbd> historial</span>
+            <button type="button" data-act="composer.queue" data-variant="primary" data-fn="CO-15" data-state="trabajando permiso plan pregunta">Encolar</button>
+            <button type="button" data-act="composer.send" data-variant="primary" data-fn="CO-01" data-state="vacio error terminada desconectado">Enviar</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Resto de vistas: las construye contrato.js (views.<nombre>) -->
+    <section data-view="conv" aria-label="Historial" hidden></section>
+    <section data-view="mis" aria-label="Misiones" hidden></section>
+    <section data-view="uso" aria-label="Uso" hidden></section>
+    <section data-view="bib" aria-label="Biblioteca" hidden></section>
+    <section data-view="ajustes" aria-label="Ajustes" hidden></section>
+    <section data-view="apariencia" aria-label="Apariencia" hidden></section>
+    <section data-view="permisos" aria-label="Permisos" hidden></section>
+    <section data-view="instalacion" aria-label="Instalación" hidden></section>
+    <section data-view="firstrun" aria-label="Primer arranque" hidden></section>
+    <section data-view="mundo" aria-label="Modo Mundo" hidden></section>
+    <div class="turn" id="turn" aria-hidden="true"></div>
+  </main>
+
+  <!-- 4 · Inspector (PA) -->
+  <aside data-region="side" data-tabgroup aria-label="Inspector de la sesión">
+    <header data-slot="side-head"></header>
+    <div data-role="side-body">
+      <div data-panel="ahora" role="tabpanel"></div>
+      <div data-panel="trabajo" role="tabpanel" hidden></div>
+      <div data-panel="registro" role="tabpanel" hidden></div>
+    </div>
+    <button type="button" class="fold-side" data-act="panel.toggle" aria-expanded="true" aria-label="Ocultar panel" data-fn="PA-03" title="Plegar inspector">⇥</button>
+  </aside>
+
+  <!-- 5 · Barra de estado (SH-28, SH-29) -->
+  <footer data-region="status">
+    <span class="mode" data-bind="statechip"></span>
+    <span data-role="live">Conectado · <b id="ping">1</b> ms</span><span>2 te esperan · 3 trabajando</span><span data-spacer></span>
+    <span class="spark mini" id="spark-s" role="img" aria-label="Tokens por segundo"></span>
+    <span>deskbar en calma</span><span id="clock">00:00:00</span>
+    <button type="button" data-variant="ghost" data-skin="look" aria-haspopup="true">mascota y sonido ▾</button>
+    <button type="button" data-variant="ghost" data-act="view.go" data-arg="apariencia" data-fn="SH-29">apariencia: <span data-bind="skin">expediente</span> · <span data-bind="motion">Movimiento completo</span></button>
+    <button type="button" data-variant="ghost" data-act="world.on" data-fn="SH-28 MU-01">Clásico / Mundo ▾</button>
+  </footer>
+
+  <div data-region="notices" aria-live="polite"></div>
+
+  <!-- Mascota y sonido: extra propio de la piel -->
+  <div class="look pop" id="look-menu" role="dialog" aria-label="Mascota y sonido" hidden>
+    <h3 class="pane-t">Mascota y sonido</h3>
+    <div class="grp"><span>mascota</span><button type="button" data-k="dado" aria-pressed="true">Dado</button><button type="button" data-k="corbata" aria-pressed="false">Corbata</button><button type="button" data-k="placa" aria-pressed="false">Placa</button></div>
+    <label><input type="checkbox" id="snd"> sonido (dados sobre la mesa)</label>
+  </div>
+
+  <!-- Ship it: los dados caen en seis y seis y el sello baja -->
+  <div class="launch" id="launch" hidden role="dialog" aria-label="Ship it">
+    <div class="launch-stage pop"><canvas id="launch-cv" width="720" height="442" aria-label="Dos dados que caen en seis y seis"></canvas>
+      <div class="hud"><span id="launch-n">Tirando…</span></div>
+      <span class="seal win-seal" id="launch-seal" aria-hidden="true">Caso cerrado</span></div>
+    <p id="launch-t"></p><button type="button" id="launch-x">cerrar <kbd>Esc</kbd></button>
+  </div>
+  <div class="bubble" id="bubble" hidden></div>
+  <div class="vig" id="vig" aria-hidden="true"></div>
+</div>
+</div></div>
+
+<script type="importmap">
+  { "imports": {
+    "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js",
+    "three/addons/": "/crates/desktop-tauri/ui/node_modules/three/examples/jsm/",
+    "anime": "/prototypes/expediente-revamp/vendor/anime.esm.min.js"
+  } }
+</script>
+<script src="../revamp-ui/contrato.js"></script>
+<script type="module" src="expediente.js"></script>
+</body>
+</html>

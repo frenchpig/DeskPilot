@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neo Wiwo · galería de mascotas</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #292929; --blue: #4242ff; --line: rgba(41, 41, 41, .14); }
+  body { margin: 0; padding: 28px; background: radial-gradient(900px 600px at 0 -10%, #f8fad7, transparent 60%), radial-gradient(800px 560px at 100% 110%, #d8d8ff, transparent 60%), #f4f3ee; color: var(--ink); font: 13.5px/1.45 'Plus Jakarta Sans', system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 22px; font-weight: 800; }
+  p { margin: 0 0 18px; color: #4f504a; }
+  .grid { display: grid; grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 12px; align-items: center; }
+  .grid > b { font-weight: 800; text-transform: capitalize; }
+  .head { font-weight: 800; color: #5c5e56; text-align: center; }
+  .cell { display: grid; place-items: center; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 252, .9); }
+  .cell canvas { display: block; }
+  .small canvas { width: 56px; height: 56px; }
+  .large canvas { width: 230px; height: 230px; }
+  .row-h { grid-column: 1 / -1; margin-top: 10px; font-weight: 800; font-size: 15px; }
+</style>
+</head>
+<body>
+<h1>Mascotas de Neo Wiwo</h1>
+<p>Cuatro estados × tres variantes, en tamaño pequeño (rail) y grande (estado vacío). Mueve el cursor: te miran; pasa por encima y haz clic.</p>
+<div class="grid" id="g"></div>
+<script type="importmap">
+  { "imports": {
+    "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js",
+    "anime": "/prototypes/neo-revamp/vendor/anime.esm.min.js"
+  } }
+</script>
+<script type="module">
+  import { createMascot } from './mascot.js';
+  const MOODS = [['running', 'trabajando'], ['waiting', 'permiso'], ['idle', 'vacía'], ['error', 'error']];
+  const KINDS = ['orb', 'prism', 'lens'];
+  const g = document.getElementById('g');
+  const only = new URLSearchParams(location.search).get('size');
+  for (const size of ['small', 'large']) {
+    if (only && only !== size) continue;
+    const h = document.createElement('div'); h.className = 'row-h'; h.textContent = size === 'small' ? 'Pequeña · rail' : 'Grande · estado vacío'; g.append(h);
+    g.append(document.createElement('span'));
+    for (const [, label] of MOODS) { const d = document.createElement('div'); d.className = 'head'; d.textContent = label; g.append(d); }
+    for (const kind of KINDS) {
+      const l = document.createElement('b'); l.textContent = kind; g.append(l);
+      for (const [mood] of MOODS) {
+        const cell = document.createElement('div'); cell.className = 'cell ' + size;
+        const cv = document.createElement('canvas'); const px = size === 'small' ? 112 : 320; cv.width = cv.height = px; cell.append(cv); g.append(cell);
+        const m = createMascot(cv, { mood, kind, rich: size === 'large', cam: size === 'small' ? 5.3 : 6.4 });
+        if (mood === 'error' && size === 'large') m.crash();
+      }
+    }
+  }
+</script>
+</body>
+</html>

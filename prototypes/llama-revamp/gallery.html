@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llama · galería de mascotas</title>
+<link rel="stylesheet" href="llama.css">
+<link rel="stylesheet" href="mascots.css">
+<script type="importmap">{ "imports": { "anime": "/prototypes/llama-revamp/vendor/anime.esm.min.js", "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js" } }</script>
+<style>
+  body { display: block; overflow: auto; height: auto; padding: 18px; background: var(--bg, #1b2a2e); color: var(--fg, #dfe9e3); font-family: Rajdhani, sans-serif; }
+  h1 { font: 400 26px VT323, monospace; color: var(--amber); letter-spacing: .1em; margin: 0 0 4px; }
+  p.n { margin: 0 0 14px; font-size: 15px; opacity: .8; }
+  .grid { display: grid; grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 8px; align-items: center; max-width: 1100px; }
+  .grid > b { font: 400 20px VT323, monospace; color: var(--lcd); text-align: center; }
+  .grid > .k { text-align: left; color: var(--amber); }
+  .cell { display: grid; place-items: center; background: var(--lcd-bg); box-shadow: var(--bev-in); padding: 8px; }
+  .s { width: 72px; height: 72px; } .l { width: 200px; height: 200px; }
+  .row { display: flex; gap: 14px; align-items: center; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 60px repeat(4, minmax(0, 1fr)); gap: 4px; } .l { width: 88px; height: 88px; } .s { width: 38px; height: 38px; } }
+</style>
+</head>
+<body>
+<h1>MASCOTAS · LLAMA</h1>
+<p class="n">Pasa el cursor (te miran y reaccionan) y haz clic (anticipación, salto, restallido y ascuas). Fila superior de cada figura: pequeña; inferior: grande con ascuas.</p>
+<div class="grid" id="g"></div>
+<script type="module">
+import { drawFixed, KINDS } from './mascots.js';
+import { applyCssTokens } from './motion.config.js';
+applyCssTokens();
+const MOODS = [['running', 'TRABAJANDO'], ['waiting', 'PERMISO'], ['idle', 'VACÍA'], ['error', 'ERROR']];
+const g = document.getElementById('g');
+g.append(Object.assign(document.createElement('b'), { textContent: '' }));
+for (const [, t] of MOODS) g.append(Object.assign(document.createElement('b'), { textContent: t }));
+for (const kind of KINDS) for (const size of ['s', 'l']) {
+  g.append(Object.assign(document.createElement('b'), { className: 'k', textContent: size === 's' ? kind.toUpperCase() : '' }));
+  for (const [mood] of MOODS) {
+    const c = document.createElement('div'); c.className = 'cell';
+    const h = document.createElement('div'); h.className = size === 's' ? 's' : 'l'; if (size === 'l') h.dataset.rich = '';
+    c.append(h); g.append(c); drawFixed(h, kind, mood);
+  }
+}
+</script>
+</body>
+</html>

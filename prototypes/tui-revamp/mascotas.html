@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascotas · piel TUI · galería</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #070b09; --s1: #0a100d; --line: #1c5a43; --fg: #d3efe2; --mut: #8fb8a5; --dim: #5d8572; --acc: #00ff9c; --info: #00d4ff; --warn: #ffb000; --err: #ff5577; font: 14px/1.45 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace; color: var(--fg); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #030504; padding: 24px 28px 60px; }
+  h1 { margin: 0 0 4px; font-size: 20px; color: var(--acc); letter-spacing: .08em; }
+  h2 { margin: 36px 0 12px; font-size: 15px; color: var(--acc); font-weight: 800; }
+  h2::before { content: '┤ '; color: var(--dim); } h2::after { content: ' ├'; color: var(--dim); }
+  p { margin: 0 0 8px; color: var(--mut); max-width: 90ch; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 6px; font-size: 12px; }
+  .bar span { color: var(--dim); margin-right: 6px; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); padding: 1px 9px; cursor: pointer; }
+  button:hover, button[aria-pressed='true'] { background: var(--acc); color: var(--bg); border-color: var(--acc); }
+  button:focus-visible { outline: 1px dashed var(--info); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+  .cell { border: 1px solid var(--line); background: var(--bg); padding: 10px 12px 8px; display: grid; gap: 6px; justify-items: center; position: relative; }
+  .cell > .hit { background: none; border: 0; padding: 0; line-height: 0; }
+  .cell > .hit:hover { background: none; }
+  .cell small { color: var(--dim); font-size: 11px; letter-spacing: .06em; }
+  .cell.sm { padding: 8px 10px 6px; }
+  canvas { display: block; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+  .shots figure { margin: 0; border: 1px solid var(--line); } .shots img { width: 100%; display: block; } .shots figcaption { padding: 4px 8px; color: var(--dim); font-size: 11px; }
+  .src a { color: var(--info); }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+</head>
+<body data-motion="full">
+<h1>MASCOTAS · PIEL TUI</h1>
+<p>Tres mascotas (VT, búho, casete) × cuatro estados (trabajando, permiso, vacía, error), cada una en versión pequeña (rail) y grande (estado vacío). Mueve el cursor cerca para que miren, pasa por encima para despertarlas y haz clic para que reaccionen. Cada celda es un carácter; el canvas solo pinta la rejilla.</p>
+<div class="bar" role="toolbar" aria-label="Movimiento">
+  <div><span>movimiento</span><button data-m="full" aria-pressed="true">completo</button> <button data-m="subtle" aria-pressed="false">sutil</button> <button data-m="none" aria-pressed="false">ninguno</button></div>
+  <div><span>transición</span><button id="cycle" type="button">estados en bucle: off</button></div>
+</div>
+<h2>Laboratorio de transición</h2>
+<p>Cambia de estado o de mascota: se agacha, salta y la imagen se repinta celda a celda (frente de ruido ░▒▓) antes de asentarse.</p>
+<div class="row">
+  <div class="cell"><button type="button" class="hit" id="lab-hit" aria-label="Mascota de prueba: saludar"><canvas id="lab-cv" aria-hidden="true"></canvas></button><small id="lab-cap">trabajando · VT</small></div>
+  <div class="bar" style="flex-direction:column" id="lab-ctl">
+    <div id="lab-mood"><span>estado</span><button data-v="running" aria-pressed="true">trabajando</button> <button data-v="waiting" aria-pressed="false">permiso</button> <button data-v="idle" aria-pressed="false">vacía</button> <button data-v="error" aria-pressed="false">error</button></div>
+    <div id="lab-kind"><span>mascota</span><button data-v="terminal" aria-pressed="true">VT</button> <button data-v="owl" aria-pressed="false">búho</button> <button data-v="cassette" aria-pressed="false">casete</button></div>
+  </div>
+</div>
+<div id="gal"></div>
+
+<h2>Capturas</h2>
+<div class="shots" id="shots"></div>
+
+<h2>Fuentes de inspiración</h2>
+<p class="src">
+  <a href="https://github.blog/engineering/from-pixels-to-characters-the-engineering-behind-github-copilot-clis-animated-ascii-banner/">GitHub Copilot CLI: banner ASCII animado</a> (texto aparte de estilos, roles de color semánticos, animación opcional y saltada con lector de pantalla) ·
+  <a href="https://dev.to/picklepixel/how-i-reverse-engineered-claude-codes-hidden-pet-system-8l7">buddy de Claude Code</a> (figuras de 5 líneas, 3 fotogramas) ·
+  <a href="https://github.com/TeXmeijin/claude-code-mascot-statusline">mascota en la statusline</a> (sprite con medios bloques) ·
+  <a href="https://en.wikipedia.org/wiki/Cowsay">cowsay</a> y nyancat (carácter fijo + efectos flotantes) ·
+  <a href="https://www.studiobinder.com/blog/what-are-the-12-principles-of-animation/">12 principios de animación</a> (anticipación, squash en el parpadeo, acción secundaria).
+</p>
+
+<script type="importmap">
+  { "imports": { "anime": "/prototypes/tui-revamp/vendor/anime.esm.min.js" } }
+</script>
+<script type="module" src="mascotas.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+/* Galería de mascotas: solo maqueta; las mascotas usan el bloque .gk de guru.css. */
+.gal-head, main { max-width: 1100px; margin: 0 auto; padding: 14px 18px; }
+.gal-head h1 { margin: 0; font-weight: 400; font-size: 40px; }
+.gal-head p { margin: 4px 0 10px; }
+.gal-ctl { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.gal-ctl button, .gal-ctl a { font: inherit; padding: 2px 10px; background: var(--white); color: var(--black); border: 2px solid var(--white); text-decoration: none; cursor: pointer; }
+.gal-ctl button:hover, .gal-ctl a:hover, .gal-ctl button[aria-pressed='true'] { background: var(--black); color: var(--white); }
+.gal-ctl :focus-visible, .gal-cell :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+h2 { margin: 22px 0 8px; font-weight: 400; font-size: 26px; border-bottom: 2px solid var(--white); }
+.gal-tag { background: var(--black); color: var(--orange); padding: 0 8px; font-size: 22px; }
+.gal-live { display: flex; flex-wrap: wrap; gap: 24px; padding: 20px; border: 2px solid var(--white); }
+.gal-live .gal-cell { width: 200px; height: 200px; }
+.gal-grid { display: grid; grid-template-columns: 110px repeat(4, 1fr); gap: 10px; align-items: center; }
+.gal-grid--big { grid-template-columns: 110px repeat(4, 1fr); }
+.gal-col, .gal-row { font-size: 20px; }
+.gal-col { text-align: center; background: var(--white); color: var(--black); }
+.gal-cell { display: grid; place-items: center; border: 2px solid var(--white); padding: 14px; }
+.gal-cell .mx { display: block; width: 64px; height: 64px; }
+.gal-grid--big .gal-cell { padding: 24px; } .gal-grid--big .gal-cell .mx { width: 150px; height: 150px; }
+.gal-live .gal-cell .mx { width: 150px; height: 150px; }
+@media (max-width: 760px) { .gal-grid, .gal-grid--big { grid-template-columns: 70px repeat(4, 1fr); gap: 4px; } .gal-grid--big .gal-cell .mx { width: 80px; height: 80px; } .gal-cell { padding: 6px; } }

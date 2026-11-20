@@ -70,20 +70,20 @@ export function powerOn(app, screen) {
   screen?.wipe(null, P.wipe);
   const tl = createTimeline({ defaults: { ease: 'linear' } });
   for (const [sel, cfg] of [
-    ['.rail .ico', P.rail],
-    ['.tree .row, .tree .proj, .tree .sec', P.tree],
-    ['.center .head, .center .recent, .center .col > *', P.center],
-    ['.side .card', P.side],
-    ['.status > *', P.status],
+    ['[data-region="rail"] > button', P.rail],
+    ['[data-region="tree"] [data-role="row"], [data-region="tree"] [data-role="proj"], [data-region="tree"] [data-role="sec"]', P.tree],
+    ['[data-region="center"] [data-role="head"], [data-region="center"] [data-role="recent"], [data-region="center"] [data-role="col"] > *', P.center],
+    ['[data-region="side"] [data-role="card"]', P.side],
+    ['[data-region="status"] > *', P.status],
   ]) tl.call(...region(sel, cfg));
 }
 
 /** Cambio de vista: el centro se repinta celda a celda y el contenido nuevo entra por líneas. */
 export function viewSwap(screen) {
   if (calm()) return;
-  const r = $('.center')?.getBoundingClientRect();
+  const r = $('[data-region="center"]')?.getBoundingClientRect();
   screen?.wipe(r, M.view.wipe);
-  staggerIn('.feed .col > *', { each: M.view.each, ms: M.view.ms });
+  staggerIn('[data-region="center"] > [data-view]:not([hidden]) [data-role="col"] > *, [data-region="center"] > [data-view]:not([hidden]) [data-role="viewbody"] > *', { each: M.view.each, ms: M.view.ms });
 }
 
 /** Aparición de la tarjeta de permiso: baja dos celdas con muelle mientras se hace opaca. */
@@ -105,7 +105,7 @@ export function errorBurst(app, win, screen) {
     screen.uniforms.glitch.value = 1;
     animate(screen.uniforms.glitch, { value: E.glitch });
   }
-  const h = $('.center .head');
+  const h = $('[data-region="center"] [data-role="head"]');
   if (h) animate(h, { translateX: E.head, ease: 'linear' });
   animate(win, { translateX: E.winX, translateY: E.winY, ease: 'linear' });
   app.classList.add('hit'); setTimeout(() => app.classList.remove('hit'), E.hit);

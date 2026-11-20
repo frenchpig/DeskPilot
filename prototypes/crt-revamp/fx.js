@@ -55,11 +55,11 @@ export function powerOn(app, screen) {
   screen?.pulse(P.pulse);
   createTimeline({ defaults: { ease: 'outExpo' } })
     .add(app, { scaleY: [P.tube.y, 1], scaleX: [P.tube.x, 1], duration: P.tube.ms, ease: P.tube.ease })
-    .add('.rail .ico', { opacity: [0, 1], translateY: [P.rail.y, 0], duration: P.rail.ms, delay: stagger(P.rail.each) }, P.rail.at)
-    .add('.tree .row, .tree .proj, .tree .sec', { opacity: [0, 1], translateX: [P.tree.x, 0], duration: P.tree.ms, delay: stagger(P.tree.each) }, P.tree.at)
-    .add('.center .head, .center .recent, .center .col > *', { opacity: [0, 1], translateY: [P.center.y, 0], duration: P.center.ms, delay: stagger(P.center.each) }, P.center.at)
-    .add('.side .card', { opacity: [0, 1], translateX: [P.side.x, 0], duration: P.side.ms, delay: stagger(P.side.each) }, P.side.at)
-    .add('.status', { opacity: [0, 1], duration: P.status.ms }, P.status.at);
+    .add('[data-region="rail"] > button', { opacity: [0, 1], translateY: [P.rail.y, 0], duration: P.rail.ms, delay: stagger(P.rail.each) }, P.rail.at)
+    .add('[data-slot="tree-body"] [data-role="row"], [data-slot="tree-body"] [data-role="proj"], [data-slot="tree-body"] [data-role="sec"]', { opacity: [0, 1], translateX: [P.tree.x, 0], duration: P.tree.ms, delay: stagger(P.tree.each) }, P.tree.at)
+    .add('[data-region="center"] [data-role="head"], [data-region="center"] [data-role="recent"], [data-role="col"] > *', { opacity: [0, 1], translateY: [P.center.y, 0], duration: P.center.ms, delay: stagger(P.center.each) }, P.center.at)
+    .add('[data-role="side-body"] [data-role="card"]', { opacity: [0, 1], translateX: [P.side.x, 0], duration: P.side.ms, delay: stagger(P.side.each) }, P.side.at)
+    .add('[data-region="status"]', { opacity: [0, 1], duration: P.status.ms }, P.status.at);
 }
 
 /** Cambio de vista: colapso breve del centro y entrada del contenido nuevo. */
@@ -67,8 +67,8 @@ export function viewSwap(app, screen) {
   if (calm()) return;
   const V = M.view;
   screen?.pulse(V.pulse);
-  animate('.center', { scaleY: [V.scale, 1], opacity: [V.dim, 1], duration: V.ms, ease: 'outQuart' });
-  staggerIn('.feed .col > *', { from: V.rise, axis: 'translateY', each: V.each, ms: V.itemMs });
+  animate('[data-region="center"]', { scaleY: [V.scale, 1], opacity: [V.dim, 1], duration: V.ms, ease: 'outQuart' });
+  staggerIn('[data-role="col"] > *',{ from: V.rise, axis: 'translateY', each: V.each, ms: V.itemMs });
 }
 
 /** Aparición de la tarjeta de permiso: cae con muelle. */

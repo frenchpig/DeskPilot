@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskPilot · Revamp UI · selector de pieles</title>
+<style>
+  :root { color-scheme: dark; --bg: #111418; --fg: #e6e8eb; --mut: #8b929c; --line: #2a2f37; --acc: #7cc4ff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.3 system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  nav { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+  nav b { margin-right: 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
+  nav button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+  nav button:hover { border-color: var(--mut); }
+  nav button[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  nav button:disabled { opacity: .35; cursor: not-allowed; }
+  nav button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  nav kbd { font: 11px ui-monospace, monospace; opacity: .6; }
+  nav .sp { flex: 1; }
+  nav a { flex: none; color: var(--mut); text-decoration: none; padding: 6px 8px; border-radius: 8px; }
+  nav a:hover { color: var(--fg); }
+  iframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
+</style>
+</head>
+<body>
+<nav id="bar" aria-label="Pieles del prototipo"><b>Pieles</b></nav>
+<iframe id="view" title="Piel seleccionada"></iframe>
+
+<script>
+  /** Pieles del revamp: id, nombre y carpeta. Las que aún no tienen prototipo salen deshabilitadas. */
+  const SKINS = [
+    ['wire', 'Wireframe', 'revamp-ui'],
+    ['crt', 'CRT', 'crt-revamp'],
+    ['tui', 'TUI', 'tui-revamp'],
+    ['neo', 'Neo Wiwo', 'neo-revamp'],
+    ['aero', 'Aero', 'aero-revamp'],
+    ['expediente', 'Expediente', 'expediente-revamp'],
+    ['bitacora', 'Bitácora', 'bitacora-revamp'],
+    ['manivela', 'Manivela', 'manivela-revamp'],
+    ['golpe', 'Golpe', 'golpe-revamp'],
+    ['consejo', 'Consejo', 'consejo-revamp'],
+    ['goo', 'Goo', 'goo-revamp'],
+    ['guru', 'Gurú', 'guru-revamp'],
+    ['llama', 'Llama', 'llama-revamp'],
+    ['pestana', 'Pestaña', 'pestana-revamp'],
+    ['turbo', 'Turbo', 'turbo-revamp'],
+    ['unix', 'Unix', 'unix-revamp'],
+    ['verbos', 'Verbos', 'verbos-revamp'],
+  ];
+  const bar = document.getElementById('bar'), view = document.getElementById('view');
+  const buttons = new Map();
+  let current = null;
+
+  /** Carga la piel `id` en el iframe y recuerda la elección en la URL y en localStorage. */
+  function show(id) {
+    const skin = SKINS.find((s) => s[0] === id);
+    if (!skin || buttons.get(id).disabled) return;
+    current = id;
+    view.src = `${skin[2]}/index.html`;
+    for (const [k, b] of buttons) b.setAttribute('aria-pressed', String(k === id));
+    history.replaceState(null, '', `#${id}`);
+    localStorage.setItem('skin', id);
+    document.title = `${skin[1]} · Revamp UI`;
+  }
+
+  /** Devuelve las pieles con carpeta disponible, en orden, para navegar con las flechas. */
+  const available = () => SKINS.filter((s) => !buttons.get(s[0]).disabled).map((s) => s[0]);
+
+  SKINS.forEach(([id, label], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = `${label}${i < 9 ? ` <kbd>${i + 1}</kbd>` : ''}`;
+    b.onclick = () => show(id);
+    buttons.set(id, b); bar.append(b);
+  });
+  const sp = document.createElement('span'); sp.className = 'sp'; bar.append(sp);
+  const full = document.createElement('a'); full.textContent = 'Abrir sola ↗'; full.href = '#'; full.target = '_blank';
+  full.onclick = () => { full.href = view.src; }; bar.append(full);
+
+  addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const list = available(), i = list.indexOf(current);
+    if (e.key === '[' || (e.key === 'ArrowLeft' && e.shiftKey)) show(list[(i - 1 + list.length) % list.length]);
+    else if (e.key === ']' || (e.key === 'ArrowRight' && e.shiftKey)) show(list[(i + 1) % list.length]);
+    else if (/^[1-9]$/.test(e.key) && SKINS[Number(e.key) - 1]) show(SKINS[Number(e.key) - 1][0]);
+  });
+
+  /** Comprueba qué carpetas existen y arranca con la piel de la URL, la última usada o CRT. */
+  Promise.all(SKINS.map(async ([id, , dir]) => {
+    const ok = await fetch(`${dir}/index.html`, { method: 'HEAD' }).then((r) => r.ok, () => false);
+    const b = buttons.get(id); b.disabled = !ok; if (!ok) b.title = 'Aún sin prototipo';
+  })).then(() => {
+    const want = location.hash.slice(1) || localStorage.getItem('skin') || 'crt';
+    show(buttons.get(want) && !buttons.get(want).disabled ? want : available()[0]);
+  });
+</script>
+</body>
+</html>
