@@ -95,7 +95,7 @@
     <span class="abar__sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
       <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>
-        <Stop size={14} weight="fill" aria-hidden="true" />{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}
+        <Stop size={14} weight="fill" aria-hidden="true" /><span class="abar__stoptext">{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}</span>
       </button>
     {/if}
     {#if canRestart}
@@ -117,9 +117,11 @@
     .abar :global(.menu__btn) { max-width: 160px; }
     .abar__sep { width: 1px; height: 20px; background: var(--line); }
     .abar__line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en el título) se oculta y el estado recorta su texto. */
+    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en el título) se oculta, «Interrumpir» queda en icono (su aria-label y título no cambian) y el estado recorta su texto. */
     @container chat (max-width: 760px) {
       .abar { padding-block: var(--space-1); min-height: 0; }
+      .abar__id { flex-basis: 100px; }
+      .abar__stoptext { display: none; }
       .abar__tools :global(.menu__current), .abar__cwd { display: none; }
       .abar__line :global(.status) { min-width: 0; }
       .abar__line :global(.status__text) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

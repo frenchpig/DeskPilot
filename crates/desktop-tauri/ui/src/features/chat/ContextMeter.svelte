@@ -103,5 +103,10 @@
     .ctxmeter[data-tone='warn'] .ctxmeter__num, .ctxmeter[data-tone='danger'] .ctxmeter__num { color: var(--ctxmeter-color); }
     .ctxmeter__pop { position: absolute; top: calc(100% + 4px); right: 0; z-index: var(--z-popover); display: grid; gap: var(--space-3); width: 260px; max-width: 80vw; padding: var(--space-3); background: var(--popover-bg, var(--surface-2)); border: 1px solid var(--line-strong); border-radius: var(--pane-radius); box-shadow: 0 18px 50px -16px rgba(0, 0, 0, 0.6); }
     .ctxmeter__note { font-size: var(--fs-1); color: var(--fg-muted); }
+    /* Chat estrecho (misma consulta que la barra del agente): sin la etiqueta «Ctx» (el aria-label la conserva) y con la barra más corta, para que la cabecera siga en una fila. */
+    @container chat (max-width: 760px) {
+      .ctxmeter__name { display: none; }
+      .ctxmeter__bar { width: 28px; }
+    }
   }
 </style>
