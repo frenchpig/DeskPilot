@@ -2,6 +2,7 @@
 /** Medidor de contexto: porcentaje, caso sin ventana (no se inventa %) y menú con la semana al 82 %. */
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { RelayInfo } from '../../lib/ipc/gen/index.ts';
 import { WEEK_SECS } from '../panels/calc.ts';
 import type { AccountLimits } from '../panels/limits.ts';
 import ContextMeter from './ContextMeter.svelte';
@@ -11,7 +12,7 @@ const NO_LIMITS: AccountLimits = { five: null, week: null };
 let mounted: ReturnType<typeof mount> | null = null;
 
 /** Monta el medidor en un contenedor nuevo. */
-function render(props: { contextTokens: number; contextWindow: number; limits: AccountLimits }): HTMLElement {
+function render(props: { contextTokens: number; contextWindow: number; limits: AccountLimits; relay?: RelayInfo }): HTMLElement {
   const host = document.createElement('div');
   document.body.append(host);
   mounted = mount(ContextMeter, { target: host, props: { ...props, now: NOW } });
@@ -61,6 +62,23 @@ describe('ContextMeter', () => {
     host.querySelector('.ctxmeter')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     expect(host.querySelector('.ctxmeter__pop')).toBeNull();
+  });
+
+  it('con relevo de sesión marca su umbral en la barra y sin él no hay marca', () => {
+    const relay: RelayInfo = { state: 'idle', at_tokens: 200_000, deadline: null, chain: 0, from: null, to: null, reason: null };
+    const host = render({ contextTokens: 100_000, contextWindow: 1_000_000, limits: NO_LIMITS, relay });
+    host.querySelector<HTMLButtonElement>('.ctxmeter__btn')?.click();
+    flushSync();
+    const mark = host.querySelector<HTMLElement>('[data-mark="relay"]');
+    expect(mark?.style.getPropertyValue('--at')).toBe('0.2');
+    expect(host.querySelectorAll('.mark[data-kind="threshold"]')).toHaveLength(2);
+    unmount(mounted!);
+    mounted = null;
+    document.body.replaceChildren();
+    const plain = render({ contextTokens: 100_000, contextWindow: 1_000_000, limits: NO_LIMITS });
+    plain.querySelector<HTMLButtonElement>('.ctxmeter__btn')?.click();
+    flushSync();
+    expect(plain.querySelector('[data-mark="relay"]')).toBeNull();
   });
 
   it('sin lectura de límites lo dice en el menú', () => {

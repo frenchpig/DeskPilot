@@ -4,6 +4,8 @@
   import Gauge from '../panels/Gauge.svelte';
   import { type AccountLimits, contextPct, limitRows, limitsNote } from '../panels/limits.ts';
   import type { GaugeMark } from '../panels/model.ts';
+  import type { RelayInfo } from '../../lib/ipc/gen/index.ts';
+  import { relayMark } from './relay.ts';
 
   /**
    * Medidor de contexto de la sesión con un menú de los límites de la cuenta (5 h y semana).
@@ -18,8 +20,10 @@
     limits: AccountLimits;
     /** Epoch actual en segundos (ver `minuteSecs`), para los reinicios. */
     now: number;
+    /** Relevo automático de la sesión: su umbral se marca sobre la barra. */
+    relay?: RelayInfo | null;
   }
-  let { contextTokens, contextWindow, limits, now }: Props = $props();
+  let { contextTokens, contextWindow, limits, now, relay = null }: Props = $props();
 
   let open = $state(false);
   let root = $state<HTMLDivElement>();
@@ -31,10 +35,14 @@
   const note = $derived(limitsNote(limits, rows));
   const text = $derived(pct === null ? '—' : `${Math.round(pct)} %`);
   const detail = $derived(pct === null ? 'Contexto sin dato: este agente no informa la ventana.' : `${formatTokens(contextTokens)} de ${formatTokens(contextWindow)} tokens`);
-  const marks: GaugeMark[] = [
-    { at: CONTEXT_WARN_PCT / 100, kind: 'threshold', label: `Aviso al ${CONTEXT_WARN_PCT} %` },
-    { at: CONTEXT_HOT_PCT / 100, kind: 'threshold', label: `Crítico al ${CONTEXT_HOT_PCT} %` },
-  ];
+  /** Avisos de contexto y, si la sesión releva sola, la marca de su umbral. */
+  const marks = $derived<GaugeMark[]>(
+    [
+      { at: CONTEXT_WARN_PCT / 100, kind: 'threshold', label: `Aviso al ${CONTEXT_WARN_PCT} %` },
+      { at: CONTEXT_HOT_PCT / 100, kind: 'threshold', label: `Crítico al ${CONTEXT_HOT_PCT} %` },
+      relayMark(relay, contextWindow),
+    ].filter((m): m is GaugeMark => m !== null),
+  );
 
   /**
    * Cierra el menú y, si se pide, devuelve el foco al botón.

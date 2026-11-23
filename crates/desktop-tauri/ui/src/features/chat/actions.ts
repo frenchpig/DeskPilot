@@ -82,6 +82,18 @@ export async function compactSession(): Promise<boolean> {
   return rt().actions.compact();
 }
 
+/** Pide relevar la sesión activa a una sesión nueva sin esperar al umbral. */
+export async function relaySession(): Promise<boolean> {
+  const s = active();
+  return s ? rt().actions.run({ type: 'relay', data: { session: s.id } }) : false;
+}
+
+/** Cancela el relevo automático que está en su gracia. */
+export async function cancelRelay(): Promise<boolean> {
+  const s = active();
+  return s ? rt().actions.run({ type: 'relay_cancel', data: { session: s.id } }) : false;
+}
+
 /** Cambia el modelo (se aplica desde el próximo turno). */
 export async function setModel(model: string): Promise<boolean> {
   const s = active();

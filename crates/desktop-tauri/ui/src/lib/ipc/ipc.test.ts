@@ -88,7 +88,7 @@ describe('createIpc y parseMockOptions', () => {
   it('lee y valida las opciones de la URL', () => {
     expect(parseMockOptions('')).toMatchObject({ history: 120, stream: 'live', questionFirst: false, pageSize: MAX_PAGE_SIZE, latencyMs: 0, legacy: false });
     expect(parseMockOptions('?history=10000&page=10000&stream=frozen&q=1&latency=40&legacy=1&fx=native')).toEqual({
-      history: 10000, pageSize: 10000, stream: 'frozen', questionFirst: true, latencyMs: 40, legacy: true, nativeFx: true, empty: false, swarm: 0, perm: null,
+      history: 10000, pageSize: 10000, stream: 'frozen', questionFirst: true, latencyMs: 40, legacy: true, nativeFx: true, empty: false, swarm: 0, perm: null, relay: false,
     });
     expect(parseMockOptions('?perm=1').perm).toBe(true);
     expect(parseMockOptions('?perm=0').perm).toBe(false);
@@ -96,6 +96,8 @@ describe('createIpc y parseMockOptions', () => {
     expect(parseMockOptions('?swarm=12').swarm).toBe(12);
     expect(parseMockOptions('?swarm=61').swarm).toBe(0);
     expect(parseMockOptions('?swarm=x').swarm).toBe(0);
+    expect(parseMockOptions('?relay=1').relay).toBe(true);
+    expect(parseMockOptions('?relay=x').relay).toBe(false);
     expect(parseMockOptions('?history=-1&page=0&stream=x&latency=99999&history=')).toMatchObject({ history: 120, pageSize: 1, stream: 'live', latencyMs: 0 });
     expect(parseMockOptions('?history=1.5').history).toBe(120);
   });

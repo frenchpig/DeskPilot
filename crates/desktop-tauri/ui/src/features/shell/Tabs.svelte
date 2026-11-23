@@ -4,6 +4,7 @@
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
   import { prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { relayLabel, relayRole } from '../chat/relay.ts';
   import AgentMark from './AgentMark.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import PendingBadge from './PendingBadge.svelte';
@@ -35,7 +36,7 @@
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
       {@const ready = pending === 0 && unseen.has(s.id)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready}>
+      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready} data-relay={relayRole(s.relay)}>
         <button
           class="tab__main hv"
           type="button"
@@ -46,7 +47,7 @@
         >
           <StatusMark status={shownPhase(s.id, s.status)} agents={s.active_agents} end={s} compact />
           <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
-          <span class="tab__label" title={s.label}>{s.label}</span>
+          <span class="tab__label" title={s.label}>{relayLabel(s.label, s.relay)}</span>
           {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
           <PendingBadge count={pending} />
         </button>

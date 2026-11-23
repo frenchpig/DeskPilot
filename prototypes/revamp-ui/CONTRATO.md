@@ -21,6 +21,7 @@ Archivos: `index.html` (marcado + barra de control del prototipo), `wire.css` (e
 | `data-tabgroup` / `data-tab` / `data-panel` | Pestañas (rol `tablist`, `aria-selected`, flechas). |
 | `data-slot`, `data-bind` | Contenedor que el JS rellena / texto enlazado (`title`, `subtitle`, `statechip`, `model`…). |
 | `data-confirm` `data-body` `data-ok` `data-variant` | Acción con confirmación previa (diálogo `confirm`). |
+| `data-relay` / `data-mark="relay"` | Relevo automático de sesión: `toast[data-relay="armed"]` (aviso con «Cancelar relevo», `data-fn="RL-02"`), `tab`/`sess-item` con `data-relay="from\|to"` (la relevada / la que continúa, etiqueta «↻ nombre») y la marca `[data-mark="relay"]` sobre el medidor de contexto. |
 | `data-role` | Vocabulario visual (la piel decide su aspecto): `row chip card seg tabs banner toolbar list grid meter kv table empty band lane taskchip tower box field actions menuwrap feed col msg-user msg-agent tool perm plan sheet queue swarm ship composer completion dropzone strip searchbar selbar recent head title ctx dock-term pin…`. |
 
 Estado global en `#app` (lo escribe `setA`): `data-st` (trabajando, permiso, plan, pregunta, vacio, error, terminada, desconectado), `data-view`, `data-mode` (ligero, mundo), `data-layout` (marcos, zen, original), `data-tree`, `data-side`, `data-term`, `data-tabs`, `data-narrow`, `data-conn` (ok, down, old), `data-drawer`, `data-size`, `data-select`.

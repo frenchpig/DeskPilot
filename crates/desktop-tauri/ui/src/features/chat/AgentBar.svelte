@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowClockwise from 'phosphor-svelte/lib/ArrowClockwise';
+  import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
   import Brain from 'phosphor-svelte/lib/Brain';
   import Columns from 'phosphor-svelte/lib/Columns';
   import Cpu from 'phosphor-svelte/lib/Cpu';
@@ -17,7 +18,8 @@
   import { phaseOf, sessionPending } from '../shell/phase.ts';
   import { confirmedPhase, isSilent } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
-  import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
+  import { compactSession, FALLBACK_MODES, interruptSession, relaySession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
+  import { relayBlockedReason } from './relay.ts';
   import { clock, feed } from '../panels/feed.svelte.ts';
   import { minuteSecs, resolveLimits } from '../panels/limits.ts';
   import ActionMenu, { type ActionItem } from './ActionMenu.svelte';
@@ -63,6 +65,7 @@
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted' || silent);
   const hint = (cmd: 'model' | 'perm_mode' | 'search' | 'chat_mode' | 'restart' | 'interrupt'): string => settings.keymap.label(cmd);
   const interrupting = $derived(chatView.interrupting.has(summary.id));
+  const relayBlocked = $derived(relayBlockedReason(summary, busy));
   /** Acciones de uso menos frecuente, agrupadas para que la barra quepa en una sola fila. */
   const moreActions = $derived<ActionItem[]>([
     { id: 'search', label: 'Buscar en la conversación', icon: MagnifyingGlass, hint: hint('search'), pressed: search.open, run: () => search.toggle() },
@@ -73,6 +76,11 @@
       id: 'compact', label: 'Compactar el contexto', icon: ListChecks,
       unavailable: summary.capabilities.compact ? undefined : 'Este agente gestiona su contexto por su cuenta',
       run: () => void compactSession(),
+    },
+    {
+      id: 'relay', label: 'Relevar a una sesión nueva', icon: ArrowsClockwise,
+      unavailable: relayBlocked ?? undefined,
+      run: () => void relaySession(),
     },
   ]);
 </script>
@@ -91,7 +99,7 @@
     {#if summary.capabilities.collaboration_mode}
       <Menu label="Colaboración" current={COLLAB_LABELS[collaboration] ?? collaboration} items={collabs} selected={collaboration} icon={Brain} onpick={(id) => void setCollaboration(id)} />
     {/if}
-    <ContextMeter contextTokens={panelData?.contextTokens ?? 0} contextWindow={panelData?.contextWindow ?? 0} {limits} now={nowSecs} />
+    <ContextMeter contextTokens={panelData?.contextTokens ?? 0} contextWindow={panelData?.contextWindow ?? 0} {limits} now={nowSecs} relay={summary.relay} />
     <span class="abar__sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
       <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>

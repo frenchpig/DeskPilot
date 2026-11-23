@@ -13,7 +13,11 @@ import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
 import type { Attachment } from './gen/index.ts';
-import { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, type MockOptions } from './mock-options.ts';
+import { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, MOCK_RELAY_GRACE_MS, type MockOptions } from './mock-options.ts';
+import type { RelayInfo } from './gen/index.ts';
+
+/** Relevo en reposo de una sesión de la maqueta (umbral de Codex y Cursor). */
+const MOCK_RELAY: RelayInfo = { state: 'idle', at_tokens: 200_000, deadline: null, chain: 0, from: null, to: null, reason: null };
 import type { CallArgs, CallResult, CallableName, InteractionReply, SessionCommand, SnapshotDelta, SyncMsg } from './types.ts';
 
 interface SnapshotRequest { session: string; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }
@@ -114,6 +118,7 @@ export class MockIpc implements IpcClient {
     this.permissions = new MockPermissions();
     this.worktrees = new MockWorktrees();
     this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s, active_agents: s.id === MAIN_SESSION ? swarmWorking(this.opts.swarm) : s.active_agents })));
+    if (this.opts.relay) this.sessions = this.sessions.map((s) => (s.id === MAIN_SESSION ? { ...s, relay: { ...MOCK_RELAY, state: 'armed', deadline: Date.now() + MOCK_RELAY_GRACE_MS } } : s));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
     if (this.opts.stream === 'frozen' && !this.opts.empty) this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
@@ -424,6 +429,8 @@ export class MockIpc implements IpcClient {
       case 'set_permission_mode': this.session(command.data.session).permissionMode = command.data.mode; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
       case 'restart': this.updateSummary(command.data.session, { status: 'idle' }); this.append(command.data.session, { Note: 'Sesión reiniciada.' }); break;
       case 'compact': this.compact(command.data.session, command.data.instructions); break;
+      case 'relay': this.updateSummary(command.data.session, { relay: { ...MOCK_RELAY, state: 'handoff' } }); break;
+      case 'relay_cancel': this.updateSummary(command.data.session, { relay: MOCK_RELAY }); break;
     }
     return { ok: true };
   }

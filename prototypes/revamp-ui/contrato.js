@@ -156,18 +156,20 @@ function setConn(v) {
 }
 
 /* ───────────────────────── Avisos (AV) ───────────────────────── */
-/** Muestra un aviso. o.undo: función de Deshacer (AV-04); siempre descartable (AV-05). */
+/** Muestra un aviso. o.undo: función de Deshacer (AV-04); o.relay: aviso del relevo de sesión con «Cancelar relevo» (data-relay="armed"); siempre descartable (AV-05). */
 function toast(msg, o = {}) {
   const host = $('[data-region="notices"]');
-  const t = h('div', { 'data-role': 'toast', role: 'status', 'data-tone': o.tone },
+  const t = h('div', { 'data-role': 'toast', role: 'status', 'data-tone': o.tone, 'data-relay': o.relay ? 'armed' : null },
     h('span', { text: msg }),
     o.undo && btn('Deshacer', 'notice.undo', null, { 'data-fn': 'AV-04' }),
+    o.relay && btn('Cancelar relevo', 'relay.cancel', null, { 'data-fn': 'RL-02' }),
     btn('✕', 'notice.dismiss', null, { 'data-fn': 'AV-05', 'aria-label': 'Descartar aviso' }));
   t._undo = o.undo; host.append(t);
   while (host.children.length > 4) host.firstChild.remove();
-  if (!o.undo) setTimeout(() => t.remove(), 5000);
+  if (!o.undo && !o.relay) setTimeout(() => t.remove(), 5000);
   emit('toast', { msg, el: t, tone: o.tone });
 }
+acts['relay.cancel'] = (_, el) => { el.closest('[data-role="toast"]').remove(); toast('Relevo cancelado: la sesión sigue aquí'); };
 acts['notice.undo'] = (_, el) => { const t = el.closest('[data-role="toast"]'); t._undo?.(); t.remove(); };
 acts['notice.dismiss'] = (_, el) => el.closest('[data-role="toast"]').remove();
 

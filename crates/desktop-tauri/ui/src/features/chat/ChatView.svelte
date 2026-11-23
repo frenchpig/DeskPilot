@@ -11,6 +11,7 @@
   import ChatRow from './ChatRow.svelte';
   import Composer from './Composer.svelte';
   import ExportDialog from './ExportDialog.svelte';
+  import RelayNotice from './RelayNotice.svelte';
   import { jumpToSequence } from './jump.ts';
   import { liveActivity } from './live-activity.ts';
   import OrchestratorDock from './OrchestratorDock.svelte';
@@ -264,6 +265,7 @@
       </div>
     {/if}
     <ActivityPill {activity} />
+    <RelayNotice relay={summary.relay} />
     <QueueStrip {session} />
     {#if terminal.open}<TerminalDock {session} cwd={summary.cwd} />{/if}
     <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />

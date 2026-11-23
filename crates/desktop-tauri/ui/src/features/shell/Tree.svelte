@@ -10,6 +10,7 @@
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
+  import { relayLabel, relayRole } from '../chat/relay.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
@@ -60,7 +61,7 @@
   {@const pending = sessionPending(s.id, s.status)}
   {@const phase = shownPhase(s.id, s.status)}
   {@const ready = pending === 0 && unseen.has(s.id)}
-  <li class="sess-item" data-unseen={ready} data-pending={pending > 0}>
+  <li class="sess-item" data-unseen={ready} data-pending={pending > 0} data-relay={relayRole(s.relay)}>
     <button
       class="sess hv"
       type="button"
@@ -70,7 +71,7 @@
     >
       <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
       <span class="sess__text">
-        <span class="sess__label">{s.label}</span>
+        <span class="sess__label">{relayLabel(s.label, s.relay)}</span>
         {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
       </span>
       {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
