@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IpcError } from '../../lib/ipc/client.ts';
 import { FakeIpc } from '../../mocks/fake-ipc.ts';
 import { MockWorktrees } from '../../mocks/worktrees.ts';
-import { branchNote, CONFLICT_NOTICE, WorktreeCleanup } from './cleanup.svelte.ts';
+import { branchNote, BUSY_NOTICE, CONFLICT_NOTICE, WorktreeCleanup } from './cleanup.svelte.ts';
 
 /** Un cliente cuyo `worktrees_cleanup` lo atiende la maqueta del servicio. */
 function setup(): { ipc: FakeIpc; mock: MockWorktrees; cleanup: WorktreeCleanup } {
@@ -77,6 +77,49 @@ describe('WorktreeCleanup', () => {
     await cleanup.plan(ipc, 's1');
     expect(cleanup.error).toMatch(/no puede limpiar/);
     expect(cleanup.canApply).toBe(false);
+  });
+
+  it('descarta la respuesta de una sesión que ya no es la vigente', async () => {
+    const mock = new MockWorktrees();
+    const slow: { release?: () => void } = {};
+    const ipc = new FakeIpc({
+      worktrees_cleanup: (args) => {
+        if (args.session !== 's1') return mock.cleanup(args);
+        return new Promise((resolve) => { slow.release = () => resolve({ ...mock.cleanup(args), base: 'vieja', items: [], token: 'viejo' }); });
+      },
+    });
+    const cleanup = new WorktreeCleanup();
+    const first = cleanup.plan(ipc, 's1');
+    expect(cleanup.requestSession).toBe('s1');
+    await cleanup.plan(ipc, 's2');
+    expect(cleanup.requestSession).toBe('s2');
+    expect(cleanup.items.length).toBe(3);
+    slow.release?.();
+    await first;
+    expect([cleanup.base, cleanup.items.length, cleanup.phase]).toEqual(['master', 3, 'ready']);
+    cleanup.toggle('/w/deskpilot-wt-hecha');
+    expect(cleanup.canApply).toBe(true);
+  });
+
+  it('descarta la respuesta que llega tras un reset', async () => {
+    const mock = new MockWorktrees();
+    const slow: { release?: () => void } = {};
+    const ipc = new FakeIpc({ worktrees_cleanup: (args) => new Promise((resolve) => { slow.release = () => resolve(mock.cleanup(args)); }) });
+    const cleanup = new WorktreeCleanup();
+    const pending = cleanup.plan(ipc, 's1');
+    cleanup.reset();
+    slow.release?.();
+    await pending;
+    expect([cleanup.phase, cleanup.items.length, cleanup.requestSession]).toEqual(['idle', 0, null]);
+  });
+
+  it('busy: avisa de que hay demasiadas limpiezas sin tratarlo como cambio de estado', async () => {
+    const ipc = new FakeIpc({ worktrees_cleanup: () => { throw new IpcError('busy', 'hay demasiadas limpiezas de worktrees pendientes'); } });
+    const cleanup = new WorktreeCleanup();
+    await cleanup.plan(ipc, 's1');
+    expect(cleanup.error).toBe(BUSY_NOTICE);
+    expect(cleanup.notice).toBeNull();
+    expect(cleanup.phase).toBe('ready');
   });
 
   it('reset: vuelve al estado inicial', async () => {

@@ -26,6 +26,16 @@ const PLAN_REVIEW_ID: &str = "plan-review";
 /// Intervalo mínimo entre escrituras de `sessions.json` disparadas por el bucle de eventos.
 const PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Limpiezas de worktrees simultáneas que acepta el servicio; la siguiente recibe `busy`.
+const CLEANUP_TASKS_MAX: usize = 4;
+/// Cuánto vive una limpieza que nadie recoge antes de descartarse.
+const CLEANUP_TASK_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Espera sugerida (ms) al rechazar por `busy`.
+const CLEANUP_RETRY_MS: u64 = 2000;
+
+/// Una limpieza de worktrees lanzada en otro hilo y el instante en que empezó.
+type CleanupTask = (std::time::Instant, crate::task::Task<std::result::Result<Value, ProtocolError>>);
+
 /// Claves de `panels` que no se guardan: el proveedor las vuelve a enviar al recuperar la sesión.
 const EPHEMERAL_PANELS: &[&str] = &["slash_commands"];
 
@@ -397,7 +407,8 @@ pub struct Sessions {
     upload_activity: BTreeMap<String, std::time::Instant>,
     delegates: BTreeMap<String, usize>,
     panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
-    cleanup_tasks: BTreeMap<(SessionId, String), crate::task::Task<std::result::Result<Value, ProtocolError>>>,
+    /// Limpiezas de worktrees en curso o sin recoger, con el instante en que empezaron.
+    cleanup_tasks: BTreeMap<(SessionId, String), CleanupTask>,
     usage: crate::usage::AccountUsage,
     usage_refresh: crate::usage::ClaudeUsageRefresh,
     usage_dirty: bool,
@@ -1065,24 +1076,38 @@ impl Sessions {
     ///
     /// @param params `session`, `mode` (`dry_run` | `apply`) y, para `apply`, `paths` y `token`.
     /// @returns `{ready:false}` o `{ready:true, mode, ...}` con `items` y `token` (dry_run) o `results` (apply).
-    /// @throws `invalid_request` por parámetros inválidos; `conflict` si el token venció; `not_found` sin sesión.
+    /// @throws `invalid_request` por parámetros inválidos; `conflict` si el token venció; `busy` si hay
+    /// demasiadas limpiezas pendientes; `not_found` sin sesión.
     fn worktrees_cleanup(&mut self, params: &Value) -> Result<Value> {
         let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta sesión"))?.into());
         let mode = params["mode"].as_str().filter(|m| ["dry_run", "apply"].contains(m)).ok_or_else(|| invalid("mode debe ser dry_run o apply"))?;
         let cwd = self.saved.get(&id).ok_or_else(not_found)?.snapshot.summary.cwd.clone();
         let apply = if mode == "apply" { Some(cleanup_apply_args(params)?) } else { None };
         let key = (id, format!("worktrees_cleanup:{mode}:{}", apply.as_ref().map(|(token, paths)| format!("{token}:{}", paths.join("\n"))).unwrap_or_default()));
-        if let Some(task) = self.cleanup_tasks.get(&key) {
+        self.expire_cleanup_tasks(std::time::Instant::now());
+        if let Some((_, task)) = self.cleanup_tasks.get(&key) {
             return match task.poll() {
                 crate::task::Poll::Ready(result) => { self.cleanup_tasks.remove(&key); result }
                 crate::task::Poll::Lost => { self.cleanup_tasks.remove(&key); Err(unavailable("se interrumpió la limpieza de worktrees")) }
                 crate::task::Poll::Pending => Ok(json!({"ready":false})),
             };
         }
-        if self.cleanup_tasks.len() >= 4 { return Err(conflict("hay demasiadas limpiezas de worktrees pendientes")); }
+        if self.cleanup_tasks.len() >= CLEANUP_TASKS_MAX {
+            return Err(busy("hay demasiadas limpiezas de worktrees pendientes; reintenta en unos segundos"));
+        }
         let open = self.open_cwds();
-        self.cleanup_tasks.insert(key, crate::task::Task::spawn(move || run_cleanup(&cwd, &open, apply)));
+        self.cleanup_tasks.insert(key, (std::time::Instant::now(), crate::task::Task::spawn(move || run_cleanup(&cwd, &open, apply))));
         Ok(json!({"ready":false}))
+    }
+
+    /// Descarta las tareas de limpieza que nadie recogió en `CLEANUP_TASK_TTL` (terminadas o aún en curso).
+    ///
+    /// Sin esto, un cliente que se va sin repetir la petición dejaría ocupado el cupo para siempre.
+    /// Un hilo todavía en curso no se interrumpe: termina solo y su resultado se descarta.
+    ///
+    /// @param now instante de referencia.
+    fn expire_cleanup_tasks(&mut self, now: std::time::Instant) {
+        self.cleanup_tasks.retain(|_, (started, _)| now.saturating_duration_since(*started) < CLEANUP_TASK_TTL);
     }
 
     /// Catálogo de modelos de un agente, el mismo que usan F7 y el selector de misiones de la TUI:
@@ -2520,6 +2545,7 @@ fn invalid(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(Erro
 fn unavailable(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unavailable, e.to_string()) }
 fn uncertain(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::OutcomeUnknown, e.to_string()) }
 fn conflict(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Conflict, e.to_string()) }
+fn busy(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Busy, e.to_string()).with_retry_after(CLEANUP_RETRY_MS) }
 fn unsupported(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unsupported, e.to_string()) }
 fn not_found() -> ProtocolError { ProtocolError::new(ErrorCode::NotFound, "sesión desconocida") }
 
@@ -3498,6 +3524,8 @@ mod tests {
         for (name, path) in [("limpio", &clean), ("sucio", &dirty)] {
             git(&fixture.dir, &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()]);
         }
+        git(&clean, &["commit", "-q", "--allow-empty", "-m", "trabajo"]);
+        git(&fixture.dir, &["merge", "-q", "--no-ff", "-m", "integra", "limpio"]);
         std::fs::write(dirty.join("nota.txt"), "no perder").unwrap();
         let mut sessions = Sessions::open(&fixture.dir).unwrap();
         let id = fixture.create(&mut sessions, BackendKind::Claude);
@@ -3522,6 +3550,28 @@ mod tests {
         assert_eq!(results[1]["ok"], json!(false), "el untracked se rechaza aunque se fuerce");
         assert!(!clean.exists() && dirty.join("nota.txt").exists());
         let _ = std::fs::remove_dir_all(&side);
+    }
+
+    #[test]
+    fn la_limpieza_llena_responde_busy_y_las_tareas_viejas_expiran() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let (hold, _senders): (Vec<_>, Vec<_>) = (0..CLEANUP_TASKS_MAX).map(|n| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            ((( id.clone(), format!("huérfana-{n}")), (Instant::now(), crate::task::Task::from_receiver(rx))), tx)
+        }).unzip();
+        sessions.cleanup_tasks.extend(hold);
+        let request = json!({"session":id,"mode":"dry_run"});
+        let err = sessions.dispatch("worktrees_cleanup", &request).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Busy, "el cupo lleno no es un conflicto de estado");
+        assert_eq!(err.retry_after_ms, Some(CLEANUP_RETRY_MS));
+        let key = (id.clone(), "huérfana-0".to_string());
+        let old = Instant::now().checked_sub(CLEANUP_TASK_TTL + Duration::from_secs(1)).expect("instante pasado");
+        sessions.cleanup_tasks.get_mut(&key).unwrap().0 = old;
+        assert_eq!(sessions.dispatch("worktrees_cleanup", &request).unwrap(), json!({"ready":false}), "la expirada libera cupo");
+        assert!(!sessions.cleanup_tasks.contains_key(&key));
+        assert_eq!(sessions.cleanup_tasks.len(), CLEANUP_TASKS_MAX);
     }
 
     #[test]
