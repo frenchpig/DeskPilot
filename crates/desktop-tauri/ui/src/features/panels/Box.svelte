@@ -16,7 +16,7 @@
   }
   let { id, title, meta, tone = 'plain', children }: Props = $props();
   /** Cajas cuyo título puede renombrar la piel (`voice.titles`). */
-  const TITLE_KEYS: Record<string, 'agents' | 'swarm'> = { header: 'agents', swarm: 'swarm' };
+  const TITLE_KEYS: Record<string, 'agents' | 'swarm'> = { swarm: 'swarm' };
   const open = $derived(boxState.isOpen(id));
 </script>
 

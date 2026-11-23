@@ -1,34 +1,13 @@
 <script lang="ts">
   import Command from 'phosphor-svelte/lib/Command';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
-  import { connection, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
-  import Mascot from './Mascot.svelte';
-  import { mascotChoice } from './mascot-choice.svelte.ts';
-  import { mascotKind, narratesTool } from './mascot-choice.ts';
-  import { mascotState } from './mascot.ts';
-  import { liveActivity } from '../chat/live-activity.ts';
-  import { railMascotSize, splitRailViews } from './rail.ts';
-  import { sessionPhase } from './phase.ts';
+  import { palette, settings } from '../../lib/stores/index.ts';
+  import { splitRailViews } from './rail.ts';
   import { allViews, navigate } from './registry.ts';
-  import { endTone } from './session-end.ts';
 
-  /** Vistas de trabajo arriba; ajustes y apariencia al pie, junto a la paleta. */
+  /** Vistas de trabajo arriba; ajustes y apariencia al pie, junto a la paleta. La mascota vive al pie del árbol. */
   const groups = splitRailViews(allViews().filter((v) => v.nav !== false));
-
-  let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
-  const mascotSize = $derived(railMascotSize(viewportHeight));
-  /** Estado de la mascota: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
-  const mascot = $derived(mascotState(
-    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
-  ));
-  /** Pose de la herramienta en curso; solo la usan las figuras que la narran (la pinza). */
-  const pose = $derived(
-    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
-  );
 </script>
-
-<svelte:window bind:innerHeight={viewportHeight} />
 
 <nav class="rail pane" aria-label="Vistas">
   <button
@@ -71,7 +50,6 @@
         </button>
       </li>
     </ul>
-    {#if mascotSize !== 'none'}<div class="rail__mascot"><Mascot mood={mascot} {pose} size={mascotSize} /></div>{/if}
   </div>
 </nav>
 
@@ -96,7 +74,6 @@
     }
     .rail__toggle { min-height: 36px; padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); border-radius: 0; }
     .rail__foot { margin-top: auto; display: grid; gap: var(--space-2); justify-items: center; width: 100%; }
-    .rail__mascot { display: grid; place-items: center; width: 100%; padding-top: var(--space-2); border-top: 1px solid var(--line); }
   }
   @media (max-height: 719px) {
     .rail__label { display: none; }

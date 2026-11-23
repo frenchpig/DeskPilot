@@ -10,7 +10,8 @@ import { rt, sessions, settings, startRuntime } from '../../lib/stores/index.ts'
 import { loadDetail } from '../../lib/theme/detail.svelte.ts';
 import { DEFAULT_SKIN } from '../../lib/theme/registry.ts';
 import { FLOWS_TEXT, PANELS_EMPTY, PANELS_EXTENDED, PANELS_FULL, PANELS_V2, WORKTREES_TEXT } from './fixtures.ts';
-import { boxState, dialogs, disk, feed } from './feed.svelte.ts';
+import { boxState, dialogs, disk, feed, historyFilter } from './feed.svelte.ts';
+import { DEFAULT_HISTORY_FILTER } from './layout.ts';
 import SidePanel from './SidePanel.svelte';
 import UsageView from './UsageView.svelte';
 import ToolRow from '../chat/ToolRow.svelte';
@@ -48,6 +49,26 @@ function boxes(root: ParentNode): Record<string, string> {
 
 async function settle(root: ParentNode, expected: number): Promise<void> {
   await vi.waitFor(() => expect(root.querySelectorAll('[data-box]').length).toBe(expected), { timeout: 3000 });
+}
+
+/** Elige un filtro del historial por su rótulo y monta la caja que reutiliza. */
+function pick(root: ParentNode, label: string): void {
+  const chip = [...root.querySelectorAll<HTMLButtonElement>('.hist__chip')].find((b) => b.textContent === label);
+  if (!chip) throw new Error(`el historial no ofrece el filtro «${label}»`);
+  chip.click();
+  flushSync();
+}
+
+/** Texto de las cajas del panel y, recorriendo los filtros del historial, de todas las que ese reutiliza (deja elegido el filtro de partida). */
+function allBoxes(root: ParentNode): Record<string, string> {
+  const found = boxes(root);
+  const start = root.querySelector('.hist__chip[aria-pressed="true"]')?.textContent ?? '';
+  for (const chip of [...root.querySelectorAll<HTMLButtonElement>('.hist__chip')]) {
+    pick(root, chip.textContent ?? '');
+    Object.assign(found, boxes(root));
+  }
+  pick(root, start);
+  return found;
 }
 
 let mock: MockIpc;
@@ -112,6 +133,7 @@ function clear(): void {
   document.body.replaceChildren();
   feed.drop('s1');
   disk.clear();
+  historyFilter.id = DEFAULT_HISTORY_FILTER;
 }
 
 afterAll(() => {
@@ -129,26 +151,35 @@ describe('SidePanel con la sesión completa', () => {
   let side: HTMLElement;
   beforeAll(async () => {
     side = render(SidePanel);
-    await settle(side, 13);
+    await settle(side, 8);
   });
   afterAll(clear);
 
-  it('monta las 13 cajas repartidas en pestañas; el swarm activo encabeza «Trabajo» y marca la pestaña', () => {
+  it('monta las cajas repartidas en secciones sin caja del agente; el swarm activo encabeza «Ahora» y marca la pestaña', () => {
     expect([...side.querySelectorAll('[data-box]')].map((el) => el.getAttribute('data-box'))).toEqual([
-      'header', 'said', 'plan', 'origin', 'asked', 'swarm', 'worktrees', 'diff', 'code', 'flows', 'activity', 'recap', 'log',
+      'swarm', 'plan', 'activity', 'flows', 'diff', 'worktrees', 'code', 'said',
     ]);
+    expect(side.querySelector('[data-box="header"]')).toBeNull();
     expect([...side.querySelectorAll('.side__pane')].map((p) => (p as HTMLElement).hidden)).toEqual([false, true, true]);
-    expect(side.querySelector('#side-tab-work .side__live')).not.toBeNull();
+    expect(side.querySelector('#side-tab-now .side__live')).not.toBeNull();
+  });
+
+  it('el historial ofrece los cinco filtros, abre en «Dicho» y cada uno monta la caja existente', () => {
+    const chips = [...side.querySelectorAll<HTMLButtonElement>('.hist__chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['Origen', 'Preguntado', 'Dicho', 'Resumen', 'Log']);
+    expect(chips.map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+    const shown: string[] = [];
+    for (const [label, id] of [['Origen', 'origin'], ['Preguntado', 'asked'], ['Dicho', 'said'], ['Resumen', 'recap'], ['Log', 'log']] as const) {
+      pick(side, label);
+      shown.push(side.querySelector('.hist [data-box]')?.getAttribute('data-box') ?? '');
+      expect(side.querySelectorAll('.hist [data-box]')).toHaveLength(1);
+      expect(shown.at(-1)).toBe(id);
+    }
+    pick(side, 'Dicho');
   });
 
   it('contenido de cada caja (snapshot de texto)', () => {
-    expect(boxes(side)).toMatchSnapshot();
-  });
-
-  it('la caja del agente no duplica contexto, límites ni permisos (viven en la barra del agente)', () => {
-    const header = side.querySelector('[data-box="header"]');
-    expect(header?.querySelector('[role="meter"]')).toBeNull();
-    expect(header?.querySelector('.head__mode, .head__compact')).toBeNull();
+    expect(allBoxes(side)).toMatchSnapshot();
   });
 
   it('plegar una caja oculta su cuerpo y la recuerda', () => {
@@ -202,9 +233,10 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_EMPTY, { worktrees: 'fatal: not a git repository', flows: 'Sin workflows todavía' });
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 6);
-    const b = boxes(side);
-    expect(Object.keys(b)).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
+    await settle(side, 3);
+    expect(side.querySelectorAll('.hist__chip')).toHaveLength(3);
+    const b = allBoxes(side);
+    expect(Object.keys(b).sort()).toEqual(['activity', 'log', 'recap', 'said', 'swarm']);
     expect(b).toMatchSnapshot();
   });
 
@@ -212,10 +244,11 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_EXTENDED);
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 13);
-    const b = boxes(side);
+    await vi.waitFor(() => expect(side.querySelector('[data-box="activity"]')).not.toBeNull(), { timeout: 3000 });
+    const b = allBoxes(side);
     expect({ activity: b.activity, recap: b.recap, swarm: b.swarm }).toMatchSnapshot();
     expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
+    pick(side, 'Resumen');
     expect(side.querySelectorAll('[data-box="recap"] .trend')).toHaveLength(4);
   });
 
@@ -223,8 +256,8 @@ describe('SidePanel en otros estados', () => {
     feedMock(mock, PANELS_V2);
     await rt().sync.fetch('s1');
     const side = render(SidePanel);
-    await settle(side, 13);
-    const b = boxes(side);
+    await vi.waitFor(() => expect(side.querySelector('[data-box="activity"]')).not.toBeNull(), { timeout: 3000 });
+    const b = allBoxes(side);
     expect({ activity: b.activity, recap: b.recap, swarm: b.swarm, log: b.log }).toMatchSnapshot();
     expect(side.querySelector('[data-box="activity"] .tl__svg')?.getAttribute('aria-label')).toBe('Acciones del último minuto');
   });

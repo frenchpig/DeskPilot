@@ -49,7 +49,7 @@ test('un panel omitido de forma persistente muestra un error y Reintentar lo rec
   await failure.getByRole('button', { name: 'Reintentar' }).click();
 
   await expect(failure).toHaveCount(0);
-  await expect(page.locator('.side [data-box="said"]')).toBeVisible();
+  await expect(page.locator('.side [data-box="activity"]')).toBeVisible();
   await expect(page.locator('.chat .vlist')).toBeVisible();
 });
 
@@ -59,7 +59,7 @@ test('un panel omitido en la primera copia llega con la recuperación automátic
 
   await expect(page.locator('.chat .vlist')).toBeVisible();
   await expect(page.locator('.side').getByLabel('Cargando el panel')).toBeVisible();
-  await expect(page.locator('.side [data-box="said"]')).toBeVisible({ timeout: 12_000 });
+  await expect(page.locator('.side [data-box="activity"]')).toBeVisible({ timeout: 12_000 });
   await expect(page.locator('.side [role="alert"]')).toHaveCount(0);
 });
 
@@ -112,7 +112,7 @@ test('una selección inicial fallida recupera chat y panel sin cambiar de pesta�
   await expect(activeTab).toContainText('escritorio tauri');
   await expect(page.locator('.chat').getByLabel('Cargando la conversación')).toBeVisible();
   await expect(page.locator('.chat .vlist')).toBeVisible({ timeout: 12_000 });
-  await expect(page.locator('.side [data-box="said"]')).toBeVisible();
+  await expect(page.locator('.side [data-box="activity"]')).toBeVisible();
   await expect(activeTab).toContainText('escritorio tauri');
   const selections = await page.evaluate(() => {
     const mock = (window as unknown as { __mockIpc: { failedSelections: number; calls: { cmd: string; args: { session?: string } }[] } }).__mockIpc;

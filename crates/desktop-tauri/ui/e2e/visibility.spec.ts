@@ -112,6 +112,7 @@ test.describe('actividad en vivo', () => {
 
   test('el panel Última respuesta conserva el Assistant persistido mientras hay stream', async ({ page }) => {
     await openApp(page, { stream: 'frozen', motion: 'none' });
+    await page.locator('.side').getByRole('tab', { name: 'Historial' }).click();
     const said = page.locator('[data-box="said"]');
     await expect(said.locator('.box__name')).toContainText('Última respuesta');
     await expect(said).toContainText('esqueleto del transporte');
@@ -223,9 +224,8 @@ test.describe('barra del agente', () => {
     await expect(page.locator('.ctxmeter')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /^Modelo:/ })).toHaveCount(1);
     await expect(page.getByRole('button', { name: /^Modo de permisos:/ })).toHaveCount(1);
-    const header = page.locator('[data-box="header"]');
-    await expect(header.getByRole('meter')).toHaveCount(0);
-    await expect(header.locator('.chip')).toHaveCount(0);
+    await expect(page.locator('[data-box="header"]')).toHaveCount(0);
+    await expect(page.locator('.side').getByRole('meter')).toHaveCount(0);
   });
 
   test('el menú del medidor lista contexto, semana y ventana de 5 h; Escape lo cierra', async ({ page }) => {

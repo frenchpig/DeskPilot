@@ -123,10 +123,8 @@ for (const skin of SKINS) {
         const errors = trackErrors(page);
         await openApp(page, { skin: skin.id, mascot: kind, stream: 'off', motion: 'full' });
         await expectFigure(page, '.tree__foot', 'waiting');
-        await expectFigure(page, '[data-box="header"]', 'waiting');
         await allow(page);
         await expectFigure(page, '.tree__foot', 'running');
-        await expectFigure(page, '[data-box="header"]', 'running');
         await expectFigure(page, '.work', 'running');
         await page.screenshot({ path: testInfo.outputPath(`${skin.id}-${kind}.png`), animations: 'disabled' });
         expect(errors).toEqual([]);

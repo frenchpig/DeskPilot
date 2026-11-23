@@ -31,9 +31,8 @@ for (const skin of SKINS) {
       await expect(page.locator('.abar .status')).toHaveAttribute('data-s', 'waiting');
       await expect(page.locator('.tab[data-active="true"] .status')).toHaveAttribute('data-s', 'waiting');
       await expect(page.locator('.sess[aria-current="true"] .status')).toHaveAttribute('data-s', 'waiting');
-      await expect(page.locator('[data-box="header"] .status')).toHaveAttribute('data-s', 'waiting');
+      await expect(page.locator('[data-box="header"]')).toHaveCount(0);
       await expect(figure(page, '.tree__foot')).toHaveAttribute('data-state', 'waiting');
-      await expect(figure(page, '[data-box="header"]')).toHaveAttribute('data-state', 'waiting');
       await expect(figure(page, '.work')).toHaveAttribute('data-state', 'waiting');
       await page.screenshot({ path: `${DIR}/${skin}-permiso-pendiente.png`, animations: 'disabled' });
     });
@@ -44,7 +43,6 @@ for (const skin of SKINS) {
       await expect(page.locator('.abar .status')).toHaveAttribute('data-s', 'busy');
       await expect(figure(page, '.work')).toHaveAttribute('data-state', 'running');
       await expect(figure(page, '.work')).toHaveAttribute('data-pose', 'shell');
-      await expect(figure(page, '[data-box="header"]')).toHaveAttribute('data-pose', 'shell');
       await expect(figure(page, '.tree__foot')).toHaveAttribute('data-state', 'running');
       await page.screenshot({ path: `${DIR}/${skin}-chat-activo.png`, animations: 'disabled' });
     });

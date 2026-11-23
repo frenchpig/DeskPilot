@@ -21,7 +21,7 @@ const EXCEPTIONS: readonly string[] = [
   // Clases que el revamp espera y los componentes aún no emiten (R1: puente de atributos y clases).
   '.agent__act', '.agents__empty', '.dl--add', '.dl--del', '.gauge__arc', '.gauge__big', '.gauge__readout',
   '.head__cwd', '.head__mode', '.head__mood', '.navbtn', '.palette__row', '.qform__head', '.sbar__cwd', '.side__body',
-  '.tree__foot', '.tree__nav', '.tree__palette', '.tree__tool', '.tree__tools',
+  '.tree__nav', '.tree__palette', '.tree__tool', '.tree__tools',
   // Clases que genera código TS/CSS y no una plantilla Svelte.
   '.fx-glass-noise', '.rn-0', '.rn-1', '.rn-2', '.rn-3', '.rn-4', '.rn-5',
 ];

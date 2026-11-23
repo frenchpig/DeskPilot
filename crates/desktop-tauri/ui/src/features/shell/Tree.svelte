@@ -5,17 +5,25 @@
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
-  import { chat, interactions, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { chat, connection, interactions, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
   import { activeVoice } from '../../lib/theme/detail.svelte.ts';
+  import { themeById } from '../../lib/theme/registry.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { sessionLine } from '../chat/activity.ts';
+  import { liveActivity } from '../chat/live-activity.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
+  import { footMascotSize } from './foot-mascot.ts';
+  import Mascot from './Mascot.svelte';
+  import { mascotChoice } from './mascot-choice.svelte.ts';
+  import { mascotKind, narratesTool } from './mascot-choice.ts';
+  import { mascotState } from './mascot.ts';
   import { onMount } from 'svelte';
   import PendingBadge from './PendingBadge.svelte';
-  import { sessionPending, shownPhase } from './phase.ts';
+  import { sessionPending, sessionPhase, shownPhase } from './phase.ts';
+  import { endTone } from './session-end.ts';
   import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
   import { missionsFor, treeSources } from './tree-extras.ts';
@@ -31,6 +39,16 @@
   /** Sesiones que piden permiso o respuesta: arriba de todo, fuera de su proyecto, para no buscarlas. */
   const waiting = $derived(sessions.projects.flatMap((p) => p.sessions).filter((s) => sessionPending(s.id, s.status) > 0));
   const waitingIds = $derived(new Set(waiting.map((s) => s.id)));
+
+  let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
+  /** Estado de la mascota: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
+  const mood = $derived(mascotState(
+    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
+  ));
+  /** Pose de la herramienta en curso; solo la usan las figuras que la narran (la pinza), para que no hable dos veces. */
+  const pose = $derived(
+    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
+  );
 
   function open(id: string): void {
     sessions.open(id);
@@ -85,6 +103,8 @@
     </button>
   </li>
 {/snippet}
+
+<svelte:window bind:innerHeight={viewportHeight} />
 
 <nav class="tree pane" id="shell-tree" aria-label="Sesiones">
   <div class="tree__brand">
@@ -144,6 +164,8 @@
       </div>
     {/each}
   </div>
+
+  <div class="tree__foot"><Mascot {mood} {pose} size={footMascotSize(viewportHeight)} /></div>
 </nav>
 
 <style>
@@ -155,6 +177,7 @@
     .tree__act { width: 28px; height: 28px; }
     .sess, .proj__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border-radius: var(--btn-radius); text-align: left; }
     .sess[aria-current='true'] { color: var(--sel-row-fg, var(--fg)); background: var(--sel-row-bg, var(--accent-soft)); font-weight: 600; }
+    .tree__foot { flex: none; display: grid; place-items: center; padding: var(--space-2); border-top: 1px solid var(--line); }
     .tree__scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: var(--space-2); }
     /* Rótulo de sección: lo urgente («Te esperan») separado de la lista por proyecto. */
     .tree__sec { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) var(--space-2) var(--space-1); font-size: var(--fs-1); font-weight: 600; color: var(--fg-subtle, var(--fg-muted)); text-transform: uppercase; letter-spacing: 0.06em; }

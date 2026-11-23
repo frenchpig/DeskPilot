@@ -1,7 +1,7 @@
 /**
  * Lógica de los límites de la cuenta (ventana de 5 horas y semana) y del contexto de la sesión.
  *
- * Funciones puras, sin DOM ni stores: las consumen la cabecera del panel (`HeaderBox`) y el medidor
+ * Funciones puras, sin DOM ni stores: las consumen la barra del agente (`AgentBar`) y el medidor
  * de contexto (`ContextMeter`). Mantienen la regla de que sin dato no se inventa un porcentaje:
  * ventana de contexto 0 → `null`; ventana de uso ausente → no hay fila.
  */

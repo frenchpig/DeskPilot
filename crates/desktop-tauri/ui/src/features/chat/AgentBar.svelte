@@ -14,8 +14,9 @@
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
+  import { mascotState } from '../shell/mascot.ts';
   import { phaseOf, sessionPending } from '../shell/phase.ts';
-  import { confirmedPhase, isSilent } from '../shell/session-end.ts';
+  import { confirmedPhase, endTone, isSilent } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
   import { clock, feed } from '../panels/feed.svelte.ts';
@@ -58,6 +59,10 @@
   const phase = $derived(phaseOf(busy ? 'busy' : summary.status, sessionPending(summary.id, summary.status)));
   /** Lo que se pinta: igual que `phase`, salvo `unknown` mientras el enlace con el servicio está caído. */
   const shown = $derived(confirmedPhase(phase, !connection.linkLost));
+  /** Ánimo de la sesión: da la etiqueta temática del estado en las pieles con `voice.moodLabels`. */
+  const mood = $derived(mascotState(phase, connection.online, endTone(summary.end_reason)));
+  /** Lo que el agente está pensando mientras trabaja; reemplaza a la ruta en la segunda línea de la barra. */
+  const thought = $derived(shown === 'busy' ? (panelData?.thought ?? '') : '');
   /** Ocupada pero sin señales: el agente puede estar colgado, así que también se ofrece reiniciarlo. */
   const silent = $derived(isSilent(shown, summary.silent_since));
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted' || silent);
@@ -81,9 +86,13 @@
   <div class="abar__id">
     <div class="abar__line">
       <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
-      <StatusMark status={shown} agents={summary.active_agents} end={summary} />
+      <StatusMark status={shown} agents={summary.active_agents} {mood} end={summary} />
     </div>
-    <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
+    {#if thought}
+      <span class="abar__thought head__thought" title={thought}>{thought}</span>
+    {:else}
+      <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
+    {/if}
   </div>
   <div class="abar__tools">
     <Menu label="Modelo" current={model} items={models} selected={model} icon={Cpu} hint={hint('model')} disabled={!summary.capabilities.model_selection} empty="El catálogo de modelos aún no está disponible." onpick={(id) => void setModel(id)} />
@@ -113,6 +122,7 @@
     .abar__title { font-size: var(--fs-4); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .abar__rename { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
     .abar__cwd { font-size: var(--fs-1); color: var(--fg-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .abar__thought { font-size: var(--fs-1); font-style: italic; color: var(--info); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .abar__tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
     .abar :global(.menu__btn) { max-width: 160px; }
     .abar__sep { width: 1px; height: 20px; background: var(--line); }
@@ -122,7 +132,7 @@
       .abar { padding-block: var(--space-1); min-height: 0; }
       .abar__id { flex-basis: 100px; }
       .abar__stoptext { display: none; }
-      .abar__tools :global(.menu__current), .abar__cwd { display: none; }
+      .abar__tools :global(.menu__current), .abar__cwd, .abar__thought { display: none; }
       .abar__line :global(.status) { min-width: 0; }
       .abar__line :global(.status__text) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }

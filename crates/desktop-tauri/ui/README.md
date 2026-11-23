@@ -58,8 +58,8 @@ El manifiesto de cada piel fija la mascota por defecto y Apariencia ofrece al me
 
 - Estados (`mascot.ts::mascotState`): inactiva, trabajando, esperando, terminada, error y detenida. El estado de una sesión es único
   (`features/shell/phase.ts`: con un permiso o una pregunta pendientes se muestra «esperando» en cabecera, pestaña, `StatusMark`, mascota y panel).
-- Poses: la herramienta en curso (`features/chat/activity.ts`, `POSE_OF_TOOL`) da buscar, editar, terminal, delegar, web o pensar. Se ven en la cabecera
-  del panel (`HeaderBox`) y en `WorkingRow`, el último «mensaje» del chat mientras el turno está en curso. Tamaños `md` (pie del árbol), `sm` (panel) y `xs` (chat; el ASCII pasa a una línea).
+- Poses: la herramienta en curso (`features/chat/activity.ts`, `POSE_OF_TOOL`) da buscar, editar, terminal, delegar, web o pensar. Se ven al pie
+  del árbol (`.tree__foot`, solo las figuras que narran la herramienta) y en `WorkingRow`, el último «mensaje» del chat mientras el turno está en curso. El panel lateral ya no tiene caja del agente: el estado y el pensamiento en curso van en la barra del agente. Tamaños `md`/`sm`/`xs` del pie del árbol según el alto de la ventana (`foot-mascot.ts`) y `xs` en el chat (el ASCII pasa a una línea).
 - Movimiento: solo transform y opacity (lo vigila `motion-lint`). Las SVG se animan únicamente con movimiento completo, ventana activa y uso reciente
   (`mascot-run.svelte.ts`); las ASCII alternan fotogramas con `steps()` y, sin movimiento, muestran solo el primero. Apariencia enseña los estados y poses de la piel activa.
 
