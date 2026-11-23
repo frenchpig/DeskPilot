@@ -46,6 +46,7 @@ impl Model {
             silent_since: None,
             revision: self.rev,
             capabilities: AgentCapabilities::default(),
+            relay: None,
         }
     }
 

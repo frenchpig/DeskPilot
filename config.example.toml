@@ -7,6 +7,8 @@
 orchestrator = true         # skill orquestador por defecto para Claude, Codex y Cursor; no afecta Misiones
 silent_after_secs = 300     # segundos sin señales de un agente ocupado para avisar «sin respuesta»; 0 = sin aviso. Solo informa, no mata
 hibernate_after_mins = 20   # minutos ociosa (sin turno, subagentes, preguntas ni cola) tras los que se duerme la sesión: se cierra su proceso y se reanuda al escribirle; 0 = nunca
+relay_grace_secs = 10       # segundos entre el aviso de relevo automático (Codex y Cursor) y el traspaso, para cancelarlo; 0 = sin gracia
+relay_template = ""         # archivo con el texto que pide el traspaso; vacío = la plantilla incluida
 
 [claude]
 bin = "claude"

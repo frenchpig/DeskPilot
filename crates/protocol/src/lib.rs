@@ -73,6 +73,51 @@ pub struct SessionSummary {
     /// Epoch en ms desde el que una sesión `Busy` no da señales; `None` si responde.
     #[serde(default)]
     pub silent_since: Option<u64>,
+    /// Relevo automático de sesión; `None` si el agente no lo usa (p. ej. Claude, que compacta solo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub relay: Option<RelayInfo>,
+}
+
+/// Fase del relevo automático de una sesión.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum RelayState {
+    /// Vigilando el contexto; todavía no se alcanzó el umbral.
+    Idle,
+    /// Umbral alcanzado: en gracia hasta `deadline`, cancelable.
+    Armed,
+    /// El agente redacta el traspaso o arranca la sesión nueva.
+    Handoff,
+    /// El relevo se completó: la sesión nueva está en `to`.
+    Done,
+    /// El relevo falló; la sesión sigue intacta y sin relevo automático.
+    Failed,
+}
+
+/// Estado del relevo de una sesión y su enlace con las sesiones que la preceden o suceden.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RelayInfo {
+    pub state: RelayState,
+    /// Umbral configurado en tokens de contexto.
+    pub at_tokens: u64,
+    /// Epoch en ms en que acaba la gracia y empieza el traspaso; solo con `Armed`.
+    #[serde(default)]
+    pub deadline: Option<u64>,
+    /// Relevos encadenados hasta esta sesión (0 = sesión original).
+    #[serde(default)]
+    pub chain: u32,
+    /// Sesión de la que viene esta.
+    #[serde(default)]
+    pub from: Option<SessionId>,
+    /// Sesión que la sucedió.
+    #[serde(default)]
+    pub to: Option<SessionId>,
+    /// Motivo legible del fallo; solo con `Failed`.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Causa del fin del proceso del agente. Solo `AgentCrash` y `ResumeFailed` son fallos reales.
@@ -227,6 +272,10 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(optional))]
         instructions: Option<String>,
     },
+    /// Releva la sesión ahora, sin esperar al umbral: traspaso a una sesión nueva con el mismo agente.
+    Relay { session: SessionId },
+    /// Cancela el relevo armado (en gracia) de la sesión.
+    RelayCancel { session: SessionId },
     LoadPlan { session: SessionId, path: String },
     ImplementPlan { session: SessionId, expected_revision: u64 },
     PauseQueue { session: SessionId },
@@ -372,6 +421,7 @@ impl Command {
             Self::Interrupt { session } | Self::Restart { session } |
             Self::Finish { session } |
             Self::PauseQueue { session } | Self::ResumeQueue { session } |
+            Self::Relay { session } | Self::RelayCancel { session } |
             Self::ImplementPlan { session, .. } => session.validate()?,
         }
         Ok(())
@@ -464,6 +514,32 @@ mod tests {
         assert_eq!(Request::decode(&serde_json::to_vec(&with).unwrap()).unwrap(), with);
         let long = request(Command::Compact { session, instructions: Some("x".repeat(MAX_COMPACT_INSTRUCTIONS_BYTES + 1)) });
         assert_eq!(Request::decode(&serde_json::to_vec(&long).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn relay_y_relay_cancel_se_codifican_y_validan_la_sesion() {
+        let session = SessionId("session".into());
+        for command in [Command::Relay { session: session.clone() }, Command::RelayCancel { session: session.clone() }] {
+            let req = request(command);
+            assert_eq!(Request::decode(&serde_json::to_vec(&req).unwrap()).unwrap(), req);
+        }
+        let wire = br#"{"version":1,"request_id":"unique-request","command":{"type":"relay_cancel","data":{"session":"session"}}}"#;
+        assert_eq!(Request::decode(wire).unwrap().command, Command::RelayCancel { session });
+        let empty = request(Command::Relay { session: SessionId(" ".into()) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&empty).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn el_resumen_sin_relevo_se_lee_y_no_lo_serializa() {
+        let old = r#"{"id":"s","label":"l","project":"p","cwd":"/","agent":"codex","status":"idle","revision":1,
+            "capabilities":{"compact":false,"permissions":false,"questions":false,"images":false,"model_selection":false,"collaboration_mode":false,"accepts_while_busy":false}}"#;
+        let summary: SessionSummary = serde_json::from_str(old).unwrap();
+        assert_eq!(summary.relay, None);
+        assert!(!serde_json::to_string(&summary).unwrap().contains("relay"));
+        let with = SessionSummary { relay: Some(RelayInfo { state: RelayState::Armed, at_tokens: 200_000, deadline: Some(5), chain: 1, from: None, to: Some(SessionId("n".into())), reason: None }), ..summary };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""state":"armed""#));
+        assert_eq!(serde_json::from_str::<SessionSummary>(&json).unwrap(), with);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 import type { AgentCapabilities } from "./AgentCapabilities";
 import type { AgentKind } from "./AgentKind";
 import type { EndReason } from "./EndReason";
+import type { RelayInfo } from "./RelayInfo";
 import type { SessionId } from "./SessionId";
 import type { SessionStatus } from "./SessionStatus";
 
@@ -17,4 +18,8 @@ end_detail: string | null,
 /**
  * Epoch en ms desde el que una sesión `Busy` no da señales; `None` si responde.
  */
-silent_since: number | null, };
+silent_since: number | null, 
+/**
+ * Relevo automático de sesión; `None` si el agente no lo usa (p. ej. Claude, que compacta solo).
+ */
+relay?: RelayInfo, };

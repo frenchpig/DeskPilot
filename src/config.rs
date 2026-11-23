@@ -290,7 +290,14 @@ pub struct SessionsCfg {
     /// Minutos de inactividad total tras los que el servicio duerme una sesión (termina el proceso del agente y
     /// la reanuda al escribirle); 0 lo desactiva.
     pub hibernate_after_mins: u64,
+    /// Segundos entre el aviso de relevo automático y el traspaso, para poder cancelarlo; 0 = sin gracia.
+    pub relay_grace_secs: u64,
+    /// Archivo con el texto que pide el traspaso al relevar una sesión; vacío = la plantilla incluida.
+    pub relay_template: String,
 }
+
+/// Gracia del relevo automático antes de pedir el traspaso, por defecto.
+pub const DEFAULT_RELAY_GRACE_SECS: u64 = 10;
 
 /// Silencio tras el que se avisa de un agente que no da señales, por defecto (holgado: hay herramientas largas).
 pub const DEFAULT_SILENT_AFTER_SECS: u64 = 300;
@@ -300,7 +307,13 @@ pub const DEFAULT_HIBERNATE_AFTER_MINS: u64 = 20;
 
 impl Default for SessionsCfg {
     fn default() -> Self {
-        Self { orchestrator: true, silent_after_secs: DEFAULT_SILENT_AFTER_SECS, hibernate_after_mins: DEFAULT_HIBERNATE_AFTER_MINS }
+        Self {
+            orchestrator: true,
+            silent_after_secs: DEFAULT_SILENT_AFTER_SECS,
+            hibernate_after_mins: DEFAULT_HIBERNATE_AFTER_MINS,
+            relay_grace_secs: DEFAULT_RELAY_GRACE_SECS,
+            relay_template: String::new(),
+        }
     }
 }
 

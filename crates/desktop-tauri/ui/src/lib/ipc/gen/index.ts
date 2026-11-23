@@ -46,6 +46,8 @@ export type { PreviousSession } from './PreviousSession';
 export type { ProjectCatalog } from './ProjectCatalog';
 export type { ProjectEntry } from './ProjectEntry';
 export type { ProtocolError } from './ProtocolError';
+export type { RelayInfo } from './RelayInfo';
+export type { RelayState } from './RelayState';
 export type { Request } from './Request';
 export type { RestartMode } from './RestartMode';
 export type { RestartOutcome } from './RestartOutcome';
