@@ -17,6 +17,7 @@ export const FEATURES = {
   delta: 'snapshot_delta_v1',
   permissions: 'permissions_v1',
   toolDetail: 'tool_detail_v1',
+  worktreesCleanup: 'worktrees_cleanup_v1',
 } as const;
 
 /** Qué capacidad exige cada comando; los que no figuran los atiende cualquier servicio. */
@@ -35,6 +36,7 @@ export const REQUIRES: Readonly<Partial<Record<CallableName, string>>> = {
   models_list: FEATURES.models,
   permissions_get: FEATURES.permissions,
   permissions_update: FEATURES.permissions,
+  worktrees_cleanup: FEATURES.worktreesCleanup,
 };
 
 const UPDATE_HINT = 'Actualiza el servicio cuando no haya misiones activas.';
@@ -55,6 +57,7 @@ const UNSUPPORTED: Readonly<Partial<Record<CallableName, string>>> = {
   models_list: 'Este servicio no publica el catálogo de modelos: se ofrecen los habituales.',
   permissions_get: `Este servicio no gestiona los permisos todavía. ${UPDATE_HINT}`,
   permissions_update: `Este servicio no gestiona los permisos todavía. ${UPDATE_HINT}`,
+  worktrees_cleanup: `Este servicio no puede limpiar worktrees todavía. ${UPDATE_HINT}`,
 };
 
 const GENERIC = `El servicio es anterior a esta función. ${UPDATE_HINT}`;

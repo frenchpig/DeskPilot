@@ -897,7 +897,7 @@ impl App {
                 s.set_collaboration_mode(mode);
             }
             (Action::CycleModel, Some(s)) => s.cycle_model(&cycles.1),
-            (Action::Compact, Some(s)) => s.compact(),
+            (Action::Compact, Some(s)) => s.compact(None),
             (Action::Ship, Some(s)) => {
                 if s.state.press_ship(Instant::now()) {
                     s.send(&ship_text);

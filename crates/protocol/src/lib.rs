@@ -220,7 +220,13 @@ pub enum Command {
     SetModel { session: SessionId, model: String },
     SetPermissionMode { session: SessionId, mode: String },
     SetCollaborationMode { session: SessionId, mode: String },
-    Compact { session: SessionId },
+    /// Compacta el contexto. `instructions` orienta el resumen (Claude las pasa a `/compact`; Codex las ignora).
+    Compact {
+        session: SessionId,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        instructions: Option<String>,
+    },
     LoadPlan { session: SessionId, path: String },
     ImplementPlan { session: SessionId, expected_revision: u64 },
     PauseQueue { session: SessionId },
@@ -357,8 +363,14 @@ impl Command {
                 session.validate()?;
                 required(mode, "mode", 128)?;
             }
+            Self::Compact { session, instructions } => {
+                session.validate()?;
+                if instructions.as_deref().is_some_and(|text| text.len() > MAX_COMPACT_INSTRUCTIONS_BYTES || text.contains('\0')) {
+                    return Err(invalid("instructions demasiado largas o inválidas"));
+                }
+            }
             Self::Interrupt { session } | Self::Restart { session } |
-            Self::Finish { session } | Self::Compact { session } |
+            Self::Finish { session } |
             Self::PauseQueue { session } | Self::ResumeQueue { session } |
             Self::ImplementPlan { session, .. } => session.validate()?,
         }
@@ -374,6 +386,37 @@ impl SessionId {
 
 fn invalid(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(ErrorCode::InvalidRequest, message)
+}
+
+/// Bytes máximos de las instrucciones de `Compact` que acepta el protocolo.
+pub const MAX_COMPACT_INSTRUCTIONS_BYTES: usize = 2000;
+/// Caracteres máximos de las instrucciones tras sanearlas.
+pub const COMPACT_INSTRUCTIONS_CHARS: usize = 500;
+
+/// Sanea las instrucciones de compactación para incrustarlas en `/compact`.
+///
+/// Los caracteres de control (saltos de línea incluidos) y los espacios repetidos pasan a un solo
+/// espacio, se recorta a `COMPACT_INSTRUCTIONS_CHARS` caracteres y lo vacío da `None`.
+///
+/// @param raw instrucciones tal como llegan.
+/// @returns el texto en una línea, o `None` si no queda nada.
+pub fn sanitize_compact_instructions(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()
+        .split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = cleaned.chars().take(COMPACT_INSTRUCTIONS_CHARS).collect();
+    let text = text.trim_end().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Mensaje que pide a Claude compactar el contexto, con las instrucciones saneadas si las hay.
+///
+/// @param raw instrucciones tal como llegan.
+/// @returns `/compact` o `/compact <instrucciones en una línea>`.
+pub fn compact_prompt(raw: Option<&str>) -> String {
+    match sanitize_compact_instructions(raw) {
+        Some(text) => format!("/compact {text}"),
+        None => "/compact".into(),
+    }
 }
 
 fn required(value: &str, field: &str, limit: usize) -> Result<(), ProtocolError> {
@@ -409,6 +452,30 @@ mod tests {
         r.version = VERSION;
         r.request_id.clear();
         assert_eq!(Request::decode(&serde_json::to_vec(&r).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn compact_acepta_instrucciones_opcionales_y_las_valida() {
+        let session = SessionId("session".into());
+        let old = br#"{"version":1,"request_id":"unique-request","command":{"type":"compact","data":{"session":"session"}}}"#;
+        let decoded = Request::decode(old).unwrap();
+        assert_eq!(decoded.command, Command::Compact { session: session.clone(), instructions: None }, "un cliente anterior no las envía");
+        let with = request(Command::Compact { session: session.clone(), instructions: Some("centrate en los tests".into()) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&with).unwrap()).unwrap(), with);
+        let long = request(Command::Compact { session, instructions: Some("x".repeat(MAX_COMPACT_INSTRUCTIONS_BYTES + 1)) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&long).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn sanea_las_instrucciones_de_compactacion() {
+        assert_eq!(sanitize_compact_instructions(None), None);
+        assert_eq!(sanitize_compact_instructions(Some(" \n\t ")), None);
+        assert_eq!(sanitize_compact_instructions(Some("conserva\nlos\r\ntests\u{7}  clave\0")).as_deref(), Some("conserva los tests clave"));
+        let cut = sanitize_compact_instructions(Some(&"ñ".repeat(COMPACT_INSTRUCTIONS_CHARS + 50))).unwrap();
+        assert_eq!(cut.chars().count(), COMPACT_INSTRUCTIONS_CHARS);
+        assert_eq!(compact_prompt(None), "/compact");
+        assert_eq!(compact_prompt(Some("  ")), "/compact");
+        assert_eq!(compact_prompt(Some("solo\nlo esencial")), "/compact solo lo esencial");
     }
 
     #[test]

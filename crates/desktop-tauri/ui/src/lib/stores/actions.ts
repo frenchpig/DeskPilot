@@ -11,6 +11,9 @@ export type PermissionDecision = 'allow' | 'always' | 'deny';
 /** Modos de permiso por los que cicla `perm_mode`. */
 export const PERMISSION_MODES = ['default', 'plan', 'force'] as const;
 
+/** Caracteres máximos de las instrucciones de compactación (el servicio recorta a lo mismo). */
+export const COMPACT_INSTRUCTIONS_MAX = 500;
+
 /**
  * Acciones del usuario sobre la sesión activa. Cada una es un `session_command` con `request_id`
  * propio (el servicio lo deduplica si se reintenta); los errores salen como aviso, no como excepción.
@@ -87,9 +90,17 @@ export class Actions {
     return session ? this.run({ type: 'restart', data: { session } }) : false;
   }
 
-  async compact(): Promise<boolean> {
+  /**
+   * Compacta el contexto de la sesión activa.
+   *
+   * @param instructions indicaciones para el resumen; se dejan en una línea y acotadas. Claude las recibe en
+   *   `/compact`; Codex las ignora (el servicio lo avisa en el chat) y Cursor no compacta.
+   */
+  async compact(instructions?: string): Promise<boolean> {
     const session = this.session;
-    return session ? this.run({ type: 'compact', data: { session } }) : false;
+    if (!session) return false;
+    const guide = instructions?.replace(/\s+/g, ' ').trim().slice(0, COMPACT_INSTRUCTIONS_MAX);
+    return this.run({ type: 'compact', data: guide ? { session, instructions: guide } : { session } });
   }
 
   /** Cicla el modo de permisos de la sesión activa (`perm_mode`). */

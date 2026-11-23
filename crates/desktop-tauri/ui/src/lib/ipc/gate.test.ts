@@ -40,6 +40,14 @@ describe('servicios antiguos', () => {
     await expect(ipc.call('usage_get')).rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('uso') });
   });
 
+  it('la limpieza de worktrees exige worktrees_cleanup_v1', async () => {
+    const call = vi.fn(async () => 'ok');
+    await expect(gateFeatures(fake(call), () => ['shared_sessions_v1', 'models_v1']).call('worktrees_cleanup', { session: 's1', mode: 'dry_run' }))
+      .rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('limpiar worktrees') });
+    expect(call).not.toHaveBeenCalled();
+    await expect(gateFeatures(fake(call), () => ['worktrees_cleanup_v1']).call('worktrees_cleanup', { session: 's1', mode: 'dry_run' })).resolves.toBe('ok');
+  });
+
   it('con la capacidad presente llama al servicio', async () => {
     const call = vi.fn(async () => ({ dirs: [] }));
     const ipc = gateFeatures(fake(call), () => ['library_v1']);

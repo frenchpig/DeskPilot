@@ -26,6 +26,7 @@ import type { SyncMsg } from './SyncMsg';
 import type { ToolDetail } from './ToolDetail';
 import type { UsageSnapshot } from './UsageSnapshot';
 import type { WindowEffect } from './WindowEffect';
+import type { WorktreesCleanup } from './WorktreesCleanup';
 import type { WslConfig } from './WslConfig';
 import type { WslPathResult } from './WslPathResult';
 

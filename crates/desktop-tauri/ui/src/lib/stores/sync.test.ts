@@ -3,7 +3,7 @@ import { IpcError } from '../ipc/client.ts';
 import { MockIpc } from '../ipc/mock.ts';
 import type { ConnectionStatus, SnapshotDelta, SyncMsg } from '../ipc/types.ts';
 import type { ChatEntry } from '../types.ts';
-import { Actions, PERMISSION_MODES } from './actions.ts';
+import { Actions, COMPACT_INSTRUCTIONS_MAX, PERMISSION_MODES } from './actions.ts';
 import { ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import { ConnectionStore } from './connection.svelte.ts';
@@ -769,6 +769,17 @@ describe('Actions', () => {
     expect(await actions.compact()).toBe(true);
     expect(await actions.createSession('codex', '/w/x')).toBe(true);
     expect(lastCommand()).toMatchObject({ type: 'create', data: { agent: 'codex', cwd: '/w/x' } });
+  });
+
+  it('compactar con instrucciones las deja en una línea y acotadas; vacías no viajan', async () => {
+    expect(await actions.compact()).toBe(true);
+    expect(lastCommand()).toEqual({ type: 'compact', data: { session: 's1' } });
+    expect(await actions.compact('  \n ')).toBe(true);
+    expect(lastCommand().data).toEqual({ session: 's1' });
+    expect(await actions.compact('  conserva\nlos  tests\t')).toBe(true);
+    expect(lastCommand().data).toEqual({ session: 's1', instructions: 'conserva los tests' });
+    expect(await actions.compact('x'.repeat(900))).toBe(true);
+    expect((lastCommand().data.instructions as string).length).toBe(COMPACT_INSTRUCTIONS_MAX);
   });
 
   it('cyclePermissionMode recorre los modos', async () => {

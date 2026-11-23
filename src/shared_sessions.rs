@@ -1346,7 +1346,7 @@ impl Sessions {
             Command::Interrupt { session } | Command::Restart { session } |
             Command::Finish { session } | Command::Resolve { session, .. } |
             Command::SetModel { session, .. } | Command::SetPermissionMode { session, .. } |
-            Command::SetCollaborationMode { session, .. } | Command::Compact { session } |
+            Command::SetCollaborationMode { session, .. } | Command::Compact { session, .. } |
             Command::LoadPlan { session, .. } | Command::ImplementPlan { session, .. } => session.clone(),
             Command::PauseQueue { session } | Command::ResumeQueue { session } |
             Command::DiscardQueued { session, .. } | Command::EditQueued { session, .. } |
@@ -1609,9 +1609,14 @@ impl Sessions {
                 host.set_collaboration_mode(&mode).map_err(invalid)?;
                 live.state.collaboration_mode = mode;
             }
-            Command::Compact { .. } => match &mut live.host {
-                Backend::Codex(host) => host.compact().map_err(uncertain)?,
-                Backend::Claude(host) => host.send_user("/compact").map_err(uncertain)?,
+            Command::Compact { instructions, .. } => match &mut live.host {
+                Backend::Codex(host) => {
+                    host.compact().map_err(uncertain)?;
+                    if agent_team_protocol::sanitize_compact_instructions(instructions.as_deref()).is_some() {
+                        live.state.chat.push(crate::model::ChatItem::Note("Codex compacta sin instrucciones: se ignoraron las indicaciones".into()));
+                    }
+                }
+                Backend::Claude(host) => host.send_user(&agent_team_protocol::compact_prompt(instructions.as_deref())).map_err(uncertain)?,
                 Backend::Cursor(_) => return Err(unsupported("Cursor gestiona su contexto automáticamente")),
             },
             _ => return Err(invalid("comando no aplicable")),
@@ -3423,6 +3428,50 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(docs.get("items").is_none(), "los paneles de texto no cambian");
+    }
+
+    #[test]
+    fn compact_en_claude_acepta_con_y_sin_instrucciones() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let claude = fixture.create(&mut sessions, BackendKind::Claude);
+        for (request, instructions) in [("plain", None), ("guided", Some("conserva\nlos tests".to_string()))] {
+            command(&mut sessions, request, Command::Compact { session: claude.clone(), instructions }).unwrap();
+        }
+    }
+
+    #[test]
+    fn compact_en_cursor_esta_deshabilitado() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let cursor = fixture.create(&mut sessions, BackendKind::Cursor);
+        assert!(!sessions.saved[&cursor].snapshot.summary.capabilities.compact);
+        for (request, instructions) in [("plain", None), ("guided", Some("x".to_string()))] {
+            let err = command(&mut sessions, request, Command::Compact { session: cursor.clone(), instructions }).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Unsupported);
+        }
+    }
+
+    /// Compacta una sesión Codex nueva con `instructions` y cuenta los avisos de que las ignora.
+    fn compact_codex_notes(instructions: Option<&str>) -> usize {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let codex = fixture.create(&mut sessions, BackendKind::Codex);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut attempt = 0;
+        while command(&mut sessions, &format!("codex-{attempt}"), Command::Compact { session: codex.clone(), instructions: instructions.map(str::to_string) }).is_err() {
+            attempt += 1;
+            assert!(Instant::now() < deadline, "Codex no quedó listo");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        sessions.live[&codex].state.chat.iter().filter(|item| matches!(item, crate::model::ChatItem::Note(text) if text.contains("sin instrucciones"))).count()
+    }
+
+    #[test]
+    fn compact_en_codex_avisa_solo_si_hay_instrucciones_que_ignora() {
+        assert_eq!(compact_codex_notes(None), 0);
+        assert_eq!(compact_codex_notes(Some(" \n")), 0, "instrucciones vacías cuentan como ninguna");
+        assert_eq!(compact_codex_notes(Some("céntrate en la API")), 1);
     }
 
     /// Repite una petición hasta que responde `ready`.

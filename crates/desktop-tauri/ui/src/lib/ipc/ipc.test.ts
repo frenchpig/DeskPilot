@@ -283,6 +283,40 @@ describe('MockIpc', () => {
     expect(notes).toEqual(expect.arrayContaining(['Contexto compactado.', 'Sesión reiniciada.']));
   });
 
+  it('compactar con instrucciones: Claude las recibe, Codex las ignora con aviso y Cursor lo rechaza', async () => {
+    await boot();
+    const notesOf = async (session: string) => (await snapshot({ session })).history.entries.flatMap((e) => ('Note' in e.item ? [e.item.Note] : []));
+    await send({ session: 's1', instructions: 'conserva\n los tests' }, 'compact');
+    expect(await notesOf('s1')).toContain('Contexto compactado. Indicaciones: conserva los tests');
+    await send({ session: 's2', instructions: 'céntrate en la API' }, 'compact');
+    expect((await notesOf('s2')).some((n) => /Codex compacta sin instrucciones/.test(n))).toBe(true);
+    await send({ session: 's4' }, 'compact');
+    expect(await notesOf('s4')).toContain('Contexto compactado.');
+    await expect(send({ session: 's3', instructions: 'x' }, 'compact')).rejects.toMatchObject({ code: 'unsupported' });
+  });
+
+  it('worktrees_cleanup: dry_run con un removible y uno no; apply exige el token y no retira lo sucio', async () => {
+    await boot();
+    expect(msgs.find((m) => m.type === 'status' && m.data.features.includes('worktrees_cleanup_v1'))).toBeDefined();
+    const plan = await ipc.call('worktrees_cleanup', { session: 's1', mode: 'dry_run' });
+    const removable = plan.items.filter((i) => i.removable);
+    const blocked = plan.items.filter((i) => !i.removable && !i.main);
+    expect([removable.length, blocked.length]).toEqual([1, 1]);
+    expect(blocked[0]).toMatchObject({ dirty: 1 });
+    expect(blocked[0].reason).toMatch(/sin seguimiento/);
+    const paths = [removable[0].path, blocked[0].path];
+    await expect(ipc.call('worktrees_cleanup', { session: 's1', mode: 'apply', paths })).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(ipc.call('worktrees_cleanup', { session: 's1', mode: 'apply', paths, token: 'falso' })).rejects.toMatchObject({ code: 'conflict' });
+    const done = await ipc.call('worktrees_cleanup', { session: 's1', mode: 'apply', paths, token: plan.token });
+    expect(done.results).toEqual([
+      { path: removable[0].path, ok: true, error: null, branch_deleted: true },
+      { path: blocked[0].path, ok: false, error: blocked[0].reason, branch_deleted: false },
+    ]);
+    const after = await ipc.call('worktrees_cleanup', { session: 's1', mode: 'dry_run' });
+    expect(after.items.some((i) => i.path === removable[0].path)).toBe(false);
+    await expect(ipc.call('worktrees_cleanup', { session: 's1', mode: 'apply', paths, token: plan.token })).rejects.toMatchObject({ code: 'conflict' });
+  });
+
   it('un request_id repetido no vuelve a ejecutar el comando', async () => {
     await boot();
     await send({ session: 's1', text: 'una vez', attachments: [] }, 'send', 'mismo-id');
