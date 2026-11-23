@@ -117,6 +117,12 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <pre class="card__cmd card__cmd--plain" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
   {/if}
+  {#if sessionText || savedText}
+    <p class="card__rules">
+      {#if sessionText}<span>«Permitir en esta sesión» recuerda <code>{sessionText}</code>.</span>{/if}
+      {#if savedText}<span>«Permitir siempre aquí» guarda <code>{savedText}</code>.</span>{/if}
+    </p>
+  {/if}
   <div class="card__actions">
     <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
     {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
@@ -127,12 +133,6 @@
       <button class="btn" type="button" onclick={() => runMyself()}><TerminalWindow size={14} aria-hidden="true" />Ejecutar yo <span class="kbd">E</span></button>
     {/if}
     {#if busy}<span class="card__busy" role="status">Enviando…</span>{/if}
-    {#if sessionText || savedText}
-      <p class="card__rules">
-        {#if sessionText}<span>«Permitir en esta sesión» recuerda <code>{sessionText}</code>.</span>{/if}
-        {#if savedText}<span>«Permitir siempre aquí» guarda <code>{savedText}</code>.</span>{/if}
-      </p>
-    {/if}
   </div>
 </section>
 
@@ -165,7 +165,7 @@
     .card__more { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
     .card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
     .card__busy { font-size: var(--fs-1); color: var(--fg-muted); }
-    .card__rules { flex-basis: 100%; display: grid; gap: 2px; font-size: var(--fs-1); color: var(--fg-muted); }
+    .card__rules { display: grid; gap: 2px; margin: var(--space-2) 0 0; font-size: var(--fs-1); color: var(--fg-muted); }
     .card__rules code { font-family: var(--font-mono); color: var(--fg); }
     .card__actions .kbd { margin-left: 2px; }
   }

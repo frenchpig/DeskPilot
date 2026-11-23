@@ -38,7 +38,8 @@
 
 <style>
   @layer components {
-    .act { flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 var(--space-4); padding: 4px var(--space-3); font-size: var(--fs-2); color: var(--accent-text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--btn-radius); }
+    /* Chip «Actividad» de la bandeja: lectura en línea de lo que hace el agente; cede ancho antes que los demás chips. */
+    .act { flex: 0 1 20rem; display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 2px var(--space-3); font-size: var(--fs-2); color: var(--accent-text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--btn-radius); }
     .act[data-waiting='true'] { color: var(--warn); border-color: var(--warn); }
     .act__spin { width: 12px; height: 12px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: act-spin 0.9s linear infinite; }
     @keyframes act-spin { to { transform: rotate(360deg); } }

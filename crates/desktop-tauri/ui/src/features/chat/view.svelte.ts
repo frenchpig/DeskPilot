@@ -1,4 +1,8 @@
-/** Estado de la vista del chat que no pertenece al servicio: disposición, modo de selección y diálogos del chat. */
+/** Estado de la vista del chat que no pertenece al servicio: disposición, modo de selección, bandeja y diálogos del chat. */
+import { prefs, settings } from '../../lib/stores/index.ts';
+import { sideTab } from '../panels/feed.svelte.ts';
+import { loadSwarmOpen, saveSwarmOpen } from './swarm-fold.ts';
+import type { TrayChoice } from './tray.ts';
 
 export const LAYOUTS = ['framed', 'zen', 'original'] as const;
 export type ChatLayout = (typeof LAYOUTS)[number];
@@ -33,9 +37,25 @@ export function nextLayout(current: ChatLayout): ChatLayout {
   return LAYOUTS[(LAYOUTS.indexOf(current) + 1) % LAYOUTS.length];
 }
 
+/**
+ * Muestra el panel lateral en su pestaña «Ahora», también en ventana estrecha (< 1100 px) y en el modo Mundo, donde
+ * el panel parte oculto.
+ */
+export function openNowPanel(): void {
+  sideTab.id = 'now';
+  if (prefs.interfaceMode === 'world') prefs.worldPanelOpen = true;
+  else if (settings.narrow) settings.sideOpenNarrow = true;
+  else settings.sideOpen = true;
+}
+
 /** Estado de la vista del chat. */
 export class ChatViewStore {
   layout = $state<ChatLayout>('framed');
+  /**
+   * Panel de la bandeja elegido por la persona (Swarm o Cola); la terminal lleva su propio estado. Arranca con el
+   * Swarm desplegado si así quedó la última vez.
+   */
+  tray = $state<TrayChoice | null>(loadSwarmOpen() ? 'swarm' : null);
   /** Modo de selección (F9): se marcan mensajes para copiarlos juntos. */
   selecting = $state(false);
   /** Secuencias marcadas en el modo de selección. */
@@ -53,6 +73,16 @@ export class ChatViewStore {
     if (on) next.add(session);
     else next.delete(session);
     this.interrupting = next;
+  }
+
+  /**
+   * Elige el panel de la bandeja. El Swarm desplegado se recuerda entre arranques.
+   *
+   * @param choice panel a abrir, o `null` para cerrar el que esté abierto.
+   */
+  setTray(choice: TrayChoice | null): void {
+    this.tray = choice;
+    saveSwarmOpen(choice === 'swarm');
   }
 
   cycleLayout(): void {

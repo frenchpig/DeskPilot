@@ -5,7 +5,6 @@
   import VirtualList from '../../lib/virtual/VirtualList.svelte';
   import FirstRun from '../shell/FirstRun.svelte';
   import { activityText } from './activity.ts';
-  import ActivityPill from './ActivityPill.svelte';
   import AgentBar from './AgentBar.svelte';
   import { installDrop } from './attach-input.ts';
   import ChatRow from './ChatRow.svelte';
@@ -13,9 +12,7 @@
   import ExportDialog from './ExportDialog.svelte';
   import { jumpToSequence } from './jump.ts';
   import { liveActivity } from './live-activity.ts';
-  import OrchestratorDock from './OrchestratorDock.svelte';
   import { turnAssistant } from './orchestrator.ts';
-  import SwarmLive from './SwarmLive.svelte';
   import PermissionCard from './PermissionCard.svelte';
   import PlanApprovalCard from './PlanApprovalCard.svelte';
   import QuestionSheet from './QuestionSheet.svelte';
@@ -23,15 +20,13 @@
   import { swarmDismissed } from './swarm-focus.svelte.ts';
   import { pinnedFailures } from './swarm-summary.ts';
   import { feed } from '../panels/feed.svelte.ts';
-  import QueueStrip from './QueueStrip.svelte';
   import SearchBar from './SearchBar.svelte';
   import { clearHighlight, entryText, highlightIn, search } from './search.svelte.ts';
   import StepGroup from './StepGroup.svelte';
   import { buildRows, rowOfSequence } from './steps.ts';
   import ThinkingRow from './ThinkingRow.svelte';
   import { chatView } from './view.svelte.ts';
-  import TerminalDock from './TerminalDock.svelte';
-  import { terminal } from './terminal.svelte.ts';
+  import Tray from './Tray.svelte';
   import WorkingRow from './WorkingRow.svelte';
 
   const STREAM_KEY = 'streaming';
@@ -254,19 +249,8 @@
     </div>
   {/if}
   {#if session !== null && summary}
-    {#if swarmWorking.length > 0 || swarmFailed.length > 0}
-      <div class="chat__orch">
-        <SwarmLive agents={swarmWorking} failed={swarmFailed} text={orchText} {busy} pose={activity?.pose ?? 'spawn'} locked={!!head} />
-      </div>
-    {:else if busy}
-      <div class="chat__orch">
-        <OrchestratorDock text={orchText} {busy} pose={activity?.pose ?? 'think'} compact={!!head} />
-      </div>
-    {/if}
-    <ActivityPill {activity} />
-    <QueueStrip {session} />
-    {#if terminal.open}<TerminalDock {session} cwd={summary.cwd} />{/if}
-    <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} />
+    <Tray {session} cwd={summary.cwd} {busy} locked={!!head} agents={swarmWorking} failed={swarmFailed} text={orchText} pose={activity?.pose ?? null} {activity} />
+    <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} compact={!!head} />
   {/if}
   {#if dragOver}<div class="chat__drop" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}
 </div>
@@ -292,23 +276,25 @@
     }
     .chat__older { flex: none; padding: var(--space-1) var(--space-5); font-size: var(--fs-1); color: var(--fg-muted); }
     /* El dock es la única región con scroll de la tarjeta pendiente: nunca se encoge (la conversación cede antes) y, si la tarjeta lo supera, hace scroll interno con las acciones fijas. */
-    .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 160px), 33%); max-height: 30%; overflow-y: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); outline: none; }
+    .chat__dock { flex: 0 1 auto; min-height: min(var(--chat-dock-min, 96px), 33%); max-height: 22%; overflow-y: auto; padding-top: 0; border-top: 1px solid var(--line); outline: none; }
     /* Una pregunta es una hoja sobre la conversación: toma todo el alto libre (la charla se oculta hasta responder o minimizar) para que quepa sin scroll; minimizada, vuelve a ser una línea. */
     .chat__dock[data-kind='question'] { flex: 1 1 auto; display: flex; flex-direction: column; max-height: none; overflow: hidden; padding-top: var(--space-2); border-top: 0; }
     .chat__dock[data-kind='question'] > :global(.qsheet) { flex: 1 1 auto; min-height: 0; }
     .chat:has(.chat__dock[data-kind='question']):not(:has(:global(.qsheet--min))) :global(.vwrap) { flex: 0 0 0; min-height: 0; overflow: hidden; }
     .chat__dock[data-kind='question']:has(:global(.qsheet--min)) { flex: none; min-height: 0; }
-    /* Swarm desplegado = tablero: toma el alto de la conversación (que vuelve al plegarlo). */
-    .chat__orch:has(:global(.slive[data-open='true'])) { flex: 1 1 auto; display: flex; flex-direction: column; max-height: none; overflow: hidden; }
-    .chat:has(:global(.slive[data-open='true'])) :global(.vwrap) { flex: 0 0 0; min-height: 0; overflow: hidden; }
-    /* Con la hoja abierta el swarm va plegado (una línea): no cede alto, la hoja sí. */
-    .chat:has(.chat__dock[data-kind='question']) .chat__orch { flex: none; max-height: none; }
-    /* Orquestador y swarm ceden alto antes que el compositor (flex: none) y hacen scroll interno; el tope es relativo al alto del chat, no de la ventana. */
-    .chat__orch { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; overscroll-behavior: contain; }
     /* La cabecera de la tarjeta se queda arriba (con el fondo de la propia tarjeta) para que el texto que se desplaza no la recorte. */
     .chat__dock :global(.card__head) { position: sticky; top: 0; z-index: 2; background: inherit; }
     /* Las acciones de la tarjeta (Permitir, Denegar, Enviar...) quedan siempre a la vista aunque la tarjeta sea más alta que el dock, con aire bajo ellas. */
     .chat__dock :global(:is(.card__actions, .qform__actions, .plan__actions)) { position: sticky; bottom: 0; z-index: 1; margin-top: 0; padding-block: var(--space-3) var(--space-2); background: linear-gradient(var(--surface-2), var(--surface-2)), var(--bg); border-top: 1px solid var(--line); }
+    /* Presupuesto de alto (F4): la tarjeta se compacta (menos aire, botones más bajos) para que la conversación conserve al menos el 60 % y el comando se vea sin scroll. */
+    .chat__dock :global(.card) { display: flex; flex-direction: column; margin-block: 0 var(--space-1); padding-block: var(--space-1) 0; }
+    /* El comando (lo que se aprueba) va justo bajo el título; la descripción y las reglas se leen desplazando. */
+    .chat__dock :global(.card__desc) { order: 1; }
+    .chat__dock :global(.card__rules) { order: 2; }
+    .chat__dock :global(.card__actions) { order: 3; }
+    .chat__dock :global(.card__cmd) { margin-top: var(--space-1); padding-block: var(--space-1); }
+    .chat__dock :global(.card__actions) { gap: var(--space-1) var(--space-2); padding-block: var(--space-1); }
+    .chat__dock :global(.card__actions .btn) { min-height: 0; height: 26px; padding-inline: var(--space-2); }
     /* La conversación nunca desaparece por muy grandes que sean la tarjeta o el compositor. */
     .chat :global(.vwrap) { min-height: 140px; }
     .chat:has(.chat__dock) :global(.vwrap) { min-height: 0; }

@@ -11,8 +11,8 @@
   import type { MascotPose } from '../shell/mascot.ts';
   import { agentsText } from './activity.ts';
   import { swarmDismissed, swarmFocus } from './swarm-focus.svelte.ts';
-  import { loadSwarmOpen, saveSwarmOpen } from './swarm-fold.ts';
   import { agentInitials, elapsedText, recentTools, shortTitle, workingText } from './swarm-summary.ts';
+  import { openNowPanel } from './view.svelte.ts';
 
   interface Props {
     /** Subagentes de la ronda que aún trabajan. */
@@ -26,8 +26,12 @@
     pose: MascotPose | null;
     /** Hay una acción pendiente (dock): el bloque se muestra plegado y sin poder desplegarse; el estado guardado no se toca. */
     locked?: boolean;
+    /** La bandeja tiene el tablero desplegado (solo uno de sus paneles está abierto a la vez). */
+    unfolded?: boolean;
+    /** Pide a la bandeja desplegar o plegar el tablero. */
+    onfold?: () => void;
   }
-  let { agents, failed = [], text, busy, pose, locked = false }: Props = $props();
+  let { agents, failed = [], text, busy, pose, locked = false, unfolded = false, onfold }: Props = $props();
   const uid = $props.id();
   const bodyId = `${uid}-body`;
   /** Fichas visibles en la línea plegada; el resto se resume en «+N». */
@@ -42,12 +46,11 @@
   let cardHeights = $state<Record<string, number>>({});
 
   /**
-   * Una sola tarjeta para el orquestador y su swarm: plegada es una línea (quién, cuántos, una ficha por subagente y las
-   * últimas herramientas); desplegada añade lo que dijo el orquestador y el árbol de subagentes, con los fallidos fijados
-   * arriba. Señalar una fila resalta su bloque en la plaza del Mundo.
+   * Una sola tarjeta para el orquestador y su swarm: es una línea (quién, cuántos, una ficha por subagente y la última
+   * herramienta) cuyo clic abre «Ahora» en el panel lateral; el chevron despliega además lo que dijo el orquestador y
+   * el tablero de subagentes, con los fallidos fijados arriba. Señalar una fila resalta su bloque en la plaza del Mundo.
    */
-  let stored = $state(loadSwarmOpen());
-  const open = $derived(stored && !locked);
+  const open = $derived(unfolded && !locked);
   const voice = $derived(activeVoice());
   const recent = $derived(recentTools(agents));
   const preview = $derived(foldLines(text, 3, 72).visible.join('\n'));
@@ -80,10 +83,14 @@
   });
   onDestroy(() => swarmFocus.point(null));
 
-  function toggle(): void {
-    if (locked) return;
-    stored = !stored;
-    saveSwarmOpen(stored);
+  /** Abre el detalle del turno y de los subagentes en el panel lateral. */
+  function openNow(): void {
+    if (!locked) openNowPanel();
+  }
+
+  /** Despliega o pliega el tablero dentro de la bandeja. */
+  function fold(): void {
+    if (!locked) onfold?.();
   }
 
   function inspect(id: string): void {
@@ -118,7 +125,7 @@
 
 <section class="slive" data-open={open} data-locked={locked} data-failed={failed.length > 0} aria-label="Subagentes trabajando">
   <div class="slive__bar">
-    <button class="slive__toggle hv" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} disabled={locked} title={locked ? 'Hay una acción pendiente' : open ? 'Plegar el swarm' : 'Desplegar el swarm'} onclick={toggle}>
+    <button class="slive__toggle hv" type="button" disabled={locked} title={locked ? 'Hay una acción pendiente' : 'Ver el detalle en «Ahora»'} onclick={openNow}>
       <span class="slive__avatars" aria-hidden="true">
         {#each rows.slice(0, MAX_CHIPS) as { key, id, agent } (key)}{@render avatar(id, agent, true)}{/each}
         {#if rows.length > MAX_CHIPS}<span class="slive__more">+{rows.length - MAX_CHIPS}</span>{/if}
@@ -133,12 +140,17 @@
         {#if lead}
           <span class="slive__ticker" aria-hidden="true">
             <b>{shortTitle(lead.label).text}</b>
-            {#if lead.lastTool}<code>{lead.lastTool}</code>{:else if recent[0]}<code title={recent[0].full}>{recent[0].text}</code>{/if}
+            {#if lead.lastTool}<code class="slive__tool">{lead.lastTool}</code>{:else if recent[0]}<code class="slive__tool" title={recent[0].full}>{recent[0].text}</code>{/if}
             <span class="num">{elapsedText(lead.elapsedMs)}</span>
           </span>
+          {#if recent.length > 1}
+            <span class="slive__recent" aria-hidden="true">{#each recent.slice(1) as tool (tool.text)}<code title={tool.full}>{tool.text}</code>{/each}</span>
+          {/if}
         {/if}
       </span>
       <span class="sr-only">{status}</span>
+    </button>
+    <button class="slive__fold hv" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} disabled={locked} aria-label={open ? 'Plegar el tablero del swarm' : 'Desplegar el tablero del swarm'} title={locked ? 'Hay una acción pendiente' : open ? 'Plegar el tablero' : 'Desplegar el tablero'} onclick={fold}>
       <span class="slive__caret" aria-hidden="true">{#if open}<CaretDown size={14} weight="bold" />{:else}<CaretUp size={14} weight="bold" />{/if}</span>
     </button>
     <button class="btn slive__all" type="button" onclick={() => (dialogs.swarm = true)}>Ver todos</button>
@@ -151,7 +163,7 @@
         {#if text.trim() !== ''}<div class="slive__said"><Markdown source={preview} caret={busy} /></div>{/if}
       </div>
       <!-- Tablero: una tarjeta por subagente con su traza viva; la rejilla reparte el alto para que todas quepan sin scroll. -->
-      <ul class="slive__board" aria-label="Tablero de subagentes" data-count={Math.min(rows.length, 12)}>
+      <ul class="slive__board slive__list" aria-label="Tablero de subagentes" data-count={Math.min(rows.length, 12)}>
         {#each rows as { key, id, agent }, index (key)}
           {@const steps = agent.trace.slice(-TRACE_MAX)}
           <li
@@ -200,10 +212,12 @@
 
 <style>
   @layer components {
-    .slive { --av: 30px; flex: none; display: grid; margin: 0 var(--space-3) var(--space-2); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: var(--pane-radius); overflow: hidden; }
+    /* Una línea dentro de la bandeja: sin márgenes propios (los pone la bandeja) y con fichas pequeñas. */
+    .slive { --av: 22px; flex: 1 1 16rem; min-width: 0; display: grid; margin: 0; background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: var(--pane-radius); overflow: hidden; }
     .slive[data-failed='true'] { border-color: color-mix(in srgb, var(--danger) 60%, var(--line)); }
-    .slive__bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); font-size: var(--fs-1); }
-    .slive__toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); padding: 2px var(--space-1); border-radius: var(--btn-radius); color: var(--fg-muted); text-align: left; }
+    .slive__bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); font-size: var(--fs-1); }
+    .slive__toggle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); padding: 1px var(--space-1); border-radius: var(--btn-radius); color: var(--fg-muted); text-align: left; }
+    .slive__fold { flex: none; display: inline-flex; align-items: center; justify-content: center; inline-size: 24px; block-size: 24px; border-radius: var(--btn-radius); color: var(--fg-muted); }
     /* Avatares solapados con anillo: el anillo gira mientras el subagente trabaja; rojo fijo si falló. */
     .slive__avatars { flex: none; display: flex; align-items: center; padding-left: 6px; }
     .slive__av { position: relative; flex: none; display: grid; place-items: center; inline-size: var(--av); block-size: var(--av); margin-left: -6px; border-radius: 50%; color: var(--fg); background: var(--surface-1); font-size: 10px; font-weight: 800; letter-spacing: .02em; box-shadow: 0 0 0 2px var(--surface-2); }
@@ -214,29 +228,31 @@
     .slive__av[data-lit='true'] { z-index: 1; transform: translateY(-3px); color: var(--bg); background: var(--accent); }
     @keyframes slive-spin { to { transform: rotate(1turn); } }
     .slive__more { margin-left: 4px; color: var(--fg-muted); font-size: 11px; font-weight: 700; }
-    .slive__head { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
-    .slive__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .slive__head { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
+    .slive__line { flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
     .slive__fig { flex: none; display: inline-flex; }
     .slive__who { flex: none; font-weight: 700; color: var(--accent-text); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .slive__count { color: var(--fg); font-size: var(--fs-2); }
     /* Ticker: qué hace ahora el último subagente; una línea con elipsis. */
-    .slive__ticker { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; overflow: hidden; white-space: nowrap; }
+    .slive__ticker { flex: 1 1 0; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; overflow: hidden; white-space: nowrap; }
+    /* Herramientas anteriores de otros subagentes: solo con ancho de sobra. */
+    .slive__recent { display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; gap: var(--space-2); white-space: nowrap; }
+    .slive__recent code { min-width: 0; overflow: hidden; color: var(--fg-muted); font-family: var(--font-mono); text-overflow: ellipsis; }
     .slive__ticker b { flex: none; max-width: 40%; overflow: hidden; color: var(--fg); text-overflow: ellipsis; }
     .slive__ticker code { min-width: 0; overflow: hidden; color: var(--accent-text); font-family: var(--font-mono); text-overflow: ellipsis; }
-    /* Con una acción pendiente el swarm es una sola línea: el alto es para la acción. */
-    .slive[data-locked='true'] .slive__ticker { display: none; }
-    .slive[data-locked='true'] { --av: 24px; }
+    /* Con una acción pendiente el swarm cede ancho: sin ticker ni «Ver todos», solo quién y cuántos. */
+    .slive[data-locked='true'] :is(.slive__ticker, .slive__recent, .slive__all) { display: none; }
     .slive__caret { flex: none; display: inline-flex; color: var(--fg-muted); }
-    .slive__all { flex: none; height: 26px; font-size: var(--fs-1); }
-    /* Desplegado, el swarm es un tablero que ocupa el alto del chat (ChatView oculta la conversación) y nunca hace scroll. */
-    .slive[data-open='true'] { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-    .slive__body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+    .slive__all { flex: none; height: 24px; font-size: var(--fs-1); }
+    /* Desplegado, el tablero ocupa una fila entera de la bandeja con alto acotado y sin scroll de página. */
+    .slive[data-open='true'] { flex-basis: 100%; display: flex; flex-direction: column; }
+    .slive__body { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
     .slive__orch { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: color-mix(in srgb, var(--accent) 7%, var(--surface-2)); }
     .slive__diamond { flex: none; inline-size: 10px; block-size: 10px; background: var(--accent); transform: rotate(45deg); }
     .slive__role { color: var(--fg-muted); font-size: var(--fs-1); font-weight: 400; }
     .slive__said { flex-basis: 100%; min-width: 0; font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; max-height: 2.8em; overflow: hidden; }
     /* La rejilla reparte filas iguales en el alto disponible: con muchos subagentes las tarjetas encogen (y esconden la traza), no desbordan. */
-    .slive__board { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); grid-auto-rows: minmax(0, 1fr); gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); overflow: hidden; list-style: none; }
+    .slive__board { flex: none; block-size: min(34vh, 300px); min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); grid-auto-rows: minmax(0, 1fr); gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); overflow: hidden; list-style: none; }
     .slive__card { --av: 26px; position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: var(--space-2) var(--space-3); overflow: hidden; background: var(--surface-1); border: 1px solid var(--line-strong, var(--line)); border-radius: var(--btn-radius); animation: slive-card-in .34s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); transition: transform .15s ease; }
     /* Barrido: una luz recorre el borde superior de las tarjetas que trabajan. */
     .slive__card[data-state='live']::after { content: ''; position: absolute; inset: 0 auto auto 0; inline-size: 35%; block-size: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: slive-sweep 1.8s linear infinite; animation-delay: calc(var(--i, 0) * -230ms); }
@@ -277,6 +293,9 @@
     @keyframes slive-blink { 50% { opacity: 0; } }
     @container chat (max-width: 520px) {
       .slive__avatars { display: none; }
+    }
+    @container chat (min-width: 820px) {
+      .slive__recent { display: flex; }
     }
     @media (prefers-reduced-motion: reduce) {
       .slive__av[data-state='live']::before, .slive__card, .slive__card[data-state='live']::after, .slive__step, .slive__step[data-status='running'] .slive__step-mark { animation: none; }

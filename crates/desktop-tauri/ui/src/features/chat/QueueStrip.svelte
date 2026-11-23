@@ -73,7 +73,7 @@
 
 <style>
   @layer components {
-    .queue { flex: none; margin: 0 var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--pane-radius); display: grid; gap: var(--space-2); }
+    .queue { flex: none; margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--pane-radius); display: grid; gap: var(--space-2); }
     .queue__head { display: flex; align-items: center; gap: var(--space-2); }
     .queue__title { font-size: var(--fs-2); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .queue__grow { flex: 1; }
