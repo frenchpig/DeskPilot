@@ -206,6 +206,232 @@ pub fn changes(prev: &[Worktree], next: &[Worktree], at: u64) -> Vec<Change> {
     out
 }
 
+/// Tope de worktrees que una limpieza puede retirar de una vez.
+pub const CLEANUP_MAX_PATHS: usize = 64;
+/// Error de `apply` cuando el token ya no corresponde al estado del repo.
+pub const STALE_TOKEN: &str = "el estado de los worktrees cambió desde la simulación: repítela";
+
+/// Un worktree con el veredicto de la limpieza.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub worktree: Worktree,
+    /// Su rama ya está fusionada en la rama base.
+    pub merged: bool,
+    /// Se puede retirar sin perder trabajo.
+    pub removable: bool,
+    /// Por qué no se puede retirar; vacío si `removable`.
+    pub reason: String,
+}
+
+/// Lectura completa del repo para decidir qué limpiar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleanup {
+    /// Carpeta del worktree principal.
+    pub repo: String,
+    /// Rama base (`main` o `master`); `None` si el repo no tiene ninguna.
+    pub base: Option<String>,
+    pub items: Vec<Candidate>,
+}
+
+/// Resultado de retirar un worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub path: String,
+    /// `git branch -d` borró la rama local.
+    pub branch_deleted: bool,
+    /// Motivo de que la rama se conservara, si pasó.
+    pub note: Option<String>,
+}
+
+/// Resultado por ruta de un `apply`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub path: String,
+    pub ok: bool,
+    pub error: Option<String>,
+    pub branch_deleted: bool,
+}
+
+/// Elige la rama base: la del worktree principal si es `main`/`master`; si no, la primera que exista.
+fn detect_base(dir: &str, list: &[Worktree]) -> Option<String> {
+    let main_branch = list.first().and_then(|w| w.branch.clone()).filter(|b| b == "main" || b == "master");
+    main_branch.or_else(|| {
+        ["main", "master"].iter().find(|b| git(dir, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok()).map(|b| (*b).to_string())
+    })
+}
+
+/// Ramas locales ya fusionadas en `base` (`git branch --merged`).
+fn merged_branches(dir: &str, base: &str) -> Result<Vec<String>, String> {
+    let text = git(dir, &["branch", "--merged", base, "--format=%(refname)"])?;
+    Ok(text.lines().filter_map(|l| l.trim().strip_prefix("refs/heads/")).map(str::to_string).collect())
+}
+
+/// Canoniza una ruta; si no existe, la deja como está.
+fn canon(path: &str) -> std::path::PathBuf {
+    Path::new(path).canonicalize().unwrap_or_else(|_| std::path::PathBuf::from(path))
+}
+
+/// Una sesión abierta trabaja dentro de este worktree.
+fn has_open_session(w: &Worktree, open_cwds: &[String]) -> bool {
+    let root = canon(&w.path);
+    open_cwds.iter().filter(|c| !c.is_empty()).any(|c| canon(c).starts_with(&root))
+}
+
+/// Decide si un worktree se puede retirar.
+///
+/// @param w worktree con su estado de archivos ya leído.
+/// @param merged su rama está fusionada en la base.
+/// @param open una sesión abierta trabaja dentro.
+/// @param status_ok el estado de archivos se leyó bien.
+/// @returns el motivo del rechazo, o `None` si es removible.
+fn refusal(w: &Worktree, merged: bool, open: bool, status_ok: bool) -> Option<String> {
+    if w.main {
+        return Some("es el worktree principal".into());
+    }
+    if w.bare {
+        return Some("es un repositorio bare".into());
+    }
+    if w.locked {
+        return Some("está bloqueado (locked)".into());
+    }
+    if w.prunable {
+        return Some("su carpeta ya no existe: usa git worktree prune".into());
+    }
+    if open {
+        return Some("hay una sesión abierta en esta carpeta".into());
+    }
+    if !status_ok {
+        return Some("no se pudo leer su estado de archivos".into());
+    }
+    if w.dirty() > 0 {
+        return Some(format!("tiene {} archivos con cambios o sin seguimiento ({})", w.dirty(), dirty_label(w)));
+    }
+    if w.branch.is_none() {
+        return Some("HEAD separado: sus commits podrían perderse".into());
+    }
+    if !merged {
+        return Some("su rama no está fusionada en la base".into());
+    }
+    None
+}
+
+/// Lee el repo que contiene `dir` y clasifica cada worktree como removable o no.
+///
+/// Falla cerrado: sin base, sin lista de fusionadas o con el estado ilegible nada es removable.
+///
+/// @param dir cualquier carpeta del repo; su worktree también cuenta como sesión abierta.
+/// @param open_cwds carpetas de las sesiones abiertas.
+/// @throws el mensaje de git si `dir` no está en un repositorio.
+pub fn classify(dir: &str, open_cwds: &[String]) -> Result<Cleanup, String> {
+    let list = parse_list(&git(dir, &["worktree", "list", "--porcelain"])?);
+    let repo = list.first().map(|w| w.path.clone()).ok_or("el repositorio no tiene worktrees")?;
+    let base = detect_base(&repo, &list);
+    let merged = base.as_deref().map(|b| merged_branches(&repo, b)).and_then(Result::ok);
+    let mut open: Vec<String> = open_cwds.to_vec();
+    open.push(dir.to_string());
+    let items = list.into_iter().map(|mut w| {
+        let is_open = has_open_session(&w, &open);
+        let skip_status = w.main || w.bare || w.prunable || is_open || !Path::new(&w.path).is_dir();
+        let status_ok = skip_status || git(&w.path, &["status", "--porcelain=v2", "--untracked-files=normal"]).map(|t| apply_status(&mut w, &t)).is_ok();
+        let is_merged = merged.as_ref().zip(w.branch.as_ref()).is_some_and(|(set, b)| set.contains(b));
+        let mut reason = refusal(&w, is_merged, is_open, status_ok);
+        if reason.is_none() && (base.is_none() || merged.is_none()) {
+            reason = Some("no se pudo determinar la rama base (main o master)".into());
+        }
+        Candidate { merged: is_merged, removable: reason.is_none(), reason: reason.unwrap_or_default(), worktree: w }
+    }).collect();
+    Ok(Cleanup { repo, base, items })
+}
+
+/// Token de una simulación: huella de los worktrees removibles en este momento.
+///
+/// Cambia si aparece, desaparece o se mueve cualquier removible, y no sobrevive a un reinicio del servicio.
+pub fn cleanup_token(c: &Cleanup) -> String {
+    use sha2::{Digest, Sha256};
+    use std::sync::OnceLock;
+    static SALT: OnceLock<String> = OnceLock::new();
+    let salt = SALT.get_or_init(|| {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("{}:{nanos}", std::process::id())
+    });
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(c.repo.as_bytes());
+    let mut removable: Vec<&Candidate> = c.items.iter().filter(|i| i.removable).collect();
+    removable.sort_by(|a, b| a.worktree.path.cmp(&b.worktree.path));
+    for item in removable {
+        for part in [item.worktree.path.as_str(), item.worktree.branch.as_deref().unwrap_or(""), item.worktree.head.as_str()] {
+            hasher.update([0]);
+            hasher.update(part.as_bytes());
+        }
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+/// Simulación: clasifica el repo y devuelve el token que exige `apply`.
+///
+/// @throws el mensaje de git si `dir` no está en un repositorio.
+pub fn plan(dir: &str, open_cwds: &[String]) -> Result<(Cleanup, String), String> {
+    let cleanup = classify(dir, open_cwds)?;
+    let token = cleanup_token(&cleanup);
+    Ok((cleanup, token))
+}
+
+/// Retira un worktree y borra su rama local ya fusionada.
+///
+/// Revalida el estado justo antes de actuar. No existe modo forzado: usa `git worktree remove` sin
+/// `--force` y `git branch -d` (nunca `-D`), y termina con `git worktree prune`. No toca ramas remotas.
+///
+/// @param dir cualquier carpeta del repo.
+/// @param path carpeta del worktree; se canoniza y debe estar en la lista de worktrees del repo.
+/// @param open_cwds carpetas de las sesiones abiertas.
+/// @throws el motivo del rechazo, o el error de git si no pudo retirarlo.
+pub fn remove(dir: &str, path: &str, open_cwds: &[String]) -> Result<Removal, String> {
+    let requested = Path::new(path).canonicalize().map_err(|e| format!("ruta inválida: {e}"))?;
+    let cleanup = classify(dir, open_cwds)?;
+    let item = cleanup.items.iter().find(|i| canon(&i.worktree.path) == requested).ok_or("la ruta no es un worktree de este repositorio")?;
+    if !item.removable {
+        return Err(item.reason.clone());
+    }
+    let (listed, branch) = (item.worktree.path.as_str(), item.worktree.branch.clone().ok_or("el worktree no tiene rama")?);
+    git(&cleanup.repo, &["worktree", "remove", "--", listed])?;
+    let mut removal = Removal { path: listed.to_string(), branch_deleted: false, note: None };
+    match git(&cleanup.repo, &["branch", "-d", "--", &branch]) {
+        Ok(_) => removal.branch_deleted = true,
+        Err(e) => removal.note = Some(format!("se conserva la rama {branch}: {e}")),
+    }
+    if let Err(e) = git(&cleanup.repo, &["worktree", "prune"]) {
+        removal.note = Some(format!("{}; worktree prune falló: {e}", removal.note.unwrap_or_default()));
+    }
+    Ok(removal)
+}
+
+/// Retira los worktrees pedidos si el token de la simulación sigue vigente.
+///
+/// Cada ruta se revalida por separado: una rechazada no impide las demás.
+///
+/// @param token el de `plan`; si el estado cambió desde entonces se rechaza todo.
+/// @param paths worktrees a retirar (hasta `CLEANUP_MAX_PATHS`, los repetidos cuentan una vez).
+/// @throws token vencido, rutas fuera de rango o error de git al leer el repo.
+pub fn apply(dir: &str, open_cwds: &[String], paths: &[String], token: &str) -> Result<Vec<Outcome>, String> {
+    if paths.is_empty() || paths.len() > CLEANUP_MAX_PATHS {
+        return Err(format!("indica entre 1 y {CLEANUP_MAX_PATHS} rutas"));
+    }
+    if cleanup_token(&classify(dir, open_cwds)?) != token {
+        return Err(STALE_TOKEN.into());
+    }
+    let mut unique: Vec<&String> = Vec::new();
+    for path in paths {
+        if !unique.contains(&path) {
+            unique.push(path);
+        }
+    }
+    Ok(unique.into_iter().map(|path| match remove(dir, path, open_cwds) {
+        Ok(r) => Outcome { path: r.path, ok: true, error: r.note, branch_deleted: r.branch_deleted },
+        Err(e) => Outcome { path: path.clone(), ok: false, error: Some(e), branch_deleted: false },
+    }).collect())
+}
+
 /// Vigila los worktrees de un repo releyéndolos en otro hilo cada cierto tiempo.
 pub struct Watch {
     /// Carpeta que se vigila (`cwd` de la pestaña activa); vacía = nada.
@@ -441,5 +667,173 @@ mod tests {
         assert_eq!(ago(100, 90), "ahora");
         assert_eq!(ago(4000, 100), "1h");
         assert_eq!(ago(0, 100), "ahora", "reloj hacia atrás no rompe");
+    }
+
+    /// Repo temporal con rama `main` y un commit; se borra al soltarlo.
+    struct Repo {
+        root: std::path::PathBuf,
+    }
+
+    impl Repo {
+        fn new() -> Repo {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let root = std::env::temp_dir().join(format!("wt-clean-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(root.join("app")).expect("tmp");
+            let root = root.canonicalize().expect("canon");
+            let repo = Repo { root };
+            repo.git(&repo.main(), &["init", "-q", "-b", "main"]);
+            std::fs::write(repo.root.join("app/a.txt"), "a").expect("file");
+            repo.git(&repo.main(), &["add", "a.txt"]);
+            repo.git(&repo.main(), &["commit", "-q", "-m", "inicio"]);
+            repo
+        }
+
+        fn main(&self) -> String {
+            self.root.join("app").to_string_lossy().into_owned()
+        }
+
+        fn git(&self, dir: &str, args: &[&str]) -> String {
+            let out = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).arg("-C").arg(dir).args(args).output().expect("git");
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
+
+        /// Crea un worktree `name` en una rama nueva; con `commit` la rama avanza y queda sin fusionar.
+        fn worktree(&self, name: &str, commit: bool) -> String {
+            let path = self.root.join(name).to_string_lossy().into_owned();
+            self.git(&self.main(), &["worktree", "add", "-q", "-b", name, &path]);
+            if commit {
+                std::fs::write(Path::new(&path).join("n.txt"), name).expect("file");
+                self.git(&path, &["add", "n.txt"]);
+                self.git(&path, &["commit", "-q", "-m", name]);
+            }
+            path
+        }
+
+        fn branches(&self) -> String {
+            self.git(&self.main(), &["branch", "--format=%(refname:short)"])
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn find<'a>(c: &'a Cleanup, path: &str) -> &'a Candidate {
+        c.items.iter().find(|i| i.worktree.path == path).expect("worktree listado")
+    }
+
+    #[test]
+    fn clasifica_fusionados_sucios_bloqueados_y_abiertos() {
+        let repo = Repo::new();
+        let clean = repo.worktree("limpio", false);
+        let unmerged = repo.worktree("avanzado", true);
+        let dirty = repo.worktree("sucio", false);
+        let locked = repo.worktree("fijo", false);
+        let open = repo.worktree("abierto", false);
+        std::fs::write(Path::new(&dirty).join("suelto.txt"), "x").expect("untracked");
+        repo.git(&repo.main(), &["worktree", "lock", &locked]);
+        let c = classify(&repo.main(), &[format!("{open}/sub")]).expect("classify");
+        assert_eq!(c.base.as_deref(), Some("main"));
+        let main = find(&c, &repo.main());
+        assert!(!main.removable && main.reason.contains("principal"));
+        let ok = find(&c, &clean);
+        assert!((ok.merged, ok.removable, ok.reason.as_str()) == (true, true, ""), "{ok:?}");
+        let adv = find(&c, &unmerged);
+        assert!(!adv.merged && !adv.removable && adv.reason.contains("no está fusionada"));
+        let d = find(&c, &dirty);
+        assert!(d.merged && !d.removable && d.worktree.untracked == 1 && d.reason.contains("sin seguimiento"), "{d:?}");
+        assert!(find(&c, &locked).reason.contains("bloqueado"));
+        assert!(find(&c, &open).reason.contains("sesión abierta"));
+    }
+
+    #[test]
+    fn el_worktree_del_solicitante_cuenta_como_sesion_abierta() {
+        let repo = Repo::new();
+        let own = repo.worktree("propio", false);
+        let c = classify(&own, &[]).expect("classify");
+        assert!(!find(&c, &own).removable);
+    }
+
+    #[test]
+    fn retira_un_worktree_fusionado_y_su_rama_local() {
+        let repo = Repo::new();
+        let wt = repo.worktree("hecho", false);
+        let removal = remove(&repo.main(), &wt, &[]).expect("remove");
+        assert!(removal.branch_deleted, "{removal:?}");
+        assert!(!Path::new(&wt).exists());
+        assert!(!repo.branches().contains("hecho"));
+        assert!(!repo.git(&repo.main(), &["worktree", "list", "--porcelain"]).contains(&wt));
+    }
+
+    #[test]
+    fn un_untracked_no_se_retira_ni_forzando() {
+        let repo = Repo::new();
+        let wt = repo.worktree("pendiente", false);
+        std::fs::write(Path::new(&wt).join("nota.txt"), "no perder").expect("untracked");
+        let (plan_before, token) = plan(&repo.main(), &[]).expect("plan");
+        assert!(!find(&plan_before, &wt).removable);
+        let err = remove(&repo.main(), &wt, &[]).expect_err("rechazado");
+        assert!(err.contains("sin seguimiento"), "{err}");
+        let outcomes = apply(&repo.main(), &[], std::slice::from_ref(&wt), &token).expect("apply");
+        assert!(!outcomes[0].ok && !outcomes[0].branch_deleted);
+        assert!(Path::new(&wt).join("nota.txt").exists(), "el archivo sigue ahí");
+        assert!(repo.branches().contains("pendiente"));
+    }
+
+    #[test]
+    fn una_rama_sin_fusionar_nunca_se_borra() {
+        let repo = Repo::new();
+        let wt = repo.worktree("trabajo", true);
+        assert!(remove(&repo.main(), &wt, &[]).expect_err("rechazado").contains("no está fusionada"));
+        assert!(Path::new(&wt).is_dir() && repo.branches().contains("trabajo"));
+        repo.git(&repo.main(), &["worktree", "remove", &wt]);
+        assert!(repo.branches().contains("trabajo"), "retirar la carpeta a mano no borra la rama");
+    }
+
+    #[test]
+    fn rechaza_rutas_ajenas_al_repo() {
+        let repo = Repo::new();
+        let wt = repo.worktree("uno", false);
+        let outside = repo.root.join("fuera");
+        std::fs::create_dir_all(&outside).expect("dir");
+        let outside = outside.to_string_lossy().into_owned();
+        assert!(remove(&repo.main(), &outside, &[]).expect_err("fuera").contains("no es un worktree"));
+        let traversal = format!("{wt}/../fuera");
+        assert!(remove(&repo.main(), &traversal, &[]).is_err());
+        assert!(remove(&repo.main(), &repo.root.join("no-existe").to_string_lossy(), &[]).expect_err("inexistente").contains("ruta inválida"));
+        assert!(remove(&repo.main(), &repo.main(), &[]).expect_err("principal").contains("principal"));
+        assert!(Path::new(&wt).is_dir() && Path::new(&outside).is_dir());
+    }
+
+    #[test]
+    fn apply_exige_un_token_vigente() {
+        let repo = Repo::new();
+        let wt = repo.worktree("viejo", false);
+        let (_, token) = plan(&repo.main(), &[]).expect("plan");
+        assert!(apply(&repo.main(), &[], std::slice::from_ref(&wt), "falso").expect_err("token").contains("cambió"));
+        assert!(apply(&repo.main(), &[], &[], &token).is_err(), "sin rutas");
+        repo.worktree("nuevo", false);
+        assert!(apply(&repo.main(), &[], std::slice::from_ref(&wt), &token).is_err(), "otro removible invalida el token");
+        assert!(Path::new(&wt).is_dir());
+        let (_, fresh) = plan(&repo.main(), &[]).expect("plan");
+        let outcomes = apply(&repo.main(), &[], &[wt.clone(), wt.clone()], &fresh).expect("apply");
+        assert_eq!(outcomes.len(), 1, "los repetidos cuentan una vez");
+        assert!(outcomes[0].ok && outcomes[0].branch_deleted);
+        assert!(!Path::new(&wt).exists());
+    }
+
+    #[test]
+    fn sin_rama_base_nada_es_removable() {
+        let repo = Repo::new();
+        let wt = repo.worktree("x", false);
+        repo.git(&repo.main(), &["checkout", "-q", "-b", "otra"]);
+        repo.git(&repo.main(), &["branch", "-m", "main", "tronco"]);
+        let c = classify(&repo.main(), &[]).expect("classify");
+        assert_eq!(c.base, None);
+        assert!(!find(&c, &wt).removable);
     }
 }

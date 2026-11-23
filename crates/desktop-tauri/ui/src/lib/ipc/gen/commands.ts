@@ -45,6 +45,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     session_tool_detail: (args: { session: string; tool_id: string }) => invoke<ToolDetail>('session_tool_detail', args),
     session_command: (args: { command: Command; request_id?: string | null }) => invoke<unknown>('session_command', args),
     session_panel: (args: { session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }) => invoke<PanelReply>('session_panel', args),
+    worktrees_cleanup: (args: { session: string; mode: 'dry_run' | 'apply'; paths?: string[] | null; token?: string | null }) => invoke<WorktreesCleanup>('worktrees_cleanup', args),
     models_list: (args: { agent: 'claude' | 'codex' | 'cursor'; config?: string | null }) => invoke<ModelsList>('models_list', args),
     attachment_add_path: (args: { path: string }) => invoke<Attachment>('attachment_add_path', args),
     attachment_add_bytes: (name: string, bytes: Uint8Array) => invoke<Attachment>('attachment_add_bytes', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),

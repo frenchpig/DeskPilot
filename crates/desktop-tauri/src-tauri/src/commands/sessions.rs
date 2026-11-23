@@ -126,6 +126,80 @@ pub async fn session_panel(core: CoreState<'_>, session: String, panel: String) 
     Ok(PanelReply { content: ready["content"].clone(), items: ready.get("items").filter(|v| !v.is_null()).cloned() })
 }
 
+/// Un worktree evaluado por la limpieza (`worktrees_cleanup_v1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CleanupItem {
+    pub path: String,
+    pub label: String,
+    /// Rama local; `null` con HEAD separado.
+    pub branch: Option<String>,
+    pub main: bool,
+    pub locked: bool,
+    /// Archivos con cambios, contando los sin seguimiento.
+    pub dirty: u32,
+    /// Su rama está fusionada en la base.
+    pub merged: bool,
+    /// Se puede retirar sin perder trabajo.
+    pub removable: bool,
+    /// Por qué no es removible; vacío si lo es.
+    pub reason: String,
+    pub subject: String,
+    pub commit_ts: u64,
+}
+
+/// Resultado de retirar un worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CleanupResult {
+    pub path: String,
+    pub ok: bool,
+    /// Motivo del rechazo o aviso (p. ej. rama conservada).
+    pub error: Option<String>,
+    pub branch_deleted: bool,
+}
+
+/// Respuesta de `worktrees_cleanup`: en `dry_run` vienen `repo`, `base`, `token` e `items`; en `apply`, `results`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct WorktreesCleanup {
+    pub mode: String,
+    #[serde(default)]
+    pub repo: String,
+    /// Rama base (`main` o `master`); `null` si no hay.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// Lo exige `apply`; solo en `dry_run`.
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub items: Vec<CleanupItem>,
+    #[serde(default)]
+    pub results: Vec<CleanupResult>,
+}
+
+/// Limpia worktrees del repo de una sesión (`worktrees_cleanup_v1`). `dry_run` clasifica y devuelve un
+/// token; `apply` retira `paths` solo con ese token. Nunca fuerza: git rechaza lo sucio y la rama sin
+/// fusionar se conserva.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn worktrees_cleanup(core: CoreState<'_>, session: String, mode: String, paths: Option<Vec<String>>, token: Option<String>) -> CmdResult<WorktreesCleanup> {
+    require(&session, "session", 512)?;
+    let mut params = json!({"session": session});
+    match mode.as_str() {
+        "dry_run" => params["mode"] = json!("dry_run"),
+        "apply" => {
+            let paths = paths.filter(|p| !p.is_empty() && p.len() <= 64).ok_or_else(|| CallError::invalid("paths debe tener entre 1 y 64 rutas"))?;
+            let token = token.ok_or_else(|| CallError::invalid("apply exige el token de dry_run"))?;
+            require(&token, "token", 128)?;
+            for path in &paths {
+                require(path, "path", 4096)?;
+            }
+            params["mode"] = json!("apply");
+            params["paths"] = json!(paths);
+            params["token"] = json!(token);
+        }
+        _ => return Err(CallError::invalid("mode debe ser dry_run o apply")),
+    }
+    typed(poll_ready(inner(&core), "worktrees_cleanup", params, true).await?)
+}
+
 /// Modelos disponibles de un agente (`models_v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ModelsList {

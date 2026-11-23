@@ -48,6 +48,7 @@ pub fn run() {
             commands::sessions::session_tool_detail,
             commands::sessions::session_command,
             commands::sessions::session_panel,
+            commands::sessions::worktrees_cleanup,
             commands::sessions::models_list,
             commands::sessions::attachment_add_path,
             commands::sessions::attachment_add_bytes,

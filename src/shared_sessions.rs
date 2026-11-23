@@ -397,6 +397,7 @@ pub struct Sessions {
     upload_activity: BTreeMap<String, std::time::Instant>,
     delegates: BTreeMap<String, usize>,
     panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
+    cleanup_tasks: BTreeMap<(SessionId, String), crate::task::Task<std::result::Result<Value, ProtocolError>>>,
     usage: crate::usage::AccountUsage,
     usage_refresh: crate::usage::ClaudeUsageRefresh,
     usage_dirty: bool,
@@ -574,6 +575,7 @@ impl Sessions {
             uploads: BTreeMap::new(),
             upload_activity: BTreeMap::new(),
             panel_tasks: BTreeMap::new(),
+            cleanup_tasks: BTreeMap::new(),
             delegates: BTreeMap::new(),
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
             usage_refresh: crate::usage::ClaudeUsageRefresh::default(),
@@ -898,6 +900,7 @@ impl Sessions {
                 self.panel_tasks.insert(key, crate::task::Task::spawn(move || read_panel(&cwd, &provider_id, &panel)));
                 Ok(json!({"ready":false}))
             }
+            "worktrees_cleanup" => self.worktrees_cleanup(params),
             "models_list" => self.models_list(params),
             "sessions_delegate" => self.delegate(params),
             "sessions_attach" => {
@@ -1049,6 +1052,38 @@ impl Sessions {
 
     /// Límites de cuenta conocidos, para las vistas de uso del servicio.
     pub fn usage(&self) -> &crate::usage::AccountUsage { &self.usage }
+
+    /// Carpetas de las sesiones que no han terminado (incluye las interrumpidas, que pueden reanudarse).
+    fn open_cwds(&self) -> Vec<String> {
+        self.saved.values().filter(|s| s.snapshot.summary.status != SessionStatus::Ended)
+            .map(|s| s.snapshot.summary.cwd.clone()).collect()
+    }
+
+    /// Limpieza de worktrees del repo de una sesión, en dos pasos: `dry_run` clasifica y devuelve un
+    /// token; `apply` retira las rutas pedidas solo si el token sigue vigente. Trabaja en otro hilo:
+    /// se repite la misma petición hasta que responde `ready`.
+    ///
+    /// @param params `session`, `mode` (`dry_run` | `apply`) y, para `apply`, `paths` y `token`.
+    /// @returns `{ready:false}` o `{ready:true, mode, ...}` con `items` y `token` (dry_run) o `results` (apply).
+    /// @throws `invalid_request` por parámetros inválidos; `conflict` si el token venció; `not_found` sin sesión.
+    fn worktrees_cleanup(&mut self, params: &Value) -> Result<Value> {
+        let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta sesión"))?.into());
+        let mode = params["mode"].as_str().filter(|m| ["dry_run", "apply"].contains(m)).ok_or_else(|| invalid("mode debe ser dry_run o apply"))?;
+        let cwd = self.saved.get(&id).ok_or_else(not_found)?.snapshot.summary.cwd.clone();
+        let apply = if mode == "apply" { Some(cleanup_apply_args(params)?) } else { None };
+        let key = (id, format!("worktrees_cleanup:{mode}:{}", apply.as_ref().map(|(token, paths)| format!("{token}:{}", paths.join("\n"))).unwrap_or_default()));
+        if let Some(task) = self.cleanup_tasks.get(&key) {
+            return match task.poll() {
+                crate::task::Poll::Ready(result) => { self.cleanup_tasks.remove(&key); result }
+                crate::task::Poll::Lost => { self.cleanup_tasks.remove(&key); Err(unavailable("se interrumpió la limpieza de worktrees")) }
+                crate::task::Poll::Pending => Ok(json!({"ready":false})),
+            };
+        }
+        if self.cleanup_tasks.len() >= 4 { return Err(conflict("hay demasiadas limpiezas de worktrees pendientes")); }
+        let open = self.open_cwds();
+        self.cleanup_tasks.insert(key, crate::task::Task::spawn(move || run_cleanup(&cwd, &open, apply)));
+        Ok(json!({"ready":false}))
+    }
 
     /// Catálogo de modelos de un agente, el mismo que usan F7 y el selector de misiones de la TUI:
     /// el que anuncian sus sesiones activas y, si no hay ninguna, los de la configuración.
@@ -2405,6 +2440,29 @@ fn read_panel(cwd: &str, session: &str, panel: &str) -> PanelRead {
     }
 }
 
+/// Valida los parámetros de `apply`: el token de la simulación y las rutas a retirar.
+///
+/// @throws `invalid_request` si falta el token, no hay rutas, hay demasiadas o alguna es inválida.
+fn cleanup_apply_args(params: &Value) -> Result<(String, Vec<String>)> {
+    let token = params["token"].as_str().filter(|t| !t.is_empty() && t.len() <= 128).ok_or_else(|| invalid("apply exige el token de dry_run"))?;
+    let raw = params["paths"].as_array().filter(|p| !p.is_empty() && p.len() <= crate::worktrees::CLEANUP_MAX_PATHS).ok_or_else(|| invalid("paths debe tener entre 1 y 64 rutas"))?;
+    let paths = raw.iter().map(|p| p.as_str().filter(|p| !p.is_empty() && p.len() <= 4096 && !p.contains('\0')).map(str::to_owned).ok_or_else(|| invalid("ruta inválida")))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((token.to_owned(), paths))
+}
+
+/// Ejecuta la limpieza en el hilo de la tarea.
+///
+/// @param apply `None` simula; `Some((token, paths))` retira.
+fn run_cleanup(cwd: &str, open: &[String], apply: Option<(String, Vec<String>)>) -> Result<Value> {
+    let done = match apply {
+        None => crate::worktrees::plan(cwd, open).map(|(cleanup, token)| panel_items::cleanup_plan(&cleanup, &token)),
+        Some((token, paths)) => crate::worktrees::apply(cwd, open, &paths, &token).map(|out| panel_items::cleanup_results(&out)),
+    };
+    done.map(|mut reply| { reply["ready"] = json!(true); reply })
+        .map_err(|e| if e == crate::worktrees::STALE_TOKEN { conflict(e) } else { unavailable(e) })
+}
+
 /// Panel de worktrees: texto legible y un objeto por worktree.
 fn read_worktrees(cwd: &str) -> PanelRead {
     match crate::worktrees::snapshot(cwd) {
@@ -3365,6 +3423,56 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(docs.get("items").is_none(), "los paneles de texto no cambian");
+    }
+
+    /// Repite una petición hasta que responde `ready`.
+    fn dispatch_ready(sessions: &mut Sessions, method: &str, params: &Value) -> Result<Value> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let reply = sessions.dispatch(method, params)?;
+            if reply["ready"] == true { return Ok(reply); }
+            assert!(Instant::now() < deadline, "{method} no terminó");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn worktrees_cleanup_simula_con_token_y_solo_retira_lo_removible() {
+        let fixture = Fixture::new();
+        let git = |dir: &Path, args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args)
+            .current_dir(dir).output().unwrap().status.success(), "git {args:?}");
+        git(&fixture.dir, &["init", "-q", "-b", "main"]);
+        git(&fixture.dir, &["commit", "-q", "--allow-empty", "-m", "inicio"]);
+        let side = fixture.dir.with_file_name(format!("{}-wt", fixture.dir.file_name().unwrap().to_string_lossy()));
+        std::fs::create_dir(&side).unwrap();
+        let (clean, dirty) = (side.join("limpio"), side.join("sucio"));
+        for (name, path) in [("limpio", &clean), ("sucio", &dirty)] {
+            git(&fixture.dir, &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()]);
+        }
+        std::fs::write(dirty.join("nota.txt"), "no perder").unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let plan = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"dry_run"})).unwrap();
+        let find = |name: &str| plan["items"].as_array().unwrap().iter().find(|i| i["branch"] == name).unwrap().clone();
+        assert_eq!((find("limpio")["removable"].clone(), find("limpio")["merged"].clone()), (json!(true), json!(true)));
+        assert_eq!(find("sucio")["removable"], json!(false));
+        assert!(find("sucio")["reason"].as_str().unwrap().contains("sin seguimiento"));
+        assert_eq!(plan["items"][0]["removable"], json!(false), "el principal y la sesión abierta no se retiran");
+        let token = plan["token"].as_str().unwrap().to_owned();
+        let paths = json!([clean.to_str().unwrap(), dirty.to_str().unwrap()]);
+        for bad in [json!({"session":id,"mode":"apply","paths":paths}), json!({"session":id,"mode":"apply","token":token,"paths":[]}), json!({"session":id,"mode":"borrar"})] {
+            assert_eq!(sessions.dispatch("worktrees_cleanup", &bad).unwrap_err().code, ErrorCode::InvalidRequest, "{bad}");
+        }
+        assert_eq!(sessions.dispatch("worktrees_cleanup", &json!({"session":"nadie","mode":"dry_run"})).unwrap_err().code, ErrorCode::NotFound);
+        let err = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"apply","paths":paths,"token":"falso"})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert!(clean.is_dir());
+        let applied = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"apply","paths":paths,"token":token,"force":true})).unwrap();
+        let results = applied["results"].as_array().unwrap();
+        assert_eq!((results[0]["ok"].clone(), results[0]["branch_deleted"].clone()), (json!(true), json!(true)));
+        assert_eq!(results[1]["ok"], json!(false), "el untracked se rechaza aunque se fuerce");
+        assert!(!clean.exists() && dirty.join("nota.txt").exists());
+        let _ = std::fs::remove_dir_all(&side);
     }
 
     #[test]
