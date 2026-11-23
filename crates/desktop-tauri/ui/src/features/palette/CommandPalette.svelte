@@ -8,12 +8,14 @@
   let query = $state('');
   let active = $state(0);
 
-  const commands = collectCommands();
+  /** Se vuelve a reunir al abrir: hay comandos dinámicos (las macros guardadas) que cambian entre aperturas. */
+  let commands = $state.raw(collectCommands());
   const results = $derived(filterCommands(commands, query));
 
   $effect(() => {
     if (!dialog) return;
     if (palette.open && !dialog.open) {
+      commands = collectCommands();
       query = '';
       active = 0;
       dialog.showModal();

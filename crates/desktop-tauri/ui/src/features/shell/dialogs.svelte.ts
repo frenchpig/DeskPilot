@@ -1,6 +1,6 @@
-/** Diálogos modales del shell (proyectos, carpetas, GitHub, lanzador, análisis, renombrar, cerrar, salir). */
+/** Diálogos modales del shell (proyectos, carpetas, GitHub, lanzador, análisis, renombrar, cerrar, salir y macros). */
 
-export type DialogId = 'projects' | 'path' | 'github' | 'launcher' | 'analysis' | 'rename' | 'close' | 'quit';
+export type DialogId = 'projects' | 'path' | 'github' | 'launcher' | 'analysis' | 'rename' | 'close' | 'quit' | 'macro-preview' | 'macro-confirm' | 'macro-editor';
 
 export interface ProjectRef {
   path: string;

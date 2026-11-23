@@ -10,6 +10,7 @@
   import { sendMessage } from './actions.ts';
   import { attachFiles } from './attach-input.ts';
   import { attachments, EXTENSIONS } from './attachments.svelte.ts';
+  import { composerFill } from './composer-fill.svelte.ts';
   import AttachmentStrip from './AttachmentStrip.svelte';
   import ShipIt from './ShipIt.svelte';
   import { applySuggestion, localCommand, suggest } from './completion.ts';
@@ -71,8 +72,30 @@
       const history = histories.of(id);
       if (history.size === 0) history.seed(userMessages(id));
       void tick().then(grow);
+      if (composerFill.take(id)) focusEnd();
     });
   });
+
+  /** Una macro rellenó el borrador de la sesión visible: se relee y el campo recibe el foco, sin enviar nada. */
+  $effect(() => {
+    void composerFill.seq;
+    untrack(() => {
+      if (!composerFill.take(session)) return;
+      clearTimeout(saveTimer);
+      text = drafts.get(session);
+      cursor = text.length;
+      focusEnd();
+    });
+  });
+
+  /** Ajusta el alto, enfoca el campo y deja el cursor al final del texto. */
+  function focusEnd(): void {
+    void tick().then(() => {
+      grow();
+      area?.focus();
+      area?.setSelectionRange(text.length, text.length);
+    });
+  }
 
   /** El `@` pide el índice de archivos del proyecto la primera vez que se escribe. */
   $effect(() => {

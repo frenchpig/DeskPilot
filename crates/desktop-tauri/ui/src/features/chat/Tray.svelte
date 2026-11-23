@@ -2,6 +2,7 @@
   import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import Tray from 'phosphor-svelte/lib/Tray';
   import { untrack } from 'svelte';
+  import MacroBar from '../macros/MacroBar.svelte';
   import type { SwarmAgent } from '../panels/model.ts';
   import type { MascotPose } from '../shell/mascot.ts';
   import ActivityPill from './ActivityPill.svelte';
@@ -86,6 +87,7 @@
     <button class="btn tray__chip" type="button" aria-label={panel === 'terminal' ? 'Cerrar la terminal' : 'Abrir la terminal'} aria-pressed={panel === 'terminal'} aria-controls={panel === 'terminal' ? 'tray-terminal' : undefined} disabled={locked} title={locked ? 'Hay una acción pendiente' : 'Terminal: corre comandos con tus permisos, no con los del agente'} onclick={() => choose('terminal')}>
       <TerminalWindow size={14} aria-hidden="true" />Terminal
     </button>
+    <MacroBar />
     <ActivityPill {activity} />
   </div>
   {#if panel === 'queue'}
