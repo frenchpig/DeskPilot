@@ -230,13 +230,24 @@ export class MockIpc implements IpcClient {
     return this.data.get(MAIN_SESSION) as SessionData;
   }
 
+  /**
+   * Aplica `?perm=` a las interacciones iniciales de la sesión principal.
+   *
+   * @param all guion completo (permiso y pregunta).
+   * @returns todas si `perm` no se indicó, solo el permiso con `perm=1` y ninguna con `perm=0`.
+   */
+  private mainInteractions(all: Interaction[]): Interaction[] {
+    if (this.opts.perm === null) return all;
+    return this.opts.perm ? all.filter((i) => i.kind === 'permission') : [];
+  }
+
   private createData(s: SessionSummary): SessionData {
     const instance = `mock-${this.instanceCounter}`;
     if (s.id === MAIN_SESSION) {
       const snap = makeSnapshot({ history: this.opts.history, questionFirst: this.opts.questionFirst });
       return {
         transcript: snap.history.entries.map((entry: ChatEntry) => ({ entry, rev: entry.sequence })),
-        rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: snap.interactions,
+        rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: this.mainInteractions(snap.interactions),
         panels: this.opts.swarm > 0 ? ({ ...snap.panels, agents: swarmAgents(this.opts.swarm) } as Panels) : snap.panels,
         panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
       };
