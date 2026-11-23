@@ -9,10 +9,11 @@
   import { endTone } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import Box from './Box.svelte';
-  import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, usd, windowRow } from './calc.ts';
+  import { CONTEXT_HOT_PCT, CONTEXT_WARN_PCT, contextTone, usd } from './calc.ts';
   import { clock } from './feed.svelte.ts';
   import Gauge from './Gauge.svelte';
-  import type { GaugeMark, LimitWindow, PanelData } from './model.ts';
+  import { limitRows, limitsNote, minuteSecs, resolveLimits } from './limits.ts';
+  import type { GaugeMark, PanelData } from './model.ts';
 
   let { data }: { data: PanelData } = $props();
 
@@ -45,24 +46,11 @@
   );
 
   /** Límites de la cuenta: los de los paneles de la sesión y, si faltan, los de `usage_get`. */
-  const limits = $derived.by((): { five: LimitWindow | null; week: LimitWindow | null } => {
-    if (data.rateLimit) return { five: data.rateLimit.five_hour, week: data.rateLimit.seven_day };
-    const account = library.usage.data?.agents.find((a) => a.id === session?.agent);
-    return { five: account?.five_hour ?? null, week: account?.seven_day ?? null };
-  });
+  const limits = $derived(resolveLimits(data.rateLimit, library.usage.data?.agents.find((a) => a.id === session?.agent)));
   /** Al minuto: los reinicios se muestran en minutos, no hace falta repintar cada segundo. */
-  const nowSecs = $derived(Math.floor(clock.now / 60_000) * 60);
-  const rows = $derived(
-    [
-      limits.week ? windowRow('week', limits.week, nowSecs) : null,
-      limits.five ? windowRow('five', limits.five, nowSecs) : null,
-    ].filter((r) => r !== null),
-  );
-  const usageNote = $derived(
-    !limits.week && !limits.five
-      ? 'Aún no hay lectura de límites para este agente.'
-      : rows.length === 0 ? 'La ventana se reinició: llega con el próximo mensaje.' : '',
-  );
+  const nowSecs = $derived(minuteSecs(clock.now));
+  const rows = $derived(limitRows(limits, nowSecs));
+  const usageNote = $derived(limitsNote(limits, rows));
 
   $effect(() => clock.watch());
 </script>
