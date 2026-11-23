@@ -145,6 +145,9 @@ impl OptionMeta {
     }
 }
 
+const RELAY_AT_HELP: &str = "tokens de contexto desde los que el servicio releva la sesión sola: traspaso a una sesión nueva al cerrar un turno (0 = desactivado)";
+const RELAY_CHAIN_HELP: &str = "relevos encadenados máximos desde la sesión original (0 = ninguno)";
+
 const MODES_HELP: &str = "modos disponibles: el atajo de modo rota solo entre ellos y solo con ellos se arranca o se aprueba un plan · Enter para elegir";
 
 /// Todas las opciones editables.
@@ -175,6 +178,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("codex", "collaboration_mode", "default ejecuta · plan investiga y propone; independiente de los permisos; /plan y /normal cambian la sesión").new_sessions().choices(&["default", "plan"]),
     opt("codex", "reasoning_effort", "esfuerzo de razonamiento admitido por tu modelo; vacío conserva el de Codex").new_sessions(),
     opt("codex", "plan_prompt", "pide publicar el plan por fases en un bloque ```plan``` (developer_instructions)").new_sessions(),
+    opt("codex", "relay_at_tokens", RELAY_AT_HELP).check(Check::Range(0, 100_000_000)),
+    opt("codex", "relay_max_chain", RELAY_CHAIN_HELP).check(Check::Range(0, 20)),
     opt("cursor", "collaboration_mode", "").hidden(),
     opt("cursor", "reasoning_effort", "").hidden(),
     // Cursor.
@@ -183,6 +188,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("cursor", "mode_cycle", MODES_HELP).set(CURSOR_MODES),
     opt("cursor", "plan_prompt", "pide un bloque ```plan``` si CreatePlan no se usa; se aplica en todos los modos").new_sessions(),
     opt("cursor", "sandbox", "").hidden(),
+    opt("cursor", "relay_at_tokens", RELAY_AT_HELP).check(Check::Range(0, 100_000_000)),
+    opt("cursor", "relay_max_chain", RELAY_CHAIN_HELP).check(Check::Range(0, 20)),
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
     opt("ui", "motion", "animaciones (robot, escritura); --no-motion las apaga en esta ejecución"),

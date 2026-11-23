@@ -8,6 +8,8 @@ const DIFF_LINE_CHARS: usize = 90;
 const DIFF_CONTEXT: usize = 1;
 const ALERT_ON_PERCENT: f64 = 85.0;
 const ALERT_OFF_PERCENT: f64 = 70.0;
+/// Por debajo de este % del umbral de relevo se reponen las condiciones para volver a armarlo.
+const RELAY_REARM_PERCENT: u64 = 70;
 const TYPING_ROWS: usize = 10;
 const TYPING_LINE_CHARS: usize = 100;
 const PATH_KEEP_SEGMENTS: usize = 3;
@@ -98,6 +100,47 @@ pub fn context_alert(percent: f64, was_alerted: bool) -> (bool, bool) {
         return (!was_alerted, true);
     }
     (false, if percent < ALERT_OFF_PERCENT { false } else { was_alerted })
+}
+
+/// Porcentaje de contexto frente al límite que de verdad importa: la ventana, o el límite efectivo si es menor.
+///
+/// @param tokens tokens que ocupan el contexto.
+/// @param window ventana del modelo (0 = desconocida).
+/// @param limit límite efectivo en tokens (0 = sin límite propio).
+/// @returns 0-100; 0 si no hay ventana ni límite.
+pub fn alert_percent(tokens: u64, window: u64, limit: u64) -> f64 {
+    let base = match (window, limit) {
+        (0, l) => l,
+        (w, 0) => w,
+        (w, l) => w.min(l),
+    };
+    if base == 0 {
+        return 0.0;
+    }
+    (tokens as f64 / base as f64 * 100.0).min(100.0)
+}
+
+/// Decide si armar el relevo automático de sesión, con histéresis.
+///
+/// Dispara una sola vez al alcanzar el umbral. Se rearma si el contexto baja de
+/// `RELAY_REARM_PERCENT` % del umbral (p. ej. tras compactar), de modo que cancelar un relevo no lo
+/// repite en cada turno.
+///
+/// @param ctx_tokens tokens que ocupan el contexto.
+/// @param at_tokens umbral configurado (0 = relevo desactivado).
+/// @param chain relevos ya encadenados desde la sesión original.
+/// @param max_chain máximo de relevos encadenados.
+/// @param was_armed si ya se armó y el contexto no bajó del umbral de reposición.
+/// @returns (armar ahora, nuevo estado de "ya armado").
+pub fn relay_decision(ctx_tokens: u64, at_tokens: u64, chain: u32, max_chain: u32, was_armed: bool) -> (bool, bool) {
+    if at_tokens == 0 || chain >= max_chain {
+        return (false, false);
+    }
+    if ctx_tokens >= at_tokens {
+        return (!was_armed, true);
+    }
+    let rearm_below = at_tokens / 100 * RELAY_REARM_PERCENT;
+    (false, if ctx_tokens < rearm_below { false } else { was_armed })
 }
 
 /// Lo tecleado tras `frames` pasos a `cps` caracteres por paso; `cps = 0` lo da entero.
@@ -278,6 +321,37 @@ mod tests {
         assert_eq!(context_alert(90.0, true), (false, true));
         assert_eq!(context_alert(75.0, true), (false, true));
         assert_eq!(context_alert(50.0, true), (false, false));
+    }
+
+    #[test]
+    fn relevo_dispara_al_superar_el_umbral_una_sola_vez() {
+        assert_eq!(relay_decision(100_000, 200_000, 0, 3, false), (false, false), "bajo el umbral");
+        assert_eq!(relay_decision(200_000, 200_000, 0, 3, false), (true, true), "en el umbral");
+        assert_eq!(relay_decision(250_000, 200_000, 1, 3, false), (true, true), "sobre el umbral");
+        assert_eq!(relay_decision(250_000, 200_000, 1, 3, true), (false, true), "ya armado: no repite");
+    }
+
+    #[test]
+    fn relevo_respeta_desactivado_y_cadena_llena() {
+        assert_eq!(relay_decision(900_000, 0, 0, 3, false), (false, false), "0 = desactivado");
+        assert_eq!(relay_decision(900_000, 200_000, 3, 3, false), (false, false), "cadena llena");
+        assert_eq!(relay_decision(900_000, 200_000, 0, 0, false), (false, false), "sin cadena permitida");
+    }
+
+    #[test]
+    fn relevo_se_rearma_solo_tras_bajar_bien_del_umbral() {
+        assert_eq!(relay_decision(190_000, 200_000, 0, 3, true), (false, true), "cerca del umbral sigue armado");
+        assert_eq!(relay_decision(100_000, 200_000, 0, 3, true), (false, false), "tras compactar se rearma");
+        assert_eq!(relay_decision(210_000, 200_000, 0, 3, false), (true, true));
+    }
+
+    #[test]
+    fn el_aviso_de_contexto_usa_el_limite_efectivo_y_no_la_ventana() {
+        assert_eq!(alert_percent(170_000, 1_000_000, 200_000), 85.0, "85 % del límite, no de 1M");
+        assert_eq!(alert_percent(170_000, 1_000_000, 0), 17.0, "sin límite manda la ventana");
+        assert_eq!(alert_percent(100_000, 128_000, 200_000), 100.0 * 100_000.0 / 128_000.0, "la ventana menor manda");
+        assert_eq!(alert_percent(10, 0, 0), 0.0, "sin ventana no hay porcentaje");
+        assert_eq!(alert_percent(500_000, 1_000_000, 200_000), 100.0, "tope en 100");
     }
 
     #[test]

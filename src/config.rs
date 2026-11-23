@@ -664,6 +664,8 @@ impl Config {
                     reasoning_effort: String::new(),
                     plan_prompt: false,
                     extra_args: c.extra_args.clone(),
+                    relay_at_tokens: Some(0),
+                    relay_max_chain: None,
                 }
             }
             BackendKind::Codex => self.codex(),

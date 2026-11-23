@@ -73,6 +73,8 @@ pub struct AgentCfg {
     pub reasoning_effort: String,
     pub plan_prompt: bool,
     pub extra_args: Vec<String>,
+    pub relay_at_tokens: Option<u64>,
+    pub relay_max_chain: Option<u32>,
 }
 
 #[cfg(test)]
