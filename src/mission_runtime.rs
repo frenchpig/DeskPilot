@@ -2,6 +2,7 @@
 use crate::backend::{self, Backend, BackendKind};
 use crate::config::Config;
 use crate::event::Event;
+use agent_team_core::insights::relay_decision;
 use crate::host::{HostConfig, HostMsg};
 use crate::missions::*;
 use crate::model::PermissionReply;
@@ -44,6 +45,17 @@ struct Running {
     turn_error: Option<String>,
     /// Última herramienta usada, que sobrevive al volcado de `activity`.
     last_tool: Option<String>,
+    /// Política de relevo de sesión del agente de la tarea.
+    relay: RelayPolicy,
+}
+
+/// Umbral de relevo del agente y relevos que el miembro ya encadenó en la misión.
+#[derive(Clone, Copy, Default)]
+struct RelayPolicy {
+    /// Tokens de contexto desde los que se releva; 0 = nunca.
+    at_tokens: u64,
+    max_chain: u32,
+    chain: u32,
 }
 
 pub struct Runtime {
@@ -241,15 +253,13 @@ impl Runtime {
         };
         let kind = BackendKind::from_name(&agent.backend).ok_or("proveedor inválido")?;
         let path = task_path(mission, task)?;
-        let previous =
-            mission.tasks.iter().rev().find(|t| {
-                t.id != tid && t.member_id == task.member_id && t.provider_session.is_some()
-            });
-        let resume = task
-            .provider_session
-            .clone()
-            .or_else(|| previous.and_then(|t| t.provider_session.clone()));
-        let mut cfg = HostConfig::from_agent(self.cfg.agent(kind), Some(path.clone()), resume);
+        let settings = self.cfg.agent(kind);
+        let relay = RelayPolicy {
+            at_tokens: settings.relay_at(),
+            max_chain: settings.relay_chain_max(),
+            chain: mission.tasks.iter().filter(|t| t.member_id == task.member_id && t.relayed).count().try_into().unwrap_or(u32::MAX),
+        };
+        let mut cfg = HostConfig::from_agent(settings, Some(path.clone()), resume_session(mission, task));
         cfg.model = agent.model.clone();
         cfg.managed_mission = Some(mission.id.clone());
         let writing = task.stage == Stage::Executing;
@@ -321,6 +331,7 @@ impl Runtime {
             stderr: vec![],
             turn_error: None,
             last_tool: None,
+            relay,
         })
     }
 
@@ -676,6 +687,7 @@ fn consume(run: &mut Running, event: Event, db: &mut Database) -> Result<bool> {
             if let Some(why) = &why {
                 log(db, &run.mission, &run.task, EventKind::Error { text: why.describe() });
             }
+            let succeeded = why.is_none();
             let task = get_task(db, &run.mission, &run.task)?;
             match why {
                 Some(why @ BlockReason::Incomplete) => task.block(why, State::InputRequired),
@@ -685,11 +697,32 @@ fn consume(run: &mut Running, event: Event, db: &mut Database) -> Result<bool> {
             if let Some(id) = artifact_id {
                 task.artifacts.push(Artifact { id, name: "resultado".into(), parts: vec![Part::Text { text: output }] });
             }
-            task.add_turn(usage.input + usage.cache_read + usage.cache_create, usage.output, cost_usd, duration_ms);
+            let context = usage.input + usage.cache_read + usage.cache_create;
+            task.add_turn(context, usage.output, cost_usd, duration_ms);
+            let RelayPolicy { at_tokens, max_chain, chain } = run.relay;
+            let relayed = succeeded && relay_decision(context, at_tokens, chain, max_chain, false).0;
+            task.relayed = relayed;
+            if relayed {
+                let text = format!("Contexto en {context} tokens: la siguiente tarea del miembro empieza una sesión nueva.");
+                log(db, &run.mission, &run.task, EventKind::Note { text });
+            }
             Ok(true)
         }
         _ => Ok(false),
     }
+}
+
+/// Sesión del proveedor que retoma una tarea: la suya o la última de su miembro.
+///
+/// Si la última tarea del miembro fue relevada (su contexto superó el umbral), no se retoma esa sesión y la
+/// tarea empieza una nueva; lo que necesita lo trae el prompt (instrucción y artefactos de dependencias).
+///
+/// @param mission misión que contiene la tarea.
+/// @param task tarea que va a arrancar.
+/// @returns el id de sesión a retomar, o `None` para empezar una nueva.
+fn resume_session(mission: &Mission, task: &Task) -> Option<String> {
+    let previous = mission.tasks.iter().rev().find(|t| t.id != task.id && t.member_id == task.member_id && t.provider_session.is_some());
+    task.provider_session.clone().or_else(|| previous.filter(|t| !t.relayed).and_then(|t| t.provider_session.clone()))
 }
 
 /// La implementación declaró `complete:true` con un resumen no vacío.
@@ -793,6 +826,7 @@ mod tests {
                 stderr: vec![],
                 turn_error: None,
                 last_tool: None,
+                relay: RelayPolicy::default(),
             },
         );
         (runtime, tx)
@@ -823,6 +857,47 @@ mod tests {
         assert_eq!(task.provider_session.as_deref(), Some("s1"));
         runtime.poll(&tid, &mut store).unwrap();
         assert_eq!(store.writes(), before + 1, "sin mensajes no se escribe");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Termina la tarea con un turno exitoso que ocupó `input` tokens de contexto.
+    fn finish_with_context(runtime: &mut Runtime, store: &mut Store, tid: &str, input: u64) {
+        let usage = agent_team_core::event::Usage { input, cache_read: 0, cache_create: 0, output: 1 };
+        runtime.running.get_mut(tid).unwrap().relay = RelayPolicy { at_tokens: 100, max_chain: 1, chain: 0 };
+        let (tx, rx) = std::sync::mpsc::channel();
+        runtime.running.get_mut(tid).unwrap().rx = rx;
+        tx.send(HostMsg::Events(vec![
+            Event::Init { session_id: "s1".into(), model: "m".into(), permission_mode: "plan".into() },
+            Event::AssistantText { parent: None, text: "listo".into() },
+            Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: String::new(), duration_ms: 1, context_window: 0, usage },
+        ])).unwrap();
+        runtime.poll(tid, store).unwrap();
+    }
+
+    #[test]
+    fn a_task_over_the_relay_threshold_makes_the_next_one_start_a_new_session() {
+        let (mut store, dir, mid, tid) = open_store();
+        let (mut runtime, _tx) = running(&mid, &tid);
+        finish_with_context(&mut runtime, &mut store, &tid, 500);
+        let mission = &store.data.missions[&mid];
+        assert!(mission.tasks[0].relayed);
+        assert_eq!(mission.tasks[0].provider_session.as_deref(), Some("s1"));
+        assert!(mission.events.iter().any(|e| matches!(&e.kind, EventKind::Note { text } if text.contains("sesión nueva"))));
+        let mut next = mission.tasks[0].clone();
+        (next.id, next.provider_session, next.relayed) = ("siguiente".into(), None, false);
+        let mut kept = mission.clone();
+        assert_eq!(resume_session(&kept, &next), None, "la tarea relevada no se retoma");
+        kept.tasks[0].relayed = false;
+        assert_eq!(resume_session(&kept, &next).as_deref(), Some("s1"), "sin relevo se retoma la sesión del miembro");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_task_under_the_threshold_keeps_its_session_for_the_next_one() {
+        let (mut store, dir, mid, tid) = open_store();
+        let (mut runtime, _tx) = running(&mid, &tid);
+        finish_with_context(&mut runtime, &mut store, &tid, 50);
+        assert!(!store.data.missions[&mid].tasks[0].relayed);
         fs::remove_dir_all(dir).unwrap();
     }
 
