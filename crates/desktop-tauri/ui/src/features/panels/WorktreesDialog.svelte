@@ -1,9 +1,11 @@
 <script lang="ts">
   import ArrowClockwise from 'phosphor-svelte/lib/ArrowClockwise';
   import { untrack } from 'svelte';
-  import { rt, sessions } from '../../lib/stores/index.ts';
+  import { FEATURES, unsupportedMessage } from '../../lib/ipc/gate.ts';
+  import { connection, rt, sessions } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import { shortPath } from './calc.ts';
+  import { branchNote, cleanup } from './cleanup.svelte.ts';
   import { dirtyLabel, distanceLabel, isCurrent, worktreesOf } from './disk.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs, disk } from './feed.svelte.ts';
@@ -13,18 +15,35 @@
   const entry = $derived(disk.entry(id, 'worktrees'));
   const view = $derived(worktreesOf(entry));
   const base = $derived(view.items[0]?.branch ?? '');
+  const canClean = $derived(connection.status.features.includes(FEATURES.worktreesCleanup));
+  const busy = $derived(cleanup.phase === 'loading' || cleanup.phase === 'applying');
+  const unsupported = unsupportedMessage('worktrees_cleanup');
 
-  /** Relee al momento (la tecla `r` del visor). */
+  /** Relee al momento (la tecla `r` del visor): la tabla y, si el servicio lo admite, el plan de limpieza. */
   function reload(): void {
-    if (id) void untrack(() => disk.load(rt().ipc, id, 'worktrees'));
+    if (!id) return;
+    void untrack(() => disk.load(rt().ipc, id, 'worktrees'));
+    if (canClean) void untrack(() => cleanup.plan(rt().ipc, id, true));
+  }
+
+  /** Retira lo marcado y, si el servicio aceptó la petición, relee la tabla. */
+  async function confirm(): Promise<void> {
+    if (!id) return;
+    const ok = await cleanup.apply(rt().ipc, id);
+    if (ok) void disk.load(rt().ipc, id, 'worktrees');
   }
 
   function onkeydown(e: KeyboardEvent): void {
-    if (e.key === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey) reload();
+    if (e.key === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) reload();
   }
 
   $effect(() => {
-    if (dialogs.worktrees) reload();
+    if (!dialogs.worktrees) {
+      cleanup.reset();
+      return;
+    }
+    if (id) void untrack(() => disk.load(rt().ipc, id, 'worktrees'));
+    if (id && canClean) void untrack(() => cleanup.plan(rt().ipc, id));
   });
 </script>
 
@@ -64,6 +83,46 @@
         </table>
       </div>
       <p class="wt__legend"><span class="num">+</span> en el índice · <span class="num">~</span> modificados · <span class="num">?</span> sin seguimiento · <span class="num">!</span> en conflicto · <span class="num">↑↓</span> commits por delante y por detrás.</p>
+      <section class="wtc" aria-labelledby="wtc-title">
+        <h3 class="wtc__title" id="wtc-title">Limpiar worktrees</h3>
+        {#if !canClean}
+          <p class="wtc__note" role="status">{unsupported}</p>
+        {:else}
+          <p class="wtc__intro">Solo se pueden retirar los worktrees limpios y ya fusionados en <code>{cleanup.base ?? base}</code>. Nunca se fuerza: lo que tiene trabajo sin guardar se queda.</p>
+          {#if cleanup.phase === 'loading' && cleanup.items.length === 0}
+            <Skeleton lines={3} label="Evaluando qué se puede limpiar" />
+          {:else if cleanup.items.length > 0}
+            <ul class="wtc__list" aria-label="Worktrees a retirar">
+              {#each cleanup.items as w (w.path)}
+                <li class="wtc__item" data-removable={w.removable}>
+                  <label class="wtc__row">
+                    <input type="checkbox" class="wtc__check" checked={cleanup.picked.has(w.path)} disabled={!w.removable || busy} aria-label={w.branch ?? w.label} onchange={() => cleanup.toggle(w.path)} />
+                    <span class="wtc__branch">{w.branch ?? w.label}</span>
+                    {#if w.main}<span class="chip">base</span>{:else if w.merged}<span class="chip" data-tone="ok">fusionada</span>{/if}
+                    <span class="wtc__path" title={w.path}>{shortPath(w.path)}</span>
+                  </label>
+                  {#if !w.removable}<p class="wtc__reason">{w.reason}</p>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if cleanup.notice}<p class="wtc__note" role="status">{cleanup.notice}</p>{/if}
+          {#if cleanup.error}<p class="wt__error" role="alert">{cleanup.error}</p>{/if}
+          {#if cleanup.results.length > 0}
+            <ul class="wtc__results" aria-label="Resultado de la limpieza">
+              {#each cleanup.results as r (r.path)}
+                <li class="wtc__result" data-ok={r.ok}>
+                  <span class="wtc__path" title={r.path}>{shortPath(r.path)}</span>
+                  {#if r.ok}<span>Retirado · {branchNote(r)}</span>{:else}<span>No se retiró: {r.error}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+        <div class="wtc__foot">
+          <button class="btn btn--danger" type="button" disabled={!canClean || !cleanup.canApply} onclick={() => void confirm()}>{cleanup.phase === 'applying' ? 'Retirando…' : `Retirar ${cleanup.picked.size} ${cleanup.picked.size === 1 ? 'worktree' : 'worktrees'}`}</button>
+        </div>
+      </section>
     {/if}
   </div>
 </Dialog>
@@ -86,5 +145,18 @@
     .wt__subject { min-width: 14ch; overflow-wrap: anywhere; }
     .wt__path { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); white-space: nowrap; }
     .wt__legend { font-size: var(--fs-1); color: var(--fg-subtle); }
+    .wtc { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+    .wtc__title { font-size: var(--fs-2); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
+    .wtc__intro, .wtc__note { font-size: var(--fs-2); color: var(--fg-muted); }
+    .wtc__list, .wtc__results { display: grid; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+    .wtc__row { display: flex; align-items: baseline; gap: var(--space-2); min-height: var(--control-h); }
+    .wtc__check { accent-color: var(--accent); align-self: center; }
+    .wtc__branch { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-2); }
+    .wtc__path { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-muted); overflow-wrap: anywhere; }
+    .wtc__item[data-removable='false'] .wtc__branch { color: var(--fg-muted); }
+    .wtc__reason { margin-left: calc(13px + var(--space-2)); font-size: var(--fs-1); color: var(--fg-subtle); }
+    .wtc__result { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--fs-2); color: var(--ok); }
+    .wtc__result[data-ok='false'] { color: var(--danger); }
+    .wtc__foot { display: flex; justify-content: flex-end; }
   }
 </style>
