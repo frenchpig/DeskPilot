@@ -278,12 +278,14 @@ test.describe('comportamiento', () => {
     await expect(page.locator('#side-tab-work .side__live')).toBeVisible();
   });
 
-  test('los medidores del encabezado informan valor, umbrales y ritmo', async ({ page }) => {
+  test('los medidores del menú de contexto informan valor, umbrales y ritmo', async ({ page }) => {
     await openPanels(page, 'full', 'aero');
-    const header = page.locator('.side [data-box="header"]');
-    await expect(header.getByRole('meter', { name: 'Contexto' })).toHaveAttribute('aria-valuenow', '69');
-    await expect(header.getByRole('meter', { name: 'Contexto' }).locator('.mark[data-kind="threshold"]')).toHaveCount(2);
-    const week = header.getByRole('meter', { name: 'Semana' });
+    await expect(page.locator('.side [data-box="header"]').getByRole('meter')).toHaveCount(0);
+    await page.locator('.ctxmeter__btn').click();
+    const pop = page.locator('.ctxmeter__pop');
+    await expect(pop.getByRole('meter', { name: 'Contexto' })).toHaveAttribute('aria-valuenow', '69');
+    await expect(pop.getByRole('meter', { name: 'Contexto' }).locator('.mark[data-kind="threshold"]')).toHaveCount(2);
+    const week = pop.getByRole('meter', { name: 'Semana' });
     await expect(week).toHaveAttribute('aria-valuenow', '81');
     await expect(week).toHaveAttribute('aria-valuetext', /sobre ritmo/);
     await expect(week.locator('.mark[data-kind="pace"]')).toHaveCount(1);

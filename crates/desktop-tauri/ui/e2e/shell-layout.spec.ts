@@ -28,7 +28,7 @@ for (const skin of SKINS) {
       expect(visibleRows, 'filas de sesión completas a la vista').toBeGreaterThanOrEqual(MIN_ROWS);
 
       const clipped = await page.evaluate(() =>
-        ['.sbar__link', '.sbar__grow', '.sbar__theme', '.sbar__motion'].flatMap((sel) => {
+        ['.sbar__link', '.sbar__grow'].flatMap((sel) => {
           const el = document.querySelector<HTMLElement>(sel)!;
           if (getComputedStyle(el).display === 'none') return [];
           return [{ sel, width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth }];

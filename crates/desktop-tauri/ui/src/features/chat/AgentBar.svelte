@@ -10,7 +10,7 @@
   import Stop from 'phosphor-svelte/lib/Stop';
   import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { untrack } from 'svelte';
-  import { connection, rt, settings } from '../../lib/stores/index.ts';
+  import { connection, library, rt, settings } from '../../lib/stores/index.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
@@ -18,7 +18,10 @@
   import { confirmedPhase, isSilent } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
+  import { clock, feed } from '../panels/feed.svelte.ts';
+  import { minuteSecs, resolveLimits } from '../panels/limits.ts';
   import ActionMenu, { type ActionItem } from './ActionMenu.svelte';
+  import ContextMeter from './ContextMeter.svelte';
   import { extras } from './extras.svelte.ts';
   import Menu, { type MenuItem } from './Menu.svelte';
   import { mergeModels, models as catalog } from '../shell/models.svelte.ts';
@@ -38,6 +41,16 @@
   $effect(() => {
     const agent = summary.agent;
     untrack(() => void catalog.load(rt().ipc, agent));
+  });
+  /** Contexto y límites de la cuenta: los paneles de la sesión y, si faltan, `usage_get` (igual que el resto de la app). */
+  const panelData = $derived(feed.entry(summary.id)?.data);
+  const limits = $derived(resolveLimits(panelData?.rateLimit, library.usage.data?.agents.find((a) => a.id === summary.agent)));
+  const nowSecs = $derived(minuteSecs(clock.now));
+
+  /** El panel lateral puede estar oculto y no haber pedido `usage_get`; el reloj hace falta para los reinicios. */
+  $effect(() => {
+    untrack(() => void library.loadUsage(rt().ipc));
+    return clock.watch();
   });
   const modes = $derived<MenuItem[]>((info.permissionModes.length > 0 ? info.permissionModes : [...FALLBACK_MODES]).map((m) => ({ id: m, label: modeLabel(m) })));
   const collabs = $derived<MenuItem[]>(Object.entries(COLLAB_LABELS).map(([id, label]) => ({ id, label })));
@@ -78,6 +91,7 @@
     {#if summary.capabilities.collaboration_mode}
       <Menu label="Colaboración" current={COLLAB_LABELS[collaboration] ?? collaboration} items={collabs} selected={collaboration} icon={Brain} onpick={(id) => void setCollaboration(id)} />
     {/if}
+    <ContextMeter contextTokens={panelData?.contextTokens ?? 0} contextWindow={panelData?.contextWindow ?? 0} {limits} now={nowSecs} />
     <span class="abar__sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
       <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>

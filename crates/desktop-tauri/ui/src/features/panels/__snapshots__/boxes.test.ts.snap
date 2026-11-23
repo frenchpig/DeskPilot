@@ -7,7 +7,7 @@ exports[`SidePanel con la sesión completa > contenido de cada caja (snapshot de
   "code": "pub async fn request(&self, method: &str, params: Value) -> Result<Value> { let id = RequestId::new(); for wait in BACKOFF_MS { match self.inner.request_with(id, method, &params).await { Err(e) if e.is_cut() && method == "session_command" => sleep_ms(wait).await, other => return other, } } Err(Error::Unavailable) } 10 líneas",
   "diff": "@@ supervisor.rs +18 −3 pub async fn request(&self, m: &str, p: Value) -> Result<Value> {−quitada: self.inner.request(m, p).await+añadida: let id = RequestId::new();+añadida: for wait in BACKOFF_MS {+añadida: match self.inner.request_with(id, m, &p).await { }⋯ fn cut(&self) -> bool {+añadida: self.state.load(Ordering::Acquire) == CUT … +4 líneas",
   "flows": "Terminado ultracode-docs 1 de 1 agentes · 6 herramientas · 9,1k tokens ✓ Fase 1 · Documentación 1/1 actualizar índicedone En curso ultracode-auditoria 2 de 3 agentes · 14 herramientas · 52,3k tokens ✓ Fase 1 · Reconocimiento 2/2 explorar el repodone revisar socketsdone ◐ Fase 2 · Pruebas 0/1 probar cortesprogress cargo test -p desktop-tauri",
-  "header": "[ESPERA] plan Contexto 69% 138,2k de 200,0k tokens · $0,4172 Semana 81%ALTO Se renueva en 3 d 0 h · +24 % sobre ritmoVentana de 5 horas 47% Se renueva en 2 h 30 min · a ritmo",
+  "header": "[ESPERA]",
   "log": "EDIT root Edit mod.rs SYS root TodoWrite WEB root WebFetch docs.rs/tokio EXEC sub cargo clippy --all-targets SPAWN root Agent probar cortes EXEC root cargo test -p desktop-tauri EDIT root Edit supervisor.rs SCAN sub Read supervisor.rs",
   "origin": "Implementa el transporte del núcleo Tauri con supervisor, reintentos y puente persistente.",
   "plan": "Fase 1 Trait Transport y tipos de error(hecho) 4m edición3 búsqueda5 +42 −2 mod.rs×3 Fase 2 UnixTransport para Linux(hecho) 6m edición4 comando5 búsqueda2 +60 −4 unix.rs×4 ✓ revisar socketshaiku “Los sockets se crean con 0600. ⏎ Sin condiciones de carrera.” Fase 3 Supervisor con backoff y request_id(en curso) 11m edición3 comando4 subagente2 +36 −18 supervisor.rs×6 · bridge_e2e.py×2 ◐ probar cortessonnet Fase 4 WslStdioTransport para Windows(pendiente)",
@@ -42,7 +42,7 @@ exports[`SidePanel en otros estados > con panel_data_v2: las edades salen de las
 exports[`SidePanel en otros estados > sesión vacía: solo las cajas que siempre están, con sus mensajes vacíos 1`] = `
 {
   "activity": "Sin llamadas aún. Δ código +0 −0",
-  "header": "[ESPERA] plan Contexto 0% 0 de 200,0k tokens Semana 81%ALTO Se renueva en 4 d 15 h · +47 % sobre ritmoVentana de 5 horas 47% Se renueva en menos de 1 min · −53 % bajo ritmo",
+  "header": "[ESPERA]",
   "log": "Sin eventos.",
   "recap": "Aún sin turnos.",
   "said": "Dejé el esqueleto del transporte. El trait queda así:rust Copiar código /// Canal bidireccional hacia el servicio, sin importar si es un socket o \`wsl.exe\`. #[async_trait] pub trait Transport: Send + Sync { async fn request(&self, method: &str, params: Value) -> Result<Value, TransportError>; fn close(&self); } // El supervisor reintenta con backoff de 250 ms a 5 s const BACKOFF_MS: [u64; 5] = [250, 500, 1_000, 2_500, 5_000];Solo session_command se reintenta, siempre con el mismo request_id, porque el servicio deduplica por él.",

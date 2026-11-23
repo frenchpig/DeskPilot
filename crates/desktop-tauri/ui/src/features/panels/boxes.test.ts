@@ -145,13 +145,10 @@ describe('SidePanel con la sesión completa', () => {
     expect(boxes(side)).toMatchSnapshot();
   });
 
-  it('los medidores del encabezado llevan umbrales y marca de ritmo', () => {
-    const meters = [...side.querySelectorAll('[data-box="header"] [role="meter"]')];
-    expect(meters.map((m) => [m.getAttribute('aria-label'), m.getAttribute('aria-valuenow')])).toEqual([['Contexto', '69'], ['Semana', '81'], ['Ventana de 5 horas', '47']]);
-    expect(meters[0].querySelectorAll('.mark[data-kind="threshold"]')).toHaveLength(2);
-    expect(meters[1].querySelectorAll('.mark[data-kind="pace"]')).toHaveLength(1);
-    expect(meters[1].getAttribute('aria-valuetext')).toContain('sobre ritmo');
-    expect(meters[2].querySelectorAll('.mark[data-kind="pace"]')).toHaveLength(1);
+  it('la caja del agente no duplica contexto, límites ni permisos (viven en la barra del agente)', () => {
+    const header = side.querySelector('[data-box="header"]');
+    expect(header?.querySelector('[role="meter"]')).toBeNull();
+    expect(header?.querySelector('.head__mode, .head__compact')).toBeNull();
   });
 
   it('plegar una caja oculta su cuerpo y la recuerda', () => {

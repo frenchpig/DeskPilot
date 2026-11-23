@@ -55,6 +55,9 @@ describe('ContextMeter', () => {
     const meters = [...host.querySelectorAll('[role="meter"]')];
     expect(meters.map((m) => m.getAttribute('aria-label'))).toEqual(['Contexto', 'Semana', 'Ventana de 5 horas']);
     expect(meters[1]?.getAttribute('aria-valuenow')).toBe('82');
+    expect(meters[0]?.querySelectorAll('.mark[data-kind="threshold"]')).toHaveLength(2);
+    expect(meters[1]?.querySelectorAll('.mark[data-kind="pace"]')).toHaveLength(1);
+    expect(meters[1]?.getAttribute('aria-valuetext')).toContain('sobre ritmo');
     host.querySelector('.ctxmeter')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
     expect(host.querySelector('.ctxmeter__pop')).toBeNull();

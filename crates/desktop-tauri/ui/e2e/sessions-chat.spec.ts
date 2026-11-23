@@ -119,7 +119,10 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     await expect(launcher.getByRole('list', { name: 'Sesiones anteriores' }).getByRole('listitem')).toHaveCount(1);
     await launcher.getByRole('button', { name: /Revisar markdown_render/ }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
-    await expect(page.getByRole('contentinfo')).toContainText('Cursor');
+    // La barra de estado ya no nombra al agente: la sesión creada con resume es la activa en la barra del agente.
+    await expect(page.locator('.abar__title')).toContainText('sesión nueva');
+    await expect(page.locator('.abar').getByRole('button', { name: /^Modelo:/ })).toBeVisible();
+    await expect(page.getByRole('contentinfo')).not.toContainText('Cursor');
   });
 
   test('Ctrl+R renombra; cerrar distingue ocultar la pestaña de finalizar la sesión', async ({ page }) => {
