@@ -27,8 +27,10 @@
     /** Atajo que abre el menú, para el título del botón. */
     hint?: string;
     footer?: Snippet;
+    /** Nombre del menú en el vocabulario del revamp (`data-menu`): `model`, `mode`… */
+    name?: string;
   }
-  let { label, current, items, selected, onpick, icon, disabled = false, empty = 'Sin opciones disponibles.', hint, footer }: Props = $props();
+  let { label, current, items, selected, onpick, icon, disabled = false, empty = 'Sin opciones disponibles.', hint, footer, name }: Props = $props();
 
   let open = $state(false);
   let active = $state(0);
@@ -74,7 +76,7 @@
 
 <!-- El teclado del menú se gestiona en el contenedor; los elementos interactivos son los botones. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="menu" bind:this={root} {onkeydown} {onfocusout}>
+<div class="menu" data-role="menuwrap" bind:this={root} {onkeydown} {onfocusout}>
   <button
     class="btn menu__btn"
     type="button"
@@ -91,7 +93,7 @@
     <CaretDown size={11} weight="bold" aria-hidden="true" />
   </button>
   {#if open}
-    <ul class="menu__list pop" id={id} role="menu" aria-label={label}>
+    <ul class="menu__list pop" data-menu={name} id={id} role="menu" aria-label={label}>
       {#each items as item, i (item.id)}
         <li role="none">
           <button

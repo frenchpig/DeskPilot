@@ -279,12 +279,12 @@
   }
 </script>
 
-<form class="composer" data-compact={compact} onsubmit={(e) => { e.preventDefault(); void submit(); }}>
+<form class="composer" data-role="composer" data-compact={compact} onsubmit={(e) => { e.preventDefault(); void submit(); }}>
   <AttachmentStrip {session} />
   <label class="sr-only" for="composer-input">Mensaje para el agente</label>
   <div class="composer__box">
     {#if listOpen && popup}
-      <ul class="suggest pop" id="composer-suggest" role="listbox" aria-label={popup.kind === 'command' ? 'Comandos' : 'Archivos'}>
+      <ul class="suggest pop" data-role="completion" id="composer-suggest" role="listbox" aria-label={popup.kind === 'command' ? 'Comandos' : 'Archivos'}>
         {#each popup.items as item, i (item.insert)}
           <!-- El teclado lo gestiona el compositor (flechas, Tab, Enter); la opción atiende al puntero. -->
           <li id="sug-{i}" class="suggest__row hv" role="option" tabindex="-1" aria-selected={i === active} data-active={i === active} onmousedown={(e) => e.preventDefault()} onclick={() => accept(i)} onkeydown={(e) => { if (e.key === 'Enter') accept(i); }} onpointermove={() => (active = i)}>
@@ -299,6 +299,7 @@
     <textarea
       id="composer-input"
       class="composer__input"
+      data-role="input"
       rows={compact ? 1 : COMPOSER_MIN_ROWS}
       placeholder="Escribe una orden · / comandos · @ archivos"
       aria-autocomplete="list"
@@ -315,11 +316,11 @@
       onfocus={sync}
     ></textarea>
   </div>
-  <div class="composer__bar">
+  <div class="composer__bar" data-role="toolbar">
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
     <button class="btn btn--icon" type="button" aria-label="Dictar mensaje" aria-keyshortcuts="Alt+H" title="Dictar con la voz de Windows (Alt+H)" onmousedown={(e) => e.preventDefault()} onclick={() => void dictate()}><Microphone size={16} aria-hidden="true" /></button>
-    <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
+    <span class="composer__hint" data-role="hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
     <ShipIt {session} {busy} />
     <button class="btn btn--primary" type="submit" disabled={!canSend} aria-busy={sending} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{sending ? 'Enviando…' : busy ? 'Encolar' : 'Enviar'}</button>
   </div>

@@ -16,7 +16,7 @@
   let { tone = 'warn', label, notes = [], notesId, icon, children, actions }: Props = $props();
 </script>
 
-<section class="band pop" data-tone={tone} aria-label={label}>
+<section class="band pop" data-role="band" data-tone={tone} aria-label={label}>
   {#if icon}<span class="band__icon">{@render icon()}</span>{/if}
   <div class="band__text">
     {@render children()}

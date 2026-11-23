@@ -53,7 +53,7 @@
   }
 </script>
 
-<Dialog title="Exportar la conversación" subtitle={summary?.cwd} width={500} onclose={close} focus="#export-name">
+<Dialog name="export" title="Exportar la conversación" subtitle={summary?.cwd} width={500} onclose={close} focus="#export-name">
   <p class="ex__info" role="status">
     {slice.entries.length} mensajes cargados{complete ? '.' : ' · hay historia anterior sin cargar.'}
   </p>

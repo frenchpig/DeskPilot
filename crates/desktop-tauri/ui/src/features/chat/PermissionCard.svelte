@@ -90,7 +90,7 @@
 
 <svelte:window {onkeydown} />
 
-<section class="card pop" role="group" aria-labelledby={titleId} data-kind="permission">
+<section class="card pop" data-role="perm" role="group" aria-labelledby={titleId} data-kind="permission">
   <p class="sr-only" role="alert">El agente pide permiso para usar {view.tool}. Y permite, N deniega, D deniega con un motivo{#if body.kind === 'command'}, E lo ejecuta la persona{/if}.</p>
   <header class="card__head">
     <ShieldWarning size={18} weight="fill" aria-hidden="true" />
@@ -112,10 +112,10 @@
     </div>
   {:else if body.kind === 'command'}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <pre class="card__cmd" tabindex="0" aria-label="Comando"><code>{body.text}</code></pre>
+    <pre class="card__cmd" data-role="perm-cmd" tabindex="0" aria-label="Comando"><code>{body.text}</code></pre>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <pre class="card__cmd card__cmd--plain" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
+    <pre class="card__cmd card__cmd--plain" data-role="perm-cmd" tabindex="0" aria-label="Datos de entrada"><code>{body.text}</code></pre>
   {/if}
   {#if sessionText || savedText}
     <p class="card__rules">
@@ -123,7 +123,7 @@
       {#if savedText}<span>«Permitir siempre aquí» guarda <code>{savedText}</code>.</span>{/if}
     </p>
   {/if}
-  <div class="card__actions">
+  <div class="card__actions" data-role="actions">
     <button class="btn btn--primary" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('allow')}>Permitir <span class="kbd">Y</span></button>
     {#if sessionRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('session')}>Permitir en esta sesión <span class="kbd">S</span></button>{/if}
     {#if savedRules.length > 0}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => void choose('saved')}>Permitir siempre aquí <span class="kbd">A</span></button>{/if}

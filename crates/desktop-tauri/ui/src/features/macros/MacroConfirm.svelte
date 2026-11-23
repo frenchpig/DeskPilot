@@ -23,7 +23,7 @@
 </script>
 
 {#if request}
-  <Dialog title="Confirmar macro" subtitle={request.macro} width={560} onclose={() => answer(false)} focus="#macro-cancel">
+  <Dialog name="confirm" title="Confirmar macro" subtitle={request.macro} width={560} onclose={() => answer(false)} focus="#macro-cancel">
     {#if pending?.description}<p class="mc__desc">{pending.description}</p>{/if}
     <p class="mc__lead">{risky ? 'Esta macro hará lo siguiente y no se puede deshacer. Revisa cada paso antes de continuar:' : 'Esta macro ejecutará estos comandos en tu terminal:'}</p>
     <ol class="mc__steps" aria-label="Pasos que piden confirmación">

@@ -43,14 +43,14 @@
   }
 </script>
 
-<section class="te" aria-labelledby="te-title">
-  <header class="te__head">
+<section class="te" data-sub="team-edit" aria-labelledby="te-title">
+  <header class="te__head" data-role="viewhead">
     <button class="btn" type="button" onclick={() => void ctl.showTeams()}><CaretLeft size={14} weight="bold" aria-hidden="true" />Equipos</button>
     <h2 id="te-title" class="te__title">{isNew ? 'Equipo nuevo' : `Editar ${initial.name}`}</h2>
   </header>
 
-  <form class="te__form" onsubmit={submit} novalidate>
-    <label class="te__field"><span>Nombre del equipo</span>
+  <form class="te__form" data-role="form" onsubmit={submit} novalidate>
+    <label class="te__field" data-role="field"><span data-role="label">Nombre del equipo</span>
       <input class="field" type="text" bind:value={team.name} required />
     </label>
 
@@ -60,14 +60,14 @@
       <fieldset class="member">
         <legend class="member__legend">Miembro {i + 1}</legend>
         <div class="member__grid">
-          <label class="te__field"><span>Nombre</span><input class="field" type="text" bind:value={member.label} required /></label>
-          <label class="te__field"><span>Agente</span>
+          <label class="te__field" data-role="field"><span data-role="label">Nombre</span><input class="field" type="text" bind:value={member.label} required /></label>
+          <label class="te__field" data-role="field"><span data-role="label">Agente</span>
             <select class="field" bind:value={member.agent.backend} onchange={() => changeBackend(i)}>{#each BACKENDS as b}<option value={b}>{b}</option>{/each}</select>
           </label>
-          <label class="te__field member__wide"><span>Proyecto</span>
+          <label class="te__field member__wide" data-role="field"><span data-role="label">Proyecto</span>
             <input class="field" type="text" list="te-projects" bind:value={member.path} onchange={() => pickProject(i)} placeholder="/ruta/absoluta o ~/proyecto" required />
           </label>
-          <label class="te__field member__wide"><span>Modelo</span>
+          <label class="te__field member__wide" data-role="field"><span data-role="label">Modelo</span>
             <input class="field" type="text" list="te-models-{i}" bind:value={member.agent.model} placeholder="Nombre exacto del modelo" required />
             <datalist id="te-models-{i}">{#each ctl.modelsFor(member.agent.backend) as s}<option value={s}></option>{/each}</datalist>
           </label>

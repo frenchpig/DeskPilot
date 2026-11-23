@@ -33,8 +33,8 @@
   }
 </script>
 
-<section class="nm" aria-labelledby="nm-title">
-  <header class="nm__head">
+<section class="nm" data-sub="form" aria-labelledby="nm-title">
+  <header class="nm__head" data-role="viewhead">
     <button class="btn" type="button" onclick={() => void ctl.summary()}><CaretLeft size={14} weight="bold" aria-hidden="true" />Resumen</button>
     <h2 id="nm-title" class="nm__title">Nueva misión</h2>
   </header>
@@ -48,7 +48,7 @@
       <button class="btn btn--primary" type="button" onclick={() => void ctl.editTeam(null)}>Crear un equipo</button>
     </div>
   {:else}
-    <form class="nm__form" onsubmit={submit}>
+    <form class="nm__form" data-role="form" onsubmit={submit}>
       <fieldset class="nm__teams">
         <legend class="nm__legend">Equipo</legend>
         {#each teams as t (t.id)}
@@ -62,16 +62,16 @@
       </fieldset>
 
       <div class="nm__row">
-        <label class="nm__field"><span>Agente coordinador</span>
+        <label class="nm__field" data-role="field"><span data-role="label">Agente coordinador</span>
           <select class="field" bind:value={backend} onchange={() => (model = '')}>{#each BACKENDS as b}<option value={b}>{b}</option>{/each}</select>
         </label>
-        <label class="nm__field"><span>Modelo del coordinador</span>
+        <label class="nm__field" data-role="field"><span data-role="label">Modelo del coordinador</span>
           <input class="field" type="text" list="nm-models" bind:value={model} placeholder="Nombre exacto del modelo" required />
           <datalist id="nm-models">{#each suggestions as s}<option value={s}></option>{/each}</datalist>
         </label>
       </div>
 
-      <label class="nm__field"><span>Objetivo</span>
+      <label class="nm__field" data-role="field"><span data-role="label">Objetivo</span>
         <textarea class="field" rows="5" bind:value={objective} placeholder="Qué debe lograr el equipo, con el criterio de cierre" required></textarea>
         <small>El coordinador reparte, alinea los planes y te pide aprobación antes de ejecutar.</small>
       </label>

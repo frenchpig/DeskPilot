@@ -9,7 +9,7 @@
   const groups = splitRailViews(allViews().filter((v) => v.nav !== false));
 </script>
 
-<nav class="rail pane" aria-label="Vistas">
+<nav class="rail pane" data-region="rail" aria-label="Vistas">
   <button
     class="rail__btn rail__toggle hv"
     type="button"

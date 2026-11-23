@@ -191,8 +191,8 @@
   }
 </script>
 
-<div class="appearance">
-  <header class="head">
+<div class="appearance" data-view="apariencia">
+  <header class="head" data-role="viewhead">
     <div>
       <h2 class="appearance__title">Apariencia</h2>
       <p class="head__lead">Los cambios se ven al instante. Guárdalos o cancela para volver a lo anterior.</p>

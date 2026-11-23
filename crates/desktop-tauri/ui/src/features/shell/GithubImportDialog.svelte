@@ -93,7 +93,7 @@
   onDestroy(() => clearTimeout(timer));
 </script>
 
-<Dialog title="Clonar de GitHub" subtitle="Se clona en el servicio y se añade a los proyectos" onclose={() => dialogs.pop()} focus="#gh-repo">
+<Dialog name="github" title="Clonar de GitHub" subtitle="Se clona en el servicio y se añade a los proyectos" onclose={() => dialogs.pop()} focus="#gh-repo">
   <form class="gh" onsubmit={(e) => { e.preventDefault(); void (phase === 'done' ? register() : start()); }}>
     <label class="gh__field">
       <span class="gh__label">Repositorio</span>

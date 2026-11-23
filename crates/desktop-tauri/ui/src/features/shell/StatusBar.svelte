@@ -57,7 +57,7 @@
   });
 </script>
 
-<footer class="sbar" aria-label="Barra de estado">
+<footer class="sbar" data-region="status" aria-label="Barra de estado">
   <span class="sbar__item sbar__link" data-state={link.state} title={link.message ?? undefined}>
     <span class="sbar__dot" aria-hidden="true"></span>
     {#if canRetry}

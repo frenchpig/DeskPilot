@@ -47,7 +47,7 @@
   });
 </script>
 
-<Dialog open={dialogs.worktrees} title="Worktrees del proyecto" onclose={() => (dialogs.worktrees = false)} {onkeydown}>
+<Dialog name="worktrees" open={dialogs.worktrees} title="Worktrees del proyecto" onclose={() => (dialogs.worktrees = false)} {onkeydown}>
   {#snippet actions()}
     <button class="btn" type="button" onclick={reload}><ArrowClockwise size={14} aria-hidden="true" />Releer <span class="kbd">r</span></button>
   {/snippet}

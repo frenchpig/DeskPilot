@@ -134,6 +134,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="vlist"
+  data-role="feed"
   bind:this={scroller}
   onscroll={onScroll}
   onwheel={markUserInput}
@@ -146,7 +147,7 @@
   tabindex="0"
   data-rows={items.length}
 >
-  <div class="vlist__inner" style:height="{total}px">
+  <div class="vlist__inner" data-role="col" style:height="{total}px">
     {#each items as it (it.key)}
       <div class="vlist__row" data-index={it.index} style:transform="translateY({it.start}px)" use:measure>
         {@render row(it.index)}
@@ -155,7 +156,7 @@
   </div>
 </div>
 {#if !atBottom && count > 0}
-  <button class="btn btn--primary vlist__tail pop" type="button" onclick={toBottom}><ArrowDown size={14} weight="bold" aria-hidden="true" /><span class="vlist__tail-text">{tailLabel}</span></button>
+  <button class="btn btn--primary vlist__tail pop" data-role="jump" type="button" onclick={toBottom}><ArrowDown size={14} weight="bold" aria-hidden="true" /><span class="vlist__tail-text">{tailLabel}</span></button>
 {/if}
 </div>
 

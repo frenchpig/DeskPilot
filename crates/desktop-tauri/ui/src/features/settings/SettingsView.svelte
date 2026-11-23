@@ -47,14 +47,14 @@
   const reset = (id: string): Promise<unknown> => editor.reset(rt().ipc, id);
 </script>
 
-<div class="settings">
-  <header class="settings__head">
+<div class="settings" data-view="ajustes">
+  <header class="settings__head" data-role="viewhead">
     <div>
       <h2 class="settings__title">Ajustes</h2>
       {#if editor.path}<p class="settings__path" title={editor.path}>{editor.path}</p>{/if}
     </div>
     <div class="settings__tools">
-      <label class="settings__search">
+      <label class="settings__search" data-role="search">
         <MagnifyingGlass size={14} aria-hidden="true" />
         <input class="field settings__input" type="search" bind:value={query} placeholder="Buscar un ajuste" aria-label="Buscar un ajuste" autocomplete="off" spellcheck="false" />
       </label>
@@ -62,7 +62,7 @@
     </div>
   </header>
 
-  <div class="settings__body">
+  <div class="settings__body" data-role="viewbody">
     <nav class="menu" aria-label="Secciones de ajustes">
       <ul>
         {#each sections as section (section.id)}

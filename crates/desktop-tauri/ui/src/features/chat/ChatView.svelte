@@ -155,13 +155,13 @@
   onMount(() => (root ? installDrop(root, (over) => (dragOver = over)) : undefined));
 </script>
 
-<div class="chat" bind:this={root} data-layout={chatView.layout} data-over={dragOver}>
+<div class="chat" bind:this={root} data-view="chat" data-layout={chatView.layout} data-over={dragOver}>
   {#if summary}
     <AgentBar {summary} model={meta?.model ?? ''} mode={meta?.permissionMode ?? 'default'} collaboration={meta?.collaborationMode ?? 'default'} {busy} />
   {/if}
   {#if search.open && session}<SearchBar {session} />{/if}
   {#if chatView.selecting}
-    <div class="chat__select" role="status">
+    <div class="chat__select" data-role="selbar" role="status">
       <span>{chatView.selected.size} seleccionados</span>
       <button class="btn" type="button" onclick={() => void copySelected()}>Copiar selección</button>
       <button class="btn" type="button" onclick={() => chatView.toggleSelecting()}>Salir del modo selección</button>
@@ -197,8 +197,8 @@
     {#if refreshing}
       <p class="chat__sync" role="status"><span class="chat__sync-bar" aria-hidden="true"></span>{slow ? 'Tardando más de lo normal…' : 'Actualizando…'}</p>
     {/if}
-    {#if count === 0 && !refreshing}<p class="chat__empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
-    {#if older}<p class="chat__older" role="status">Cargando historia anterior…</p>{/if}
+    {#if count === 0 && !refreshing}<p class="chat__empty" data-role="empty">Aún no hay mensajes. Escribe una orden abajo para empezar.</p>{/if}
+    {#if older}<p class="chat__older" data-role="older" role="status">Cargando historia anterior…</p>{/if}
     {#key session}
       <VirtualList {count} {keyOf} label="Conversación" estimate={110} {tailLabel} onreachtop={() => session && void rt().sync.loadOlder(session)}>
         {#snippet row(i)}
@@ -252,7 +252,7 @@
     <Tray {session} cwd={summary.cwd} {busy} locked={!!head} agents={swarmWorking} failed={swarmFailed} text={orchText} pose={activity?.pose ?? null} {activity} />
     <Composer {session} cwd={summary.cwd} {busy} acceptsWhileBusy={summary.capabilities.accepts_while_busy} compact={!!head} />
   {/if}
-  {#if dragOver}<div class="chat__drop" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}
+  {#if dragOver}<div class="chat__drop" data-role="dropzone" aria-hidden="true"><p>Suelta imágenes o PDF para adjuntarlos</p></div>{/if}
 </div>
 {#if chatView.exportOpen && session}<ExportDialog {session} />{/if}
 

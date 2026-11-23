@@ -30,7 +30,7 @@
   }
 </script>
 
-<div class="sbar2" role="search" aria-label="Buscar en la conversación">
+<div class="sbar2" data-role="searchbar" role="search" aria-label="Buscar en la conversación">
   <MagnifyingGlass size={16} aria-hidden="true" />
   <input
     class="sbar2__input"

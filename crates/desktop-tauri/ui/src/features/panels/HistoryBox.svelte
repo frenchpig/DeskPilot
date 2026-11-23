@@ -26,7 +26,7 @@
 </script>
 
 <div class="hist" data-filter={current}>
-  <div class="hist__filters" role="group" aria-label="Filtrar el historial">
+  <div class="hist__filters" data-role="chips" role="group" aria-label="Filtrar el historial">
     {#each chips as f (f.id)}
       <button class="hist__chip hv" type="button" aria-pressed={current === f.id} onclick={() => (historyFilter.id = f.id)}>{f.label}</button>
     {/each}

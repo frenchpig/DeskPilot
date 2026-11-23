@@ -91,7 +91,7 @@
     const unlock = (): void => sound.unlock();
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
-    const stopRootState = startRootState(document.documentElement);
+    const stopRootState = startRootState(document.documentElement, () => ({ world, tree: !world && settings.treeOpen, side: showSide }));
     const closeGuard = installCloseGuard();
     return () => {
       void closeGuard.then((stop) => stop());
@@ -120,7 +120,7 @@
 <div class="shell" data-side={showSide} data-tree={!world && settings.treeOpen} data-world={world} data-layout={world ? prefs.worldLayout : undefined} data-chat-hidden={worldChatHidden}>
   {#if !world}<Rail />{/if}
   {#if !world && settings.treeOpen}<Tree />{/if}
-  <main class="center pane" id="shell-main" tabindex="-1" aria-label={current.title} data-view={current.id} inert={worldChatHidden}>
+  <main class="center pane" id="shell-main" tabindex="-1" aria-label={current.title} data-region="center" data-view={current.id} inert={worldChatHidden}>
     <Tabs />
     <ConnectionBanner />
     {#key current.id}<ViewHost component={current.component} load={current.load} title={current.title} />{/key}

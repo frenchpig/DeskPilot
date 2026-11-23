@@ -74,7 +74,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="mv" data-page={page.kind}>
+<div class="mv" data-view="mis" data-page={page.kind}>
   <h2 class="sr-only">Misiones</h2>
   {#if status}
     <div class="mv__status" data-tone={status.tone} role={status.tone === 'danger' ? 'alert' : 'status'}>

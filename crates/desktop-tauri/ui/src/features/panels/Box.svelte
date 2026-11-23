@@ -20,7 +20,7 @@
   const open = $derived(boxState.isOpen(id));
 </script>
 
-<section class="box" data-box={id} data-open={open} data-tone={tone} aria-labelledby="box-{id}-title">
+<section class="box" data-role="box" data-box={id} data-open={open} data-tone={tone} aria-labelledby="box-{id}-title">
   <h3 class="box__title" id="box-{id}-title">
     <button class="box__toggle hv" type="button" aria-expanded={open} aria-controls="box-{id}" onclick={() => boxState.toggle(id)}>
       <span class="box__name pane__label"><ThemedTitle text={title} titleKey={TITLE_KEYS[id]} /></span>
@@ -28,7 +28,7 @@
       <CaretDown size={12} weight="bold" aria-hidden="true" class="box__caret" />
     </button>
   </h3>
-  <div class="box__body" id="box-{id}" hidden={!open}>{@render children()}</div>
+  <div class="box__body" data-role="box-body" id="box-{id}" hidden={!open}>{@render children()}</div>
 </section>
 
 <style>

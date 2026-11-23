@@ -63,12 +63,12 @@
 
 <!-- El teclado del menú se gestiona en el contenedor; los elementos interactivos son los botones. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="actions" bind:this={root} {onkeydown} {onfocusout}>
+<div class="actions" data-role="menuwrap" bind:this={root} {onkeydown} {onfocusout}>
   <button class="btn btn--icon actions__btn" type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={id} aria-label={label} title={label} onclick={() => (open ? close() : show())}>
     <DotsThree size={18} weight="bold" aria-hidden="true" />
   </button>
   {#if open}
-    <ul class="actions__list pop" {id} role="menu" aria-label={label}>
+    <ul class="actions__list pop" data-menu="more" {id} role="menu" aria-label={label}>
       {#each items as item, i (item.id)}
         {@const Icon = item.icon}
         <li role="none">

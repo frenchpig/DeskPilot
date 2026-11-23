@@ -82,10 +82,10 @@
   ]);
 </script>
 
-<header class="abar">
+<header class="abar" data-role="head">
   <div class="abar__id">
     <div class="abar__line">
-      <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
+      <h2 class="abar__title"><button class="abar__rename" data-role="title" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
       <StatusMark status={shown} agents={summary.active_agents} {mood} end={summary} />
     </div>
     {#if thought}
@@ -94,14 +94,14 @@
       <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
     {/if}
   </div>
-  <div class="abar__tools">
-    <Menu label="Modelo" current={model} items={models} selected={model} icon={Cpu} hint={hint('model')} disabled={!summary.capabilities.model_selection} empty="El catálogo de modelos aún no está disponible." onpick={(id) => void setModel(id)} />
-    <Menu label="Modo de permisos" current={modeLabel(mode)} items={modes} selected={mode} icon={ShieldCheck} hint={hint('perm_mode')} onpick={(id) => void setPermissionMode(id)} />
+  <div class="abar__tools" data-role="tools">
+    <Menu name="model" label="Modelo" current={model} items={models} selected={model} icon={Cpu} hint={hint('model')} disabled={!summary.capabilities.model_selection} empty="El catálogo de modelos aún no está disponible." onpick={(id) => void setModel(id)} />
+    <Menu name="mode" label="Modo de permisos" current={modeLabel(mode)} items={modes} selected={mode} icon={ShieldCheck} hint={hint('perm_mode')} onpick={(id) => void setPermissionMode(id)} />
     {#if summary.capabilities.collaboration_mode}
       <Menu label="Colaboración" current={COLLAB_LABELS[collaboration] ?? collaboration} items={collabs} selected={collaboration} icon={Brain} onpick={(id) => void setCollaboration(id)} />
     {/if}
     <ContextMeter contextTokens={panelData?.contextTokens ?? 0} contextWindow={panelData?.contextWindow ?? 0} {limits} now={nowSecs} />
-    <span class="abar__sep" aria-hidden="true"></span>
+    <span class="abar__sep" data-role="sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
       <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>
         <Stop size={14} weight="fill" aria-hidden="true" /><span class="abar__stoptext">{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}</span>

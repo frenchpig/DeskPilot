@@ -2,8 +2,8 @@
   import StartupScreen from './StartupScreen.svelte';
 </script>
 
-<div class="startup-view">
-  <h2 class="startup-view__title">Instalación</h2>
+<div class="startup-view" data-view="instalacion">
+  <header class="startup-view__head" data-role="viewhead"><h2 class="startup-view__title">Instalación</h2></header>
   <StartupScreen />
 </div>
 

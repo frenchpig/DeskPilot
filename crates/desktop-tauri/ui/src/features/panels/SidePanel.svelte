@@ -89,7 +89,7 @@
   });
 </script>
 
-<aside class="side pane" aria-label="Panel lateral">
+<aside class="side pane" data-region="side" aria-label="Panel lateral">
   {#if id === null}
     <p class="side__note box__empty">Sin sesión activa.</p>
   {:else if !data || !entry}
@@ -102,11 +102,12 @@
       <div class="side__note"><Skeleton lines={4} label="Cargando el panel" /></div>
     {/if}
   {:else}
-    <div class="side__tabs" role="tablist" aria-label="Secciones del panel">
+    <div class="side__tabs" data-slot="side-head" data-role="tabs" data-tabgroup="side" role="tablist" aria-label="Secciones del panel">
       {#each SIDE_TABS as t (t.id)}
         {@const on = sideTab.id === t.id}
         <button
           class="side__tab hv"
+          data-tab={t.id}
           type="button"
           role="tab"
           id="side-tab-{t.id}"
@@ -122,8 +123,9 @@
       {/each}
     </div>
     <!-- Las tres pestañas quedan montadas: cambiar de pestaña no reinicia gráficos, plegados ni el desplazamiento de cada caja. -->
+    <div class="side__body" data-role="side-body">
     {#each SIDE_TABS as t (t.id)}
-      <div class="side__pane" id="side-pane-{t.id}" role="tabpanel" aria-labelledby="side-tab-{t.id}" hidden={sideTab.id !== t.id}>
+      <div class="side__pane" data-role="sidepane" data-panel={t.id} id="side-pane-{t.id}" role="tabpanel" aria-labelledby="side-tab-{t.id}" hidden={sideTab.id !== t.id}>
         {#if groups[t.id].length === 0}<p class="side__note box__empty">{EMPTY[t.id]}</p>{/if}
         {#each groups[t.id] as box (box)}
           {#if box === 'plan'}<PlanBox {data} at={entry.at} cursor={session?.agent === 'cursor'} />
@@ -137,6 +139,7 @@
         {/each}
       </div>
     {/each}
+    </div>
   {/if}
 </aside>
 <PanelDialogs />
@@ -155,6 +158,7 @@
     .side__live { flex: none; width: 6px; height: 6px; border-radius: var(--status-radius, 50%); background: var(--accent); }
     .side__tab[aria-selected='true'] .side__live { background: currentColor; }
     /* Las cajas abiertas se encogen a la par para caber; cada una desplaza su propio cuerpo si no le alcanza. El área solo se desplaza como último recurso. */
+    .side__body { display: contents; }
     .side__pane[hidden] { display: none; }
     /* `position: relative` hace de la pestaña el bloque contenedor de lo absoluto (`.sr-only` de los pasos): si no, escapa del recorte y alarga el panel. */
     .side__pane { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }

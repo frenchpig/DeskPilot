@@ -14,7 +14,7 @@
   }
 </script>
 
-<Dialog title="Salir de DeskPilot" width={460} onclose={() => dialogs.close()} focus="#quit-ok">
+<Dialog name="quit" title="Salir de DeskPilot" width={460} onclose={() => dialogs.close()} focus="#quit-ok">
   <p class="qt__text">
     Salir desconecta este cliente. {live === 0 ? 'No hay sesiones activas.' : `Las ${live === 1 ? 'sesión activa sigue' : `${live} sesiones activas siguen`} en el servicio y las retomas al volver.`}
   </p>

@@ -4,7 +4,7 @@
 </script>
 
 {#if count > 0}
-  <span class="badge num" aria-label="{count} {count === 1 ? 'pendiente' : 'pendientes'}">{count}</span>
+  <span class="badge num" data-role="dot" aria-label="{count} {count === 1 ? 'pendiente' : 'pendientes'}">{count}</span>
 {/if}
 
 <style>

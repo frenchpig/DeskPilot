@@ -23,6 +23,7 @@
 
 <button
   class="chip-task hv"
+  data-role="taskchip"
   type="button"
   data-chip={task.id}
   data-flip={task.id}

@@ -27,7 +27,7 @@
   }
 </script>
 
-<Dialog title={label} subtitle={tool} width={520} onclose={oncancel} focus="#deny-reason">
+<Dialog name="deny" title={label} subtitle={tool} width={520} onclose={oncancel} focus="#deny-reason">
   <label class="dr">
     <span class="dr__label">{plan ? 'El agente recibirá tus cambios y volverá a proponer el plan.' : 'El agente verá este motivo. Puedes dejarlo vacío.'}</span>
     <textarea id="deny-reason" class="field dr__area" rows="4" bind:value={reason} {onkeydown} placeholder={plan ? 'Por ejemplo: separa la migración en dos pasos' : 'Por ejemplo: no toques los archivos de producción'}></textarea>

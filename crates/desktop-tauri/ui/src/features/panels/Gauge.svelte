@@ -22,7 +22,7 @@
   const level = $derived(tone ?? usageTone(value));
 </script>
 
-<div class="gauge" role="meter" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct} aria-valuetext="{pct}%{detail ? `, ${detail}` : ''}" data-tone={level} data-thin={thin} style:--p={pct / 100}>
+<div class="gauge" data-role="gauge" role="meter" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct} aria-valuetext="{pct}%{detail ? `, ${detail}` : ''}" data-tone={level} data-thin={thin} style:--p={pct / 100}>
   <div class="gauge__row">
     <span class="gauge__label">{label}</span>
     <span class="gauge__num num">{pct}%{#if level !== 'ok'}<span class="gauge__alert">{level === 'danger' ? 'CRÍTICO' : 'ALTO'}</span>{/if}</span>

@@ -78,9 +78,10 @@
   {@const pending = sessionPending(s.id, s.status)}
   {@const phase = shownPhase(s.id, s.status)}
   {@const ready = pending === 0 && unseen.has(s.id)}
-  <li class="sess-item" data-unseen={ready} data-pending={pending > 0}>
+  <li class="sess-item" data-role="row" data-unseen={ready} data-pending={pending > 0}>
     <button
       class="sess hv"
+      data-role="row-main"
       type="button"
       aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
       title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
@@ -88,26 +89,28 @@
     >
       <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
       <span class="sess__text">
-        <span class="sess__label">{s.label}</span>
-        {#if line}<span class="sess__act" data-status={phase}>{line}</span>{/if}
+        <span class="sess__label" data-role="t">{s.label}</span>
+        {#if line}<span class="sess__act" data-role="m" data-status={phase}>{line}</span>{/if}
       </span>
       {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
       <PendingBadge count={pending} />
       <StatusMark status={phase} agents={s.active_agents} end={s} compact />
     </button>
-    <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
-      <PencilSimple size={12} aria-hidden="true" />
-    </button>
-    <button class="btn btn--icon sess__close" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
-      <X size={12} aria-hidden="true" />
-    </button>
+    <span class="sess__acts" data-role="row-actions">
+      <button class="btn btn--icon sess__edit" type="button" aria-label="Renombrar {s.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: s.id })}>
+        <PencilSimple size={12} aria-hidden="true" />
+      </button>
+      <button class="btn btn--icon sess__close" type="button" aria-label="Cerrar sesión {s.label}" title="Cerrar sesión" onclick={() => dialogs.open('close', { session: s.id })}>
+        <X size={12} aria-hidden="true" />
+      </button>
+    </span>
   </li>
 {/snippet}
 
 <svelte:window bind:innerHeight={viewportHeight} />
 
-<nav class="tree pane" id="shell-tree" aria-label="Sesiones">
-  <div class="tree__brand">
+<nav class="tree pane" id="shell-tree" data-region="tree" aria-label="Sesiones">
+  <div class="tree__brand" data-role="tree-head">
     <span class="tree__brand-name"><ThemedTitle text={voice.brand} /></span>
     <span class="tree__acts">
       <button class="btn btn--icon tree__act" type="button" aria-label="Nueva sesión" title="Nueva sesión ({settings.keymap.label('new_session')})" onclick={newSession}>
@@ -119,19 +122,19 @@
     </span>
   </div>
 
-  <div class="tree__scroll">
-    {#if sessions.projects.length === 0}<p class="tree__empty">Sin sesiones. Abre «Proyectos» para elegir una carpeta y crear la primera.</p>{/if}
+  <div class="tree__scroll" data-slot="tree-body">
+    {#if sessions.projects.length === 0}<p class="tree__empty" data-role="empty">Sin sesiones. Abre «Proyectos» para elegir una carpeta y crear la primera.</p>{/if}
     {#if waiting.length > 0}
       <div class="tree__wait">
-        <h3 class="tree__sec"><span>Te esperan</span><span class="num">{waiting.length}</span></h3>
+        <h3 class="tree__sec" data-role="sec"><span>Te esperan</span><span class="num">{waiting.length}</span></h3>
         <ul class="proj__list">
           {#each waiting as s (s.id)}{@render sessionRow(s)}{/each}
         </ul>
       </div>
     {/if}
-    {#if sessions.projects.length > 0}<h3 class="tree__sec"><span>Proyectos</span><span class="num">{sessions.projects.length}</span></h3>{/if}
+    {#if sessions.projects.length > 0}<h3 class="tree__sec" data-role="sec"><span>Proyectos</span><span class="num">{sessions.projects.length}</span></h3>{/if}
     {#each sessions.projects as project (project.path)}
-      <div class="proj">
+      <div class="proj" data-role="proj">
         <div class="proj__bar">
           <button
             class="proj__head hv"
@@ -141,7 +144,7 @@
           >
             {#if collapsed[project.path]}<CaretRight size={12} weight="bold" aria-hidden="true" />{:else}<CaretDown size={12} weight="bold" aria-hidden="true" />{/if}
             <span class="proj__name" title="{project.name} · {project.path}">{project.name}</span>
-            <span class="proj__count num">{project.sessions.length}</span>
+            <span class="proj__count num" data-role="n">{project.sessions.length}</span>
           </button>
           <button class="btn btn--icon proj__add" type="button" aria-label="Nueva sesión en {project.name}" title="Nueva sesión en {project.name}" onclick={() => dialogs.open('launcher', { project: { path: project.path, name: project.name } })}>
             <Plus size={14} aria-hidden="true" />
@@ -151,8 +154,8 @@
           <ul class="proj__list">
             {#each project.sessions.filter((s) => !waitingIds.has(s.id)) as s (s.id)}{@render sessionRow(s)}{/each}
             {#each missionsFor(sources, project.path) as m (m.id)}
-              <li class="mis" data-tone={m.tone}>
-                <button class="sess hv" type="button" title="{m.title}: {m.label}" onclick={() => void navigate('missions')}>
+              <li class="mis" data-role="row" data-tone={m.tone}>
+                <button class="sess hv" data-role="row-main" type="button" title="{m.title}: {m.label}" onclick={() => void navigate('missions')}>
                   <span class="mis__glyph">{#await stateIcon then Icon}<Icon glyph={m.glyph} size={14} />{/await}</span>
                   <span class="sess__label">{m.title}</span>
                   <span class="sr-only">{m.label}</span>
@@ -165,7 +168,7 @@
     {/each}
   </div>
 
-  <div class="tree__foot"><Mascot {mood} {pose} size={footMascotSize(viewportHeight)} /></div>
+  <div class="tree__foot" data-role="tree-foot"><Mascot {mood} {pose} size={footMascotSize(viewportHeight)} /></div>
 </nav>
 
 <style>
@@ -209,6 +212,7 @@
     .sess__act[data-status='waiting'] { color: var(--warn); }
     .sess-item[data-unseen='true'] .sess__act { color: var(--ok); }
     .sess[aria-current='true'] .sess__act { color: inherit; }
+    .sess__acts { display: contents; }
     .sess__edit { position: absolute; right: 28px; width: 22px; height: 22px; border-color: transparent; background: var(--surface-1); box-shadow: none; color: var(--fg-muted); opacity: 0; }
     .sess-item:hover .sess__edit, .sess__edit:focus-visible { opacity: 1; }
     .sess__close { flex: none; width: 24px; height: 24px; border-color: transparent; background: transparent; box-shadow: none; color: var(--fg-muted); }

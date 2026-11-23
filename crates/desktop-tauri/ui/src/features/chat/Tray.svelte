@@ -72,7 +72,7 @@
   }
 </script>
 
-<section class="tray" aria-label="Bandeja del chat" data-locked={locked} data-panel={panel ?? 'none'}>
+<section class="tray" data-role="docks" aria-label="Bandeja del chat" data-locked={locked} data-panel={panel ?? 'none'}>
   <div class="tray__bar">
     {#if hasSwarm}
       <SwarmLive {agents} {failed} {text} {busy} pose={pose ?? 'spawn'} {locked} unfolded={panel === 'swarm'} onfold={() => choose('swarm')} />

@@ -45,7 +45,7 @@
   }
 </script>
 
-<dialog class="palette pop" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (palette.open = false)} onclick={(e) => { if (e.target === dialog) palette.open = false; }}>
+<dialog class="palette pop" data-dialog="palette" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (palette.open = false)} onclick={(e) => { if (e.target === dialog) palette.open = false; }}>
   <div class="palette__search">
     <MagnifyingGlass size={16} aria-hidden="true" />
     <input
@@ -65,7 +65,7 @@
     />
     <span class="kbd">Esc</span>
   </div>
-  <ul class="palette__list" id="palette-list" role="listbox" aria-label="Comandos">
+  <ul class="palette__list" data-role="list" id="palette-list" role="listbox" aria-label="Comandos">
     {#each results as cmd, i (cmd.id)}
       <!-- El teclado lo gestiona el combobox (flechas y Enter); la opción solo atiende al puntero. -->
       <li

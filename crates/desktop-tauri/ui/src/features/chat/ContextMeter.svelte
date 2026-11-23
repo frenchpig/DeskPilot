@@ -59,7 +59,7 @@
 
 <!-- El teclado se gestiona en el contenedor; los elementos interactivos son el botón y los medidores. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="ctxmeter" bind:this={root} data-tone={tone} {onkeydown} {onfocusout}>
+<div class="ctxmeter" data-role="ctx" bind:this={root} data-tone={tone} {onkeydown} {onfocusout}>
   <button
     class="btn ctxmeter__btn"
     type="button"
@@ -71,7 +71,7 @@
   >
     <span class="ctxmeter__name">Ctx</span>
     {#if pct !== null}
-      <span class="ctxmeter__bar" aria-hidden="true" style:--p={pct / 100}><span class="ctxmeter__fill"></span></span>
+      <span class="ctxmeter__bar" data-role="meter" aria-hidden="true" style:--p={pct / 100}><span class="ctxmeter__fill"></span></span>
     {/if}
     <span class="ctxmeter__num num">{text}</span>
   </button>

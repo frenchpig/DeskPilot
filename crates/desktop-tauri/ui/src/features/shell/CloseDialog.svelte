@@ -42,7 +42,7 @@
   }
 </script>
 
-<Dialog title="Cerrar «{current?.label ?? 'sesión'}»" width={500} onclose={() => { if (!closing) dialogs.close(); }} focus={ended ? '#close-hide' : '#close-finish'}>
+<Dialog name="close" title="Cerrar «{current?.label ?? 'sesión'}»" width={500} onclose={() => { if (!closing) dialogs.close(); }} focus={ended ? '#close-hide' : '#close-finish'}>
   <p class="cl__text"><strong>Ocultar la pestaña</strong> solo la quita de este cliente: la sesión sigue en el servicio y puedes volver a abrirla desde el árbol.</p>
   {#if !ended}
     <p class="cl__text"><strong>Cerrar sesión</strong> detiene al agente y la quita del árbol y de las pestañas. Puedes consultar o eliminar su historial desde «Conversaciones».</p>

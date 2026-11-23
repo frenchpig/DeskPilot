@@ -29,7 +29,7 @@
 </script>
 
 {#if queue.items.length > 0 || queue.paused}
-  <section class="queue" aria-label="Cola de mensajes">
+  <section class="queue" data-role="queue" aria-label="Cola de mensajes">
     <header class="queue__head">
       <h3 class="queue__title">En cola <span class="num">({queue.items.length})</span></h3>
       {#if queue.paused}<span class="chip" data-tone="warn">En pausa</span>{/if}
@@ -47,9 +47,9 @@
     {:else if !queue.paused}<p class="queue__hint">Pausa la cola para editar o cambiar el orden antes del envío.</p>{/if}
     <ol class="queue__list">
       {#each queue.items as item, i (item.id)}
-        <li class="queue__item" data-uncertain={item.uncertain}>
+        <li class="queue__item" data-role="row" data-uncertain={item.uncertain}>
           <span class="queue__n num" aria-hidden="true">{i + 1}</span>
-          <span class="queue__text" title={item.text}>{item.text || '(solo adjuntos)'}</span>
+          <span class="queue__text" data-role="t" title={item.text}>{item.text || '(solo adjuntos)'}</span>
           {#if item.attachments.length > 0}<span class="chip">{item.attachments.length} adj.</span>{/if}
           {#if item.uncertain}<span class="chip" data-tone="danger">dudoso</span>{/if}
           {#if editable && queue.paused && !item.uncertain}

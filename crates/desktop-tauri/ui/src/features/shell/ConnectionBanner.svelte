@@ -37,7 +37,7 @@
 </script>
 
 {#if banner}
-  <div class="conn" data-tone={banner.tone} data-service={connection.service.phase} role="status" aria-live="polite">
+  <div class="conn" data-region="conn" data-role="banner" data-tone={banner.tone} data-service={connection.service.phase} role="status" aria-live="polite">
     <p class="conn__text">{banner.text}
       {#if retry}<button class="btn conn__retry" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Reintentar</button>{/if}
     </p>

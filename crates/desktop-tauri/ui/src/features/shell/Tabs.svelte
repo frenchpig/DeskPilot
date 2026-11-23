@@ -30,14 +30,15 @@
   }
 </script>
 
-<div class="tabs">
+<div class="tabs" data-role="tabs">
   <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
       {@const ready = pending === 0 && unseen.has(s.id)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready}>
+      <li class="tab" data-role="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready}>
         <button
           class="tab__main hv"
+          data-role="tab-main"
           type="button"
           aria-current={sessions.activeId === s.id && inChat ? 'true' : undefined}
           title="{s.label} · {s.project}{ready ? ' · Listo' : ''}. Doble clic para renombrar"

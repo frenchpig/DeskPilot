@@ -126,7 +126,7 @@
   onDestroy(() => clearTimeout(timer));
 </script>
 
-<Dialog title="Añadir carpeta" subtitle="Elige una carpeta del lado del servicio (WSL)" onclose={() => dialogs.pop()} focus=".pk__input">
+<Dialog name="path" title="Añadir carpeta" subtitle="Elige una carpeta del lado del servicio (WSL)" onclose={() => dialogs.pop()} focus=".pk__input">
   <div class="pk__box">
     <Folder size={16} aria-hidden="true" />
     <input

@@ -123,7 +123,7 @@
   >{agentInitials(agent)}</span>
 {/snippet}
 
-<section class="slive" data-open={open} data-locked={locked} data-failed={failed.length > 0} aria-label="Subagentes trabajando">
+<section class="slive" data-role="swarm" data-open={open} data-locked={locked} data-failed={failed.length > 0} aria-label="Subagentes trabajando">
   <div class="slive__bar">
     <button class="slive__toggle hv" type="button" disabled={locked} title={locked ? 'Hay una acción pendiente' : 'Ver el detalle en «Ahora»'} onclick={openNow}>
       <span class="slive__avatars" aria-hidden="true">
@@ -168,6 +168,7 @@
           {@const steps = agent.trace.slice(-TRACE_MAX)}
           <li
             class="slive__card"
+            data-role="row"
             style:--i={index}
             data-state={agent.done === null ? 'live' : 'failed'}
             data-lit={swarmFocus.key === id}
@@ -180,7 +181,7 @@
           >
             <div class="slive__card-head">
               {@render avatar(id, agent, false)}
-              <span class="slive__title"><b>{shortTitle(agent.label).text}</b>{#if agent.kind}<span class="slive__role">{agent.kind}</span>{/if}</span>
+              <span class="slive__title" data-role="t"><b>{shortTitle(agent.label).text}</b>{#if agent.kind}<span class="slive__role">{agent.kind}</span>{/if}</span>
               <span class="slive__time num">{elapsedText(agent.elapsedMs)}</span>
             </div>
             <!-- Desenlace, o el paso en curso: con traza visible solo se muestra en la tarjeta compacta. -->
@@ -197,7 +198,7 @@
               </ol>
             {/if}
             <div class="slive__card-foot">
-              <span class="slive__meta num">{metaOf(agent)}</span>
+              <span class="slive__meta num" data-role="m">{metaOf(agent)}</span>
               <span class="slive__acts">
                 <button class="btn btn--ghost" type="button" aria-label="Inspeccionar {agent.label}" onclick={() => inspect(id)}>Ver</button>
                 {#if agent.done !== null}<button class="btn btn--ghost" type="button" aria-label="Quitar {agent.label} del swarm" onclick={() => dismiss(id)}>Quitar</button>{/if}

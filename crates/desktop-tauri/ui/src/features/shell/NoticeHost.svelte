@@ -24,9 +24,9 @@
 </script>
 
 <!-- Los errores se anuncian al instante (alert) y no se apagan solos; lo informativo es un status educado. -->
-<div class="notice-host" popover="manual" bind:this={host} aria-live={toast?.tone === 'danger' ? 'assertive' : 'polite'}>
+<div class="notice-host" data-region="notices" popover="manual" bind:this={host} aria-live={toast?.tone === 'danger' ? 'assertive' : 'polite'}>
   {#if toast}
-    <div class="notice pop" data-tone={toast.tone} role={toast.tone === 'danger' ? 'alert' : 'status'}>
+    <div class="notice pop" data-role="toast" data-tone={toast.tone} role={toast.tone === 'danger' ? 'alert' : 'status'}>
       {#if toast.tone === 'danger'}
         {#await import('phosphor-svelte/lib/WarningCircle') then icon}
           <icon.default size={16} weight="fill" aria-hidden="true" />
