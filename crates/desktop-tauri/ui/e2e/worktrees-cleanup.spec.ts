@@ -27,6 +27,17 @@ test('el worktree sucio no se puede marcar y enseña su motivo', async ({ page }
   await expect(dialog.getByRole('button', { name: /^Retirar/ })).toBeDisabled();
 });
 
+test('los worktrees con archivos ignorados o sin commits propios no se pueden marcar y enseñan su motivo', async ({ page }) => {
+  await openApp(page, { stream: 'off', motion: 'none' });
+  const dialog = await openWorktrees(page);
+  const list = dialog.getByRole('list', { name: 'Worktrees a retirar' });
+  await expect(dialog).toContainText('sin cambios ni archivos ignorados, con commits propios');
+  await expect(list.getByRole('checkbox', { name: 'feat/ignorados' })).toBeDisabled();
+  await expect(list.getByRole('checkbox', { name: 'feat/vacia' })).toBeDisabled();
+  await expect(list).toContainText('archivos ignorados que se perderían');
+  await expect(list).toContainText('sin commits propios');
+});
+
 test('confirmar retira el worktree marcado y enseña el resultado', async ({ page }) => {
   await openApp(page, { stream: 'off', motion: 'none' });
   const dialog = await openWorktrees(page);

@@ -16,8 +16,14 @@ describe('WorktreeCleanup', () => {
     const { ipc, cleanup } = setup();
     await cleanup.plan(ipc, 's1');
     expect(cleanup.phase).toBe('ready');
-    expect(cleanup.items.map((i) => [i.label, i.removable])).toEqual([['master', false], ['feat/hecha', true], ['feat/pendiente', false]]);
+    expect(cleanup.items.map((i) => [i.label, i.removable])).toEqual([
+      ['master', false], ['feat/hecha', true], ['feat/pendiente', false], ['feat/ignorados', false], ['feat/vacia', false],
+    ]);
+    expect(cleanup.items.find((i) => i.label === 'feat/ignorados')?.reason).toMatch(/archivos ignorados/);
+    expect(cleanup.items.find((i) => i.label === 'feat/vacia')?.reason).toMatch(/sin commits propios/);
     expect(cleanup.removable).toBe(1);
+    cleanup.toggle('/w/deskpilot-wt-ignorados');
+    cleanup.toggle('/w/deskpilot-wt-vacia');
     cleanup.toggle('/w/deskpilot-wt-pendiente');
     cleanup.toggle('/w/deskpilot');
     expect(cleanup.picked.size).toBe(0);
@@ -36,7 +42,7 @@ describe('WorktreeCleanup', () => {
     const sent = ipc.of('worktrees_cleanup');
     expect(sent[1]).toMatchObject({ session: 's1', mode: 'apply', paths: ['/w/deskpilot-wt-hecha'], token: 'mock-token-1' });
     expect(cleanup.results).toEqual([{ path: '/w/deskpilot-wt-hecha', ok: true, error: null, branch_deleted: true }]);
-    expect(cleanup.items.map((i) => i.label)).toEqual(['master', 'feat/pendiente']);
+    expect(cleanup.items.map((i) => i.label)).toEqual(['master', 'feat/pendiente', 'feat/ignorados', 'feat/vacia']);
     expect(cleanup.picked.size).toBe(0);
     expect(cleanup.error).toBeNull();
   });
@@ -93,10 +99,10 @@ describe('WorktreeCleanup', () => {
     expect(cleanup.requestSession).toBe('s1');
     await cleanup.plan(ipc, 's2');
     expect(cleanup.requestSession).toBe('s2');
-    expect(cleanup.items.length).toBe(3);
+    expect(cleanup.items.length).toBe(5);
     slow.release?.();
     await first;
-    expect([cleanup.base, cleanup.items.length, cleanup.phase]).toEqual(['master', 3, 'ready']);
+    expect([cleanup.base, cleanup.items.length, cleanup.phase]).toEqual(['master', 5, 'ready']);
     cleanup.toggle('/w/deskpilot-wt-hecha');
     expect(cleanup.canApply).toBe(true);
   });

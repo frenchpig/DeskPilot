@@ -112,3 +112,15 @@ export function localCommand(text: string): { name: string; arg: string } | null
   const arg = at < 0 ? '' : rest.slice(at).trim();
   return LOCAL_COMMANDS.some((c) => c.name === name) ? { name, arg } : null;
 }
+
+/**
+ * `/compact` al principio del mensaje, con instrucciones opcionales para el resumen (`/compact conserva los tests`).
+ * No es un comando local de la lista: solo se intercepta si el agente admite compactar (lo decide quien la llama).
+ *
+ * @param text mensaje.
+ * @returns las instrucciones (vacías si no hay), o `null` si el mensaje no es `/compact`.
+ */
+export function compactCommand(text: string): { instructions: string } | null {
+  const match = /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
+  return match ? { instructions: (match[1] ?? '').trim() } : null;
+}

@@ -4,16 +4,16 @@
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { onFlush } from '../../lib/persist/flush.ts';
-  import { chat, connection, palette, rt, settings } from '../../lib/stores/index.ts';
+  import { chat, connection, palette, rt, sessions, settings } from '../../lib/stores/index.ts';
   import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { itemKind } from '../../lib/types.ts';
-  import { sendMessage } from './actions.ts';
+  import { compactSession, sendMessage } from './actions.ts';
   import { attachFiles } from './attach-input.ts';
   import { attachments, EXTENSIONS } from './attachments.svelte.ts';
   import { composerFill } from './composer-fill.svelte.ts';
   import AttachmentStrip from './AttachmentStrip.svelte';
   import ShipIt from './ShipIt.svelte';
-  import { applySuggestion, localCommand, suggest } from './completion.ts';
+  import { applySuggestion, compactCommand, localCommand, suggest } from './completion.ts';
   import { extras } from './extras.svelte.ts';
   import { fileIndex } from './file-index.ts';
   import { drafts, histories } from './history.ts';
@@ -244,6 +244,14 @@
     const value = text;
     if (!canSend) return;
     const local = pending.length === 0 ? localCommand(value) : null;
+    const compactAsk = pending.length === 0 && sessions.active?.capabilities.compact ? compactCommand(value) : null;
+    if (compactAsk) {
+      histories.of(session).push(value);
+      setText('');
+      drafts.set(session, '');
+      void compactSession(compactAsk.instructions);
+      return;
+    }
     if (local) {
       histories.of(session).push(value);
       setText('');

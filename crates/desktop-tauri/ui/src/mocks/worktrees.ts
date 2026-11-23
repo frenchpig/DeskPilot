@@ -3,17 +3,24 @@ import type { CleanupItem, CleanupResult, WorktreesCleanup } from '../lib/ipc/ge
 
 const REPO = '/w/deskpilot';
 const REASON_DIRTY = 'tiene 1 archivos con cambios o sin seguimiento (?1)';
+const REASON_IGNORED = 'tiene 2 archivos ignorados que se perderían (.env, node_modules)';
+const REASON_NO_COMMITS = 'sin commits propios: la rama no tiene trabajo integrado que respalde retirarla';
 
 const item = (label: string, extra: Partial<CleanupItem>): CleanupItem => ({
   path: `${REPO}-wt-${label}`, label, branch: label, main: false, locked: false, dirty: 0, merged: true, removable: true, reason: '',
   subject: `trabajo de ${label}`, commit_ts: 1_780_000_000, ...extra,
 });
 
-/** Los worktrees de la maqueta: el principal, uno fusionado y limpio, y uno con un archivo sin seguimiento. */
+/**
+ * Los worktrees de la maqueta: el principal, uno fusionado y limpio, uno con un archivo sin seguimiento, uno con
+ * archivos ignorados y uno cuya rama no tiene commits propios.
+ */
 const initial = (): CleanupItem[] => [
   item('master', { path: REPO, main: true, reason: 'es el worktree principal', removable: false, subject: 'inicio' }),
   item('feat/hecha', { path: `${REPO}-wt-hecha` }),
   item('feat/pendiente', { path: `${REPO}-wt-pendiente`, dirty: 1, removable: false, reason: REASON_DIRTY }),
+  item('feat/ignorados', { path: `${REPO}-wt-ignorados`, removable: false, reason: REASON_IGNORED }),
+  item('feat/vacia', { path: `${REPO}-wt-vacia`, removable: false, reason: REASON_NO_COMMITS }),
 ];
 
 /**

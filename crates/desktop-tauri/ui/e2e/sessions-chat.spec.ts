@@ -420,6 +420,14 @@ test.describe('agente y cola (A01-A05)', () => {
     await expect(page.getByRole('button', { name: 'Colaboración: Plan' })).toBeVisible();
   });
 
+  test('/compact con texto compacta con esas instrucciones y vacía el compositor', async ({ page }) => {
+    const box = composer(page);
+    await box.fill('/compact conserva los tests');
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    await expect(page.locator('.vlist').getByText('Contexto compactado. Indicaciones: conserva los tests')).toBeVisible();
+  });
+
   test('compactar y reiniciar añaden su nota; reiniciar solo aparece si terminó', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Reiniciar', exact: true })).toHaveCount(0);
     await moreAction(page, 'Compactar el contexto');

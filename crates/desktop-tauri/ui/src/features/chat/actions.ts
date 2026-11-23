@@ -1,6 +1,7 @@
 /** Acciones del usuario sobre la sesión activa. Todas son `session_command` con `request_id`; los errores salen como aviso. */
 import { sound } from '../../lib/sound/engine.ts';
-import { interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
+import { FEATURES } from '../../lib/ipc/gate.ts';
+import { connection, interactions, palette, rt, sessions } from '../../lib/stores/index.ts';
 import type { Interaction } from '../../lib/types.ts';
 import { attachments } from './attachments.svelte.ts';
 import { extras } from './extras.svelte.ts';
@@ -70,16 +71,22 @@ export async function restartSession(): Promise<boolean> {
 /**
  * Compacta el contexto si el agente lo admite.
  *
+ * @param instructions indicaciones para el resumen (`/compact texto`); el menú ⋯ compacta sin ellas. Si el servicio
+ *   no anuncia `compact_instructions_v1` se compacta igual, sin ellas, y se avisa.
  * @returns `false` si no hay sesión, el agente no tiene la capacidad o el servicio lo rechazó.
  */
-export async function compactSession(): Promise<boolean> {
+export async function compactSession(instructions?: string): Promise<boolean> {
   const summary = sessions.active;
   if (!summary) return false;
   if (!summary.capabilities.compact) {
     palette.say('Este agente gestiona su contexto por su cuenta: no admite compactar.');
     return false;
   }
-  return rt().actions.compact();
+  const ok = await rt().actions.compact(instructions);
+  if (ok && instructions?.trim() && !connection.status.features.includes(FEATURES.compactInstructions)) {
+    palette.say('Compactado sin instrucciones: el servicio no admite instrucciones; reinícialo.');
+  }
+  return ok;
 }
 
 /** Cambia el modelo (se aplica desde el próximo turno). */

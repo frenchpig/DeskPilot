@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockIpc } from '../../lib/ipc/mock.ts';
-import { interactions, palette, rt, sessions, startRuntime } from '../../lib/stores/index.ts';
+import { connection, interactions, palette, rt, sessions, startRuntime } from '../../lib/stores/index.ts';
 import { composeIpc } from '../shell/boot.ts';
 import {
   answerQuestions, cancelQuestions, compactSession, cycleModel, cyclePermission, discardQueued, FALLBACK_MODES, nextIn, pauseQueue,
@@ -103,6 +103,24 @@ describe('modelo, permisos y colaboración', () => {
     expect(await cyclePermission()).toBe(true);
     expect(FALLBACK_MODES).toContain(sent().at(-1)?.data.mode);
     expect(await setPermissionMode('')).toBe(false);
+  });
+
+  it('compactar con instrucciones las envía; sin compact_instructions_v1 compacta igual y avisa', async () => {
+    expect(await compactSession('conserva los tests')).toBe(true);
+    expect(sent().at(-1)).toEqual({ type: 'compact', data: { session: 's1', instructions: 'conserva los tests' } });
+    expect(palette.notice).not.toMatch(/no admite instrucciones/);
+    const status = connection.status;
+    connection.status = { ...status, features: status.features.filter((f) => f !== 'compact_instructions_v1') };
+    try {
+      expect(await compactSession('conserva los tests')).toBe(true);
+      expect(sent().at(-1)).toEqual({ type: 'compact', data: { session: 's1' } });
+      expect(palette.notice).toMatch(/el servicio no admite instrucciones; reinícialo/);
+      palette.say('');
+      expect(await compactSession()).toBe(true);
+      expect(palette.notice).not.toMatch(/no admite instrucciones/);
+    } finally {
+      connection.status = status;
+    }
   });
 
   it('compactar exige la capacidad del agente y la colaboración solo existe en Codex', async () => {
