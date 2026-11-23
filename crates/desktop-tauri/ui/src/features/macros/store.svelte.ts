@@ -4,7 +4,7 @@
  */
 import { DEFAULT_MACROS } from './defaults.ts';
 import { validateMacro, type Macro, type MacroIssue } from './model.ts';
-import { runMacro, type MacroHost, type RunResult } from './runner.ts';
+import type { MacroHost, RunResult } from './runner.ts';
 import { loadMacros, MAX_MACROS, saveMacros } from './storage.ts';
 import type { VarValues } from './vars.ts';
 
@@ -73,6 +73,7 @@ export class MacroStore {
   async run(id: string, host: MacroHost, inputs: VarValues = {}): Promise<RunResult> {
     const macro = this.get(id);
     if (!macro) return { status: 'failed', completed: 0, total: 0, error: `No existe la macro «${id}».`, session: (await host.context()).session };
+    const { runMacro } = await import('./runner.ts');
     return runMacro(macro, host, inputs);
   }
 }

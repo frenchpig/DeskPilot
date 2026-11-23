@@ -26,13 +26,19 @@
   import { endTone } from './session-end.ts';
   import { navigate } from './registry.ts';
   import StatusMark from './StatusMark.svelte';
-  import { missionsFor, treeSources } from './tree-extras.ts';
+  import { loadTreeSources, missionsFor, type TreeSource } from './tree-extras.ts';
 
   /** Los iconos de estado se cargan al pintar la primera misión: no pesan en el JS inicial. */
   const stateIcon = import('../../lib/ui/StateIcon.svelte').then((m) => m.default);
 
-  const sources = treeSources();
-  onMount(() => void Promise.all(sources.map((s) => s.load())));
+  /** Fuentes de misiones por proyecto: llegan al descargarse su módulo, un instante después de montar el árbol. */
+  let sources = $state.raw<TreeSource[]>([]);
+  onMount(() => {
+    void loadTreeSources().then((found) => {
+      sources = found;
+      return Promise.all(found.map((s) => s.load()));
+    });
+  });
 
   let collapsed = $state<Record<string, boolean>>({});
   const voice = $derived(activeVoice());

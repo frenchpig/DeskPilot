@@ -5,8 +5,8 @@
  * de contexto (`ContextMeter`). Mantienen la regla de que sin dato no se inventa un porcentaje:
  * ventana de contexto 0 → `null`; ventana de uso ausente → no hay fila.
  */
-import { windowRow, type WindowRow } from './calc.ts';
 import type { LimitWindow, RateLimit } from './model.ts';
+import { windowRow, type WindowRow } from './windows.ts';
 
 /** Ventanas de uso de la cuenta; `null` cuando el agente no las informa. */
 export interface AccountLimits {

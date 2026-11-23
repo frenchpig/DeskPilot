@@ -1,6 +1,6 @@
 <script lang="ts">
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
-  import { collectCommands, filterCommands } from '../../lib/keys/registry.ts';
+  import { collectCommands, collectLazyCommands, filterCommands, type Command } from '../../lib/keys/registry.ts';
   import { palette, settings } from '../../lib/stores/index.ts';
   import { runCommand } from '../../lib/stores/keyboard.ts';
 
@@ -9,13 +9,26 @@
   let active = $state(0);
 
   /** Se vuelve a reunir al abrir: hay comandos dinámicos (las macros guardadas) que cambian entre aperturas. */
-  let commands = $state.raw(collectCommands());
+  let commands = $state.raw<Command[]>([]);
   const results = $derived(filterCommands(commands, query));
+
+  /**
+   * Reúne los comandos y, cuando termina su carga, añade los diferidos (las macros): el catálogo no entra en el JS
+   * inicial, así que llegan un instante después de abrir.
+   */
+  function refreshCommands(): void {
+    const base = collectCommands();
+    commands = base;
+    void collectLazyCommands().then((extra) => {
+      if (extra.length > 0) commands = [...base, ...extra];
+    });
+  }
+  refreshCommands();
 
   $effect(() => {
     if (!dialog) return;
     if (palette.open && !dialog.open) {
-      commands = collectCommands();
+      refreshCommands();
       query = '';
       active = 0;
       dialog.showModal();
