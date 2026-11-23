@@ -5,6 +5,7 @@ import { calm, motion as M } from './motion.config.js';
 import { scramble, staggerIn, pop, powerOn, pageReveal, permitIn, tintTo, errorBurst, say as bubbleSay, voiceSwap, stampDown, slam } from './fx.js';
 
 const C = window.Contrato;
+C.acts['ap.skin']?.('expediente');
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const { h } = C;

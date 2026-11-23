@@ -26,20 +26,6 @@ export function pop(el) {
   animate(el, { translateY: [{ to: p.lift, duration: p.up }, { to: 0, duration: p.down, ease: p.ease }] });
 }
 
-/** Cuenta animada de 0 a `to` con sufijo. */
-export function countUp(el, to, suffix = ' %') {
-  if (calm()) { el.textContent = to + suffix; return; }
-  const o = { v: 0 };
-  animate(o, { v: to, duration: M.count.ms * k(), ease: M.count.ease, onUpdate: () => { el.textContent = Math.round(o.v) + suffix; } });
-}
-
-/** Rellena una barra (hijo `i` escalado en X) hasta `ratio` 0..1. */
-export function fillBar(el, ratio) {
-  const bar = el.firstElementChild;
-  if (calm()) { bar.style.transform = `scaleX(${ratio})`; return; }
-  animate(bar, { scaleX: [0, ratio], duration: M.fill.ms * k(), ease: M.fill.ease });
-}
-
 /**
  * Zoom F5: la ventana parte del rectángulo `from` y crece a su sitio actual en pasos (transform, sin tocar el layout).
  * @param {HTMLElement} el Ventana ya colocada en su destino.
@@ -106,12 +92,6 @@ export function say(bubble, text, hold = M.bubble.hold) {
   if (!calm()) animate(bubble, { translateX: [B.x, 0], duration: B.in, ease: B.ease });
   clearTimeout(say.t);
   say.t = setTimeout(() => { animate(bubble, { opacity: 0, duration: B.out, ease: 'linear', onComplete: () => { bubble.hidden = true; } }); }, hold);
-}
-
-/** Dígito grande de la fase: cae con escala y se fija. */
-export function slam(el, text) {
-  el.textContent = text;
-  if (!calm()) animate(el, { scale: [M.slam.from, 1], opacity: [0, 1], duration: M.slam.ms, ease: M.slam.ease });
 }
 
 /* ── Diálogo de compilación: archivo, contador de líneas y barra de progreso ── */

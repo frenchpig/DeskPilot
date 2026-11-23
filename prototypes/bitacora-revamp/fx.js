@@ -22,12 +22,17 @@ export function deal(targets, { each = M.deal.each, ms = M.deal.ms } = {}) {
   }));
 }
 
-/** Descubrimiento: la entrada del registro se sella con un golpe de escala y un destello de papel. */
+/** Descubrimiento: el aviso o la entrada nueva se sella con un golpe de escala. */
 export function discover(el) {
-  if (calm()) return;
+  if (calm() || !el) return;
   const D = M.discover;
   animate(el, { scale: [D.scale, 1], opacity: [0, 1], duration: D.ms, ease: springOf(D.spring) });
-  const f = el.querySelector('.stamp'); if (f) animate(f, { opacity: [D.flash, 0], scale: [1.4, 1], duration: D.ms * 1.4, ease: 'outQuad' });
+}
+
+/** Diálogo que se abre: la hoja cae sobre la mesa con un giro leve y un muelle. */
+export function pageIn(el) {
+  if (calm() || !el) return;
+  animate(el, { translateY: [M.deal.rise * 2, 0], rotate: [-0.8, 0], opacity: [0, 1], duration: M.deal.ms * k(), ease: M.deal.ease });
 }
 
 /** Salto breve para la mascota y los chips al cambiar de estado. */
@@ -55,18 +60,18 @@ export function powerOn(app) {
   if (calm()) return;
   const P = M.powerOn, tl = createTimeline({ defaults: { ease: 'outQuart' } });
   const region = (sel, [at, each, ms]) => tl.call(() => deal(sel, { each, ms }), at);
-  region('.rail .ico', P.rail); region('.tree .row, .tree .proj, .tree .sec', P.tree);
-  region('.center .head, .center .recent, .center .col > *', P.center); region('.side .card', P.side); region('.status > *', P.status);
+  region('[data-region="rail"] button', P.rail); region('[data-slot="tree-body"] [data-role="row"], [data-slot="tree-body"] [data-role="proj"], [data-slot="tree-body"] [data-role="sec"]', P.tree);
+  region('[data-view="chat"] [data-role="head"], [data-view="chat"] [data-role="recent"], [data-role="col"] > *', P.center); region('[data-role="side-body"] [data-role="card"]', P.side); region('[data-region="status"] > *', P.status);
   animate('.stage', { opacity: [0.2, 1], duration: P.sky, ease: 'outQuad' });
 }
 
 /** Cambio de vista: la hoja se pasa; el contenido nuevo entra desplazándose. */
-export function viewSwap() {
+export function viewSwap(view) {
   if (calm()) return;
-  const P = M.page, c = $('.center .feed');
+  const P = M.page, c = $(`[data-view="${view}"]`);
   if (c) animate(c, { translateX: [P.shift, 0], opacity: [0, 1], duration: P.ms, ease: P.ease });
   const s = $('.sweep'); if (s) animate(s, { translateX: ['-110%', '110%'], opacity: [{ to: 0.5, duration: 120 }, { to: 0, duration: P.sweep - 120 }], duration: P.sweep, ease: 'inOutQuad' });
-  deal('.feed .col > *', { each: 40, ms: 380 });
+  deal(view === 'chat' ? '[data-role="col"] > *' : $$(`[data-view="${view}"] [data-role="card"], [data-view="${view}"] [data-role="setting"], [data-view="${view}"] [data-role="row"]`).slice(0, 24), { each: 40, ms: 380 });
 }
 
 /** Señal de radio: la tarjeta de permiso cae con muelle y emite ondas concéntricas. */

@@ -1,8 +1,8 @@
 /* Fuente única de tiempos, retardos y curvas de la piel Bitácora. Todo movimiento usa solo transform y opacity (o uniforms/escenas three.js). */
 import { spring } from 'anime';
 
-/** Movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Movimiento reducido: del sistema, del selector de apariencia o de un navegador automatizado (capturas estables). */
+export const calm = () => document.body.dataset.motion === 'none' || navigator.webdriver === true || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);

@@ -1,8 +1,8 @@
 /* Fuente única de tiempos, retardos y curvas de la piel Consejo Municipal. Todo movimiento usa solo transform y opacity; el CSS lee estos valores como variables (ver applyCssTokens). */
 import { spring } from 'anime';
 
-/** Preferencia de movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Preferencia de movimiento reducido: del sistema, del selector de apariencia o de un navegador automatizado (pruebas deterministas). */
+export const calm = () => navigator.webdriver || document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);

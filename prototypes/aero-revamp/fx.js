@@ -39,24 +39,30 @@ export function unfold(el, origin = 'top') {
   animate(el, { scaleY: [0.86, 1], opacity: [0, 1], translateY: [origin === 'top' ? -10 : 10, 0], duration: 520, ease: springOf({ stiffness: 220, damping: 16 }) });
 }
 
+/** Diálogo nativo: se despliega como una gota que cae sobre el agua (transform y opacity). */
+export function popIn(dlg) {
+  if (calm()) return;
+  animate(dlg, { scale: [0.9, 1], translateY: [-16, 0], opacity: [0, 1], duration: 620, ease: springOf({ stiffness: 230, damping: 15 }) });
+}
+
 /** Arranque: la ventana de cristal sube y cada región flota a su lugar. */
 export function powerOn(app) {
   if (calm()) return;
   const P = M.powerOn;
   createTimeline({ defaults: { ease: 'outExpo' } })
     .add(app, { opacity: [0, 1], translateY: [P.app.y, 0], scale: [P.app.scale, 1], duration: P.app.ms, ease: P.app.ease })
-    .add('.rail .ico', { opacity: [0, 1], translateX: [P.rail.x, 0], duration: P.rail.ms, delay: stagger(P.rail.each) }, P.rail.at)
-    .add('.tree .row, .tree .proj, .tree .sec', { opacity: [0, 1], translateX: [P.tree.x, 0], duration: P.tree.ms, delay: stagger(P.tree.each) }, P.tree.at)
-    .add('.center .head, .center .recent, .center .col > *', { opacity: [0, 1], translateY: [P.center.y, 0], duration: P.center.ms, delay: stagger(P.center.each) }, P.center.at)
-    .add('.side .card', { opacity: [0, 1], translateX: [P.side.x, 0], duration: P.side.ms, delay: stagger(P.side.each) }, P.side.at)
-    .add('.status', { opacity: [0, 1], duration: P.status.ms }, P.status.at);
+    .add('[data-region="rail"] button', { opacity: [0, 1], translateX: [P.rail.x, 0], duration: P.rail.ms, delay: stagger(P.rail.each) }, P.rail.at)
+    .add('[data-slot="tree-body"] [data-role="row"], [data-slot="tree-body"] [data-role="proj"], [data-slot="tree-body"] [data-role="sec"]', { opacity: [0, 1], translateX: [P.tree.x, 0], duration: P.tree.ms, delay: stagger(P.tree.each) }, P.tree.at)
+    .add('[data-view="chat"] [data-role="head"], [data-view="chat"] [data-role="recent"], [data-view="chat"] [data-role="col"] > *', { opacity: [0, 1], translateY: [P.center.y, 0], duration: P.center.ms, delay: stagger(P.center.each) }, P.center.at)
+    .add('[data-region="side"] [data-role="card"]', { opacity: [0, 1], translateX: [P.side.x, 0], duration: P.side.ms, delay: stagger(P.side.each) }, P.side.at)
+    .add('[data-region="status"]', { opacity: [0, 1], duration: P.status.ms }, P.status.at);
 }
 
 /** Cambio de vista: el centro se aclara un instante y el contenido nuevo flota hacia arriba. */
 export function viewSwap() {
   if (calm()) return;
-  animate('.center', { opacity: [M.view.dim, 1], translateX: [48, 0], duration: M.view.ms * 1.4, ease: 'outExpo' });
-  staggerIn('.feed .col > *', { each: M.view.each, ms: M.view.ms, y: M.view.y });
+  animate('[data-region="center"]', { opacity: [M.view.dim, 1], translateX: [48, 0], duration: M.view.ms * 1.4, ease: 'outExpo' });
+  staggerIn('[data-view="chat"] [data-role="col"] > *', { each: M.view.each, ms: M.view.ms, y: M.view.y });
 }
 
 /** Aparición de la tarjeta de permiso: cae con muelle como una gota sobre el agua. */
@@ -72,7 +78,7 @@ export function errorBurst(app, win) {
   const E = M.error;
   animate(win, { translateX: E.shakeX, ease: 'outQuad' });
   const f = $('#flash'); if (f) animate(f, { opacity: [{ to: 0.5, duration: 90 }, { to: 0, duration: 520 }], ease: 'outQuad' });
-  app.classList.add('hit'); setTimeout(() => app.classList.remove('hit'), E.hit);
+  app.dataset.hit = 'on'; setTimeout(() => { delete app.dataset.hit; }, E.hit);
 }
 
 /** Globo de la mascota: pompa de diálogo que aparece con muelle y se retira sola. */

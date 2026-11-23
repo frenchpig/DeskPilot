@@ -9,6 +9,7 @@ import { calm, motion as M } from './motion.config.js';
 import { type, deal, stamp, pop, sweepIn, powerOn, viewSwap, permitIn, errorBurst, say as bubbleSay, slam, dialogIn } from './fx.js';
 
 const C = window.Contrato;
+C.acts['ap.skin']?.('manivela');
 installMasks();
 
 const $ = (s, r = document) => r.querySelector(s);

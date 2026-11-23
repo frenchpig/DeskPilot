@@ -100,6 +100,19 @@ export function rewind(host) {
     .call(() => b.forEach((e) => { e.style.transform = ''; e.style.opacity = '0'; }));
 }
 
+/** Menús y diálogos: bajan un poco con muelle mientras aparecen, como una ventana que se abre. */
+export function dropIn(el, y = M.drop.y) {
+  if (calm() || !el) return;
+  animate(el, { translateY: [y, 0], opacity: [0, 1], duration: M.drop.ms * k(), ease: springOf(M.drop.spring) });
+}
+
+/** Barras del ecualizador de consumo: suben una a una hasta su nivel (`data-v`, 0..1). */
+export function eqIn(knobs) {
+  const level = (el) => +el.closest('[data-v]').dataset.v;
+  if (calm()) { knobs.forEach((i) => { i.style.transform = `scaleY(${level(i)})`; }); return; }
+  animate(knobs, { scaleY: (el) => [0, level(el)], duration: M.eq.ms * k(), delay: stagger(M.eq.each * k()), ease: 'outBack' });
+}
+
 /** Globo de la mascota: entra de lado y se retira solo. */
 export function say(bubble, text, hold = M.bubble.hold) {
   const B = M.bubble;

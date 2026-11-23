@@ -59,9 +59,15 @@ export function copper(host, mid) {
 
 /** Aparición del System Request de permiso: baja desde arriba y se asienta. */
 export function permitIn(card) {
-  if (calm()) return;
+  if (calm() || !card) return;
   const P = M.permit;
   animate(card, { translateY: [P.y, 0], opacity: [0, 1], duration: P.ms, ease: springOf(P.spring) });
+}
+
+/** Diálogo o menú: baja unos píxeles desde arriba con la opacidad, sin rebote. */
+export function dropIn(el, y = -22) {
+  if (calm() || !el) return;
+  animate(el, { translateY: [y, 0], opacity: [0, 1], duration: M.permit.ms * 0.55 * k(), ease: M.cut.ease });
 }
 
 /**
@@ -148,7 +154,13 @@ export function createLaunch(root) {
       t0 = performance.now(); tl?.pause(); ctx.clearRect(0, 0, cv.width, cv.height);
       for (const e of [win, stamp, ...cops]) { e.style.opacity = 0; e.style.transform = ''; }
       prog.style.transform = 'scaleX(0)';
-      boing ??= createBoing($('.l-boing')); boing.start();
+      const mode = calm() ? '2d' : 'gl';
+      if (!boing || boing.mode !== mode) {
+        boing?.stop();
+        const fresh = $('.l-boing').cloneNode(false); $('.l-boing').replaceWith(fresh);
+        boing = createBoing(fresh, mode);
+      }
+      boing.start();
       if (calm()) { finalState(); t0 = performance.now() - M.ship.end * 1000; return; }
       const S = M.ship, c = S.count;
       tl = createTimeline({ defaults: { ease: 'outCubic' } })

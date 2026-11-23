@@ -1,8 +1,14 @@
 # Revamp UI · Fase 3: portar el contrato a las 15 pieles restantes
 
-## Progreso (2026-11-20, sesión 1)
-- **Hechas y verificadas** (verificador con exit 0, 0 errores y `faltanEnFuente` vacío; capturas 01..10 revisadas): CRT, TUI, Neo, Manivela y Expediente.
-- **Pendientes (10):** Aero, Bitácora, Golpe, Consejo, Goo, Gurú, Llama, Pestaña, Turbo y Verbos. Están sin tocar y tienen copia en `backups/`.
+## Progreso (2026-11-23, sesión 2)
+- **Hechas y verificadas** (verificador con exit 0, 0 errores y `faltanEnFuente` vacío; capturas 01..10 revisadas): CRT, TUI, Neo, Manivela, Expediente, Consejo, Aero, Bitácora, Golpe, Goo, Gurú, Pestaña, Llama y Turbo. Manivela y Expediente ya llaman a `ap.skin`. En Bitácora a 1000 px el menú «…» del chat baja de línea y la barra de estado recorta texto (menor).
+- **Cierre (2026-11-23):** las 15 pieles están hechas; Llama, Pestaña, Turbo y Verbos también (copias previas en `backups/`). Pendiente: integración en la app real (`crates/desktop-tauri/ui`).
+- **Lecciones de la sesión 2** (inclúyelas en el encargo):
+  - Evita el side-tab y el easing con rebote salvo que sean esencia de la piel; en Aero el rebote se conservó por eso.
+  - Los `aria-pressed=true` y las pestañas activas quedan ilegibles por `wire.css` (`color: var(--paper)`) o por la especificidad de los botones planos.
+  - Crea las escenas three.js de forma perezosa: con swiftshader headless la compilación bloquea unos 6 s.
+  - Revisa el estado error a 1440×900; el verificador no lo captura.
+  - `noClicables` es inestable cuando la CPU está cargada; repite el verificador con la máquina en reposo.
 - **Ya resuelto en el contrato:** el F8/F12 dentro de su botón y el contador «N proyectos · N sesiones». A unix le faltaba `vendor/anime.esm.min.js` y ya está restaurado.
 - **Verificador:** `node prototypes/revamp-ui/verificar.mjs <piel>-revamp --port <p> --shots`. Sirve la raíz del repo, comprueba errores de consola y HTTP, recorre los clics y las IDs, y genera las capturas. `faltanEnDom` es diagnóstico: unos 11 IDs requieren más de un clic.
 - **Receta probada:**

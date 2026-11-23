@@ -1,119 +1,33 @@
-/* Piel Golpe de Teatro del revamp: todo el comportamiento del wireframe con identidad propia (cortinas diagonales, nota de rescate, golpe de error, sello de Ship it). Animación con anime.js vía fx.js; tiempos en motion.config.js. */
-import { applyCssTokens, calm } from './motion.config.js';
-import { drawMascot, setMood, KINDS } from './mascots.js';
-import { ransom, cutIn, slideSel, pop, countUp, fillBar, curtain, permitIn, shatter, mend, say as bubbleSay, slam, createLaunch } from './fx.js';
+/* Capa de la piel Golpe de Teatro sobre el contrato funcional. La lógica, el enrutado, la paleta y los atajos son de ../revamp-ui/contrato.js; aquí solo vive lo propio de la piel: títulos de nota de rescate, mascotas (máscara, tarjeta y cuervo), cortinas diagonales entre vistas, golpe del error, Ship it con sello y confeti, globo de la mascota, sonido de gong y arranque. Se engancha con Contrato.on(...) y no toca el estado. Teclas propias: R (reintentar), L (registro) y A (pedir ayuda) solo en estado error, y Esc para cerrar Ship it. Animación con anime.js vía fx.js; tiempos en motion.config.js. */
 import { animate } from 'anime';
+import { applyCssTokens, calm, k, motion as M } from './motion.config.js';
+import { drawMascot, setMood, KINDS } from './mascots.js';
+import { ransom, cutIn, pop, wipe, permitIn, shatter, mend, say as bubbleSay, slam, dialogIn, menuIn, createLaunch } from './fx.js';
 
+const C = window.Contrato;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const app = $('#app'), win = $('#win');
-const motion = { level: 'full', sound: false };
+const opts = { sound: false };
+
 const BUBBLE = { running: '¡en escena!', waiting: '¿permiso?', idle: 'zzz…', error: '¡golpe!' };
-const MOOD = { trabajando: 'running', permiso: 'waiting', vacio: 'idle', error: 'error' };
-const STATE_LABEL = { trabajando: 'TRABAJANDO', permiso: 'PERMISO', vacio: 'LISTA', error: 'ERROR' };
-let mascotKind = 'mascara';
+const MOOD = { trabajando: 'running', permiso: 'waiting', plan: 'waiting', pregunta: 'waiting', vacio: 'idle', terminada: 'idle', error: 'error', desconectado: 'error' };
+const KIND_LABEL = { mascara: 'Máscara', tarjeta: 'Tarjeta', cuervo: 'Cuervo' };
+const ERR_LOG = "thread 'main' panicked at src/migrate.rs:88:17:\ncalled `Result::unwrap()` on an `Err` value:\n  Exit { code: 1, segment: 0x7F }\n\nreintentos ... 3 de 3 agotados\nnota: la sesión conserva su contexto;\nnota: reintentar reanuda desde el último paso.";
+const RANSOM_TARGETS = '[data-role="viewhead"] > h2, [data-role="dialog-head"] > h2';
+let mascotKind = KINDS[0];
+let curSt = app.dataset.st;
+let errTimer = 0;
 applyCssTokens();
 
-/* ── títulos de nota de rescate ── */
-for (const p of $$('.pane[data-title]')) {
-  if (p.classList.contains('center')) continue;
-  const t = document.createElement('b'); t.className = 'ptl'; p.prepend(t); ransom(t, p.dataset.title);
-}
-for (const el of $$('[data-ransom]')) ransom(el, el.dataset.ransom);
+/** Refleja el nivel de movimiento de la apariencia del contrato en <body>, donde lo leen calm() y k(). */
+function mirrorMotion() { document.body.dataset.motion = app.dataset.motion || 'full'; }
+new MutationObserver(mirrorMotion).observe(app, { attributes: true, attributeFilter: ['data-motion'] });
+mirrorMotion();
 
-/* ── controles del prototipo (mismos grupos del wireframe) ── */
-for (const grp of $$('[data-ctl]')) {
-  const key = grp.dataset.key ?? grp.dataset.ctl;
-  grp.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setCtl(key, b.dataset.v); });
-}
-function setCtl(key, v) {
-  app.dataset[key] = v;
-  if (key === 'narrow') { win.dataset.narrow = v; if (v === 'on') { app.dataset.tree = 'off'; app.dataset.side = 'off'; syncCtl('tree'); syncCtl('side'); } }
-  if (key === 'st') applyState(v);
-  syncCtl(key, v);
-  syncDrawerBg();
-  if (key === 'tree' || key === 'narrow') requestAnimationFrame(() => placeSel(false));
-}
-function syncCtl(key, v = app.dataset[key]) {
-  for (const g of $$(`[data-ctl="${key}"]`)) for (const x of $$('button', g)) x.setAttribute('aria-pressed', String(x.dataset.v === v));
-}
-const syncDrawerBg = () => { $('#drawer-bg').hidden = !(app.dataset.narrow === 'on' && (app.dataset.tree === 'on' || app.dataset.side === 'on')); };
-$('#drawer-bg').onclick = () => { app.dataset.tree = 'off'; app.dataset.side = 'off'; syncCtl('tree'); syncCtl('side'); syncDrawerBg(); };
-
-/* ── foco de panel: el activo lleva el borde amarillo ── */
-for (const p of $$('.pane[data-pane]')) p.addEventListener('pointerdown', () => { app.dataset.focus = p.dataset.pane; });
-
-/* ── mascotas ── */
-const mascotHosts = () => [$('#mascot-cv'), $('#big-mascot'), $('#err-mascot')];
-const mood = () => MOOD[app.dataset.st];
-function paintMascots(enter = false) { for (const h of mascotHosts()) drawMascot(h, mascotKind, { big: h.id === 'big-mascot', enter }); setMood(mood()); }
-function setKind(k) { mascotKind = k; paintMascots(true); for (const b of $$('.look [data-k]')) b.setAttribute('aria-pressed', String(b.dataset.k === k)); bell(1); pop($('#mascot')); }
-$('#mascot').onclick = () => setKind(KINDS[(KINDS.indexOf(mascotKind) + 1) % KINDS.length]);
-for (const b of $$('.look [data-k]')) b.onclick = () => setKind(b.dataset.k);
-
-/* ── estado global ── */
-let curState = app.dataset.st;
-function applyState(st) {
-  const prev = curState;
-  curState = st; app.dataset.st = st;
-  $('#mode').textContent = STATE_LABEL[st];
-  $('.status').classList.toggle('off', st === 'error');
-  setMood(MOOD[st]);
-  if (prev === st) return;
-  pop($('#mascot')); bubbleSay($('#bubble'), BUBBLE[MOOD[st]]);
-  cutIn('.col > *, .empty > *', { each: 46, ms: 320 });
-  if (st === 'permiso') { say('permiso pedido · esperando tu decisión', 'k'); permitIn($('#perm')); }
-  if (st === 'error') { shatter(win, win); typeErr(); bell(3); setTimeout(() => $('#panic').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 480); }
-  if (st === 'trabajando') typeFeed(); else clearInterval(typeTimer);
-}
-
-/* ── barras y sparklines (todo por transform) ── */
-for (const b of $$('.bar[data-fill]')) fillBar(b, +b.dataset.fill);
-let edit = 0.4;
-setInterval(() => { if (app.dataset.st === 'trabajando') { edit = edit >= 1 ? 0.1 : edit + 0.07; $('#edit-bar').firstElementChild.style.transform = `scaleX(${edit})`; } }, 320);
-const sparkData = { 'spark-a': Array.from({ length: 24 }, () => Math.random()), 'spark-w': [.2, .35, .5, .3, .62, .8, .42].flatMap((v) => [v, v]), 'spark-s': Array.from({ length: 12 }, () => Math.random()) };
-for (const [id, d] of Object.entries(sparkData)) $('#' + id).replaceChildren(...d.map(() => document.createElement('i')));
-function spark(id) { $$('i', $('#' + id)).forEach((el, i) => { el.style.transform = `scaleY(${Math.max(0.08, sparkData[id][i])})`; }); }
-Object.keys(sparkData).forEach(spark);
-setInterval(() => {
-  const busy = app.dataset.st === 'trabajando';
-  for (const id of ['spark-a', 'spark-s']) { const d = sparkData[id]; d.shift(); d.push(busy ? 0.25 + Math.random() * 0.75 : Math.random() * 0.12); spark(id); }
-}, 520);
-
-/* ── texto que se escribe ── */
-const typed = $('#typed'); let typeTimer = 0;
-function typeFeed() {
-  clearInterval(typeTimer);
-  const full = typed.dataset.text; let i = 0;
-  typed.textContent = '';
-  typeTimer = setInterval(() => {
-    if (calm()) i = full.length;
-    typed.textContent = full.slice(0, (i += 2));
-    if (i >= full.length) clearInterval(typeTimer);
-  }, 26);
-}
-typeFeed();
-
-/* ── error: golpe, trozos diagonales y registro ── */
-const ERR_LOG = "thread 'main' panicked at src/migrate.rs:88:17:\ncalled `Result::unwrap()` on an `Err` value:\n  Exit { code: 1, segment: 0x7F }\n\nreintentos ... 3 de 3 agotados\nnota: la sesión conserva su contexto;\nnota: reintentar reanuda desde el último paso.";
-let errTimer = 0;
-function typeErr() {
-  clearInterval(errTimer);
-  const log = $('#err-log'); let i = 0; log.textContent = '';
-  errTimer = setInterval(() => { log.textContent = ERR_LOG.slice(0, calm() ? ERR_LOG.length : (i += 6)); if (calm() || i >= ERR_LOG.length) clearInterval(errTimer); }, 22);
-}
-function retry() {
-  if (app.dataset.st !== 'error') return;
-  mend(win); say('reintento: reanudando migrate.rs', 'k'); bell(1);
-  setTimeout(() => setCtl('st', 'trabajando'), calm() ? 0 : 900);
-}
-$('#err-retry').onclick = retry;
-$('#err-log-btn').onclick = () => itab('registro');
-$('#err-help').onclick = () => { setCtl('st', 'trabajando'); say('ayuda pedida al agente', 'k'); };
-
-/* ── sonido: golpe de gong corto ── */
+/* ── sonido: golpe de gong corto (interruptor «Sonido» de Apariencia) ── */
 function bell(n = 1) {
-  if (!motion.sound) return;
+  if (!opts.sound || calm()) return;
   const ac = (bell.ctx ??= new AudioContext());
   for (let i = 0; i < n; i++) {
     const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + i * 0.11;
@@ -122,211 +36,189 @@ function bell(n = 1) {
   }
 }
 
-/* ── vistas del rail: cortina diagonal ── */
-const VIEWS = { chat: 'Chat', hist: 'Conversaciones', mis: 'Misiones', uso: 'Uso', bib: 'Biblioteca' };
-const stub = document.createElement('div'); stub.className = 'view-stub'; $('#feed').append(stub);
-for (const b of $$('.rail .ico[data-view]')) b.onclick = () => showView(b);
-function showView(b) {
-  if (b.classList.contains('on')) return;
-  for (const x of $$('.rail .ico[data-view]')) x.classList.toggle('on', x === b);
-  curtain(win, () => {
-    app.dataset.view = b.dataset.view;
-    stub.innerHTML = '<b class="ptl"></b><small>vista en fase siguiente</small>';
-    ransom($('.ptl', stub), VIEWS[b.dataset.view]);
-  });
+/* ── títulos de nota de rescate: fijos del HTML y encabezados que el contrato genera (vistas y diálogos) ── */
+for (const el of $$('[data-ransom]')) ransom(el, el.dataset.ransom);
+/** Convierte en nota de rescate los encabezados de vistas y diálogos aún sin tratar; conserva el texto para lectores de pantalla. */
+function ransomHeads() {
+  for (const h of $$(RANSOM_TARGETS)) {
+    const text = h.textContent.trim();
+    if (!text || h.querySelector('.rn')) continue;
+    h.setAttribute('aria-label', text);
+    ransom(h, text.toUpperCase());
+  }
+}
+
+/* ── mascotas: rail (pequeña), estado vacío (grande) y error ── */
+const mood = () => MOOD[app.dataset.st] ?? 'idle';
+const hosts = () => [$('#mascot-cv'), $('#big-mascot'), $('#err-mascot')];
+function paintMascots(enter = false) { for (const h of hosts()) drawMascot(h, mascotKind, { big: h.id === 'big-mascot', enter }); setMood(mood()); }
+
+/** Cambia la figura de la mascota (máscara, tarjeta, cuervo) y la refleja en la vista Apariencia. */
+function setKind(kind) {
+  if (!KINDS.includes(kind)) return;
+  mascotKind = kind; paintMascots(true); pop($('#mascot'));
+  const sel = $('select[data-onchange="ap.mascot"]'); if (sel) sel.value = kind;
   bell(1);
 }
+$('#mascot').addEventListener('click', () => setKind(KINDS[(KINDS.indexOf(mascotKind) + 1) % KINDS.length]));
 
-/* ── árbol: selector poligonal que se desliza ── */
-const sel = $('#sel'), treeBody = $('#tree-body');
-function placeSel(animated = true) {
-  const r = $('.row.on', treeBody);
-  if (!r || r.offsetParent === null) { sel.style.opacity = 0; return; }
-  sel.style.opacity = 1;
-  const y = r.getBoundingClientRect().top - treeBody.getBoundingClientRect().top + treeBody.scrollTop, h = r.offsetHeight;
-  if (animated) slideSel(sel, y, h); else { sel.style.height = `${h}px`; sel.style.transform = `translateY(${y}px)`; }
+/** La vista Apariencia del contrato lista mascotas del wireframe: aquí son las figuras de la piel. */
+function skinMascotSelect() {
+  const sel = $('select[data-onchange="ap.mascot"]'); if (!sel || sel.dataset.skinned) return;
+  sel.dataset.skinned = '1';
+  sel.replaceChildren(...KINDS.map((x) => Object.assign(document.createElement('option'), { value: x, textContent: KIND_LABEL[x] })));
+  sel.value = mascotKind;
 }
-for (const r of $$('.row[data-sess]')) r.onclick = () => selectSess(r);
-function selectSess(r) {
-  for (const x of $$('.row.on')) x.classList.remove('on');
-  r.classList.add('on'); placeSel();
-  $('#ttl').textContent = $('.t', r).textContent;
-  $('#sub').textContent = `${r.closest('.grp-p')?.querySelector('.proj')?.textContent.replace(/[▾▸+\d]/g, '').trim() || 'misiones'} · master`;
-  setCtl('st', r.dataset.st);
-  if (app.dataset.narrow === 'on') { app.dataset.tree = 'off'; syncCtl('tree'); syncDrawerBg(); }
+
+/* ── error: el registro se escribe y la pantalla se parte ── */
+function typeErr() {
+  clearInterval(errTimer);
+  const log = $('#err-log'); let i = 0; log.textContent = '';
+  errTimer = setInterval(() => { log.textContent = ERR_LOG.slice(0, calm() ? ERR_LOG.length : (i += 6)); if (calm() || i >= ERR_LOG.length) clearInterval(errTimer); }, 22);
+}
+/** Abre la pestaña Registro del inspector (la muestra si estaba plegado). */
+function openLog() { $('[data-region="side"] [data-tab="registro"]')?.click(); }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-skin]'); if (!b) return;
+  if (b.dataset.skin === 'retry') { mend(win); bubbleSay($('#bubble'), 'reintento: reanudando migrate.rs'); bell(1); }
+  else if (b.dataset.skin === 'log') openLog();
+  else if (b.dataset.skin === 'help') bubbleSay($('#bubble'), 'ayuda pedida al agente');
+});
+
+/* ── estado global: mascotas, globo y entrada de las piezas ── */
+function onState({ st }) {
+  const prev = curSt; curSt = st;
+  setMood(mood());
+  if (prev === st) return;
+  pop($('#mascot')); bubbleSay($('#bubble'), BUBBLE[mood()]);
+  cutIn('[data-role="col"] > *, [data-role="empty"] > *', { each: 46, ms: 320 });
+  if (st === 'permiso') permitIn($('[data-role="perm"]:not([hidden])'));
+  if (st === 'error') {
+    shatter(win, win); typeErr(); bell(3);
+    setTimeout(() => $('.panic')?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 480);
+  } else clearInterval(errTimer);
+}
+
+/* ── vistas, diálogos, menús y piezas que el contrato repinta ── */
+let curView = '';
+function onView({ view }) {
+  skinMascotSelect(); ransomHeads();
+  if (view === curView) return;
+  curView = view;
+  wipe(win);
+  if (view !== 'chat') cutIn($$(`[data-view="${view}"] [data-role="card"], [data-view="${view}"] [data-role="setting"], [data-view="${view}"] [data-role="row"]`).slice(0, 24), { each: M.view.each, ms: M.view.ms });
   bell(1);
 }
-for (const p of $$('.proj')) p.onclick = (e) => {
-  if (e.target.closest('.plus')) { say('nueva sesión en ' + p.textContent.replace(/[▾▸+\d]/g, '').trim(), 'k'); return; }
-  const g = p.parentElement, open = g.dataset.open !== 'true';
-  g.dataset.open = String(open); p.setAttribute('aria-expanded', String(open)); $('b', p).textContent = open ? '▾' : '▸';
-  if (open) cutIn($$('.row', g), { each: 30, ms: 260 });
-  placeSel(false);
-};
-$('#arch').onclick = (e) => { const o = e.currentTarget.getAttribute('aria-expanded') !== 'true'; e.currentTarget.setAttribute('aria-expanded', String(o)); $('.arch').hidden = !o; };
-$('#filter').oninput = (e) => {
-  const q = e.target.value.toLowerCase();
-  for (const g of $$('.grp-p')) {
-    const rows = $$('.row', g), hit = rows.filter((r) => r.textContent.toLowerCase().includes(q) || g.textContent.toLowerCase().includes(q));
-    if (q) g.dataset.open = String(hit.length > 0);
-    for (const r of rows) r.style.display = !q || hit.includes(r) ? '' : 'none';
-    g.style.display = !q || hit.length ? '' : 'none';
-  }
-  placeSel(false);
-};
-$('#fold-tree').onclick = () => { app.dataset.tree = 'off'; syncCtl('tree'); syncDrawerBg(); };
-$('#fold-side').onclick = () => { app.dataset.side = 'off'; syncCtl('side'); syncDrawerBg(); };
-$('#new-sess').onclick = () => say('nueva sesión · selecciona proyecto', 'k');
-
-/* ── inspector: pestañas ── */
-function itab(name) {
-  app.dataset.itab = name;
-  for (const t of $$('.stab')) t.classList.toggle('on', t.dataset.itab === name);
-  for (const s of $$('section[data-pane]')) s.hidden = s.dataset.pane !== name;
-  if (app.dataset.side === 'off') { app.dataset.side = 'on'; syncCtl('side'); }
-  cutIn($$(`section[data-pane="${name}"] .card`), { each: 70, ms: 320 });
-  if (name === 'estado') for (const m of $$('.meter')) { countUp($('.top b', m), 42); fillBar($('.bar', m), 0.42); }
-}
-for (const t of $$('.stab')) t.onclick = () => itab(t.dataset.itab);
-for (const b of $$('[data-itab-go]')) b.onclick = () => itab(b.dataset.itabGo);
-
-/* ── registro en vivo ── */
-const log = $('#log'); let logN = 0;
-const LOG = ['Read App.svelte (193 l)', 'Bash rg -n "Box" SidePanel.svelte', 'Edit styles/tokens.css +6 −2', 'subagente visual-ux: Read Tree.svelte', 'subagente funcional: inventario', 'Bash npm run build (esperando permiso)', 'contexto 42 %'];
-function say(msg, cls = '') {
-  const d = document.createElement('div'); if (cls) d.className = cls;
-  d.textContent = `${new Date().toLocaleTimeString('es-CL')} ${msg}`; log.prepend(d); $('#log-n').textContent = ++logN;
-}
-LOG.forEach((m) => say(m));
-setInterval(() => { if (app.dataset.st === 'trabajando') say(LOG[Math.floor(Math.random() * LOG.length)]); }, 3500);
-
-/* ── permiso: Y/N ── */
-function permit(yes) {
-  if (app.dataset.st !== 'permiso') return;
-  say(yes ? 'permiso concedido: npm run build' : 'permiso denegado', yes ? 'k' : 'e');
-  bell(yes ? 1 : 2); setCtl('st', yes ? 'trabajando' : 'vacio');
-}
-$('#perm-y').onclick = () => permit(true); $('#perm-n').onclick = () => permit(false);
-
-/* ── composer ── */
-const input = $('#input');
-function send() {
-  const v = input.value.trim(); if (!v) return;
-  const u = document.createElement('div'); u.className = 'msg-u'; u.innerHTML = '<span class="pr">❯</span> '; u.append(document.createTextNode(v));
-  $('#col').insertBefore(u, $('.msg-a')); cutIn([u]);
-  input.value = ''; setCtl('st', 'trabajando'); say('enviado: ' + v); bell(1); $('#feed').scrollTop = 0;
-}
-$('#send').onclick = send; $('#stop').onclick = () => { setCtl('st', 'vacio'); say('detenido por el usuario', 'e'); };
-input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-for (const s of $$('[data-sug]')) s.onclick = () => { input.value = s.dataset.sug; input.focus(); };
-
-/* ── terminal ── */
-const TERM = { 'git status': 'On branch master\nChanges not staged: 4 archivos', help: 'git status · ls · date · clear', ls: 'crates  docs  prototypes  reviews', date: () => new Date().toString() };
-function toggleTerm() { app.dataset.term = app.dataset.term === 'open' ? 'closed' : 'open'; syncCtl('term'); if (app.dataset.term === 'open') $('#term-in').focus(); }
-$('#tgl-term').onclick = toggleTerm;
-$('#term-in').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
-  const cmd = e.target.value.trim(), out = $('#term-out');
-  if (cmd === 'clear') out.textContent = '';
-  else { const r = TERM[cmd]; out.append(Object.assign(document.createElement('div'), { textContent: `$ ${cmd}\n${cmd ? (typeof r === 'function' ? r() : r ?? `sh: ${cmd}: no encontrado`) : ''}`, style: 'white-space:pre-wrap' })); }
-  e.target.value = ''; $('#term-body').scrollTop = 1e6;
-});
-
-/* ── paleta de comandos ── */
-const CMDS = [['Nueva sesión', 'Ctrl N', () => $('#new-sess').click()], ['Alternar terminal', 'Ctrl `', toggleTerm], ['Plegar sesiones', '', () => $('#fold-tree').click()], ['Mostrar inspector', 'Alt I', () => { app.dataset.side = 'on'; syncCtl('side'); }], ['Ship it', '', () => $('#ship').click()], ['Apariencia', '', () => $('#look').click()], ['Vista: Misiones', '', () => $('.ico[data-view=mis]').click()], ['Vista: Uso', '', () => $('.ico[data-view=uso]').click()]];
-let palSel = 0;
-function palRender() {
-  const q = $('#pal-in').value.toLowerCase(), list = CMDS.filter((c) => c[0].toLowerCase().includes(q));
-  palSel = Math.min(palSel, Math.max(list.length - 1, 0));
-  $('#pal-list').innerHTML = ''; list.forEach((c, i) => { const li = document.createElement('li'); if (i === palSel) li.className = 'on'; li.innerHTML = `<span>${c[0]}</span><span>${c[1]}</span>`; li.onclick = () => runPal(c); $('#pal-list').append(li); });
-  return list;
-}
-function runPal(c) { closePal(); c[2](); }
-function openPal() { $('#pal').hidden = false; $('#pal-in').value = ''; palSel = 0; palRender(); $('#pal-in').focus(); if (!calm()) animate($('.pal-box'), { translateY: [-30, 0], rotate: [-2, 0], opacity: [0, 1], duration: 300, ease: 'outExpo' }); }
-function closePal() { $('#pal').hidden = true; }
-$('#open-pal').onclick = openPal;
-$('#pal').onclick = (e) => { if (e.target === $('#pal')) closePal(); };
-$('#pal-in').addEventListener('input', () => { palSel = 0; palRender(); });
-$('#pal-in').addEventListener('keydown', (e) => {
-  const list = palRender();
-  if (e.key === 'ArrowDown') { palSel = (palSel + 1) % list.length; palRender(); e.preventDefault(); }
-  if (e.key === 'ArrowUp') { palSel = (palSel + list.length - 1) % list.length; palRender(); e.preventDefault(); }
-  if (e.key === 'Enter' && list[palSel]) runPal(list[palSel]);
-});
-
-/* ── apariencia ── */
-const lookMenu = $('#look-menu');
-const LEVEL = { full: 'completo', subtle: 'sutil', none: 'ninguno' };
-$('#look').onclick = $('#open-look').onclick = () => {
-  lookMenu.hidden = !lookMenu.hidden;
-  if (!lookMenu.hidden && !calm()) animate(lookMenu, { translateY: [24, 0], rotate: [2, 0], opacity: [0, 1], duration: 280, ease: 'outExpo' });
-};
-for (const b of $$('[data-m]')) b.onclick = () => {
-  document.body.dataset.motion = b.dataset.m; motion.level = b.dataset.m;
-  for (const x of $$('[data-m]')) x.setAttribute('aria-pressed', String(x === b));
-  $('#look').textContent = `apariencia: GOLPE · movimiento ${LEVEL[b.dataset.m]} ▾`;
-};
-$('#snd').onchange = (e) => { motion.sound = e.target.checked; bell(2); };
-$('#to-world').onclick = () => say('Modo Mundo: no incluido en este prototipo', 'e');
-
-/* ── teclado global ── */
-addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
-  if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal').hidden ? openPal() : closePal(); }
-  else if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); $('#filter').focus(); }
-  else if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggleTerm(); }
-  else if (e.key === 'Escape') { if (!$('#pal').hidden) closePal(); else if (!lookMenu.hidden) lookMenu.hidden = true; else if (!$('#launch').hidden) closeLaunch(); else if (app.dataset.st === 'trabajando' && !typing) $('#stop').click(); }
-  else if (!typing && !e.ctrlKey && !e.metaKey) {
-    const k = e.key.toLowerCase();
-    if (k === 'y') permit(true); if (k === 'n') permit(false);
-    if (k === 'r') retry(); if (k === 'l' && app.dataset.st === 'error') itab('registro'); if (k === 'a' && app.dataset.st === 'error') $('#err-help').click();
-    const v = ['1', '2', '3', '4', '5'].indexOf(k); if (v >= 0) $$('.rail .ico[data-view]')[v].click();
-  }
+function onDialog({ open, dlg }) { if (open) { ransomHeads(); dialogIn(dlg); bell(1); } }
+function onMenu({ open, el }) { if (open && el) menuIn($$('[role^="menuitem"]', el)); }
+const rendered = new Set();
+C.on('render', ({ part }) => {
+  ransomHeads(); skinMascotSelect();
+  if (rendered.has(part)) return;
+  rendered.add(part);
+  if (part === 'side') cutIn($$('[data-role="side-body"] [data-role="card"]'), { each: 60, ms: 320 });
+  if (part === 'tree') cutIn($$('[data-slot="tree-body"] [data-role="row"]').slice(0, 14), { each: 26, ms: 260 });
 });
 
 /* ── Ship it: tarjeta de aviso, cortes y sello ── */
 const launch = createLaunch($('#launch'));
 const PHASE = [[0, 'preparando el aviso…'], [1, 'cortando la cinta…'], [2, 'verificando build…'], [3.2, 'golpe de teatro'], [5, 'deploy ok · en producción']];
 const COUNT = [[0, '3'], [1, '2'], [2, '1'], [3.2, '¡YA!']];
-let launchRaf = 0, shownPhase = -1, shownCount = -1;
-$('#ship').onclick = () => {
-  $('#launch').hidden = false; shownPhase = shownCount = -1; launch.start();
+const END_TEXT = { failed: 'falló el push · revisa Ship it en el chat' };
+let launchRaf = 0, shownPhase = -1, shownCount = -1, launchOpener = null;
+function openLaunch() {
+  launchOpener = document.activeElement;
+  $('#launch').hidden = false; shownPhase = shownCount = -1; launch.start(); $('#launch-x').focus();
   bell(3); cancelAnimationFrame(launchRaf); launchRaf = requestAnimationFrame(launchHud);
-};
-function closeLaunch() { $('#launch').hidden = true; launch.stop(); cancelAnimationFrame(launchRaf); }
-$('#launch-x').onclick = closeLaunch;
+}
+function closeLaunch() { $('#launch').hidden = true; launch.stop(); cancelAnimationFrame(launchRaf); launchOpener?.focus?.(); }
 function launchHud() {
-  const t = launch.time();
+  if ($('#launch').hidden) return;
+  const t = launch.time(), status = C.S.ship?.status;
   const pi = PHASE.findLastIndex((p) => t >= p[0]), ci = COUNT.findLastIndex((p) => t >= p[0]);
   if (ci !== shownCount) { shownCount = ci; slam($('#launch-n'), COUNT[ci][1]); }
-  if (pi !== shownPhase) { shownPhase = pi; $('#launch-t').textContent = PHASE[pi][1]; if (pi === PHASE.length - 1) bell(4); }
-  if (!$('#launch').hidden) launchRaf = requestAnimationFrame(launchHud);
+  const last = pi === PHASE.length - 1, key = last ? `${pi}${status}` : pi;
+  if (key !== shownPhase) {
+    shownPhase = key;
+    $('#launch-t').textContent = last && END_TEXT[status] ? END_TEXT[status] : PHASE[pi][1];
+    if (last) bell(4);
+  }
+  launchRaf = requestAnimationFrame(launchHud);
 }
+$('#launch-x').addEventListener('click', closeLaunch);
 
-/* ── reloj, latencia y contador ── */
-setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('es-CL'); $('#ping').textContent = 1 + Math.floor(Math.random() * 3); }, 1000);
-let sec = 192; setInterval(() => { if (app.dataset.st === 'trabajando') { sec++; $('#elapsed').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; } }, 1000);
+/* ── acciones del contrato que la piel acompaña ── */
+const ACT = {
+  'ship.go': () => openLaunch(),
+  'ap.mascot': (arg) => setKind(arg),
+  'ap.sound': (arg) => { opts.sound = !!arg; bell(2); },
+  'session.select': () => bell(1),
+  'perm.allow': () => bell(1),
+};
+C.on('act', ({ act, arg }) => ACT[act]?.(arg));
+C.on('view', onView);
+C.on('state', onState);
+C.on('dialog', onDialog);
+C.on('menu', onMenu);
+C.on('conn', ({ conn }) => { if (conn !== 'ok') bubbleSay($('#bubble'), conn === 'down' ? '¡sin señal!' : 'servicio antiguo'); });
 
-/* ── arranque: la tarjeta cae, se abre el telón ── */
+/* ── teclas propias: Esc cierra Ship it; R, L y A solo con la pantalla de error ── */
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#launch').hidden) { e.preventDefault(); closeLaunch(); return; }
+  if (app.dataset.st !== 'error' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+  const key = e.key.toLowerCase();
+  const target = { r: '.panic [data-skin="retry"]', l: '.panic [data-skin="log"]', a: '.panic [data-skin="help"]' }[key];
+  if (target) { e.preventDefault(); $(target)?.click(); }
+});
+
+/* ── foco de panel, cajones y ancho estrecho ── */
+document.addEventListener('pointerdown', (e) => { const r = e.target.closest('[data-region]'); if (r && ['tree', 'center', 'side'].includes(r.dataset.region)) app.dataset.focus = r.dataset.region; });
+$('#drawer-bg').addEventListener('click', () => C.acts[app.dataset.drawer === 'side' ? 'panel.toggle' : 'tree.toggle']?.());
+/* Viewport angosto: el modo estrecho del contrato (paneles como cajón) se activa solo y refleja el selector de ancho. */
+const narrowMq = matchMedia('(max-width: 1100px)');
+const syncNarrow = () => {
+  const v = narrowMq.matches ? 'on' : 'off';
+  if (app.dataset.narrow === v) return;
+  app.dataset.narrow = v; app.dataset.drawer = '';
+  $$('[data-ctl="narrow"] button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+};
+C.acts['ap.skin']?.('golpe');
+narrowMq.addEventListener('change', syncNarrow);
+if (narrowMq.matches) syncNarrow();
+new MutationObserver(() => { $('#drawer-bg').hidden = !(app.dataset.narrow === 'on' && app.dataset.drawer); }).observe(app, { attributes: true, attributeFilter: ['data-drawer', 'data-narrow'] });
+
+/* ── sparkline, reloj y latencia ── */
+const sparkData = Array.from({ length: 14 }, () => Math.random());
+const sparkEl = $('#spark-s');
+sparkEl.replaceChildren(...sparkData.map(() => document.createElement('i')));
+const paintSpark = () => $$('i', sparkEl).forEach((el, i) => { el.style.transform = `scaleY(${(0.1 + sparkData[i] * 0.9).toFixed(2)})`; });
+paintSpark();
+setInterval(() => {
+  const busy = app.dataset.st === 'trabajando';
+  sparkData.shift(); sparkData.push(busy ? 0.25 + Math.random() * 0.75 : Math.random() * 0.12); paintSpark();
+}, 520);
+const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('es-CL'); $('#ping').textContent = 1 + Math.floor(Math.random() * 3); };
+setInterval(tick, 1000); tick();
+
+/* ── arranque: la tarjeta cae y el telón sube ── */
 function bootSeq() {
   const el = $('#boot'), card = $('.boot-card', el); el.classList.add('on'); el.style.opacity = 1;
-  ransom($('#boot-t'), 'GOLPE DE TEATRO');
   let done = false;
   const end = () => {
     if (done) return; done = true; removeEventListener('keydown', end);
-    const off = () => { el.classList.remove('on'); cutIn('.pane', { each: 90, ms: 420 }); bell(1); placeSel(false); };
+    const off = () => { el.classList.remove('on'); el.style.transform = ''; cutIn('[data-region="rail"], [data-region="tree"], [data-region="center"], [data-region="side"]', { each: 90, ms: 420 }); bell(1); };
     if (calm()) { off(); return; }
-    animate(el, { translateY: [0, '-110%'], duration: 520, ease: 'inOutQuart', onComplete: () => { off(); el.style.transform = ''; } });
+    animate(el, { translateY: [0, '-110%'], duration: M.boot.out * k(), ease: M.boot.ease, onComplete: off });
   };
-  if (!calm()) animate(card, { translateY: [-380, 0], rotate: [-18, -3], scale: [1.4, 1], duration: 620, ease: 'outBack' });
-  setTimeout(end, calm() ? 0 : 1500);
+  if (!calm()) animate(card, { translateY: [-380, 0], rotate: [-18, -3], scale: [1.4, 1], duration: M.boot.card * k(), ease: M.boot.ease });
+  setTimeout(end, calm() ? 0 : M.boot.hold);
   addEventListener('keydown', end, { once: true }); el.onclick = end;
 }
-$('#replay').onclick = bootSeq;
+$('#replay').addEventListener('click', bootSeq);
 
+/* ── inicio ── */
 paintMascots();
-if (innerWidth < 900) setCtl('narrow', 'on');
-requestAnimationFrame(() => placeSel(false));
-document.fonts?.ready.then(() => placeSel(false));
-new ResizeObserver(() => placeSel(false)).observe(treeBody);
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) bootSeq();
+onState({ st: curSt });
+ransomHeads();
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.webdriver && !new URLSearchParams(location.search).has('noboot')) bootSeq();

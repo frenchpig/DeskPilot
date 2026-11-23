@@ -84,18 +84,24 @@ export function say(el, text, { color = '#ffea6e', onTalk } = {}) {
   return () => { speechTimers.forEach(clearTimeout); onTalk?.(false); el.hidden = true; };
 }
 
-/** Diálogo de permiso: baja desde arriba y se asienta; las opciones llegan una a una. */
+/** Diálogo de permiso: baja desde arriba y se asienta; las opciones (líneas de diálogo) llegan una a una. */
 export function permitIn(el) {
-  if (calm()) return;
+  if (calm() || !el) return;
   animate(el, { translateY: [M.permit.y, 0], opacity: [0, 1], duration: M.permit.ms, ease: springOf(M.permit.spring) });
-  animate($$('.opt', el), { opacity: [0, 1], translateX: [-10, 0], duration: 260, delay: stagger(90, { start: 260 }), ease: 'outCubic' });
+  animate($$('[data-role="actions"] > button', el), { opacity: [0, 1], translateX: [-10, 0], duration: 260, delay: stagger(90, { start: 260 }), ease: 'outCubic' });
 }
 
-/** «¡Has caído por la borda!»: la ventana se ladea y cae un poco; el cartel de error entra con rebote. */
+/** Menús y diálogos: caen unos píxeles desde `y` (por omisión el de la piel) y se asientan. */
+export function dropIn(el, y = M.drop.y) {
+  if (calm() || !el) return;
+  animate(el, { translateY: [y, 0], opacity: [0, 1], duration: M.drop.ms * k(), ease: M.drop.ease });
+}
+
+/** «¡Has caído por la borda!»: la ventana cae un poco; el cartel de error se ladea y se asienta. */
 export function overboard(win, card) {
-  if (calm()) return;
+  if (calm() || !card) return;
   animate(win, { translateY: M.overboard.drop });
-  animate(card, { opacity: [0, 1], translateY: [-28, 0], rotate: [-3, 0], duration: 620, delay: 220, ease: 'outBounce' });
+  animate(card, { opacity: [0, 1], translateY: [-28, 0], rotate: [-3, 0], duration: 620, delay: 220, ease: 'outCubic' });
 }
 
 /** Número de la cuenta atrás: llega grande y se asienta. */

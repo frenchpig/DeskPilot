@@ -4,19 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DeskPilot · Revamp UI · piel Goo</title>
+<link rel="stylesheet" href="../revamp-ui/wire.css">
 <link rel="stylesheet" href="goo.css">
 </head>
 <body data-motion="full" data-mood="calm">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8M12 8v4l3 2M4 4v4h4"/></symbol>
+  <symbol id="i-mis" viewBox="0 0 24 24"><path d="M5 4v16M5 5h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-uso" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20v-6"/></symbol>
+  <symbol id="i-bib" viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM8 17h10"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 18h7"/></symbol>
+  <symbol id="i-ajus" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M14 5v4M8 15v4"/></symbol>
+  <symbol id="i-ses" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="5"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-fold-l" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6M19 5v14"/></symbol>
+  <symbol id="i-fold-r" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6M5 5v14"/></symbol>
+  <symbol id="i-caret" viewBox="0 0 24 24"><path d="M8 10l4 4 4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</defs></svg>
 
 <canvas id="bg" class="bg" aria-hidden="true"></canvas>
 <div id="lens" class="lens" aria-hidden="true"></div>
 
 <div id="boot" class="boot" aria-live="polite"><div class="boot__box"><canvas id="boot-cv" class="orb" aria-hidden="true"></canvas><pre id="boot-text"></pre><span class="boot__skip">cualquier tecla: saltar</span></div></div>
 
+<!-- Barra de control del prototipo (no forma parte de la app) -->
 <div class="ctl" role="toolbar" aria-label="Controles del prototipo">
   <b>REVAMP UI · PIEL GOO</b>
   <div class="grp" data-ctl="st"><span>estado</span>
-    <button aria-pressed="true" data-v="trabajando">trabajando</button><button aria-pressed="false" data-v="permiso">permiso</button><button aria-pressed="false" data-v="vacio">vacía</button><button aria-pressed="false" data-v="error">error</button></div>
+    <button aria-pressed="true" data-v="trabajando">trabajando</button><button aria-pressed="false" data-v="permiso">permiso</button><button aria-pressed="false" data-v="plan">plan</button><button aria-pressed="false" data-v="pregunta">pregunta</button><button aria-pressed="false" data-v="vacio">vacía</button><button aria-pressed="false" data-v="error">error</button><button aria-pressed="false" data-v="terminada">terminada</button><button aria-pressed="false" data-v="desconectado">desconectada</button></div>
+  <div class="grp" data-ctl="conn"><span>conexión</span><button aria-pressed="true" data-v="ok">ok</button><button aria-pressed="false" data-v="down">caída</button><button aria-pressed="false" data-v="old">servicio antiguo</button></div>
+  <div class="grp" data-ctl="view"><span>vista</span><button aria-pressed="true" data-v="chat">normal</button><button aria-pressed="false" data-v="firstrun">primer arranque</button><button aria-pressed="false" data-v="mundo">mundo</button></div>
   <div class="grp" data-ctl="tree"><span>sesiones</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
   <div class="grp" data-ctl="side"><span>inspector</span><button aria-pressed="true" data-v="on">on</button><button aria-pressed="false" data-v="off">off</button></div>
   <div class="grp" data-ctl="term"><span>terminal</span><button aria-pressed="true" data-v="closed">plegada</button><button aria-pressed="false" data-v="open">abierta</button></div>
@@ -26,208 +45,199 @@
 </div>
 
 <div class="stage"><div class="win" id="win">
-<div class="app" id="app" data-st="trabajando" data-tree="on" data-side="on" data-term="closed" data-tabs="on" data-narrow="off" data-itab="trabajo" data-view="chat" data-focus="center">
+<div class="app" id="app" data-st="trabajando" data-view="chat" data-mode="ligero" data-layout="marcos" data-tree="on" data-side="on" data-term="closed" data-tabs="on" data-narrow="off" data-conn="ok" data-drawer="" data-size="md" data-focus="center">
+
+  <!-- Banner de conexión (AV-01..03) -->
+  <div data-region="conn" role="alert" hidden>
+    <i class="st" data-k="err" aria-hidden="true"></i>
+    <span data-conn-only="down">Sin conexión con el servicio local.</span>
+    <span data-conn-only="old" hidden>El servicio local es de una versión anterior y no admite todas las funciones.</span>
+    <button type="button" data-act="conn.retry" data-conn-only="down" data-fn="AV-01" data-variant="primary">Reintentar conexión</button>
+    <button type="button" data-act="conn.recheck" data-conn-only="old" data-fn="AV-02" data-variant="primary" hidden>Comprobar de nuevo</button>
+    <button type="button" data-act="view.go" data-arg="instalacion" data-conn-only="old" data-fn="AV-03" hidden>Ver qué falta</button>
+  </div>
 
   <!-- 1 · Rail: botones de piedra con perla -->
-  <nav class="rail pane" aria-label="Vistas">
-    <button class="ico on" data-view="chat" title="Chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><i>chat</i><b class="dot" aria-hidden="true"></b></button>
-    <button class="ico" data-view="hist" title="Conversaciones"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8M12 8v4l3 2M4 4v4h4"/></svg><i>hist</i></button>
-    <button class="ico" data-view="mis" title="Misiones"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5h11l-2 4 2 4H5"/></svg><i>misi</i><b class="dot" aria-hidden="true"></b></button>
-    <button class="ico" data-view="uso" title="Uso"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-6"/></svg><i>uso</i></button>
-    <button class="ico" data-view="bib" title="Biblioteca"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM8 17h10"/></svg><i>bibl</i></button>
-    <div class="grow"></div>
-    <button class="ico" id="open-pal" title="Paleta de comandos (Ctrl K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 18h7"/></svg><i>cmd</i></button>
-    <button class="ico" id="open-look" title="Ajustes y apariencia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M14 5v4M8 15v4"/></svg><i>ajus</i></button>
-    <button class="avatar" id="mascot" title="Mascota: estado global (clic: cambiar)" aria-label="Mascota: cambiar de figura"><canvas id="mascot-cv" class="orb" aria-hidden="true"></canvas></button>
+  <nav data-region="rail" aria-label="Vistas">
+    <button type="button" data-act="view.go" data-arg="chat" data-fn="SH-03 SH-05" title="Chat" aria-current="true"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><i>chat</i><b data-role="dot" data-state="permiso plan pregunta"></b></button>
+    <button type="button" data-act="view.go" data-arg="conv" data-fn="SH-03 SH-06" title="Historial"><svg class="ic" aria-hidden="true"><use href="#i-hist"/></svg><i>hist</i></button>
+    <button type="button" data-act="view.go" data-arg="mis" data-fn="SH-03 SH-08" title="Misiones · Alt M"><svg class="ic" aria-hidden="true"><use href="#i-mis"/></svg><i>misi</i></button>
+    <button type="button" data-act="view.go" data-arg="uso" data-fn="SH-03 SH-07" title="Uso"><svg class="ic" aria-hidden="true"><use href="#i-uso"/></svg><i>uso</i></button>
+    <button type="button" data-act="view.go" data-arg="bib" data-fn="SH-03 SH-09" title="Biblioteca · F1"><svg class="ic" aria-hidden="true"><use href="#i-bib"/></svg><i>bibl</i></button>
+    <span data-spacer></span>
+    <button type="button" data-act="tree.toggle" data-fn="SH-02 SH-24" aria-expanded="true" title="Sesiones · Alt P"><svg class="ic" aria-hidden="true"><use href="#i-ses"/></svg><i>ses</i></button>
+    <button type="button" data-act="palette.open" data-fn="SH-04" title="Paleta de comandos · Ctrl K"><svg class="ic" aria-hidden="true"><use href="#i-cmd"/></svg><i>cmd</i></button>
+    <button type="button" data-act="view.go" data-arg="ajustes" data-fn="SH-03 SH-10" title="Ajustes · Alt S"><svg class="ic" aria-hidden="true"><use href="#i-ajus"/></svg><i>ajus</i></button>
+    <button type="button" class="avatar" data-role="avatar" id="mascot" title="Mascota: estado global (clic: cambiar figura)" aria-label="Mascota de estado: cambiar figura"><canvas id="mascot-cv" class="orb" aria-hidden="true"></canvas></button>
   </nav>
 
   <!-- 2 · Navegador de sesiones -->
-  <aside class="tree pane" aria-label="Sesiones" id="tree" data-pane="tree">
-    <div class="tree-head"><button class="btn pri" id="new-sess">+ Nueva ▾</button><span class="sp"></span><button class="btn ghost" id="fold-tree" aria-expanded="true" aria-controls="tree" title="Plegar sesiones" aria-label="Plegar sesiones">«</button></div>
-    <label class="search"><span aria-hidden="true">⌕</span><input id="filter" type="search" placeholder="filtrar sesiones y proyectos" autocomplete="off" aria-label="Filtrar sesiones y proyectos"><kbd>Ctrl P</kbd></label>
-    <div class="tree-body" id="tree-body">
-      <i class="bead" id="bead" aria-hidden="true"></i>
-      <div class="sec">Te esperan <span class="n" id="wait-n">2</span></div>
-      <button class="row wait" data-sess="rea" data-st="permiso"><i class="st" data-k="wait"></i><span class="t">usando rea necesito…</span><span class="chip solid">permiso</span><span class="m">chizpa · Bash: npm run build</span></button>
-      <button class="row wait" data-sess="equipo" data-st="permiso"><i class="st" data-k="wait"></i><span class="t">oye, usando equipo…</span><span class="chip solid">pregunta</span><span class="m">wiwo.center · 3 opciones</span></button>
-
-      <div class="sec">Proyectos <span class="n">4 · 7 sesiones</span></div>
-      <div class="grp-p" data-open="true"><button class="proj" aria-expanded="true"><b>▾</b> agent-team-claude <span class="n">2</span><span class="plus" role="button" aria-label="Nueva sesión aquí" title="Nueva sesión aquí">+</span></button>
-        <button class="row on" data-sess="revamp" data-st="trabajando"><i class="st" data-k="busy"></i><span class="t">Revamp UI clásica</span><span class="chip">×4</span><span class="m">Trabajando · 4 subagentes · 3 min</span></button>
-        <button class="row" data-sess="continua" data-st="vacio"><i class="st" data-k="ok"></i><span class="t">CONTINUA</span><span></span><span class="m">Listo · hace 2 h</span></button></div>
-      <div class="grp-p" data-open="true"><button class="proj" aria-expanded="true"><b>▾</b> aima-facturas <span class="n">1</span><span class="plus" role="button" aria-label="Nueva sesión aquí">+</span></button>
-        <button class="row" data-sess="facturas" data-st="trabajando"><i class="st" data-k="busy"></i><span class="t">Podrías completar…</span><span class="chip">×1</span><span class="m">Trabajando · Edit facturas.ts</span></button></div>
-      <div class="grp-p" data-open="false"><button class="proj" aria-expanded="false"><b>▸</b> chizpa <span class="n">1</span><span class="plus" role="button" aria-label="Nueva sesión aquí">+</span></button>
-        <button class="row" data-sess="chizpa" data-st="error"><i class="st" data-k="err"></i><span class="t">Migración de pedidos</span><span></span><span class="m">Error · exit 1 · hace 20 min</span></button></div>
-      <div class="grp-p" data-open="false"><button class="proj" aria-expanded="false"><b>▸</b> wiwo.center <span class="n">2</span><span class="plus" role="button" aria-label="Nueva sesión aquí">+</span></button>
-        <button class="row" data-sess="wiwo1" data-st="vacio"><i class="st" data-k="ok"></i><span class="t">Landing nueva</span><span></span><span class="m">Listo · ayer</span></button>
-        <button class="row" data-sess="wiwo2" data-st="vacio"><i class="st" data-k="ok"></i><span class="t">SEO cornerstone</span><span></span><span class="m">Listo · ayer</span></button></div>
-      <div class="grp-p dim" data-open="false"><button class="proj" aria-expanded="false"><b>▸</b> procasarebuild <span class="n">sin sesiones</span><span class="plus" role="button" aria-label="Nueva sesión aquí">+</span></button></div>
-
-      <div class="sec">Misiones <span class="n">1</span></div>
-      <button class="row" data-sess="mision" data-st="trabajando"><i class="st" data-k="busy"></i><span class="t">Paridad visual Talk y Ops</span><span class="chip">2/5</span><span class="m">Ejecutando · abre la misión concreta</span></button>
-
-      <button class="sec fold" aria-expanded="false" id="arch">Archivadas <span class="n">12</span></button>
-      <div class="arch" hidden><div class="row"><i class="st" data-k="ok"></i><span class="t">Auditoría perf</span><span></span><span class="m">hace 3 d</span></div><div class="row"><i class="st" data-k="ok"></i><span class="t">Skins alma</span><span></span><span class="m">hace 5 d</span></div></div>
-    </div>
-    <div class="tree-foot"><button class="btn wide">Abrir proyecto…</button></div>
+  <aside data-region="tree" aria-label="Sesiones">
+    <header data-role="tree-head"><b class="brand">DeskPilot</b>
+      <button type="button" data-variant="ghost" data-act="tree.toggle" aria-expanded="true" aria-label="Plegar sesiones"><svg class="ic" aria-hidden="true"><use href="#i-fold-l"/></svg></button></header>
+    <div class="tree-actions"><button type="button" data-variant="primary" data-act="launcher.open" data-fn="SE-09 SH-13"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nueva <kbd>F2</kbd></button></div>
+    <div data-role="search"><input type="text" data-oninput="tree.filter" placeholder="Filtrar sesiones y proyectos" aria-label="Filtrar sesiones y proyectos" autocomplete="off"></div>
+    <div class="tree-scroll" id="tree-scroll"><i class="bead" id="bead" aria-hidden="true"></i><div data-slot="tree-body"></div></div>
+    <footer data-role="tree-foot"><button type="button" data-act="project.pick" data-fn="SE-10 SH-15">Abrir proyecto…</button></footer>
   </aside>
 
-  <!-- 3 · Centro -->
-  <main class="center pane" aria-label="Chat" id="center" data-pane="center">
-    <header class="head">
-      <div class="ttl"><b id="ttl">Revamp UI clásica</b><small id="sub">agent-team-claude · master · ~/vacio/agent-team-claude</small></div>
-      <span class="chip" data-state="trabajando">Trabajando <span id="elapsed">3:12</span></span>
-      <span class="chip solid" data-state="permiso">Espera permiso</span>
-      <span class="chip" data-state="vacio">Lista</span>
-      <span class="chip err" data-state="error">Error</span>
-      <div class="sp"></div>
-      <div class="ctx" title="Contexto usado"><span class="lbl">Contexto</span> <span class="mt" id="ctx-bar" data-fill=".42"><i></i><b></b></span> <b id="ctx-n">42 %</b></div>
-      <span class="sep"></span>
-      <button class="btn">Opus 5.5 ▾</button><button class="btn">Auto ▾</button>
-      <span class="sep"></span>
-      <button class="btn" id="ship">Ship it</button><button class="btn ghost" title="Más acciones" aria-label="Más acciones">⋯</button>
-    </header>
+  <!-- 3 · Centro: una sola vista activa -->
+  <main data-region="center">
 
-    <div class="recent" aria-label="Sesiones abiertas recientes">
-      <button class="tab on"><i class="st" data-k="busy"></i><span>Revamp UI clásica</span></button>
-      <button class="tab"><i class="st" data-k="wait"></i><span>usando rea necesito…</span></button>
-      <button class="tab"><i class="st" data-k="ok"></i><span>CONTINUA</span></button>
-      <button class="tab"><i class="st" data-k="busy"></i><span>Podrías completar…</span></button>
-    </div>
+    <!-- Chat -->
+    <section data-view="chat" aria-label="Chat">
+      <header data-role="head">
+        <button type="button" data-role="title" data-act="session.rename-active" data-fn="CH-01" title="Renombrar sesión · Ctrl R"><b data-bind="title"></b><small data-bind="subtitle"></small></button>
+        <span data-role="chip" data-bind="statechip"></span>
+        <span data-spacer></span>
+        <span data-role="ctx" title="Contexto usado"><span class="lbl">Contexto</span> <progress max="100" value="42" aria-label="Contexto usado"></progress> <b>42 %</b></span>
+        <span data-role="sep"></span>
+        <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="model" aria-haspopup="menu" aria-expanded="false" data-fn="CH-02" title="Modelo · F7"><span data-bind="model"></span> <svg class="ic sm" aria-hidden="true"><use href="#i-caret"/></svg></button><div role="menu" data-menu="model" hidden></div></span>
+        <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="mode" aria-haspopup="menu" aria-expanded="false" data-fn="CH-03" title="Modo de permisos · Shift Tab"><span data-bind="mode"></span> <svg class="ic sm" aria-hidden="true"><use href="#i-caret"/></svg></button><div role="menu" data-menu="mode" hidden></div></span>
+        <span data-role="seg" role="group" aria-label="Colaboración" data-agent-only="codex" data-fn="CH-04" hidden><button type="button" data-act="chat.set-collab" data-arg="Normal" aria-pressed="true">Normal</button><button type="button" data-act="chat.set-collab" data-arg="Plan" aria-pressed="false">Plan</button></span>
+        <button type="button" data-act="chat.interrupt" data-fn="CH-05" data-state="trabajando permiso plan pregunta">Interrumpir <kbd>Ctrl C</kbd></button>
+        <button type="button" data-act="chat.restart" data-fn="CH-06" data-state="error terminada">Reiniciar y retomar <kbd>F4</kbd></button>
+        <button type="button" data-variant="primary" data-act="ship.go" data-fn="CO-12">Ship it</button>
+        <span data-role="menuwrap"><button type="button" data-variant="ghost" data-act="menu.toggle" data-arg="more" aria-haspopup="menu" aria-expanded="false" aria-label="Más acciones">⋯</button>
+          <div role="menu" data-menu="more" hidden>
+            <button type="button" role="menuitem" data-act="search.open" data-fn="CH-07 CT-33">Buscar en la conversación <kbd>Ctrl F</kbd></button>
+            <button type="button" role="menuitem" data-act="term.toggle" data-fn="CH-08">Abrir/cerrar terminal</button>
+            <button type="button" role="menuitem" data-act="chat.export" data-fn="CH-09">Exportar a Markdown…</button>
+            <button type="button" role="menuitem" data-act="chat.compact" data-fn="CH-11">Compactar contexto</button>
+            <button type="button" role="menuitem" data-act="select.toggle" data-fn="CT-04">Seleccionar mensajes <kbd>F9</kbd></button>
+            <button type="button" role="menuitem" data-act="chat.copy-last" data-fn="CT-09">Copiar última respuesta <kbd>Alt C</kbd></button>
+            <hr>
+            <button type="button" role="menuitemradio" aria-checked="true" data-act="chat.layout" data-arg="marcos" data-fn="CH-10">Disposición · Marcos <kbd>F3</kbd></button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-act="chat.layout" data-arg="zen" data-fn="CH-10">Disposición · Zen</button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-act="chat.layout" data-arg="original" data-fn="CH-10">Disposición · Original</button>
+          </div></span>
+      </header>
 
-    <section class="feed" id="feed" aria-label="Conversación" aria-live="polite">
-      <div class="col" data-state="trabajando permiso error" id="col">
-        <div class="msg-u"><span class="pr">tú</span> usando equipo mejoras, necesito un revamp completo de la UI normal…</div>
-        <div class="msg-a"><span class="who">claude</span><p id="typed" class="typed" data-text="Voy a repartir el análisis en cuatro lentes: visual-ux, funcional, estructural y accesibilidad. Primero reviso la distribución del shell y luego consolido los hallazgos en un informe."></p></div>
-        <div class="tool"><b>Read</b> App.svelte <span class="sp"></span><span class="mt"  data-fill="1"><i></i><b></b></span> 193 líneas · 0,2 s</div>
-        <div class="tool"><b>Bash</b> rg -n "Box" SidePanel.svelte <span class="sp"></span><span class="mt" data-fill="1"><i></i><b></b></span> 18 coincidencias</div>
-        <div class="tool run" data-state="trabajando"><b>Edit</b> styles/tokens.css <span class="sp"></span><span class="mt" id="edit-bar" data-fill=".4"><i></i><b></b></span> +6 −2</div>
-        <div class="swarm" data-state="trabajando">
-          <div class="hd"><span>subagentes</span> <span class="chip">4 activos</span><span class="sp"></span><button class="more" data-itab-go="trabajo">Ver en inspector</button></div>
-          <div class="ag"><i class="st" data-k="busy"></i><span>visual-ux</span><span>Leyendo Tree.svelte</span><span class="tm">1:40</span></div>
-          <div class="ag"><i class="st" data-k="busy"></i><span>funcional</span><span>Inventario de acciones</span><span class="tm">1:38</span></div>
-          <div class="ag done"><i class="st" data-k="ok"></i><span>estructural</span><span>Listo · 6 hallazgos</span><span class="tm">2:55</span></div>
-          <div class="ag"><i class="st" data-k="busy"></i><span>accesibilidad</span><span>Revisando landmarks</span><span class="tm">1:12</span></div>
-        </div>
-        <div class="perm" data-state="permiso" id="perm">
-          <div class="hd"><span>Permiso pedido · Bash</span><span class="sp"></span><kbd>Y</kbd> <kbd>N</kbd></div>
-          <code>$ npm run build --prefix crates/desktop-tauri/ui<span class="cur"></span></code>
-          <div class="acts"><button class="btn pri" id="perm-y">Permitir</button><button class="btn">Siempre en este proyecto</button><button class="btn ghost" id="perm-n">Denegar con motivo…</button></div>
-        </div>
-        <div class="panic" data-state="error" id="panic">
+      <div data-role="searchbar" hidden>
+        <input type="text" data-oninput="search.input" placeholder="Buscar en la conversación" aria-label="Buscar en la conversación">
+        <span data-bind="matches" aria-live="polite"></span>
+        <button type="button" data-act="search.step" data-arg="-1" data-fn="CT-33" aria-label="Anterior">↑</button>
+        <button type="button" data-act="search.step" data-arg="1" data-fn="CT-33" aria-label="Siguiente">↓</button>
+        <button type="button" data-act="search.close" data-fn="CT-33" aria-label="Cerrar búsqueda">✕</button>
+      </div>
+      <div data-role="selbar" hidden>
+        <b>Modo selección</b> <span><span data-bind="selcount">0</span> marcados</span>
+        <button type="button" data-act="select.copy" data-fn="CT-06" data-variant="primary">Copiar selección <kbd>Ctrl C</kbd></button>
+        <button type="button" data-act="select.exit" data-fn="CT-07">Salir</button>
+      </div>
+
+      <div data-role="recent" aria-label="Sesiones abiertas recientes"></div>
+
+      <section data-role="feed" tabindex="0" aria-label="Conversación">
+        <!-- Diagnóstico propio de la piel: el mercurio se oxida y se dispersa en perlas (solo en estado error) -->
+        <div class="panic" data-state="error" role="group" aria-label="Diagnóstico: el mercurio se oxidó">
           <canvas id="err-cv" class="scene" aria-hidden="true"></canvas>
           <div class="panic-t">
             <span class="eyebrow">se oxidó</span>
             <b class="code" id="err-code">exit 1 · 0x7F</b>
             <pre id="err-log"></pre>
             <p class="hint-err">El mercurio se oxidó y se dispersó en perlas: repáralo (<kbd>R</kbd>) para fundirlo de nuevo.</p>
-            <div class="acts"><button class="btn pri" id="err-retry">Reintentar <kbd>R</kbd></button><button class="btn" id="err-log-btn">Ver registro <kbd>L</kbd></button><button class="btn ghost" id="err-help">Pedir ayuda al agente <kbd>A</kbd></button></div>
+            <div data-role="actions">
+              <button type="button" data-variant="primary" data-act="chat.restart" data-skin="retry">Reintentar <kbd>R</kbd></button>
+              <button type="button" data-skin="log">Ver registro <kbd>L</kbd></button>
+              <button type="button" data-act="composer.fill" data-arg="Ayúdame a resolver el error de migrate: exit 1 en src/migrate.rs:88. ">Pedir ayuda al agente <kbd>A</kbd></button>
+            </div>
+          </div>
+        </div>
+        <div data-role="col"></div>
+        <div data-role="empty" data-state="vacio">
+          <canvas id="big-mascot" class="orb" aria-hidden="true"></canvas>
+          <h4>Sesión nueva en agent-team-claude</h4>
+          <p>Escribe una orden, usa / para comandos o @ para archivos.</p>
+          <div data-role="chips"><button type="button" data-role="chip" data-act="composer.fill" data-arg="/equipo-mejoras ">/equipo-mejoras</button><button type="button" data-role="chip" data-act="composer.fill" data-arg="/commit ">/commit</button><button type="button" data-role="chip" data-act="session.select" data-arg="s4">Retomar «CONTINUA»</button></div>
+        </div>
+        <button type="button" data-role="jump" data-act="feed.bottom" data-fn="CT-01" hidden>↓ Ir al final</button>
+      </section>
+
+      <div data-role="docks">
+        <section data-role="swarm" data-state="trabajando permiso plan pregunta" aria-label="Subagentes en vivo"></section>
+        <section data-role="sheet" data-state="pregunta" aria-label="Preguntas del agente"><div data-role="sheet-body"></div><div data-role="sheet-min" hidden><b>Pregunta pendiente</b> · 3 preguntas <button type="button" data-act="q.restore" data-fn="CT-30">Responder</button></div></section>
+        <section data-role="queue" aria-label="Cola de mensajes" hidden></section>
+        <section data-role="ship" aria-label="Despliegue" hidden></section>
+        <section data-role="dock-term" aria-label="Terminal">
+          <div data-role="term-bar"><button type="button" data-act="term.toggle" aria-expanded="false" data-fn="CO-11">Terminal</button><span data-role="chip">~/vacio/agent-team-claude</span><span data-spacer></span><small>Corre con tus permisos, no pasa por el agente</small><button type="button" data-act="term.close" data-fn="BT-04" aria-label="Cerrar terminal">✕</button></div>
+          <div data-role="term-body"><div data-role="term-log" data-fn="BT-01" aria-live="off">$ git status<br>On branch master</div><input type="text" data-role="term-input" data-fn="BT-01 BT-02 BT-03" placeholder="$ comando · ↑↓ historial · Esc cancela/cierra" aria-label="Comando de terminal"></div>
+        </section>
+      </div>
+
+      <div data-role="composer" data-drop="off">
+        <div data-role="box">
+          <div data-role="dropzone" data-fn="CO-09">Suelta imágenes o PDF para adjuntar</div>
+          <div data-role="strip" hidden></div>
+          <div data-role="completion" role="listbox" aria-label="Sugerencias" hidden></div>
+          <textarea data-role="input" rows="2" data-fn="CO-01 CO-02 CO-03" placeholder="Escribe una orden · / comandos · @ archivos" aria-label="Mensaje"></textarea>
+          <div data-role="tools">
+            <span data-role="menuwrap"><button type="button" data-act="menu.toggle" data-arg="attach" aria-haspopup="menu" aria-expanded="false" aria-label="Adjuntar" title="Adjuntar (png, jpg, gif, webp, pdf · máx. 8 · 16 MiB)">+</button><div role="menu" data-menu="attach" hidden></div></span>
+            <button type="button" data-act="composer.fill" data-arg="@" aria-label="Mencionar archivo" data-fn="CO-04">@</button>
+            <button type="button" data-act="composer.fill" data-arg="/" aria-label="Comandos" data-fn="CO-04">/</button>
+            <button type="button" data-act="term.toggle" data-fn="CO-11" aria-label="Terminal" title="Terminal">&gt;_</button>
+            <span data-spacer></span>
+            <small data-role="draft" data-fn="CO-17" hidden>Borrador guardado</small>
+            <span data-role="hint"><kbd>Enter</kbd> envía · <kbd>Shift Enter</kbd> / <kbd>Ctrl J</kbd> salto · <kbd>↑</kbd> historial</span>
+            <button type="button" data-act="composer.queue" data-variant="primary" data-fn="CO-15" data-state="trabajando permiso plan pregunta">Encolar</button>
+            <button type="button" data-act="composer.send" data-variant="primary" data-fn="CO-01" data-state="vacio error terminada desconectado">Enviar</button>
           </div>
         </div>
       </div>
-      <div class="empty" data-state="vacio">
-        <canvas id="big-mascot" class="orb" aria-hidden="true"></canvas>
-        <h4>Sesión nueva en agent-team-claude</h4>
-        <div>Escribe una orden, usa / para comandos o @ para archivos.</div>
-        <div class="sugs"><button class="chip" data-sug="/equipo-mejoras">/equipo-mejoras</button><button class="chip" data-sug="/commit">/commit</button><button class="chip" data-sug="Retomar «CONTINUA»">Retomar «CONTINUA»</button></div>
-      </div>
     </section>
 
-    <div class="term" id="term">
-      <div class="bar"><span>terminal</span><span class="chip">~/vacio/agent-team-claude</span><span class="sp"></span><span class="mut">Corre con tus permisos, no pasa por el agente</span> <kbd>Ctrl `</kbd></div>
-      <div class="body" id="term-body"><div id="term-out"></div><label class="tline"><span>$&nbsp;</span><input id="term-in" autocomplete="off" spellcheck="false" aria-label="Terminal"></label></div>
-    </div>
-
-    <div class="composer">
-      <div class="box">
-        <div class="strip" data-state="trabajando"><span class="chip">En cola: «y luego commitea»</span><span class="chip">captura.png ×</span></div>
-        <textarea id="input" rows="2" placeholder="Escribe una orden · / comandos · @ archivos" aria-label="Mensaje"></textarea>
-        <div class="tools">
-          <button class="iconb" title="Adjuntar" aria-label="Adjuntar">+</button><button class="iconb" title="Mencionar archivo" aria-label="Mencionar archivo">@</button><button class="iconb" title="Comandos" aria-label="Comandos">/</button><button class="iconb" id="tgl-term" title="Terminal (Ctrl `)" aria-label="Terminal">&gt;_</button>
-          <span class="sp"></span>
-          <span class="hint"><kbd>Enter</kbd> envía · <kbd>Shift Enter</kbd> salto</span>
-          <button class="btn" data-state="trabajando" id="stop">Detener <kbd>Esc</kbd></button>
-          <button class="btn pri" id="send">Enviar</button>
-        </div>
-      </div>
-    </div>
+    <!-- Resto de vistas: las construye contrato.js (views.<nombre>) -->
+    <section data-view="conv" aria-label="Historial" hidden></section>
+    <section data-view="mis" aria-label="Misiones" hidden></section>
+    <section data-view="uso" aria-label="Uso" hidden></section>
+    <section data-view="bib" aria-label="Biblioteca" hidden></section>
+    <section data-view="ajustes" aria-label="Ajustes" hidden></section>
+    <section data-view="apariencia" aria-label="Apariencia" hidden></section>
+    <section data-view="permisos" aria-label="Permisos" hidden></section>
+    <section data-view="instalacion" aria-label="Instalación" hidden></section>
+    <section data-view="firstrun" aria-label="Primer arranque" hidden></section>
+    <section data-view="mundo" aria-label="Modo Mundo" hidden></section>
   </main>
 
-  <!-- 4 · Inspector -->
-  <aside class="side pane" aria-label="Inspector de la sesión" id="side" data-pane="side">
-    <div class="side-head" role="tablist">
-      <button class="stab on" role="tab" aria-selected="true" data-itab="trabajo">Trabajo</button><button class="stab" role="tab" aria-selected="false" data-itab="estado">Estado</button><button class="stab" role="tab" aria-selected="false" data-itab="registro">Registro</button>
-      <span class="sp"></span><button class="btn ghost" id="fold-side" title="Plegar inspector" aria-label="Plegar inspector">»</button>
-    </div>
-    <div class="side-body">
-      <section data-pane="trabajo">
-        <div class="card"><h5>Actividad <span class="sp"></span><span class="chip">Edit</span></h5>
-          <div class="spark" id="spark-a" role="img" aria-label="Actividad reciente"></div>
-          <div class="file"><b>src/App.svelte</b><span>+18 −4</span></div></div>
-        <div class="card"><h5>Plan <span class="sp"></span>3 / 7</h5>
-          <div class="file ok"><b>✓ Reconocimiento</b></div><div class="file ok"><b>✓ Lanzar lentes</b></div><div class="file now"><b>● Mock de distribución</b></div><div class="file"><span>○ Consolidar informe</span></div></div>
-        <div class="card"><h5>Subagentes <span class="sp"></span>4</h5>
-          <div class="wt"><i class="st" data-k="busy"></i>visual-ux<span class="sp"></span>1:40</div>
-          <div class="wt"><i class="st" data-k="busy"></i>funcional<span class="sp"></span>1:38</div>
-          <div class="wt"><i class="st" data-k="ok"></i>estructural<span class="sp"></span>2:55</div>
-          <div class="wt"><i class="st" data-k="busy"></i>accesibilidad<span class="sp"></span>1:12</div></div>
-        <div class="card"><h5>Cambios en master <span class="sp"></span>4 archivos</h5>
-          <div class="file"><b>src/App.svelte</b><span class="add">+18 −4</span></div><div class="file"><b>styles/tokens.css</b><span class="add">+6 −2</span></div>
-          <button class="more">Ver diff</button></div>
-        <div class="card"><h5>Worktrees <span class="sp"></span>9 con cambios de 16</h5>
-          <div class="wt"><b>▶ master</b> ?4<span class="sp"></span>actual</div>
-          <div class="wt">feat/misiones-notas ~19 ?1<span class="sp"></span>↓257</div>
-          <div class="wt">feat/mundo-crt ~7 ?13<span class="sp"></span>↓50</div>
-          <button class="more">+13 más · Detalle y cambios <kbd>Alt W</kbd></button></div>
-      </section>
-      <section data-pane="estado" hidden>
-        <div class="card"><h5>Contexto</h5><div class="meter"><div class="top"><span>420k de 1000k</span><b>42 %</b></div><span class="mt big" data-fill=".42"><i></i><b></b></span><small>Compactar al 80 %</small><button class="btn">Compactar</button></div></div>
-        <div class="card"><h5>Semana</h5><div class="meter"><div class="top"><span>Renueva en 3 d 14 h</span><b>42 %</b></div><span class="mt big" data-fill=".42"><i></i><b></b></span><small>bajo ritmo</small><div class="spark" id="spark-w" role="img" aria-label="Uso por día"></div></div></div>
-        <div class="card"><h5>Agente</h5><dl class="kv"><dt>Agente</dt><dd>claude</dd><dt>Modelo</dt><dd>Opus 5.5</dd><dt>Modo</dt><dd>Auto</dd><dt>Rama</dt><dd>master</dd></dl></div>
-      </section>
-      <section data-pane="registro" hidden>
-        <div class="card"><h5>Log en vivo <span class="sp"></span><span class="chip" id="log-n">0</span></h5><div class="log" id="log"></div></div>
-        <div class="card"><h5>Recap</h5><div class="file"><span>Se repartieron cuatro lentes; un informe consolidará los hallazgos y propondrá la nueva distribución del shell.</span></div></div>
-      </section>
+  <!-- 4 · Inspector (PA) -->
+  <aside data-region="side" data-tabgroup aria-label="Inspector de la sesión">
+    <header data-slot="side-head"><span data-spacer></span><button type="button" data-variant="ghost" data-act="panel.toggle" aria-expanded="true" aria-label="Ocultar panel" data-fn="PA-03"><svg class="ic" aria-hidden="true"><use href="#i-fold-r"/></svg></button></header>
+    <div data-role="side-body">
+      <div data-panel="ahora" role="tabpanel"></div>
+      <div data-panel="trabajo" role="tabpanel" hidden></div>
+      <div data-panel="registro" role="tabpanel" hidden></div>
     </div>
   </aside>
 
-  <!-- 5 · Estado -->
-  <footer class="status">
-    <span class="mode" id="mode">TRABAJANDO</span><span class="on" id="conn">conectado · <b id="ping">1</b> ms</span><span id="counts">2 te esperan · 3 trabajando</span><span class="sp"></span>
-    <span class="spark mini" id="spark-s" role="img" aria-label="Tokens por segundo"></span><span>deskbar en calma</span><span id="clock">00:00:00</span>
-    <button class="btn ghost" id="look" aria-haspopup="true">apariencia: Goo · movimiento completo · clásico/mundo ▾</button>
+  <!-- 5 · Barra de estado (SH-28, SH-29) -->
+  <footer data-region="status">
+    <span class="mode" data-bind="statechip"></span>
+    <span data-role="live">Conectado · <b id="ping">1</b> ms</span><span>2 te esperan · 3 trabajando</span><span data-spacer></span>
+    <span class="spark mini" id="spark-s" role="img" aria-label="Tokens por segundo"></span>
+    <span>Deskbar en calma</span><span id="clock">00:00:00</span>
+    <button type="button" data-variant="ghost" data-act="view.go" data-arg="apariencia" data-fn="SH-29">Apariencia: <span data-bind="skin">goo</span> · <span data-bind="motion">Movimiento completo</span></button>
+    <button type="button" data-variant="ghost" data-act="world.on" data-fn="SH-28 MU-01">Clásico / Mundo ▾</button>
   </footer>
 
-  <div class="look pop" id="look-menu" hidden>
-    <h6>Apariencia</h6>
-    <div class="grp" data-motion><span>movimiento</span><button data-m="full" aria-pressed="true">completo</button><button data-m="subtle" aria-pressed="false">sutil</button><button data-m="none" aria-pressed="false">ninguno</button></div>
-    <div class="grp"><span>mascota</span><button data-k="gota" aria-pressed="true">gota</button><button data-k="perilla" aria-pressed="false">perilla</button><button data-k="mojon" aria-pressed="false">mojón</button></div>
-    <label><input type="checkbox" id="snd"> sonido (gotas de agua)</label>
-    <button class="btn" id="to-world">Modo Mundo →</button>
-  </div>
+  <div data-region="notices" aria-live="polite"></div>
+  <div class="drawer-bg" id="drawer-bg" hidden></div>
 
-  <div class="pal" id="pal" hidden role="dialog" aria-modal="true" aria-label="Paleta de comandos">
-    <div class="pal-box pop"><label><span aria-hidden="true">⌕</span><input id="pal-in" autocomplete="off" placeholder="escribe un comando…" aria-label="Comando"></label><ul id="pal-list"></ul></div>
-  </div>
-
-  <div class="launch" id="launch" hidden role="dialog" aria-modal="true" aria-label="Ship it">
-    <div class="launch-stage pop"><canvas id="launch-cv" class="scene" aria-hidden="true"></canvas><div class="hud"><span id="launch-n">T-3</span><span id="launch-ph" class="mut">ship it</span></div></div>
-    <p id="launch-t" aria-live="polite"></p><button class="btn" id="launch-x">cerrar <kbd>Esc</kbd></button>
+  <!-- Ship it: la gota se hincha, se estira, suelta un hilo de perlas y llueve en producción -->
+  <div class="launch" id="launch" hidden role="dialog" aria-label="Ship it">
+    <div class="launch-stage"><canvas id="launch-cv" class="scene" aria-hidden="true"></canvas><div class="hud"><span id="launch-n">T-3</span><span id="launch-ph">ship it</span></div></div>
+    <p id="launch-t" aria-live="polite"></p><button type="button" id="launch-x">Cerrar <kbd>Esc</kbd></button>
   </div>
   <div class="bubble" id="bubble" hidden></div>
-  <div class="drawer-bg" id="drawer-bg" hidden></div>
 </div>
 </div></div>
 
 <script type="importmap">
   { "imports": {
     "three": "/crates/desktop-tauri/ui/node_modules/three/build/three.module.js",
-    "three/addons/": "/crates/desktop-tauri/ui/node_modules/three/examples/jsm/",
     "anime": "/prototypes/goo-revamp/vendor/anime.esm.min.js"
   } }
 </script>
+<script src="../revamp-ui/contrato.js"></script>
 <script type="module" src="goo.js"></script>
 </body>
 </html>

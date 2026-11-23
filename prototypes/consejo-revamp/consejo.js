@@ -1,145 +1,60 @@
-/* Piel Consejo Municipal del revamp: todo el comportamiento del wireframe con identidad propia (ventanas con biseles, diario con titular y ticker, ciudad isométrica que crece y se incendia, inauguración para el Ship it). Animación con anime.js vía fx.js; tiempos en motion.config.js. */
+/* Piel Consejo Municipal sobre el contrato funcional: aporta solo lo propio (diario con titular y ticker por estado, ciudad isométrica que crece y se incendia, asesores, Ship it como edición extraordinaria, arranque tipo Windows 3.1). Toda la lógica la hace ../revamp-ui/contrato.js; aquí se escucha con Contrato.on. Animación con anime.js vía fx.js; tiempos en motion.config.js. */
 import { applyCssTokens, calm } from './motion.config.js';
 import { drawMascot, setMood, react, armMascots, KINDS } from './mascots.js';
-import { dropIn, slideSel, pop, countUp, fillBar, windowIn, setHeadline, quake, mend, say as bubbleSay, slam, bootBar, createLaunch } from './fx.js';
+import { dropIn, pop, windowIn, setHeadline, quake, mend, say as bubbleSay, slam, bootBar, createLaunch } from './fx.js';
 import { createCity } from './city.js';
 import { animate } from 'anime';
 
+const C = window.Contrato;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const app = $('#app'), win = $('#win');
-const motion = { level: 'full', sound: false };
+const opts = { sound: false };
+
+/** Ánimo del asesor por estado de sesión. */
+const MOOD = { trabajando: 'running', permiso: 'waiting', plan: 'waiting', pregunta: 'waiting', vacio: 'idle', terminada: 'idle', desconectado: 'idle', error: 'error' };
+/** Escena de la ciudad por estado (la ciudad solo conoce cuatro climas). */
+const CITY = { trabajando: 'trabajando', permiso: 'permiso', plan: 'permiso', pregunta: 'permiso', vacio: 'vacio', terminada: 'vacio', desconectado: 'vacio', error: 'error' };
 const BUBBLE = { running: 'Las obras avanzan, señores.', waiting: 'Falta su firma en la licencia.', idle: 'Ciudad tranquila. Zzz…', error: '¡Fuego en el sector 7!' };
-const MOOD = { trabajando: 'running', permiso: 'waiting', vacio: 'idle', error: 'error' };
-const STATE_LABEL = { trabajando: 'TRABAJANDO', permiso: 'PERMISO', vacio: 'LISTA', error: 'ERROR' };
+const STATE_LABEL = { trabajando: 'TRABAJANDO', permiso: 'PERMISO', plan: 'PLAN', pregunta: 'PREGUNTA', vacio: 'LISTA', terminada: 'TERMINADA', desconectado: 'SIN SEÑAL', error: 'ERROR' };
 const HEAD = {
   trabajando: 'OBRAS EN MARCHA: CUATRO CUADRILLAS AL TAJO',
   permiso: 'EL CONCEJO ESPERA SU FIRMA PARA LA LICENCIA DE OBRA',
+  plan: 'PROYECTO DE ORDENANZA SOBRE LA MESA: AGUARDA SU APROBACIÓN',
+  pregunta: 'EL ALCALDE ABRE TURNO DE PREGUNTAS AL PÚBLICO',
   vacio: 'CIUDAD EN CALMA: NO HAY OBRAS PENDIENTES',
+  terminada: 'OBRA ENTREGADA: EL CONCEJO DA POR CERRADA LA SESIÓN',
+  desconectado: 'SIN SEÑAL: EL TELÉGRAFO MUNICIPAL ESTÁ CAÍDO',
   error: '¡DESASTRE! INCENDIO EN EL SECTOR 7',
 };
 const TICKER = {
   trabajando: 'Cuatro subagentes trabajan en el ensanche · El contexto marca 42 % · Sube la actividad en edición de estilos · Se avista una grúa sobre App.svelte · ',
   permiso: 'Bash pide licencia para ejecutar npm run build · El alcalde no firmará solo · Dos sesiones aguardan en la sala de espera · ',
+  plan: 'Siete pasos de obra en el orden del día · El concejo pide revisar la hoja de ruta antes de abrir zanjas · ',
+  pregunta: 'Tres preguntas aguardan respuesta del vecino · La sesión queda en pausa hasta que se conteste · ',
   vacio: 'Sin obras en curso · Pronóstico: despejado · Se recomienda abrir una sesión nueva o retomar CONTINUA · ',
+  terminada: 'Entrega firmada y archivada · Los operarios regresan a la cuadra · Se felicita a la cuadrilla · ',
+  desconectado: 'El servicio local no responde · Se muestra la copia del archivo municipal · Reintente cuando vuelva la línea · ',
   error: 'ÚLTIMA HORA: la migración de pedidos devuelve exit 1 · Los bomberos del reintento están en camino · Se pide calma · ',
 };
-let mascotKind = 'alcalde';
+const VIEW_TITLE = { chat: 'Chat', conv: 'Historial', mis: 'Misiones', uso: 'Uso', bib: 'Biblioteca', ajustes: 'Ajustes', apariencia: 'Apariencia', permisos: 'Permisos', instalacion: 'Instalación', firstrun: 'Primer arranque', mundo: 'Modo Mundo' };
+const ERR_LOG = "thread 'main' panicked at src/migrate.rs:88:17:\ncalled `Result::unwrap()` on an `Err` value:\n  Exit { code: 1, segment: 0x7F }\n\nreintentos ... 3 de 3 agotados\nnota: la sesión conserva su contexto.\nR reconstruir · L registro · A reiniciar";
+let mascotKind = KINDS[0];
+let curSt = app.dataset.st;
 applyCssTokens();
 
-/* ── barras de título de las ventanas ── */
-for (const p of $$('.pane[data-title]')) {
-  const t = document.createElement('div'); t.className = 'tb';
-  t.innerHTML = '<i class="cb" aria-hidden="true"></i><b></b><span class="mxb" aria-hidden="true">▴</span>';
-  $('b', t).textContent = p.dataset.title; p.prepend(t);
-}
+/** Refleja `data-motion` del contrato en el body (los estilos de reducción cuelgan de ahí). */
+function mirrorMotion() { document.body.dataset.motion = app.dataset.motion || 'full'; }
+new MutationObserver(mirrorMotion).observe(app, { attributes: true, attributeFilter: ['data-motion'] });
+mirrorMotion();
 
-/* ── ciudad del encabezado ── */
+/* ── ciudad del diario ── */
 const city = createCity($('#city-cv'), { w: 190, h: 75 });
 city.start();
 
-/* ── controles del prototipo (mismos grupos del wireframe) ── */
-for (const grp of $$('[data-ctl]')) {
-  const key = grp.dataset.key ?? grp.dataset.ctl;
-  grp.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setCtl(key, b.dataset.v); });
-}
-function setCtl(key, v) {
-  app.dataset[key] = v;
-  if (key === 'narrow') { win.dataset.narrow = v; if (v === 'on') { app.dataset.tree = 'off'; app.dataset.side = 'off'; syncCtl('tree'); syncCtl('side'); } }
-  if (key === 'st') applyState(v);
-  syncCtl(key, v);
-  syncDrawerBg();
-  if (key === 'tree' || key === 'narrow') requestAnimationFrame(() => placeSel(false));
-}
-function syncCtl(key, v = app.dataset[key]) {
-  for (const g of $$(`[data-ctl="${key}"]`)) for (const x of $$('button', g)) x.setAttribute('aria-pressed', String(x.dataset.v === v));
-}
-const syncDrawerBg = () => { $('#drawer-bg').hidden = !(app.dataset.narrow === 'on' && (app.dataset.tree === 'on' || app.dataset.side === 'on')); };
-$('#drawer-bg').onclick = () => { app.dataset.tree = 'off'; app.dataset.side = 'off'; syncCtl('tree'); syncCtl('side'); syncDrawerBg(); };
-
-/* ── foco de ventana: la activa lleva la barra azul ── */
-for (const p of $$('.pane[data-pane]')) p.addEventListener('pointerdown', () => { app.dataset.focus = p.dataset.pane; });
-
-/* ── asesores ── */
-const mascotHosts = () => [$('#mascot-cv'), $('#big-mascot'), $('#err-mascot')];
-const mood = () => MOOD[app.dataset.st];
-function paintMascots() { for (const h of mascotHosts()) drawMascot(h, mascotKind, h.id === 'mascot-cv' ? 'sm' : 'lg'); setMood(mood()); }
-function setKind(kd) { mascotKind = kd; paintMascots(); for (const b of $$('.look [data-k]')) b.setAttribute('aria-pressed', String(b.dataset.k === kd)); bell(1); react($('#mascot-cv svg')); }
-$('#mascot').onclick = () => setKind(KINDS[(KINDS.indexOf(mascotKind) + 1) % KINDS.length]);
-for (const b of $$('.look [data-k]')) b.onclick = () => setKind(b.dataset.k);
-
-/* ── diario: titular y ticker según estado ── */
-function paintNews(st, animated) {
-  const hl = $('#headline');
-  if (animated) setHeadline(hl, HEAD[st]); else hl.textContent = HEAD[st];
-  $('#tick-t').textContent = TICKER[st].repeat(2);
-}
-paintNews('trabajando', false);
-
-/* ── estado global ── */
-let curState = app.dataset.st;
-function applyState(st) {
-  const prev = curState;
-  curState = st; app.dataset.st = st;
-  $('#mode').textContent = STATE_LABEL[st];
-  $('.status').classList.toggle('off', st === 'error');
-  setMood(MOOD[st]);
-  if (prev === st) return;
-  pop($('#mascot')); bubbleSay($('#bubble'), BUBBLE[MOOD[st]]);
-  paintNews(st, true); city.setState(st);
-  dropIn('.col > *, .empty > *', { each: 40, ms: 200 });
-  if (st === 'permiso') { say('permiso pedido · esperando tu decisión', 'k'); windowIn($('#perm')); }
-  if (st === 'error') { quake(win, $('.quake-flash')); typeErr(); bell(3); setTimeout(() => $('#panic').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 480); }
-  if (st === 'trabajando') typeFeed(); else clearInterval(typeTimer);
-}
-
-/* ── barras y sparklines (todo por transform) ── */
-for (const b of $$('.bar[data-fill]')) fillBar(b, +b.dataset.fill);
-let edit = 0.4;
-setInterval(() => { if (app.dataset.st === 'trabajando') { edit = edit >= 1 ? 0.1 : edit + 0.07; $('#edit-bar').firstElementChild.style.transform = `scaleX(${edit})`; } }, 320);
-const sparkData = { 'spark-a': Array.from({ length: 24 }, () => Math.random()), 'spark-w': [.2, .35, .5, .3, .62, .8, .42].flatMap((v) => [v, v]), 'spark-s': Array.from({ length: 12 }, () => Math.random()) };
-for (const [id, d] of Object.entries(sparkData)) $('#' + id).replaceChildren(...d.map(() => document.createElement('i')));
-function spark(id) { $$('i', $('#' + id)).forEach((el, i) => { el.style.transform = `scaleY(${Math.max(0.08, sparkData[id][i])})`; }); }
-Object.keys(sparkData).forEach(spark);
-setInterval(() => {
-  const busy = app.dataset.st === 'trabajando';
-  for (const id of ['spark-a', 'spark-s']) { const d = sparkData[id]; d.shift(); d.push(busy ? 0.25 + Math.random() * 0.75 : Math.random() * 0.12); spark(id); }
-}, 520);
-
-/* ── texto que se escribe ── */
-const typed = $('#typed'); let typeTimer = 0;
-function typeFeed() {
-  clearInterval(typeTimer);
-  const full = typed.dataset.text; let i = 0;
-  typed.textContent = '';
-  typeTimer = setInterval(() => {
-    if (calm()) i = full.length;
-    typed.textContent = full.slice(0, (i += 2));
-    if (i >= full.length) clearInterval(typeTimer);
-  }, 26);
-}
-typeFeed();
-
-/* ── error: desastre, registro y reconstrucción ── */
-const ERR_LOG = "thread 'main' panicked at src/migrate.rs:88:17:\ncalled `Result::unwrap()` on an `Err` value:\n  Exit { code: 1, segment: 0x7F }\n\nreintentos ... 3 de 3 agotados\nnota: la sesión conserva su contexto;\nnota: reconstruir reanuda desde el último paso.";
-let errTimer = 0;
-function typeErr() {
-  clearInterval(errTimer);
-  const log = $('#err-log'); let i = 0; log.textContent = '';
-  errTimer = setInterval(() => { log.textContent = ERR_LOG.slice(0, calm() ? ERR_LOG.length : (i += 6)); if (calm() || i >= ERR_LOG.length) clearInterval(errTimer); }, 22);
-}
-function retry() {
-  if (app.dataset.st !== 'error') return;
-  mend($('.quake-flash')); say('reconstrucción: reanudando migrate.rs', 'k'); bell(1);
-  setTimeout(() => setCtl('st', 'trabajando'), calm() ? 0 : 900);
-}
-$('#err-retry').onclick = retry;
-$('#err-log-btn').onclick = () => itab('registro');
-$('#err-help').onclick = () => { setCtl('st', 'trabajando'); say('ayuda pedida al agente', 'k'); };
-
 /* ── sonido: campana corta ── */
 function bell(n = 1) {
-  if (!motion.sound) return;
+  if (!opts.sound || calm()) return;
   const ac = (bell.ctx ??= new AudioContext());
   for (let i = 0; i < n; i++) {
     const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + i * 0.12;
@@ -148,174 +63,95 @@ function bell(n = 1) {
   }
 }
 
-/* ── vistas del rail ── */
-const VIEWS = { chat: 'Chat', hist: 'Conversaciones', mis: 'Misiones', uso: 'Uso', bib: 'Biblioteca' };
-const stub = document.createElement('div'); stub.className = 'view-stub'; $('#feed').append(stub);
-for (const b of $$('.rail .ico[data-view]')) b.onclick = () => showView(b);
-function showView(b) {
-  if (b.classList.contains('on')) return;
-  for (const x of $$('.rail .ico[data-view]')) x.classList.toggle('on', x === b);
-  app.dataset.view = b.dataset.view;
-  $('.tb b', $('#center')).textContent = VIEWS[b.dataset.view];
-  stub.innerHTML = '<span></span><small>vista en fase siguiente</small>'; $('span', stub).textContent = VIEWS[b.dataset.view];
-  dropIn([stub], { ms: 240 }); bell(1);
+/* ── asesores ── */
+const mood = () => MOOD[curSt];
+function paintMascots() {
+  for (const h of $$('#mascot-cv, .mx')) drawMascot(h, mascotKind, h.id === 'mascot-cv' ? 'sm' : 'lg');
+  setMood(mood());
+}
+/** Cambia la figura del asesor y sincroniza el selector de mascota del contrato. */
+function setKind(kd) {
+  if (!KINDS.includes(kd)) return;
+  mascotKind = kd; paintMascots(); bell(1); react($('#mascot-cv svg'));
+  const sel = $('select[data-onchange="ap.mascot"]'); if (sel) sel.value = kd;
+}
+$('#mascot').addEventListener('click', () => { setKind(KINDS[(KINDS.indexOf(mascotKind) + 1) % KINDS.length]); });
+$('#mascot').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#mascot').click(); } });
+
+/** El selector de mascota del contrato ofrece las figuras de esta piel. */
+function skinMascotSelect() {
+  const sel = $('select[data-onchange="ap.mascot"]');
+  if (!sel || sel.dataset.skinned) return;
+  sel.dataset.skinned = '1';
+  sel.replaceChildren(...KINDS.map((k) => Object.assign(document.createElement('option'), { value: k, textContent: k[0].toUpperCase() + k.slice(1) })));
+  sel.value = mascotKind;
 }
 
-/* ── árbol: barra azul que se desliza ── */
-const sel = $('#sel'), treeBody = $('#tree-body');
-function placeSel(animated = true) {
-  const r = $('.row.on', treeBody);
-  if (!r || r.offsetParent === null) { sel.style.opacity = 0; return; }
-  sel.style.opacity = 1;
-  const y = r.getBoundingClientRect().top - treeBody.getBoundingClientRect().top + treeBody.scrollTop, h = r.offsetHeight;
-  if (animated) slideSel(sel, y, h); else { sel.style.height = `${h}px`; sel.style.transform = `translateY(${y}px)`; }
+/* ── diario: titular y ticker según estado ── */
+function paintNews(st, animated) {
+  const hl = $('#headline');
+  if (animated) setHeadline(hl, HEAD[st]); else hl.textContent = HEAD[st];
+  $('#tick-t').textContent = TICKER[st].repeat(2);
 }
-for (const r of $$('.row[data-sess]')) r.onclick = () => selectSess(r);
-function selectSess(r) {
-  for (const x of $$('.row.on')) x.classList.remove('on');
-  r.classList.add('on'); placeSel();
-  $('#ttl').textContent = $('.t', r).textContent;
-  $('#sub').textContent = `${r.closest('.grp-p')?.querySelector('.proj')?.textContent.replace(/[▾▸+\d]/g, '').trim() || 'misiones'} · master`;
-  setCtl('st', r.dataset.st);
-  if (app.dataset.narrow === 'on') { app.dataset.tree = 'off'; syncCtl('tree'); syncDrawerBg(); }
+
+/* ── pantalla de error: asesor, código y registro dentro del banner del contrato ── */
+let errTimer = 0;
+function typeErr() {
+  clearInterval(errTimer);
+  const log = $('.err-log'); if (!log) return;
+  let i = 0; log.textContent = '';
+  errTimer = setInterval(() => { log.textContent = ERR_LOG.slice(0, calm() ? ERR_LOG.length : (i += 6)); if (calm() || i >= ERR_LOG.length) clearInterval(errTimer); }, 22);
+}
+/** Adorna lo que el contrato pinta en el feed (permiso como licencia de obra, banner de error como alerta del concejo). Idempotente. */
+function decorateFeed() {
+  const perm = $('[data-role="perm"] > header b'); if (perm) perm.textContent = 'Licencia de obra';
+  const plan = $('[data-role="plan"] > header b'); if (plan) plan.textContent = 'Proyecto de ordenanza';
+  const ban = $('[data-role="col"] [data-role="banner"][data-tone="error"]');
+  if (ban && !ban.querySelector('.mx')) {
+    const mx = Object.assign(document.createElement('div'), { className: 'mx', ariaHidden: 'true' });
+    const code = Object.assign(document.createElement('b'), { className: 'code', textContent: 'INCENDIO EN EL SECTOR 7 · exit 1 · 0x7F' });
+    const log = Object.assign(document.createElement('pre'), { className: 'err-log' });
+    ban.prepend(mx, code); ban.querySelector('[data-role="actions"]')?.before(log);
+    drawMascot(mx, mascotKind, 'lg'); setMood(mood());
+  }
+}
+
+/* ── cambio de estado de la sesión ── */
+function onState({ st }) {
+  const prev = curSt;
+  $('#mode').textContent = STATE_LABEL[st];
+  if (prev === st) return;
+  curSt = st; setMood(MOOD[st]);
+  pop($('#mascot')); bubbleSay($('#bubble'), BUBBLE[MOOD[st]]);
+  paintNews(st, true); city.setState(CITY[st]);
+  dropIn('[data-role="col"] > *:not([hidden]), [data-role="empty"] > *', { each: 40, ms: 200 });
+  if (st === 'permiso') windowIn($('[data-role="perm"]'));
+  if (st === 'plan') windowIn($('[data-role="plan"]'));
+  if (st === 'error') { quake(win, $('.quake-flash')); typeErr(); bell(3); } else if (prev === 'error') mend($('.quake-flash'));
+}
+
+/* ── vistas ── */
+function onView({ view }) {
+  $('#center-title').textContent = VIEW_TITLE[view] ?? view;
+  const body = $(`[data-view="${view}"]`);
+  if (body && view !== 'chat') dropIn([...body.children], { each: 40, ms: 220 });
   bell(1);
 }
-for (const p of $$('.proj')) p.onclick = (e) => {
-  if (e.target.closest('.plus')) { say('nueva sesión en ' + p.textContent.replace(/[▾▸+\d]/g, '').trim(), 'k'); return; }
-  const g = p.parentElement, open = g.dataset.open !== 'true';
-  g.dataset.open = String(open); p.setAttribute('aria-expanded', String(open)); $('b', p).textContent = open ? '▾' : '▸';
-  if (open) dropIn($$('.row', g), { each: 28, ms: 180 });
-  placeSel(false);
-};
-$('#arch').onclick = (e) => { const o = e.currentTarget.getAttribute('aria-expanded') !== 'true'; e.currentTarget.setAttribute('aria-expanded', String(o)); $('.arch').hidden = !o; };
-$('#filter').oninput = (e) => {
-  const q = e.target.value.toLowerCase();
-  for (const g of $$('.grp-p')) {
-    const rows = $$('.row', g), hit = rows.filter((r) => r.textContent.toLowerCase().includes(q) || g.textContent.toLowerCase().includes(q));
-    if (q) g.dataset.open = String(hit.length > 0);
-    for (const r of rows) r.style.display = !q || hit.includes(r) ? '' : 'none';
-    g.style.display = !q || hit.length ? '' : 'none';
-  }
-  placeSel(false);
-};
-$('#fold-tree').onclick = () => { app.dataset.tree = 'off'; syncCtl('tree'); syncDrawerBg(); };
-$('#fold-side').onclick = () => { app.dataset.side = 'off'; syncCtl('side'); syncDrawerBg(); };
-$('#new-sess').onclick = () => say('nueva sesión · selecciona proyecto', 'k');
+function onDialog({ open, dlg }) { if (open) { windowIn(dlg); bell(1); } }
+function onMenu({ open, el }) { if (open) windowIn(el); }
 
-/* ── inspector: pestañas ── */
-function itab(name) {
-  app.dataset.itab = name;
-  for (const t of $$('.stab')) t.classList.toggle('on', t.dataset.itab === name);
-  for (const s of $$('section[data-pane]')) s.hidden = s.dataset.pane !== name;
-  if (app.dataset.side === 'off') { app.dataset.side = 'on'; syncCtl('side'); }
-  dropIn($$(`section[data-pane="${name}"] .card`), { each: 60, ms: 200 });
-  if (name === 'estado') for (const m of $$('.meter')) { countUp($('.top b', m), 42); fillBar($('.bar', m), 0.42); }
-}
-for (const t of $$('.stab')) t.onclick = () => itab(t.dataset.itab);
-for (const b of $$('[data-itab-go]')) b.onclick = () => itab(b.dataset.itabGo);
-
-/* ── registro en vivo ── */
-const log = $('#log'); let logN = 0;
-const LOG = ['Read App.svelte (193 l)', 'Bash rg -n "Box" SidePanel.svelte', 'Edit styles/tokens.css +6 −2', 'subagente visual-ux: Read Tree.svelte', 'subagente funcional: inventario', 'Bash npm run build (esperando permiso)', 'contexto 42 %'];
-function say(msg, cls = '') {
-  const d = document.createElement('div'); if (cls) d.className = cls;
-  d.textContent = `${new Date().toLocaleTimeString('es-CL')} ${msg}`; log.prepend(d); $('#log-n').textContent = ++logN;
-}
-LOG.forEach((m) => say(m));
-setInterval(() => { if (app.dataset.st === 'trabajando') say(LOG[Math.floor(Math.random() * LOG.length)]); }, 3500);
-
-/* ── permiso: Y/N ── */
-function permit(yes) {
-  if (app.dataset.st !== 'permiso') return;
-  say(yes ? 'permiso concedido: npm run build' : 'permiso denegado', yes ? 'k' : 'e');
-  bell(yes ? 1 : 2); setCtl('st', yes ? 'trabajando' : 'vacio');
-}
-$('#perm-y').onclick = () => permit(true); $('#perm-n').onclick = () => permit(false);
-
-/* ── composer ── */
-const input = $('#input');
-function send() {
-  const v = input.value.trim(); if (!v) return;
-  const u = document.createElement('div'); u.className = 'msg-u'; u.innerHTML = '<span class="pr">❯</span> '; u.append(document.createTextNode(v));
-  $('#col').insertBefore(u, $('.msg-a')); dropIn([u]);
-  input.value = ''; setCtl('st', 'trabajando'); say('enviado: ' + v); bell(1); $('#feed').scrollTop = 0;
-}
-$('#send').onclick = send; $('#stop').onclick = () => { setCtl('st', 'vacio'); say('detenido por el usuario', 'e'); };
-input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-for (const s of $$('[data-sug]')) s.onclick = () => { input.value = s.dataset.sug; input.focus(); };
-
-/* ── terminal ── */
-const TERM = { 'git status': 'On branch master\nChanges not staged: 4 archivos', help: 'git status · ls · date · clear', ls: 'crates  docs  prototypes  reviews', date: () => new Date().toString() };
-function toggleTerm() { app.dataset.term = app.dataset.term === 'open' ? 'closed' : 'open'; syncCtl('term'); if (app.dataset.term === 'open') $('#term-in').focus(); }
-$('#tgl-term').onclick = toggleTerm;
-$('#term-in').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter') return;
-  const cmd = e.target.value.trim(), out = $('#term-out');
-  if (cmd === 'clear') out.textContent = '';
-  else { const r = TERM[cmd]; out.append(Object.assign(document.createElement('div'), { textContent: `$ ${cmd}\n${cmd ? (typeof r === 'function' ? r() : r ?? `sh: ${cmd}: no encontrado`) : ''}`, style: 'white-space:pre-wrap' })); }
-  e.target.value = ''; $('#term-body').scrollTop = 1e6;
-});
-
-/* ── paleta de comandos ── */
-const CMDS = [['Nueva sesión', 'Ctrl N', () => $('#new-sess').click()], ['Alternar terminal', 'Ctrl `', toggleTerm], ['Plegar sesiones', '', () => $('#fold-tree').click()], ['Mostrar inspector', 'Alt I', () => { app.dataset.side = 'on'; syncCtl('side'); }], ['Ship it', '', () => $('#ship').click()], ['Apariencia', '', () => $('#look').click()], ['Vista: Misiones', '', () => $('.ico[data-view=mis]').click()], ['Vista: Uso', '', () => $('.ico[data-view=uso]').click()]];
-let palSel = 0;
-function palRender() {
-  const q = $('#pal-in').value.toLowerCase(), list = CMDS.filter((c) => c[0].toLowerCase().includes(q));
-  palSel = Math.min(palSel, Math.max(list.length - 1, 0));
-  $('#pal-list').innerHTML = ''; list.forEach((c, i) => { const li = document.createElement('li'); if (i === palSel) li.className = 'on'; li.innerHTML = `<span>${c[0]}</span><span>${c[1]}</span>`; li.onclick = () => runPal(c); $('#pal-list').append(li); });
-  return list;
-}
-function runPal(c) { closePal(); c[2](); }
-function openPal() { $('#pal').hidden = false; $('#pal-in').value = ''; palSel = 0; palRender(); $('#pal-in').focus(); windowIn($('.pal-box')); }
-function closePal() { $('#pal').hidden = true; }
-$('#open-pal').onclick = openPal;
-$('#pal').onclick = (e) => { if (e.target === $('#pal')) closePal(); };
-$('#pal-in').addEventListener('input', () => { palSel = 0; palRender(); });
-$('#pal-in').addEventListener('keydown', (e) => {
-  const list = palRender();
-  if (e.key === 'ArrowDown') { palSel = (palSel + 1) % list.length; palRender(); e.preventDefault(); }
-  if (e.key === 'ArrowUp') { palSel = (palSel + list.length - 1) % list.length; palRender(); e.preventDefault(); }
-  if (e.key === 'Enter' && list[palSel]) runPal(list[palSel]);
-});
-
-/* ── apariencia ── */
-const lookMenu = $('#look-menu');
-const LEVEL = { full: 'completo', subtle: 'sutil', none: 'ninguno' };
-$('#look').onclick = $('#open-look').onclick = () => { lookMenu.hidden = !lookMenu.hidden; if (!lookMenu.hidden) windowIn(lookMenu); };
-for (const b of $$('[data-m]')) b.onclick = () => {
-  document.body.dataset.motion = b.dataset.m; motion.level = b.dataset.m;
-  for (const x of $$('[data-m]')) x.setAttribute('aria-pressed', String(x === b));
-  $('#look').textContent = `apariencia: CONSEJO · movimiento ${LEVEL[b.dataset.m]} ▾`;
-};
-$('#snd').onchange = (e) => { motion.sound = e.target.checked; bell(2); };
-$('#to-world').onclick = () => say('Modo Mundo: no incluido en este prototipo', 'e');
-
-/* ── teclado global ── */
-addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
-  if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal').hidden ? openPal() : closePal(); }
-  else if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); $('#filter').focus(); }
-  else if (e.ctrlKey && e.key === '`') { e.preventDefault(); toggleTerm(); }
-  else if (e.key === 'Escape') { if (!$('#pal').hidden) closePal(); else if (!lookMenu.hidden) lookMenu.hidden = true; else if (!$('#launch').hidden) closeLaunch(); else if (app.dataset.st === 'trabajando' && !typing) $('#stop').click(); }
-  else if (!typing && !e.ctrlKey && !e.metaKey) {
-    const kk = e.key.toLowerCase();
-    if (kk === 'y') permit(true); if (kk === 'n') permit(false);
-    if (kk === 'r') retry(); if (kk === 'l' && app.dataset.st === 'error') itab('registro'); if (kk === 'a' && app.dataset.st === 'error') $('#err-help').click();
-    const v = ['1', '2', '3', '4', '5'].indexOf(kk); if (v >= 0) $$('.rail .ico[data-view]')[v].click();
-  }
-});
-
-/* ── Ship it: inauguración de la ciudad ── */
+/* ── Ship it: edición extraordinaria ── */
 const launch = createLaunch($('#launch'));
 const PHASE = [[0, 'preparando la ceremonia…'], [1, 'colocando la cinta…'], [2, 'verificando build…'], [3.2, 'corte de cinta'], [5, 'deploy ok · en producción']];
 const COUNT = [[0, '3'], [1, '2'], [2, '1'], [3.2, '¡YA!']];
-let launchRaf = 0, shownPhase = -1, shownCount = -1;
-$('#ship').onclick = () => {
+let launchRaf = 0, shownPhase = -1, shownCount = -1, launchTimer = 0;
+function openLaunch() {
   $('#launch').hidden = false; shownPhase = shownCount = -1; launch.start();
   bell(3); cancelAnimationFrame(launchRaf); launchRaf = requestAnimationFrame(launchHud);
-};
-function closeLaunch() { $('#launch').hidden = true; launch.stop(); cancelAnimationFrame(launchRaf); }
-$('#launch-x').onclick = closeLaunch;
+  clearTimeout(launchTimer); launchTimer = setTimeout(closeLaunch, calm() ? 4000 : 12000);
+}
+function closeLaunch() { if ($('#launch').hidden) return; $('#launch').hidden = true; launch.stop(); cancelAnimationFrame(launchRaf); clearTimeout(launchTimer); }
+$('#launch-x').addEventListener('click', closeLaunch);
 function launchHud() {
   const t = launch.time();
   const pi = PHASE.findLastIndex((p) => t >= p[0]), ci = COUNT.findLastIndex((p) => t >= p[0]);
@@ -324,9 +160,59 @@ function launchHud() {
   if (!$('#launch').hidden) launchRaf = requestAnimationFrame(launchHud);
 }
 
-/* ── reloj, latencia y contador ── */
-setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('es-CL'); $('#ping').textContent = 1 + Math.floor(Math.random() * 3); }, 1000);
-let sec = 192; setInterval(() => { if (app.dataset.st === 'trabajando') { sec++; $('#elapsed').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; } }, 1000);
+/* ── eventos del contrato ── */
+const ACT = {
+  'ship.go': openLaunch,
+  'ap.mascot': (arg) => setKind(arg),
+  'ap.sound': (arg) => { opts.sound = !!arg; bell(2); },
+  'session.select': () => bell(1),
+  'perm.allow': () => bell(1),
+  'perm.deny': () => bell(2),
+};
+C.on('act', ({ act, arg }) => ACT[act]?.(arg));
+C.on('view', onView);
+C.on('state', onState);
+C.on('dialog', onDialog);
+C.on('menu', onMenu);
+C.on('toast', ({ el }) => { if (el) windowIn(el); });
+C.on('conn', ({ conn }) => { if (conn !== 'ok') bubbleSay($('#bubble'), conn === 'down' ? 'Sin conexión: el telégrafo no responde.' : 'Servicio antiguo: faltan funciones.'); });
+const rendered = new Set();
+C.on('render', ({ part }) => {
+  if (part === 'feed') decorateFeed();
+  if (part === 'apariencia' || part === 'side') skinMascotSelect();
+  if (rendered.has(part)) return;
+  rendered.add(part);
+  if (part === 'side') dropIn($$('[data-role="side-body"] [data-role="card"]'), { each: 50, ms: 220 });
+  if (part === 'tree') dropIn($$('[data-slot="tree-body"] [data-role="row"]').slice(0, 14), { each: 22, ms: 200 });
+});
+document.addEventListener('pointerdown', (e) => { const r = e.target.closest('[data-region]'); if (r && ['tree', 'center', 'side'].includes(r.dataset.region)) app.dataset.focus = r.dataset.region; });
+$('#drawer-bg').addEventListener('click', () => C.acts[app.dataset.drawer === 'side' ? 'panel.toggle' : 'tree.toggle']?.());
+new MutationObserver(() => { $('#drawer-bg').hidden = !(app.dataset.narrow === 'on' && app.dataset.drawer); }).observe(app, { attributes: true, attributeFilter: ['data-drawer', 'data-narrow'] });
+
+/* Viewport angosto: el modo estrecho del contrato (paneles como cajón) se activa solo y refleja el selector de ancho. */
+const narrowMq = matchMedia('(max-width: 1100px)');
+function syncNarrow() {
+  const v = narrowMq.matches ? 'on' : 'off';
+  if (app.dataset.narrow === v) return;
+  app.dataset.narrow = v; app.dataset.drawer = '';
+  $$('[data-ctl="narrow"] button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+}
+narrowMq.addEventListener('change', syncNarrow);
+if (narrowMq.matches) syncNarrow();
+
+/* ── teclas propias: solo en error (R reconstruir, L registro, A reiniciar) y Esc para cerrar la edición extraordinaria ── */
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#launch').hidden) { closeLaunch(); return; }
+  if (curSt !== 'error' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') C.acts['feed.retry']?.();
+  else if (k === 'l') $('[data-tab="registro"]')?.click();
+  else if (k === 'a') C.acts['chat.restart']?.();
+});
+
+/* ── reloj ── */
+const tickClock = () => { $('#clock').textContent = new Date().toLocaleTimeString('es-CL'); };
+tickClock(); setInterval(tickClock, 1000);
 
 /* ── arranque: ventana de carga tipo Windows 3.1 ── */
 function bootSeq() {
@@ -334,18 +220,18 @@ function bootSeq() {
   let done = false, cancel = () => {};
   const end = () => {
     if (done) return; done = true; cancel(); removeEventListener('keydown', end);
-    const off = () => { el.classList.remove('on'); dropIn('.pane', { each: 70, ms: 260 }); bell(1); placeSel(false); };
+    const off = () => { el.classList.remove('on'); dropIn('[data-region]', { each: 70, ms: 260 }); bell(1); };
     if (calm()) { off(); return; }
     animate(el, { opacity: [1, 0], duration: 260, onComplete: off });
   };
   cancel = bootBar($('#boot-bar'), $('#boot-l'), () => setTimeout(end, calm() ? 0 : 400));
   addEventListener('keydown', end, { once: true }); el.onclick = end;
 }
-$('#replay').onclick = bootSeq;
+$('#replay').addEventListener('click', bootSeq);
 
+/* ── arranque de la piel ── */
+C.acts['ap.skin']?.('consejo');
+decorateFeed(); skinMascotSelect();
+paintNews(curSt, false); $('#mode').textContent = STATE_LABEL[curSt]; city.setState(CITY[curSt]);
 paintMascots(); armMascots();
-if (innerWidth < 900) setCtl('narrow', 'on');
-requestAnimationFrame(() => placeSel(false));
-document.fonts?.ready.then(() => placeSel(false));
-new ResizeObserver(() => placeSel(false)).observe(treeBody);
-bootSeq();
+if (!calm() && !new URLSearchParams(location.search).has('noboot')) bootSeq();

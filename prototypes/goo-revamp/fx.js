@@ -31,27 +31,6 @@ export function pop(el) {
   animate(el, { translateY: [M.pop.lift, 0], scaleY: [1.18, 1], scaleX: [0.86, 1], ease: springOf(M.pop.spring) });
 }
 
-/** Cuenta de 0 a `to` con sufijo. */
-export function countUp(el, to, suffix = ' %') {
-  if (calm()) { el.textContent = to + suffix; return; }
-  const o = { v: 0 };
-  animate(o, { v: to, duration: M.count.ms, ease: M.count.ease, onUpdate: () => { el.textContent = Math.round(o.v) + suffix; } });
-}
-
-/** Coloca un medidor líquido: el relleno escala desde la izquierda y la perla del menisco viaja en px. */
-export function setMeter(i, ratio) {
-  const track = i.parentElement, pearl = track.querySelector('b');
-  i.style.transform = `scaleX(${Math.max(0.001, ratio).toFixed(4)})`;
-  if (pearl) pearl.style.transform = `translateX(${(ratio * track.clientWidth).toFixed(1)}px)`;
-}
-
-/** Llena un medidor de 0 a `ratio`. */
-export function fillMeter(i, ratio) {
-  if (calm()) { setMeter(i, ratio); return; }
-  const o = { p: 0 };
-  animate(o, { p: ratio, duration: M.fill.ms, ease: M.fill.ease, onUpdate: () => setMeter(i, o.p) });
-}
-
 /** Mueve la perla de selección a `y` estirándose en el viaje (a una fila del árbol). */
 export function moveBead(bead, y) {
   const from = +bead.dataset.y || 0; bead.dataset.y = y;
@@ -65,25 +44,39 @@ export function powerOn() {
   if (calm()) return;
   const P = M.powerOn, tl = createTimeline();
   const region = (sel, [at, each]) => tl.call(() => jelly(sel, { each }), at);
-  region('.rail .ico, .rail .avatar', [P.rail.at, P.rail.each]);
-  region('.tree .row, .tree .proj, .tree .sec', [P.tree.at, P.tree.each]);
-  region('.center .head, .center .recent, .center .col > *', [P.center.at, P.center.each]);
-  region('.side .card', [P.side.at, P.side.each]);
-  region('.status > *', [P.status.at, 30]);
+  region('[data-region="rail"] button', [P.rail.at, P.rail.each]);
+  region('[data-slot="tree-body"] [data-role="row"], [data-slot="tree-body"] [data-role="proj"], [data-slot="tree-body"] [data-role="sec"]', [P.tree.at, P.tree.each]);
+  region('[data-role="head"], [data-role="recent"] > *, [data-role="col"] > *', [P.center.at, P.center.each]);
+  region('[data-role="side-body"] [data-role="card"]', [P.side.at, P.side.each]);
+  region('[data-region="status"] > *', [P.status.at, 30]);
 }
 
-/** Cambio de vista: el contenido nuevo entra deslizando con un resorte flojo. */
-export function viewSwap() {
+/** Cambio de vista: el contenido nuevo entra deslizando con un resorte flojo y sus piezas se asientan como gelatina. */
+export function viewSwap(view) {
   if (calm()) return;
-  const c = $('.center .feed');
-  if (c) animate(c, { translateX: [M.view.x, 0], opacity: [0, 1], ease: springOf(M.view.spring) });
-  jelly('.feed .col > *', { each: 40 });
+  const c = $(`[data-region="center"] > [data-view="${view}"]`);
+  if (!c) return;
+  animate(c, { translateX: [M.view.x, 0], opacity: [0, 1], ease: springOf(M.view.spring) });
+  const parts = view === 'chat' ? $$('[data-role="col"] > *', c) : $$('[data-role="card"], [data-role="setting"], [data-role="row"], [data-role="meter"]', c).slice(0, 18);
+  jelly(parts, { each: 34 });
 }
 
 /** Permiso: la tarjeta cae como una gota grande y se asienta. */
 export function permitIn(card) {
   if (calm()) return;
   animate(card, { translateY: [M.permit.y, 0], scaleY: [1.12, 1], scaleX: [0.94, 1], opacity: [0, 1], ease: springOf(M.permit.spring) });
+}
+
+/** Diálogo: cae como una gota desde arriba y se asienta con un resorte flojo. */
+export function dialogIn(dlg) {
+  if (calm()) return;
+  animate(dlg, { translateY: [M.dialog.y, 0], scaleY: [0.9, 1], scaleX: [1.03, 1], opacity: [0, 1], ease: springOf(M.dialog.spring) });
+}
+
+/** Menú desplegable: sus entradas suben escalonadas, como gotas que se asientan. */
+export function menuIn(menu) {
+  if (calm()) return;
+  jelly($$('[role^="menuitem"]', menu), { each: 22, y: M.menu.y });
 }
 
 /** Golpe de error: la ventana tiembla y el cuerpo vira su luz a coral. */

@@ -60,7 +60,7 @@ export function createViz(specs, scopes) {
     c.stroke();
   }
 
-  const draw = () => { specs.forEach(drawSpec); scopes.forEach(drawScope); };
+  const draw = () => { specs.filter((c) => c.isConnected).forEach(drawSpec); scopes.filter((c) => c.isConnected).forEach(drawScope); };
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
     if (now - last < 1000 / M.viz.fps) return;

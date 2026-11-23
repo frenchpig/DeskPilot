@@ -54,19 +54,30 @@ export function fillBar(el, ratio) {
 }
 
 /**
- * Cortina diagonal rojo/negro sobre `host`: entra, ejecuta `mid` con la pantalla tapada y sale.
+ * Cortina diagonal rojo/negro que descubre la vista nueva: el contrato ya cambió el DOM, así que las tiras
+ * arrancan cubriendo la ventana (mismo fotograma) y se retiran barriendo hacia la derecha.
  * @param {HTMLElement} host Ventana que contiene `.curtain`.
- * @param {() => void} [mid] Cambio que debe ocurrir tapado.
  */
-export function curtain(host, mid) {
+export function wipe(host) {
   const c = $$('.curtain .cu', host);
-  if (calm() || !c.length) { mid?.(); return; }
+  if (calm() || !c.length) return;
   const C = M.curtain;
   createTimeline({ defaults: { ease: C.ease } })
-    .add(c, { translateX: ['-130%', '0%'], opacity: [1, 1], duration: C.in * k(), delay: stagger(50) })
-    .call(() => mid?.(), C.in * k() + 100)
-    .add(c, { translateX: ['0%', '130%'], duration: C.out * k(), delay: stagger(50) }, C.in * k() + C.hold + 100)
+    .add(c, { translateX: ['0%', '130%'], opacity: [1, 1], duration: (C.hold + C.out) * k(), delay: stagger(60) })
     .add(c, { opacity: [1, 0], duration: 1 });
+}
+
+/** Diálogo nativo: baja con un giro leve y se asienta, como una tarjeta recortada que cae sobre la mesa. */
+export function dialogIn(dlg) {
+  if (calm() || !dlg) return;
+  const D = M.dialog;
+  animate(dlg, { translateY: [D.y, 0], rotate: [D.rot, 0], opacity: [0, 1], duration: D.ms * k(), ease: D.ease });
+}
+
+/** Menú desplegable: los ítems entran en cadena corta. */
+export function menuIn(items) {
+  if (calm() || !items.length) return;
+  animate(items, { opacity: [0, 1], translateX: [M.cut.x * 0.5, 0], duration: M.view.ms * k() * 0.7, delay: stagger(M.view.each * k() * 0.8), ease: M.view.ease });
 }
 
 /** Aparición de la tarjeta de aviso de permiso: cae girada y se asienta con muelle. */
@@ -161,11 +172,11 @@ export function createLaunch(root) {
       if (calm()) { finalState(); t0 = performance.now() - M.ship.end * 1000; return; }
       const S = M.ship;
       tl = createTimeline({ defaults: { ease: 'outExpo' } })
-        .add(card, { scale: [2.6, 1], rotate: [-16, -5], opacity: [0, 1], duration: S.card, ease: springOf({ stiffness: 200, damping: 13 }) }, 0)
+        .add(card, { scale: [2.6, 1], rotate: [-16, -5], opacity: [0, 1], duration: S.card, ease: springOf({ stiffness: 220, damping: 22 }) }, 0)
         .add(cuts[0], { translateX: ['-130%', '130%'], opacity: [1, 1], duration: S.cut, ease: 'inOutQuart' }, S.count[1] * 1000)
         .add(cuts[1], { translateX: ['130%', '-130%'], opacity: [1, 1], duration: S.cut, ease: 'inOutQuart' }, S.count[2] * 1000)
         .add(cuts[2], { translateX: ['-130%', '130%'], opacity: [1, 1], duration: S.cut + 120, ease: 'inOutQuart' }, S.count[3] * 1000 - 120)
-        .add(stamp, { scale: [3.4, 1], rotate: [-26, -10], opacity: [0, 1], duration: S.stamp, ease: springOf({ stiffness: 260, damping: 12 }) }, S.count[3] * 1000 + 260)
+        .add(stamp, { scale: [3.4, 1], rotate: [-26, -10], opacity: [0, 1], duration: S.stamp, ease: springOf({ stiffness: 300, damping: 24 }) }, S.count[3] * 1000 + 260)
         .add(puffs, { translateY: [0, (_, i) => -90 - i * 24], translateX: (_, i) => (i - puffs.length / 2) * 38, scale: [0.4, 1.7], opacity: [0.8, 0], duration: 1300, delay: stagger(60) }, S.count[3] * 1000 + 300)
         .call(burst, S.count[3] * 1000 + 300);
     },

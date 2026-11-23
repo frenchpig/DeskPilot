@@ -1,4 +1,4 @@
-/* Coreografía de Pestaña Amarilla con anime.js v4: ventanas que llegan con zoom desde su pestaña, error que desprende la ventana (y reparar que la encaja), cambio de vista y Ship it con la pila de ventanas que vuela al Deskbar. Solo transform y opacity; tiempos en motion.config.js. */
+/* Coreografía de Pestaña Amarilla con anime.js v4: ventanas que llegan con zoom desde su pestaña, error que desprende la ventana (y reparar que la encaja), cambio de vista, pestaña que se asienta y Ship it con la pila de ventanas que vuela al Deskbar. Solo transform y opacity; tiempos en motion.config.js. */
 import { animate, createTimeline, stagger } from 'anime';
 import { calm, k, motion as M, springOf } from './motion.config.js';
 
@@ -26,25 +26,17 @@ export function slideSel(sel, y, h) {
   animate(sel, { translateY: y, duration: M.slide.ms, ease: springOf(M.slide.spring) });
 }
 
+/** La pestaña recién activada se asienta desde unos píxeles más abajo. */
+export function tabIn(el) {
+  if (calm() || !el) return;
+  animate(el, { translateY: [M.tab.y, 0], duration: M.tab.ms * k(), ease: springOf(M.tab.spring) });
+}
+
 /** Salto breve para mascota y chips al cambiar de estado. */
 export function pop(el) {
   if (calm()) return;
   const p = M.pop;
   animate(el, { translateY: [{ to: p.lift, duration: p.up }, { to: 0, duration: p.down, ease: springOf(p.spring) }] });
-}
-
-/** Cuenta animada de 0 a `to` con sufijo. */
-export function countUp(el, to, suffix = ' %') {
-  if (calm()) { el.textContent = to + suffix; return; }
-  const o = { v: 0 };
-  animate(o, { v: to, duration: M.count.ms, ease: M.count.ease, onUpdate: () => { el.textContent = Math.round(o.v) + suffix; } });
-}
-
-/** Rellena una barra (hijo `i` escalado en X) hasta `ratio` 0..1. */
-export function fillBar(el, ratio) {
-  const bar = el.firstElementChild;
-  if (calm()) { bar.style.transform = `scaleX(${ratio})`; return; }
-  animate(bar, { scaleX: [0, ratio], duration: M.fill.ms, ease: M.fill.ease });
 }
 
 /** Aparición de la ventana de permiso: baja desde arriba y se asienta. */
@@ -62,20 +54,18 @@ export function detach(card) {
   animate(card, { translateX: [0, D.x], translateY: [-18, D.y], rotate: [0, D.rot], opacity: [0, 1], duration: D.ms, ease: springOf(D.spring) });
 }
 
-/** Reparar: la ventana vuelve a encajar y `done` se llama al asentarse. */
-export function snapBack(card, done) {
-  if (calm()) { card.style.transform = ''; done?.(); return; }
-  animate(card, { translateX: 0, translateY: 0, rotate: 0, duration: M.detach.snap * k(), ease: 'outBack', onComplete: () => { card.style.transform = ''; done?.(); } });
+/** Reparar: la ventana parte torcida (como la dejó el error) y vuelve a encajar en su sitio. */
+export function reseat(win) {
+  if (calm()) return;
+  const D = M.detach;
+  win.style.transformOrigin = '0 0';
+  animate(win, { translateX: [D.x, 0], translateY: [D.y, 0], rotate: [D.rot, 0], duration: D.snap * k(), ease: D.snapEase, onComplete: () => { win.style.transform = ''; } });
 }
 
-/** Cambio de vista: la ventana central se desvanece, `mid` cambia el contenido y vuelve a entrar con zoom. */
-export function swapView(host, mid) {
-  if (calm()) { mid?.(); return; }
-  const V = M.view;
-  animate(host, { opacity: 0, translateY: V.y, duration: V.out * k(), ease: 'inQuad', onComplete: () => {
-    mid?.();
-    animate(host, { opacity: [0, 1], translateY: [V.y, 0], duration: V.in * k(), ease: 'outCubic' });
-  } });
+/** Cambio de vista: la vista que llega al centro sube desde abajo mientras aparece. */
+export function viewIn(el) {
+  if (calm() || !el) return;
+  animate(el, { opacity: [0, 1], translateY: [M.view.y, 0], duration: M.view.in * k(), ease: 'outCubic' });
 }
 
 /** Globo de la mascota: entra de lado y se retira solo. */
@@ -124,13 +114,13 @@ export function createLaunch(root) {
       const dx = dr.left + dr.width / 2 - (sr.left + sr.width / 2), dy = dr.top + dr.height / 2 - (sr.top + sr.height / 2);
       tl = createTimeline({ defaults: { ease: 'outCubic' } });
       tl.add(wins, { opacity: [0, 1], translateX: (_, i) => [scatter[i].x, scatter[i].x * 0.6], translateY: (_, i) => [scatter[i].y, scatter[i].y * 0.6], rotate: (_, i) => [scatter[i].r, scatter[i].r * 0.6], duration: S.cascade, delay: stagger(S.each) }, 0);
-      tl.add(wins, { translateX: (_, i) => stair(i).x, translateY: (_, i) => stair(i).y, rotate: 0, duration: S.align, ease: springOf({ stiffness: 240, damping: 18 }), delay: stagger(60) }, c[1] * 1000);
+      tl.add(wins, { translateX: (_, i) => stair(i).x, translateY: (_, i) => stair(i).y, rotate: 0, duration: S.align, ease: springOf(S.alignSpring), delay: stagger(60) }, c[1] * 1000);
       tl.add(leds, { opacity: [0, 1], duration: 160, delay: stagger(220) }, c[1] * 1000 + 300);
       tl.add(wins, { scale: [1, 1.05, 1], duration: S.zoom, delay: stagger(90), ease: 'inOutSine' }, c[2] * 1000 + 200);
       tl.add(wins, { translateX: (_, i) => stair(i).x + dx, translateY: (_, i) => stair(i).y + dy, scale: 0.1, opacity: [1, 0], duration: S.fly, ease: 'inCubic', delay: stagger(80) }, c[3] * 1000);
-      tl.add(leaf, { scale: [1, 1.35, 1], duration: 360, ease: 'outBack' }, c[3] * 1000 + S.fly + 200);
+      tl.add(leaf, { scale: [1, 1.25, 1], duration: 360, ease: 'inOutSine' }, c[3] * 1000 + S.fly + 200);
       tl.call(() => { dock.dataset.on = 'true'; }, c[3] * 1000 + S.fly + 160);
-      tl.add(stamp, { translateY: [24, 0], scale: [0.85, 1], opacity: [0, 1], duration: S.stamp, ease: springOf({ stiffness: 280, damping: 16 }) }, c[3] * 1000 + S.fly + 240);
+      tl.add(stamp, { translateY: [24, 0], scale: [0.85, 1], opacity: [0, 1], duration: S.stamp, ease: springOf(S.stampSpring) }, c[3] * 1000 + S.fly + 240);
     },
     stop() { tl?.pause(); t0 = 0; },
   };

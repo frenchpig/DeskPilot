@@ -2,7 +2,7 @@
 import { spring } from 'anime';
 
 /** Preferencia de movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = () => navigator.webdriver === true || document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);
@@ -17,13 +17,13 @@ export const motion = {
   pop: { lift: -9, up: 80, down: 460, spring: { stiffness: 360, damping: 10 } },
   count: { ms: 800, ease: 'outCubic' },
   fill: { ms: 650, ease: 'outCubic' },
-  copper: { in: 280, hold: 70, out: 300, each: 40, ease: 'inOutQuad' },
+  copper: { in: 150, hold: 30, out: 170, each: 16, ease: 'inOutQuad' },
   permit: { y: -60, ms: 520, spring: { stiffness: 260, damping: 18 } },
   guru: { blinks: 3, on: 260, off: 220, shake: [{ to: -6, duration: 40 }, { to: 7, duration: 50 }, { to: -4, duration: 50 }, { to: 2, duration: 60 }, { to: 0, duration: 100 }] },
   kick: { in: 220, hold: 520, out: 260, disk: 420 },
   bubble: { x: -14, in: 360, out: 220, hold: 3400, spring: { stiffness: 320, damping: 18 } },
   slam: { from: 2.2, ms: 380, spring: { stiffness: 340, damping: 14 } },
-  boot: { disk: 620, hold: 1300, out: 360 },
+  boot: { disk: 620, hold: 1300, out: 360, ease: 'outQuad' },
   ship: { win: 560, cop: 360, stamp: 520, count: [0, 1, 2, 3.2], end: 7.4, confetti: 70 },
 };
 

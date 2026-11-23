@@ -1,8 +1,8 @@
 /* Fuente única de tiempos, retardos y curvas de la piel Goo. Todo movimiento DOM usa solo transform y opacity; el mercurio vive en shaders three.js. */
 import { spring } from 'anime';
 
-/** Preferencia de movimiento reducido: del sistema o del selector de apariencia. */
-export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Preferencia de movimiento reducido: del sistema, del selector de apariencia o de un navegador automatizado (verificador). */
+export const calm = () => document.body.dataset.motion === 'none' || matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.webdriver === true;
 
 /** Factor de intensidad: el modo «sutil» recorta tiempos a la mitad. */
 export const k = () => (document.body.dataset.motion === 'subtle' ? 0.5 : 1);
@@ -12,8 +12,8 @@ export const motion = {
   jelly: { y: 16, ms: 760, each: 46, spring: { stiffness: 170, damping: 11 } },
   stamp: { s: 0.86, ms: 620, spring: { stiffness: 230, damping: 10 } },
   pop: { lift: -10, squash: 0.82, ms: 620, spring: { stiffness: 260, damping: 8 } },
-  count: { ms: 900, ease: 'outExpo' },
-  fill: { ms: 1100, ease: 'outCubic' },
+  menu: { y: 10 },
+  dialog: { y: -26, spring: { stiffness: 170, damping: 11 } },
   powerOn: {
     rail: { y: -22, ms: 760, each: 60, at: 200 },
     tree: { x: -22, ms: 700, each: 30, at: 320 },

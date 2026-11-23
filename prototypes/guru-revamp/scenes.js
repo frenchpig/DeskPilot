@@ -14,13 +14,50 @@ function checkerTexture() {
 }
 
 /**
+ * Boing Ball estática en 2D para movimiento reducido: no compila shaders ni abre contexto WebGL.
+ * @param {HTMLCanvasElement} canvas Lienzo destino (tamaño por atributos width/height).
+ * @returns {{start: () => void, stop: () => void, ok: boolean, mode: string}} Control; `start` dibuja un único fotograma.
+ */
+function createBoing2D(canvas) {
+  const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height, R = 62, STEPS = 12, TILT = -0.38;
+  const point = (th, ph, cx, cy) => {
+    const x = R * Math.sin(th) * Math.cos(ph), y = R * Math.sin(ph);
+    return [cx + x * Math.cos(TILT) - y * Math.sin(TILT), cy - (x * Math.sin(TILT) + y * Math.cos(TILT))];
+  };
+  const patch = (t0, t1, p0, p1, cx, cy) => {
+    g.beginPath();
+    for (let i = 0; i <= STEPS; i++) g.lineTo(...point(t0 + (t1 - t0) * (i / STEPS), p0, cx, cy));
+    for (let i = STEPS; i >= 0; i--) g.lineTo(...point(t0 + (t1 - t0) * (i / STEPS), p1, cx, cy));
+    g.closePath(); g.fill();
+  };
+  return {
+    ok: true, mode: '2d',
+    start() {
+      g.clearRect(0, 0, W, H);
+      const cx = W * 0.62, cy = H * 0.52, floor = H - 40;
+      g.fillStyle = WHITE;
+      for (let j = 0; j < 4; j++) { const y = floor + j * j * 5 + j * 8; g.fillRect(0, y, W, 2); }
+      g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.ellipse(cx + 14, floor - 6, R * 0.8, R * 0.13, 0, 0, Math.PI * 2); g.fill();
+      const step = Math.PI / 4;
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+        g.fillStyle = (a + b) % 2 ? WHITE : RED;
+        patch(-Math.PI / 2 + a * step, -Math.PI / 2 + (a + 1) * step, -Math.PI / 2 + b * step, -Math.PI / 2 + (b + 1) * step, cx, cy);
+      }
+    },
+    stop() {},
+  };
+}
+
+/**
  * Monta la Boing Ball en `canvas`.
  * @param {HTMLCanvasElement} canvas Lienzo destino (tamaño por atributos width/height).
- * @returns {{start: () => void, stop: () => void, ok: boolean}} Control del bucle; `ok` es false si WebGL no está disponible.
+ * @param {'gl'|'2d'} [mode] `2d` dibuja un fotograma sin WebGL (movimiento reducido).
+ * @returns {{start: () => void, stop: () => void, ok: boolean, mode: string}} Control del bucle; `ok` es false si WebGL no está disponible.
  */
-export function createBoing(canvas) {
+export function createBoing(canvas, mode = 'gl') {
+  if (mode === '2d') return createBoing2D(canvas);
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false }); } catch { return { start() {}, stop() {}, ok: false }; }
+  try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false }); } catch { return { start() {}, stop() {}, ok: false, mode: 'gl' }; }
   const W = canvas.width, H = canvas.height;
   renderer.setSize(W, H, false); renderer.setClearColor(0x000000, 0);
 
@@ -51,7 +88,7 @@ export function createBoing(canvas) {
     if (!still) raf = requestAnimationFrame(frame);
   };
   return {
-    ok: true,
+    ok: true, mode: 'gl',
     start() { cancelAnimationFrame(raf); t0 = performance.now(); raf = requestAnimationFrame(frame); },
     stop() { cancelAnimationFrame(raf); },
   };
