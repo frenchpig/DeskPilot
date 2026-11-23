@@ -17,6 +17,8 @@ for (const skin of SKINS) {
     test(`shell ${skin} ${vp.width}x${vp.height}: árbol con filas y barra completa`, async ({ page }) => {
       await page.setViewportSize(vp);
       await openApp(page, { skin, motion: 'none' });
+      // En ventana estrecha (< 1100 px) el árbol es un cajón: se abre para medir sus filas.
+      if (vp.width < 1100) await page.getByRole('button', { name: 'Panel de sesiones' }).click();
 
       const visibleRows = await page.evaluate(() => {
         const box = document.querySelector('.tree__scroll')!.getBoundingClientRect();

@@ -1,6 +1,7 @@
 import type { IpcClient } from '../ipc/client.ts';
 import { DEFAULT_KEYS, type KeysCfg } from '../keys/config.ts';
 import { Keymap } from '../keys/keymap.ts';
+import { toggleDrawer, type Drawer } from '../../features/shell/drawers.ts';
 import type { NotifyMode } from '../sound/engine.ts';
 
 /**
@@ -16,10 +17,10 @@ export class SettingsStore {
   view = $state<View>('chat');
   sideOpen = $state(true);
   treeOpen = $state(true);
-  /** Ventana estrecha (< 1100 px): el panel lateral parte oculto para que el chat conserve su ancho. */
+  /** Ventana estrecha (< 1100 px): el árbol y el panel lateral son cajones superpuestos en vez de columnas. */
   narrow = $state(false);
-  /** Preferencia del panel lateral mientras la ventana es estrecha (independiente de `sideOpen`). */
-  sideOpenNarrow = $state(false);
+  /** Cajón abierto en ventana estrecha (solo uno a la vez); en ventana ancha no se usa. */
+  drawer = $state<Drawer>('');
   keys = $state.raw<KeysCfg>({ ...DEFAULT_KEYS });
   keymap = $state.raw(Keymap.defaults());
   /** Motivo por el que `[keys]` no es válido; mientras tanto rigen los atajos por defecto. */
@@ -27,15 +28,47 @@ export class SettingsStore {
   /** `ui.notify` del perfil: `off` silencia los sonidos de la app. */
   notify = $state<NotifyMode>('bell');
 
-  /** El panel lateral está a la vista según el ancho de la ventana. */
+  /** El panel lateral está a la vista: columna abierta en ventana ancha, cajón abierto en ventana estrecha. */
   get sideShown(): boolean {
-    return this.narrow ? this.sideOpenNarrow : this.sideOpen;
+    return this.narrow ? this.drawer === 'side' : this.sideOpen;
   }
 
-  /** Muestra u oculta el panel lateral (con la preferencia que corresponde al ancho actual). */
+  /** El árbol de sesiones está a la vista: columna abierta en ventana ancha, cajón abierto en ventana estrecha. */
+  get treeShown(): boolean {
+    return this.narrow ? this.drawer === 'tree' : this.treeOpen;
+  }
+
+  /** Muestra u oculta el panel lateral (cajón en ventana estrecha, columna en la ancha). */
   toggleSide(): void {
-    if (this.narrow) this.sideOpenNarrow = !this.sideOpenNarrow;
+    if (this.narrow) this.drawer = toggleDrawer(this.drawer, 'side');
     else this.sideOpen = !this.sideOpen;
+  }
+
+  /** Muestra u oculta el árbol de sesiones (cajón en ventana estrecha, columna en la ancha). */
+  toggleTree(): void {
+    if (this.narrow) this.drawer = toggleDrawer(this.drawer, 'tree');
+    else this.treeOpen = !this.treeOpen;
+  }
+
+  /** Muestra el panel lateral sin alternarlo: abre el cajón en ventana estrecha o la columna en la ancha. */
+  openSide(): void {
+    if (this.narrow) this.drawer = 'side';
+    else this.sideOpen = true;
+  }
+
+  /** Cierra el cajón abierto; sin efecto si no hay ninguno. */
+  closeDrawer(): void {
+    if (this.drawer !== '') this.drawer = '';
+  }
+
+  /**
+   * Fija si la ventana es estrecha; al ensancharla se descarta el cajón para que no reaparezca al volver a estrecharla.
+   *
+   * @param narrow `true` si el ancho es ≤ 1099 px.
+   */
+  setNarrow(narrow: boolean): void {
+    this.narrow = narrow;
+    if (!narrow) this.closeDrawer();
   }
 
   /**

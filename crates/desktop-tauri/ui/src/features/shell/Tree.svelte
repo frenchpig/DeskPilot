@@ -50,9 +50,11 @@
     narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
   );
 
+  /** Abre la sesión en el chat; en ventana estrecha cierra el cajón también si ya era la sesión visible. */
   function open(id: string): void {
     sessions.open(id);
     void navigate('chat');
+    settings.closeDrawer();
   }
 
   /** La sesión nueva se abre en el proyecto vigente; sin sesiones, se elige uno. */
@@ -109,7 +111,7 @@
 
 <svelte:window bind:innerHeight={viewportHeight} />
 
-<nav class="tree pane" id="shell-tree" data-region="tree" aria-label="Sesiones">
+<nav class="tree pane" id="shell-tree" data-region="tree" aria-label="Sesiones" tabindex="-1">
   <div class="tree__brand" data-role="tree-head">
     <span class="tree__brand-name"><ThemedTitle text={voice.brand} /></span>
     <span class="tree__acts">

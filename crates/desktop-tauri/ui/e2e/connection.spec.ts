@@ -1,5 +1,5 @@
 /** Estados de conexión y carga, y comportamiento del historial con el servidor simulado. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openApp } from './helpers.ts';
 
 test('muestra un esqueleto mientras carga la conversación', async ({ page }) => {
@@ -75,3 +75,42 @@ test('cargar historia anterior no mueve lo que se está leyendo', async ({ page 
   expect(found).not.toBeNull();
   expect(Math.abs((found as number) - (mid?.top ?? 0))).toBeLessThan(12);
 });
+
+/** Cajas (arriba y abajo) de las regiones del shell que el aviso desplaza. */
+async function regionBoxes(page: Page): Promise<Record<string, { top: number; bottom: number }>> {
+  return page.evaluate(() => {
+    const box = (sel: string) => {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      return r ? { top: r.top, bottom: r.bottom } : { top: -1, bottom: -1 };
+    };
+    return { conn: box('[data-region="conn"]'), rail: box('[data-region="rail"]'), center: box('[data-region="center"]'), status: box('.sbar') };
+  });
+}
+
+for (const size of [{ width: 1280, height: 800 }, { width: 1000, height: 700 }]) {
+  test(`el aviso de conexión es una fila propia del grid (${size.width} px) y sin aviso mide 0`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.locator('[data-region="conn"]')).toHaveCount(0);
+    await expect(page.locator('.shell')).toHaveAttribute('data-banner', 'false');
+    const calm = await regionBoxes(page);
+    expect(calm.rail.top).toBe(calm.center.top);
+
+    await page.goto(`/?${new URLSearchParams({ stream: 'off', motion: 'none', legacy: '1' })}`);
+    await page.waitForSelector('html[data-ready="true"]');
+    const banner = page.locator('[data-region="conn"]');
+    await expect(banner).toContainText('Servicio antiguo');
+    await expect(page.locator('.shell')).toHaveAttribute('data-banner', 'true');
+    await expect(banner).toHaveAttribute('data-role', 'banner');
+    expect(await banner.evaluate((el) => el.parentElement?.classList.contains('shell'))).toBe(true);
+    await page.waitForTimeout(300);
+    const shown = await regionBoxes(page);
+    const height = shown.conn.bottom - shown.conn.top;
+    expect(height).toBeGreaterThan(0);
+    expect(shown.rail.top).toBeGreaterThanOrEqual(shown.conn.bottom - 0.5);
+    expect(shown.center.top).toBeGreaterThanOrEqual(shown.conn.bottom - 0.5);
+    expect(shown.center.top - calm.center.top).toBeCloseTo(height, 0);
+    expect(shown.status.top).toBeCloseTo(calm.status.top, 0);
+    expect(await page.evaluate(() => document.querySelector('[data-region="center"]')!.contains(document.querySelector('.conn')))).toBe(false);
+  });
+}

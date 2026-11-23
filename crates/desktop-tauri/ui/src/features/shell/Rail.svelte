@@ -15,11 +15,12 @@
     type="button"
     aria-label="Panel de sesiones"
     title="Panel de sesiones ({settings.keymap.label('toggle_tree')})"
-    aria-expanded={settings.treeOpen}
+    aria-expanded={settings.treeShown}
     aria-controls="shell-tree"
-    onclick={() => (settings.treeOpen = !settings.treeOpen)}
+    data-drawer-toggle="tree"
+    onclick={() => settings.toggleTree()}
   >
-    <SidebarSimple size={18} weight={settings.treeOpen ? 'fill' : 'regular'} aria-hidden="true" />
+    <SidebarSimple size={18} weight={settings.treeShown ? 'fill' : 'regular'} aria-hidden="true" />
   </button>
 
   <ul class="rail__list">

@@ -66,6 +66,13 @@ async function revealSide(page: Page): Promise<void> {
   await toggle.click();
 }
 
+/** En ventana estrecha (< 1100 px) el árbol es un cajón: lo abre si no está a la vista (y cierra el lateral). */
+async function revealTree(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? Infinity) >= 1100) return;
+  const toggle = page.getByRole('button', { name: 'Panel de sesiones' });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 async function openPanels(page: Page, scenario: Scenario, skin: Skin, extra: Record<string, string> = {}): Promise<void> {
   await seed(page, scenario);
   await openApp(page, { skin, motion: 'none', ...extra });
@@ -323,15 +330,17 @@ test.describe('comportamiento', () => {
         const page = await context.newPage();
         await seed(page, 'full', 'bypassPermissions');
         await openApp(page, { skin, motion: 'none' });
-        await revealSide(page);
+        await revealTree(page);
         const rows = page.locator('.tree .sess');
         const count = await rows.count();
         expect(count, 'el simulado trae sesiones en varios estados').toBeGreaterThan(3);
         const problems: string[] = [];
         for (let i = 0; i < count; i++) {
+          await revealTree(page);
           const row = rows.nth(i);
           const label = (await row.locator('.sess__label').textContent())?.trim() ?? `#${i}`;
           await row.click();
+          await revealSide(page);
           await expect(page.locator('.side .side__tabs')).toBeVisible();
           for (const tab of ['Ahora', 'Cambios', 'Historial'] as const) {
             await openTab(page, tab);

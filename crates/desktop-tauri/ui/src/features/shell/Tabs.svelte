@@ -60,7 +60,7 @@
   <button class="btn btn--icon" type="button" aria-label="Nueva sesión" title="Nueva sesión" onclick={newTab}>
     <Plus size={16} aria-hidden="true" />
   </button>
-  <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
+  <button class="btn btn--icon tabs__side" type="button" data-drawer-toggle="side" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
     <SidebarSimple size={16} aria-hidden="true" />
   </button>
 </div>

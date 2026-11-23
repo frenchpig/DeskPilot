@@ -89,7 +89,7 @@
   });
 </script>
 
-<aside class="side pane" data-region="side" aria-label="Panel lateral">
+<aside class="side pane" id="shell-side" data-region="side" aria-label="Panel lateral" tabindex="-1">
   {#if id === null}
     <p class="side__note box__empty">Sin sesión activa.</p>
   {:else if !data || !entry}

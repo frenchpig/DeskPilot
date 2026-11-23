@@ -44,8 +44,7 @@ export function nextLayout(current: ChatLayout): ChatLayout {
 export function openNowPanel(): void {
   sideTab.id = 'now';
   if (prefs.interfaceMode === 'world') prefs.worldPanelOpen = true;
-  else if (settings.narrow) settings.sideOpenNarrow = true;
-  else settings.sideOpen = true;
+  else settings.openSide();
 }
 
 /** Estado de la vista del chat. */
