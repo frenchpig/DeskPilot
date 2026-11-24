@@ -184,3 +184,75 @@ test.describe('estructura de la piel', () => {
     await expect(mascot).toHaveAttribute('data-state', /running|waiting|idle|ok|error|killed/);
   });
 });
+
+/** El panel de verbos pide un chat de al menos 640 px y 760 de alto: solo aparece desde unos 1440x900. */
+async function bootWide(page: Page, motion: Motion): Promise<void> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, { skin: 'verbos', motion, stream: 'frozen', perm: '0' });
+}
+
+test.describe('verbos y narrador', () => {
+  test('el panel son nueve botones reales y la frase sigue al verbo elegido', async ({ page }) => {
+    await bootWide(page, 'none');
+    const panel = page.locator('.composer > .fx-vb-verbs');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button')).toHaveCount(9);
+    await expect(panel.getByRole('button', { name: /^Mirar/ })).toHaveAttribute('aria-pressed', 'true');
+    await panel.getByRole('button', { name: /^Hablar/ }).click();
+    await expect(panel.getByRole('button', { name: /^Hablar/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.composer__input')).toBeFocused();
+    await expect(page.locator('.composer > .fx-vb-sentence')).toContainText('Hablar');
+  });
+
+  test('el panel se puede recorrer con el teclado', async ({ page }) => {
+    await bootWide(page, 'none');
+    const first = page.locator('.fx-vb-verbs button').first();
+    await first.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.fx-vb-verbs button').nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.fx-vb-verbs button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('el panel y el bocadillo salen al cambiar de piel', async ({ page }) => {
+    await bootWide(page, 'full');
+    await expect(page.locator('.fx-vb-verbs')).toHaveCount(1);
+    await openApp(page, { skin: 'glass', motion: 'full', stream: 'off' });
+    await expect(page.locator('.fx-vb-verbs, .fx-vb-sentence, .fx-vb-bubble')).toHaveCount(0);
+  });
+
+  test('el bocadillo es una capa fija, oculta a lectores y sin puntero', async ({ page }) => {
+    await bootWide(page, 'none');
+    const bubble = page.locator('.fx-vb-bubble');
+    await expect(bubble).toHaveCount(1, { timeout: 5000 });
+    const info = await bubble.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { position: s.position, pointer: s.pointerEvents, hidden: el.getAttribute('aria-hidden'), inShell: !!el.closest('.shell') };
+    });
+    expect(info).toEqual({ position: 'fixed', pointer: 'none', hidden: 'true', inShell: false });
+  });
+
+  test('con un permiso pendiente la tarjeta cabe entera sin tapar el comando', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, { skin: 'verbos', motion: 'none', stream: 'frozen', perm: '1' });
+    await expect(page.locator('.fx-vb-verbs')).toBeHidden();
+    const geo = await page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)?.getBoundingClientRect();
+      const cmd = r('.card__cmd');
+      const act = r('.card__actions');
+      const card = r('.card');
+      const dock = r('.chat__dock');
+      if (!cmd || !act || !card || !dock) return null;
+      return { cmdBottom: cmd.bottom, actTop: act.top, cardBottom: card.bottom, dockBottom: dock.bottom };
+    });
+    expect(geo).not.toBeNull();
+    expect(geo!.cmdBottom).toBeLessThanOrEqual(geo!.actTop + 1);
+    expect(geo!.cardBottom).toBeLessThanOrEqual(geo!.dockBottom + 1);
+  });
+
+  test('axe no halla fallos graves con el panel de verbos', async ({ page }) => {
+    await bootWide(page, 'none');
+    await expect(page.locator('.fx-vb-verbs')).toBeVisible();
+    expect(await serious(page)).toEqual([]);
+  });
+});

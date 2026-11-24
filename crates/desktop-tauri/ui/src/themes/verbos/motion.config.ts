@@ -1,8 +1,8 @@
 /**
  * Fuente única de tiempos, retardos, distancias y curvas de la coreografía de «verbos» (`choreo.ts`), de la escena pintada de
- * la cabecera (`scene.ts`) y de los narradores (`mascot/puppet.ts`). En el DOM solo se animan `transform` y `opacity`; las
- * unidades son milisegundos, píxeles, grados y fotogramas por segundo. Los canvas de píxeles (escena y mascotas) se redibujan a
- * pocos fotogramas y quedan fuera de esa regla.
+ * la cabecera (`scene.ts`), del narrador (`narrator.ts`) y del panel de verbos (`verbs.ts`). En el DOM solo se animan `transform`
+ * y `opacity`; las unidades son milisegundos, píxeles, grados y fotogramas por segundo. El canvas de píxeles de la escena se
+ * redibuja a pocos fotogramas y queda fuera de esa regla.
  */
 export const MOTION = {
   /** Entrada de las regiones: cada fila o botón llega desde la izquierda con la opacidad. */
@@ -30,8 +30,8 @@ export const MOTION = {
   maxTargets: 40,
   /** Escena pintada de la cabecera: fotogramas por segundo, escala entera, filas lógicas y alto visible en px (se muestra la parte baja). */
   scene: { fps: 10, scale: 4, rows: 24, height: 56, retries: 60 },
-  /** Narradores: fotogramas por segundo del bucle de las marionetas. */
-  puppet: { fps: 20 },
-  /** Frase del narrador: caracteres por segundo, pausa tras puntuación (en caracteres) y tiempo visible. */
-  speech: { cps: 38, pause: 4, hold: 3200 },
+  /** Frase del narrador: caracteres por segundo, pausa tras puntuación (en caracteres), tiempo visible y espera de la primera frase. */
+  speech: { cps: 38, pause: 4, hold: 3200, first: 900 },
+  /** Mirar abre el panel lateral y espera este tiempo a que pinte su pestaña antes de pulsarla. */
+  verbs: { tabWaitMs: 120 },
 } as const;
