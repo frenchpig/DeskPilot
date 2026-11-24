@@ -242,7 +242,7 @@
     .card { padding: 0 12px 12px; background: var(--surface-1); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--cn-ink), 4px 4px 0 oklch(0.2 0.03 80 / 0.35), var(--bevel-out); font-family: var(--font-ui); }
     .card__head { margin: 0 -12px 10px; }
     .card__title { font: 400 19px/1.1 var(--font-headline); }
-    .card__head .card__title { font: 600 12.5px/1 var(--font-ui); }
+    .card__head .card__title { font: 600 12.5px/1 var(--font-ui); color: oklch(0.99 0 0); }
     .card__cmd { background: var(--cn-night); color: var(--cn-lime); border-radius: 0; box-shadow: var(--bevel-in); font: 400 13px var(--font-mono); }
     .card__cmd code, .card__cmd code::before { color: var(--cn-lime); }
     .err {
