@@ -26,4 +26,74 @@
   .fx-llama-skip { position: fixed; z-index: var(--z-fx); display: flex; flex-direction: column; overflow: hidden; pointer-events: none; }
   .fx-llama-band { flex: 1; background: var(--lcd-red); opacity: 0; }
   .fx-llama-band:nth-child(2n) { background: var(--lcd-amber); }
+
+  /*
+   * Cubierta del reproductor (`deck.ts`) sobre el chat: cronómetro de siete segmentos, pantalla con espectro y título, y
+   * teclas de transporte decorativas. Solo existe en la vista de chat y fuera del Modo Mundo. El espectro se mueve
+   * únicamente con movimiento completo y la sesión trabajando (solo `transform`).
+   */
+  .fx-llama-deck { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin: 8px 8px 0; padding: 6px; background: var(--ridges), var(--ll-metal-2); box-shadow: var(--bevel-up), 0 1px 0 var(--ll-metal-line); border-radius: 3px; }
+  :root[data-skin='llama'] [data-region='center']:not([data-view='chat']) > .fx-llama-deck,
+  :root[data-skin='llama'] .shell[data-world='true'] .fx-llama-deck { display: none; }
+  .fx-llama-deck__time { position: relative; display: flex; align-items: center; justify-content: center; min-width: 138px; padding: 0 10px; background: var(--lcd); box-shadow: var(--lcd-box); color: var(--lcd-fg); font: 400 34px/1 var(--font-seg); letter-spacing: 0.04em; text-shadow: var(--lcd-glow); }
+  .fx-llama-deck__time::before { content: '88:88'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0.07; text-shadow: none; }
+  :root[data-skin='llama']:not([data-st='trabajando']) .fx-llama-deck__time { color: var(--lcd-dim); text-shadow: none; }
+  .fx-llama-deck__screen { display: grid; grid-template-rows: auto 1fr; gap: 3px; min-width: 0; padding: 4px 10px 3px; background: var(--lcd); box-shadow: var(--lcd-box); overflow: hidden; }
+  .fx-llama-deck__bars { display: flex; align-items: stretch; gap: 3px; height: 20px; }
+  .fx-llama-deck__bar { flex: 1 1 0; min-width: 0; max-width: 8px; overflow: hidden; }
+  .fx-llama-deck__bar > b {
+    display: block; height: 100%;
+    background: linear-gradient(0deg, var(--lcd-fg) 0 62%, var(--lcd-amber) 62% 86%, var(--lcd-red) 86%);
+    -webkit-mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px); mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px);
+    transform: translateY(calc((1 - var(--deck-h, 0.5) * 0.12) * 100%));
+  }
+  :root[data-skin='llama'][data-st='trabajando'] .fx-llama-deck__bar > b { transform: translateY(calc((1 - var(--deck-h, 0.5)) * 100%)); }
+  .fx-llama-deck__line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; font-family: var(--font-lcd); }
+  .fx-llama-deck__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lcd-fg); font-size: 22px; font-weight: 400; letter-spacing: 0.1em; line-height: 1; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+  .fx-llama-deck__project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lcd-amber); font-size: 17px; line-height: 1; }
+  .fx-llama-deck__keys { display: grid; grid-template-columns: repeat(4, 34px); gap: 3px; }
+  .fx-llama-deck__key { position: relative; color: var(--fg-muted); background: var(--ridges), linear-gradient(180deg, var(--ll-metal-1), var(--ll-metal-3)); box-shadow: var(--bevel-up); }
+  .fx-llama-deck__key::before, .fx-llama-deck__key::after { content: ''; position: absolute; inset: 0; margin: auto; background: currentColor; }
+  .fx-llama-deck__key[data-key='prev']::before { width: 9px; height: 12px; clip-path: polygon(100% 0, 0 50%, 100% 100%); translate: 2px 0; }
+  .fx-llama-deck__key[data-key='prev']::after { width: 2px; height: 12px; translate: -6px 0; }
+  .fx-llama-deck__key[data-key='next']::before { width: 9px; height: 12px; clip-path: polygon(0 0, 100% 50%, 0 100%); translate: -2px 0; }
+  .fx-llama-deck__key[data-key='next']::after { width: 2px; height: 12px; translate: 6px 0; }
+  .fx-llama-deck__key[data-key='stop']::before { width: 10px; height: 10px; }
+  .fx-llama-deck__key[data-key='stop']::after { display: none; }
+  .fx-llama-deck__key[data-key='eject']::before { width: 12px; height: 7px; clip-path: polygon(50% 0, 0 100%, 100% 100%); translate: 0 -3px; }
+  .fx-llama-deck__key[data-key='eject']::after { width: 12px; height: 2px; translate: 0 5px; }
+  :root[data-skin='llama']:not([data-st='trabajando']) .fx-llama-deck__key[data-key='stop'] { color: var(--lcd-fg); background: var(--lcd); box-shadow: var(--lcd-box); filter: drop-shadow(0 0 3px oklch(0.87 0.21 148 / 0.5)); }
+  @media (max-height: 760px) {
+    .fx-llama-deck { padding: 4px; }
+    .fx-llama-deck__time { min-width: 108px; font-size: 26px; }
+    .fx-llama-deck__bars { height: 12px; }
+    .fx-llama-deck__title { font-size: 19px; }
+    .fx-llama-deck__keys { grid-template-columns: repeat(4, 28px); }
+  }
+  @media (max-width: 960px) { .fx-llama-deck__keys { display: none; } .fx-llama-deck { grid-template-columns: auto minmax(0, 1fr); } }
+
+  :root[data-skin='llama'][data-motion='full']:not(.reduced-motion)[data-st='trabajando'] .fx-llama-deck__bar > b {
+    animation: ll-deck-eq calc(0.42s + var(--deck-i, 0) * 0.037s) steps(5) infinite alternate;
+    animation-delay: calc(var(--deck-i, 0) * -0.11s);
+  }
+  @media (prefers-reduced-motion: reduce) { .fx-llama-deck__bar > b { animation: none !important; } }
+  @keyframes ll-deck-eq {
+    from { transform: translateY(calc((1 - var(--deck-h, 0.5)) * 100%)); }
+    to { transform: translateY(calc((1 - var(--deck-h, 0.5) * 0.28) * 100%)); }
+  }
+
+  /* Vúmetro de la barra de estado: dos grupos de barras entrelazadas (como el ecualizador de las pistas) que laten solo trabajando. */
+  :root[data-skin='llama'] .sbar__counts { position: relative; padding-right: 52px; }
+  :root[data-skin='llama'] .sbar__counts::before, :root[data-skin='llama'] .sbar__counts::after {
+    content: ''; position: absolute; right: 8px; bottom: 3px; width: 38px; height: 14px; transform-origin: 50% 100%; pointer-events: none;
+    background: linear-gradient(0deg, var(--lcd-fg) 0 62%, var(--lcd-amber) 62% 86%, var(--lcd-red) 86%);
+  }
+  :root[data-skin='llama'] .sbar__counts::before { -webkit-mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 8px); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 8px); transform: scaleY(0.12); }
+  :root[data-skin='llama'] .sbar__counts::after { -webkit-mask: repeating-linear-gradient(90deg, transparent 0 4px, #000 4px 7px, transparent 7px 8px); mask: repeating-linear-gradient(90deg, transparent 0 4px, #000 4px 7px, transparent 7px 8px); transform: scaleY(0.12); }
+  :root[data-skin='llama'][data-st='trabajando'] .sbar__counts::before { transform: scaleY(0.55); }
+  :root[data-skin='llama'][data-st='trabajando'] .sbar__counts::after { transform: scaleY(0.85); }
+  :root[data-skin='llama'][data-motion='full']:not(.reduced-motion)[data-st='trabajando'] .sbar__counts::before { animation: ll-deck-vu 0.7s steps(6) infinite alternate; }
+  :root[data-skin='llama'][data-motion='full']:not(.reduced-motion)[data-st='trabajando'] .sbar__counts::after { animation: ll-deck-vu 1.1s steps(6) infinite alternate-reverse; }
+  @media (prefers-reduced-motion: reduce) { .sbar__counts::before, .sbar__counts::after { animation: none !important; } }
+  @keyframes ll-deck-vu { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
 }

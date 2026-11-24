@@ -51,7 +51,13 @@
 
     /* ---------- Árbol = lista de reproducción ---------- */
     & .tree__brand { justify-content: center; background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
-    & .tree__brand-name { padding: 0 12px; background: var(--ll-metal-3); font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+    & .tree__brand { justify-content: space-between; padding: 0 6px 0 10px; gap: 6px; }
+    & .tree__brand-name { flex: 0 1 auto; padding: 0; background: transparent; font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+    /* Primera acción = tecla «NUEVA F2» del reproductor (la acción y su atajo siguen siendo los de la interfaz). */
+    & .tree__acts > .tree__act:first-child { display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 0 6px 0 10px; background: var(--lcd); box-shadow: var(--lcd-box); border: 0; border-radius: 2px; color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .tree__acts > .tree__act:first-child svg { display: none; }
+    & .tree__acts > .tree__act:first-child::before { content: 'Nueva'; font: 700 14px/1 var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; }
+    & .tree__acts > .tree__act:first-child::after { content: 'F2'; position: static; inset: auto; width: auto; height: auto; opacity: 1; transform: none; padding: 1px 4px; background: var(--ll-metal-3); box-shadow: var(--bevel-up); color: var(--fg-muted); font: 700 11px/1 var(--font-ui); letter-spacing: 0.06em; text-shadow: none; }
     & .tree__nav { grid-template-columns: 1fr 1fr; gap: 5px; padding: 8px; border-bottom-color: var(--ll-metal-line); }
     & .navbtn { justify-content: center; min-height: 28px; background: var(--raised); box-shadow: var(--bevel-up); border: 1px solid var(--ll-metal-line); border-radius: 3px; color: var(--fg); font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
     & .navbtn[aria-current='page'] { background: var(--ll-metal-lo); box-shadow: var(--bevel-down); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
@@ -247,7 +253,8 @@
 
     & .gauge { padding: 4px 4px 0; }
     & .gauge__label { font: 700 12px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
-    & .gauge__num { color: var(--lcd-fg); font: 400 17px/1 var(--font-lcd); letter-spacing: 0.05em; }
+    & .gauge__num { display: inline-flex; align-items: baseline; gap: 2px; color: var(--gauge-color); font: 400 26px/1 var(--font-seg); letter-spacing: 0.06em; text-shadow: 0 0 8px color-mix(in oklch, var(--gauge-color) 45%, transparent); }
+    & .gauge__alert { margin-left: 8px; font: 700 12px var(--font-ui); letter-spacing: 0.14em; text-shadow: none; }
     & .gauge__detail { font-family: var(--font-lcd); font-size: 15px; }
     & .gauge__track { height: 14px; background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; }
     & .gauge__bar { inset: 2px; border-radius: 0; background: transparent; }

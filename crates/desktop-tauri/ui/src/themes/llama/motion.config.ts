@@ -24,6 +24,11 @@ export const MOTION = {
    * `shake` son desplazamientos horizontales en píxeles de cada franja, que se repiten en ciclo.
    */
   skip: { bands: 6, in: 90, hold: 200, out: 380, peak: 0.55, shake: [-14, 18, -9, 12, -6, 8] },
+  /**
+   * Cubierta del reproductor (`deck.ts`): barras del espectro, ritmo del cronómetro (ms) y alturas base (0..1) de cada
+   * barra, que se repiten en ciclo. Los tiempos de las barras viven en `effects.css` (`--deck-i`).
+   */
+  deck: { bars: 28, tickMs: 1000, heights: [0.55, 0.8, 0.45, 0.95, 0.65, 0.35, 0.75, 0.9, 0.5] },
   /** Espera máxima a que la interfaz pinte su región central antes de renunciar al encendido. */
   shellWaitMs: 5000,
   /** Tope de elementos animados por pasada, para no crear cientos de animaciones. */

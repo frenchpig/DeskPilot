@@ -146,6 +146,44 @@ test.describe('lo propio de la piel', () => {
     expect(head.width).toBeLessThan(head.parent);
   });
 
+  test('la cubierta del reproductor muestra cronómetro, título y proyecto solo en el chat y se retira con la piel', async ({ page }) => {
+    await boot(page, 'none', { stream: 'frozen', perm: '0' });
+    const deck = page.locator('.fx-llama-deck');
+    await expect(deck).toBeVisible();
+    await expect(deck).toHaveAttribute('aria-hidden', 'true');
+    await expect(deck.locator('.fx-llama-deck__time')).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(deck.locator('.fx-llama-deck__title')).toHaveText('escritorio tauri');
+    await expect(deck.locator('.fx-llama-deck__project')).toHaveText('agent-team-claude');
+    const font = await deck.locator('.fx-llama-deck__time').evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(font).toContain('DSEG7');
+    await boot(page, 'none', { view: 'usage' });
+    await expect(page.locator('.fx-llama-deck')).toBeHidden();
+    await openApp(page, { skin: 'glass', motion: 'none', stream: 'off' });
+    await expect(page.locator('.fx-llama-deck')).toHaveCount(0);
+  });
+
+  test('el espectro de la cubierta solo se mueve con movimiento completo y la sesión trabajando', async ({ page }) => {
+    const anim = () => page.locator('.fx-llama-deck__bar > b').first().evaluate((el) => getComputedStyle(el).animationName);
+    await boot(page, 'full', { stream: 'frozen', perm: '0' });
+    expect(await page.locator('html').getAttribute('data-st')).toBe('trabajando');
+    expect(await anim()).toBe('ll-deck-eq');
+    await boot(page, 'subtle', { stream: 'frozen', perm: '0' });
+    expect(await anim()).toBe('none');
+    await boot(page, 'none', { stream: 'frozen', perm: '0' });
+    expect(await anim()).toBe('none');
+    await boot(page, 'full', { stream: 'frozen', perm: '1' });
+    expect(await anim()).toBe('none');
+  });
+
+  test('las cifras de las medidas del inspector van en siete segmentos y el árbol ofrece la tecla NUEVA con su atajo', async ({ page }) => {
+    await boot(page, 'none', { view: 'usage' });
+    const num = await page.locator('.gauge__num').first().evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(num).toContain('DSEG7');
+    const key = (pseudo: string) => page.locator('.tree__acts > .tree__act').first().evaluate((el, p) => getComputedStyle(el, p).content, pseudo);
+    expect(await key('::before')).toContain('Nueva');
+    expect(await key('::after')).toContain('F2');
+  });
+
   test('con movimiento reducido la coreografía no deja capas ni estilos en línea sobre las regiones', async ({ page }) => {
     await boot(page, 'none', { stream: 'frozen', perm: '1' });
     await page.waitForTimeout(600);
