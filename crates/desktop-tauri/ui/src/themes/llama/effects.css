@@ -1,0 +1,29 @@
+@layer effects {
+  /*
+   * Sello del estado de la sesión al inicio de la barra de estado, como el modo del reproductor («▶ Reproduciendo»).
+   * `data-st` lo publica la raíz (`root-state`) y ningún componente lo emite, por eso vive aquí y no en `skin.css`
+   * (el contrato de pieles solo admite lo que una plantilla emite).
+   */
+  :root[data-skin='llama'] {
+    &[data-st='trabajando'] { --ll-st: '▶ Reproduciendo'; --ll-st-fg: var(--lcd-fg); --ll-st-glow: var(--lcd-glow); }
+    &[data-st='permiso'] { --ll-st: '‖ En pausa · permiso'; --ll-st-fg: var(--lcd-amber); --ll-st-glow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    &[data-st='plan'] { --ll-st: '‖ En pausa · plan'; --ll-st-fg: var(--lcd-amber); --ll-st-glow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    &[data-st='pregunta'] { --ll-st: '‖ En pausa · pregunta'; --ll-st-fg: var(--lcd-amber); --ll-st-glow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    &[data-st='vacio'] { --ll-st: '■ Detenido'; --ll-st-fg: var(--lcd-dim); --ll-st-glow: none; }
+    &[data-st='terminada'] { --ll-st: '■ Fin de pista'; --ll-st-fg: var(--lcd-dim); --ll-st-glow: none; }
+    &[data-st='error'] { --ll-st: '✕ Disco rayado'; --ll-st-fg: var(--lcd-red); --ll-st-glow: 0 0 6px oklch(0.76 0.19 35 / 0.45); }
+    &[data-st='desconectado'] { --ll-st: '✕ Sin señal'; --ll-st-fg: var(--lcd-red); --ll-st-glow: 0 0 6px oklch(0.76 0.19 35 / 0.45); }
+    [data-region='status']::before {
+      content: var(--ll-st, '▶ Reproduciendo') / ''; flex: none; padding: 0 12px; height: 20px; background: var(--lcd); box-shadow: var(--lcd-box);
+      color: var(--ll-st-fg, var(--lcd-fg)); font: 400 17px/20px var(--font-lcd); letter-spacing: 0.1em; text-transform: uppercase; text-shadow: var(--ll-st-glow, var(--lcd-glow));
+    }
+  }
+
+  /*
+   * Disco rayado: capa fija sobre la región central con franjas horizontales que saltan de lado a lado (anime.js las mueve
+   * solo con transform y opacity). Nunca cuelga de `.shell`.
+   */
+  .fx-llama-skip { position: fixed; z-index: var(--z-fx); display: flex; flex-direction: column; overflow: hidden; pointer-events: none; }
+  .fx-llama-band { flex: 1; background: var(--lcd-red); opacity: 0; }
+  .fx-llama-band:nth-child(2n) { background: var(--lcd-amber); }
+}
