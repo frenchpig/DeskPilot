@@ -194,21 +194,10 @@
       position: relative; background: var(--papel-0); border: 2px dashed var(--tinta-2); border-radius: 2px;
       box-shadow: 3px 3px 0 oklch(0.3 0.05 60 / 0.2);
     }
-    .card[data-kind='permission'] { padding-right: 96px; }
-    .card[data-kind='permission']::before {
-      content: ''; position: absolute; top: 14px; right: 16px; width: 62px; height: 62px; border-radius: 50%;
-      background: conic-gradient(var(--oxido) 0 72%, oklch(0.3 0.05 60 / 0.16) 72% 100%);
-      -webkit-mask: radial-gradient(circle, transparent 0 21px, #000 22px); mask: radial-gradient(circle, transparent 0 21px, #000 22px);
-    }
-    .card[data-kind='permission']::after {
-      content: ''; position: absolute; top: 20px; right: 46px; width: 2px; height: 25px; background: var(--tinta); border-radius: 1px;
-      transform-origin: 50% 100%; transform: rotate(259deg);
-    }
-    &[data-mood='waiting'] .card[data-kind='permission']::after { animation: bt-hand 22s linear infinite; }
+    .card[data-kind='permission']::before { content: ''; position: absolute; border-radius: 50%; }
     .card__title { font-family: var(--font-hand); font-size: 24px; line-height: 1.05; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--oxido); }
     .card__tool { font-family: var(--font-mono); font-size: 0.8em; }
     .card__cmd { border-left: 3px solid var(--oxido); border-radius: 0; }
-    .chat__dock { border-top-style: dashed; }
 
     .err {
       position: relative; align-items: center; gap: var(--space-3); padding: 12px 16px; font-weight: 700;
@@ -502,6 +491,178 @@
     }
   }
 
+  /* ═══════ Revamp · cromo: rail nocturno, campamento de madera, hoja de bitácora y cielo ═══════
+     Las pastillas de estado usan la estrella de cuatro puntas como forma (forma + movimiento, nunca solo color). */
+  :root[data-skin='bitacora'] {
+    --status-bg: rgba(8, 7, 23, 0.78);
+    --status-border: 1px solid var(--noche-3);
+    --status-radius-box: 6px;
+    --paper-rule: oklch(0.45 0.08 255 / 0.2);
+    --paper-margin: oklch(0.5 0.15 30 / 0.4);
+
+    [data-region='rail'] { background: rgba(8, 7, 23, 0.72); border: 1px solid var(--noche-3); border-radius: 6px; padding: 12px 6px 8px; gap: 4px; }
+    .rail__btn { position: relative; display: grid; justify-items: center; gap: 1px; padding: 7px 2px 5px; border: 0; border-radius: 6px; color: var(--estrella-2); }
+    .rail__btn:hover { background: oklch(1 0 0 / 0.08); color: var(--estrella); }
+    .rail__btn[aria-current='page'] { background: var(--brasa); color: var(--brasa-tinta); font-weight: 700; }
+    .rail__btn[aria-current='page']::before { display: none; }
+    .rail__toggle[aria-expanded='true'] { color: var(--oro); }
+    .rail__label { font-family: var(--font-ui); font-size: 11px; text-transform: lowercase; letter-spacing: 0; }
+    .rail__foot { border-top: 1px dashed var(--noche-3); padding-top: 6px; }
+
+    /* Campamento: madera con tablones verticales y hilos de oro entre los rumores. */
+    [data-region='tree'] {
+      border: 1px solid var(--madera-oscura); border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255, 220, 160, 0.08), 0 8px 24px rgba(0, 0, 0, 0.35);
+      background:
+        repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.14) 0 2px, transparent 2px 11px),
+        repeating-linear-gradient(90deg, rgba(255, 200, 140, 0.035) 0 1px, transparent 1px 23px),
+        var(--madera-0);
+    }
+    .tree__brand { background: none; border-bottom: 0; text-shadow: none; height: 46px; padding-inline: 16px 10px; }
+    .tree__brand-name { font: 700 28px/1 var(--font-hand); color: var(--oro); }
+    .tree__brand-name::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; background: var(--brasa); clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%); font-size: 0; }
+    .tree__sec { font: 700 12px/1.4 var(--font-ui); text-transform: uppercase; letter-spacing: 0.1em; color: var(--oro); }
+    .proj__bar { color: var(--madera-fg-2); font-weight: 700; }
+    .proj__head { font-family: var(--font-ui); letter-spacing: 0; color: var(--madera-fg-2); font-weight: 700; }
+    .proj__name::before { content: none; }
+    .proj__count { font-family: var(--font-ui); color: var(--madera-fg-3); }
+    .proj__list::before, .proj__list > li::before, .proj__list > li::after { content: none; }
+    .proj__list { gap: 8px; margin-top: 4px; }
+    .proj__list > li, .sess-item { padding-left: 0; }
+
+    /* Rumor = hoja de papel sobre la madera, con el hilo dorado que baja hasta el siguiente. */
+    .sess-item { position: relative; margin-inline: 10px; }
+    .sess-item + .sess-item::before { content: ''; position: absolute; left: 17px; top: -9px; height: 9px; border-left: 1px dashed var(--oro); }
+    .sess {
+      min-height: 0; padding: 6px 9px; color: var(--tinta); background: var(--papel-0); border: 0; border-radius: 3px;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3), 0 3px 8px rgba(0, 0, 0, 0.25);
+      --fg: var(--tinta); --fg-muted: var(--tinta-2); --fg-subtle: var(--tinta-3);
+      --accent-text: var(--oxido);
+    }
+    .sess:hover { background: oklch(0.95 0.035 90); transform: translateY(-1px); }
+    .sess__act { color: var(--tinta-2); }
+    .sess__act[data-status='waiting'] { color: var(--papel-aviso); }
+    .sess:has(.sess__act[data-status='busy']), .sess:has(.sess__act[data-status='waiting']) { border-left: 0; }
+    .sess:has(.sess__act[data-status='waiting']) { outline: 2px dashed var(--oro); outline-offset: 2px; }
+    .sess[aria-current='true'] { background: oklch(0.92 0.07 88); border: 0; box-shadow: 0 0 0 2px var(--oro), 0 4px 12px rgba(0, 0, 0, 0.35); }
+    .sess[aria-current='true']::after { content: ''; position: absolute; top: -5px; right: 12px; width: 9px; height: 9px; border-radius: 50%; background: var(--oxido); box-shadow: 0 2px 2px rgba(0, 0, 0, 0.4); }
+    .sess .agent-badge { color: var(--tinta-2); background: transparent; border-color: transparent; }
+    .sess .badge { background: var(--oro); color: var(--brasa-tinta); border-color: var(--oro); }
+    .sess .status { color: var(--tinta-2); }
+    .sess__edit, .sess__close { color: var(--madera-fg-2); }
+    .tree__foot { background: none; border-top: 1px dashed oklch(1 0.1 80 / 0.22); }
+
+    /* Hoja de bitácora: renglones azules y margen rojo; la cabecera y las pestañas son papel más oscuro. */
+    [data-region='center'] { border: 1px solid var(--papel-2); border-radius: 6px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); background: var(--papel-0); }
+    .tabs { background: var(--papel-1); border-bottom: 1px solid var(--papel-2); }
+    .tab { border-radius: 6px 6px 0 0; border: 0; background: transparent; height: 30px; }
+    .tab[data-active='true'] { background: var(--papel-0); box-shadow: inset 0 -3px 0 var(--oxido); border-top: 0; margin-bottom: 0; height: 30px; }
+    .tab__main { font-family: var(--font-ui); }
+    .abar { background: var(--papel-1); border-bottom: 1px solid var(--papel-2); }
+    .abar__title { font: 700 17px/1.2 var(--font-ui); color: var(--tinta); }
+    .abar__rename { text-overflow: clip; white-space: normal; }
+    .abar__cwd { color: var(--tinta-3); }
+    .chat .vwrap {
+      background:
+        linear-gradient(90deg, transparent 63px, var(--paper-margin) 63px 65px, transparent 65px),
+        repeating-linear-gradient(transparent 0 27px, var(--paper-rule) 27px 28px);
+      background-attachment: local;
+    }
+    .chat .vlist__row { padding-left: 0; }
+    .chat .vlist__row > * { margin-left: 90px; margin-right: 28px; }
+
+    /* Mensajes: la nota amarilla del usuario con su « de margen; el agente firma a mano. */
+    .msg { margin: 0; line-height: 28px; }
+    .msg__text { font-size: 14px; line-height: 28px; }
+    .msg--user {
+      width: auto; max-width: 82%; margin-left: auto; padding: 9px 14px; transform: none; border-radius: 2px; color: #3a2a10;
+      background: #f7e08a; border: 0; box-shadow: 0 3px 8px rgba(58, 42, 28, 0.3);
+    }
+    .msg--user::before { content: '»'; position: absolute; left: -22px; top: 8px; width: auto; height: auto; margin: 0; background: none; transform: none; box-shadow: none; color: var(--oxido); font-weight: 700; }
+    .msg--user .msg__who { display: none; }
+    .msg--user .msg__text { line-height: 24px; }
+    .msg__who { display: inline-flex; align-items: center; gap: 7px; font: 700 22px/1 var(--font-hand); color: var(--oxido); }
+    .msg--assistant .msg__who::before { content: ''; width: 11px; height: 11px; background: var(--oxido); clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%); }
+    .msg--assistant .msg__head::after { content: none; }
+
+    /* Permiso: señal de radio, tarjeta de noche sobre el papel con un punto que late. */
+    .card[data-kind='permission'] {
+      padding: 12px 16px 10px 52px; color: var(--estrella); background: var(--noche-1); border: 1px solid var(--oro); border-radius: 6px;
+      box-shadow: 0 0 0 3px oklch(0.86 0.15 88 / 0.15), 0 10px 26px rgba(8, 7, 23, 0.4);
+      --fg: var(--estrella); --fg-muted: var(--estrella-2); --fg-subtle: var(--estrella-3); --line: var(--noche-3); --line-strong: oklch(0.86 0.15 88 / 0.4);
+      --accent: var(--brasa); --accent-text: var(--oro); --btn-bg: oklch(1 0 0 / 0.06); --btn-fg: var(--estrella); --btn-border: 1px solid var(--noche-3);
+      --btn-shadow: none; --chip-bg: transparent; --chip-border: 1px dashed var(--line-strong); --code-bg: var(--noche-0); --hover-overlay: oklch(1 0 0 / 0.08);
+    }
+    .card[data-kind='permission']::before { left: 22px; top: 20px; right: auto; width: 14px; height: 14px; -webkit-mask: none; mask: none; background: var(--oro); }
+    .card[data-kind='permission']::after { content: none; }
+    .card[data-kind='permission'] .card__title { color: var(--oro); font: 700 12px/1.3 var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; }
+    .card[data-kind='permission'] .card__cmd { background: var(--noche-0); border: 1px solid var(--noche-3); border-radius: 3px; color: var(--estrella); }
+    .card[data-kind='permission'] [data-role='actions'] { background: transparent; }
+    .card[data-kind='permission'] .chip { color: var(--oro); border-color: var(--line-strong); }
+    .card[data-kind='permission'] .btn:not(.btn--primary, .btn--danger) { color: var(--estrella); background: oklch(1 0 0 / 0.08); border-color: var(--line-strong); }
+    .card[data-kind='permission'] .btn--danger { color: #ffb4a0; background: transparent; border-color: #ffb4a0; }
+    &:not([data-motion='none']) .card[data-kind='permission']::before { animation: bt-pulse 1.2s ease-in-out infinite; }
+
+    /* Plan: carta con sello de lacre. */
+    .plan { padding: 16px 18px 14px 64px; background: var(--papel-cabecera); border: 1px solid var(--papel-2); border-radius: 3px; box-shadow: 0 0 0 1px oklch(0.86 0.15 88 / 0.6), 0 6px 16px oklch(0.3 0.05 60 / 0.22); }
+    .plan::before { content: ''; position: absolute; left: 18px; top: 16px; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #d9684a 0 14%, var(--oxido) 46%, #6c2412 100%); box-shadow: 0 2px 4px oklch(0.3 0.05 60 / 0.5), inset 0 0 0 4px rgba(108, 36, 18, 0.35); }
+
+    /* Compositor y docks. */
+    .chat__dock { border-top: 0; }
+    .composer { background: var(--papel-1); border-top: 1px solid var(--papel-2); padding: 12px 16px 14px; }
+    .composer__box { width: min(780px, 100%); margin-inline: auto; background: var(--papel-0); border: 1px solid var(--tinta-3); border-radius: 6px; box-shadow: 0 3px 10px oklch(0.3 0.05 60 / 0.18); }
+    .composer__box:focus-within { border-color: var(--oxido); box-shadow: 0 0 0 2px oklch(0.45 0.13 42 / 0.25); }
+    .composer__input::placeholder { font: 500 21px/1.3 var(--font-hand); color: var(--tinta-3); }
+    .composer__prompt { display: none; }
+    .composer__bar { width: min(780px, 100%); margin-inline: auto; border-top: 0; }
+
+    /* Inspector: noche estrellada con tarjetas de cielo. */
+    [data-region='side'] { background: rgba(17, 17, 37, 0.72); border: 1px solid var(--noche-3); border-radius: 6px; }
+    .side__tabs { padding: 8px 10px 0; gap: 4px; border: 0; }
+    .side__tab { height: 28px; padding: 0 12px; border-radius: 14px; color: var(--tinta-2); background: none; font-family: var(--font-ui); text-transform: none; letter-spacing: 0; box-shadow: none; }
+    [data-region='side'] .side__tab { color: var(--estrella-2); }
+    .side__tab[aria-selected='true'] { background: var(--turquesa); color: #062a2a; font-weight: 700; }
+    .side .box { margin: 0 0 14px; padding: 10px 13px 11px; background: var(--noche-2); border: 1px solid var(--noche-3); border-radius: 6px; }
+    .side .box + .box { border-top-style: solid; }
+    .box__name { font: 700 21px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oro); }
+    .box__name::before { content: '▾'; margin-right: 6px; font: 12px var(--font-ui); color: var(--oro); }
+    .box__toggle[aria-expanded='false'] .box__name::before { content: '▸'; }
+
+    /* Barra de estado. */
+    .sbar { font-family: var(--font-ui); font-size: 12px; }
+    .sbar__link[data-state='connected'] .sbar__dot { background: var(--turquesa); box-shadow: none; }
+    .sbar__world { min-height: 0; height: 22px; padding-block: 0; line-height: 1; }
+
+    /* Diálogos: hojas de bitácora con margen, perforaciones y renglones. */
+    .dlg {
+      color: var(--tinta); border: 1px solid var(--papel-2); border-radius: 3px; overflow: auto;
+      background-color: var(--papel-0);
+      background-image:
+        radial-gradient(circle at 15px 70px, var(--noche-0) 0 5px, transparent 6px),
+        radial-gradient(circle at 15px calc(100% - 40px), var(--noche-0) 0 5px, transparent 6px),
+        linear-gradient(90deg, transparent 33px, var(--paper-margin) 33px 35px, transparent 35px),
+        repeating-linear-gradient(transparent 0 27px, var(--paper-rule) 27px 28px);
+      background-attachment: local; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px oklch(0.86 0.15 88 / 0.25);
+      --fg: var(--tinta); --fg-muted: var(--tinta-2); --fg-subtle: var(--tinta-3); --accent: var(--oxido); --accent-text: var(--oxido);
+      --btn-bg: var(--papel-1); --btn-fg: var(--tinta); --btn-border: 1px solid var(--tinta-3); --btn-shadow: 0 2px 0 oklch(0.3 0.05 60 / 0.3);
+      --line: oklch(0.3 0.05 60 / 0.22); --line-strong: oklch(0.3 0.05 60 / 0.45); --field-bg: var(--papel-campo); --hover-overlay: oklch(0.3 0.05 60 / 0.08);
+      --chip-bg: var(--papel-1); --chip-border: 1px dashed var(--tinta-3); --code-bg: var(--papel-codigo); --focus: var(--oxido);
+      --surface-1: var(--papel-0); --surface-2: var(--papel-1); --surface-3: var(--papel-2); --accent-soft: var(--papel-nota-2);
+    }
+    .sl__agent[data-on='true'] { background: var(--papel-nota-2); border-color: var(--oxido); }
+    /* Misiones: el objetivo se firma a mano y cada tarea es una nota amarilla pegada en su carril. */
+    .mhead__objective { font: 700 30px/1.05 var(--font-hand); letter-spacing: 0; text-transform: none; color: var(--oxido); }
+    .stage__label { font-family: var(--font-ui); text-transform: lowercase; letter-spacing: 0; }
+    .lane { background: transparent; border: 1px dashed var(--tinta-3); border-radius: 3px; padding: 8px 10px; margin: 8px 6px; }
+    .lane__name { font: 700 24px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    .chip-task { position: relative; background: #f7e08a; color: #3a2a10; border: 0; border-radius: 2px; box-shadow: 1px 2px 4px rgba(58, 42, 28, 0.3); }
+    .chip-task[aria-pressed='true'], .chip-task[data-selected='true'] { outline: 2px solid var(--oxido); outline-offset: 1px; }
+    .dlg::backdrop { background: rgba(8, 7, 23, 0.74); }
+    .dlg__head { padding: 10px 18px 8px 50px; background: var(--papel-1); border-bottom: 1px solid var(--papel-2); }
+    .dlg__title { font: 700 30px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    .dlg__body { padding: 16px 20px 20px 52px; }
+  }
+
+  @keyframes bt-pulse { 50% { opacity: 0.25; transform: scale(0.7); } }
   @keyframes bt-twinkle { 50% { opacity: 0.2; } }
   @keyframes bt-ember-pop { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: translateY(-5px) scale(1.4); opacity: 0; } }
   @keyframes bt-flicker { 30% { opacity: 0.6; } 60% { opacity: 0.9; } }
