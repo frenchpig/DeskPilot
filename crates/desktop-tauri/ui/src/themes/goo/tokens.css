@@ -66,6 +66,9 @@
     --pane-shadow: var(--elev-2), var(--hl);
     --gap: 14px;
     --shell-pad: 14px;
+    --rail-w: 88px;
+    --tree-w: 280px;
+    --status-h: 30px;
     --collapse: 0px;
     --label-transform: uppercase;
     --label-tracking: 0.12em;

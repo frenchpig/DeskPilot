@@ -35,6 +35,11 @@
   .goo [data-part='ticks'] { opacity: 0.45; }
   .goo [data-part='pointer'] { transform: rotate(-50deg); }
 
+  /* Versión de lienzo (md y sm): caja cuadrada con el lienzo de `mascot/controller.ts` y la insignia de herramienta encima. */
+  .goo-m { position: relative; display: block; flex: none; width: var(--goo-m); height: var(--goo-m); user-select: none; }
+  .goo-m canvas { display: block; max-width: none; max-height: none; }
+  .goo-m__tool { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
   /* Detalle que se pierde a 30 px. */
   .goo[data-size='xs'] :is([data-part='shadow'], [data-part='halo'], [data-part='crumbs'], [data-part='buds'], [data-part='ticks'], [data-part='ribs'], [data-part='swirl'], [data-part='glint-eye'], [data-part='floor'], [data-part='spec'], [data-part='plate-top']) { display: none; }
 

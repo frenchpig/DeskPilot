@@ -1,0 +1,53 @@
+@layer effects {
+  /* Color de la luz de lente según el estado de la sesión (RGB sin canal alfa, lo consume `.fx-goo-lens` y el resplandor de los controles). */
+  :root[data-skin='goo'] { --lens: 90, 221, 235; }
+  :root[data-skin='goo']:is([data-st='permiso'], [data-st='plan'], [data-st='pregunta']) { --lens: 249, 187, 81; }
+  :root[data-skin='goo']:is([data-st='error'], [data-st='desconectado']) { --lens: 255, 133, 119; }
+  :root[data-skin='goo'][data-st='terminada'] { --lens: 91, 219, 145; }
+
+  /* Fondo de mercurio: lienzo fijo detrás de la interfaz; solo se ve en los huecos entre losas. */
+  .fx-goo-bg { position: fixed; inset: 0; z-index: -1; width: 100vw; height: 100dvh; pointer-events: none; }
+
+  /* Luz de lente: resplandor frío que sigue al cursor (se mueve con `transform` desde effects.ts). */
+  .fx-goo-lens {
+    position: fixed; left: 0; top: 0; z-index: var(--z-fx); width: 760px; height: 760px; margin: -380px 0 0 -380px; pointer-events: none;
+    background: radial-gradient(circle, rgba(var(--lens), 0.11), rgba(var(--lens), 0.04) 38%, transparent 66%);
+    opacity: 0.6;
+  }
+  .fx-goo-lens[data-on='true'] { opacity: 1; will-change: transform; }
+
+  /* Perla de selección del árbol: una esfera de cromo que viaja de fila en fila (la posición la pone effects.ts con `transform`). */
+  [data-region='tree'] { position: relative; }
+  .fx-goo-bead {
+    position: absolute; left: 0; top: 0; z-index: 2; width: 11px; height: 11px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 34% 28%, #fff 0 14%, #cfe9ee 26%, #6f8d97 58%, #121c22);
+    box-shadow: 0 0 10px rgba(var(--lens), 0.6), 0 2px 3px rgba(0, 0, 0, 0.6);
+  }
+  .fx-goo-bead[data-on='false'] { display: none; }
+
+  /* Sello de modo, medidor, reloj y rótulo que `deskbar.ts` añade a la barra (no los emite ningún componente). El sello toma el
+     color de la sesión (depende de `data-st`, por eso vive aquí y no en skin.css). */
+  :root[data-skin='goo'] .sbar__mode {
+    flex: none; padding: 7px 14px; border-radius: 999px; font: 400 10px/1 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap;
+    background: rgb(var(--lens)); color: var(--accent-fg); box-shadow: 0 0 18px rgba(var(--lens), 0.35), var(--hl);
+  }
+  :root[data-skin='goo'][data-st='vacio'] .sbar__mode { background: #8fb3e8; box-shadow: var(--hl); }
+  :root[data-skin='goo'] .sbar__spark { display: inline-flex; align-items: flex-end; gap: 2px; width: 72px; height: 18px; }
+  :root[data-skin='goo'] .sbar__spark i {
+    flex: 1; height: 100%; border-radius: 3px 3px 1px 1px; transform-origin: bottom; transform: scaleY(var(--h, 0.3)); opacity: 0.85;
+    background: linear-gradient(180deg, #d9f7fb, #3fb9cb 50%, #17606c); transition: transform 1s var(--ease-out);
+  }
+  :root[data-skin='goo'] .sbar__clock { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+  :root[data-skin='goo'] .sbar__look { color: var(--fg-subtle); text-transform: none; letter-spacing: 0; }
+  :root:is([data-motion='none'], [data-motion='subtle']) .sbar__spark i { transition: none; }
+  @container sbar (max-width: 1180px) {
+    :root[data-skin='goo'] .sbar__look { display: none; }
+  }
+  @container sbar (max-width: 900px) {
+    :root[data-skin='goo'] :is(.sbar__spark, .sbar__clock) { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fx-goo-lens { opacity: 0.6; }
+  }
+}

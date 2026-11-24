@@ -17,6 +17,7 @@ const goo: ThemeManifest = {
     { kind: 'goo-mojon', name: 'Mojón', load: figure },
   ],
   swatch: ['#1b1b21', '#5addeb', '#ebedf2'],
+  effects: () => import('./effects.ts'),
 };
 
 export default goo;
