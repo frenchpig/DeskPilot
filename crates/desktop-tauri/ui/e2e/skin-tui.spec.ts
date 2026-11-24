@@ -103,12 +103,19 @@ test.describe('forma de la piel', () => {
     }
   });
 
-  test('tipografía monoespaciada y sin efectos montados', async ({ page }) => {
+  test('tipografía monoespaciada y una sola capa fija de efectos (el marco)', async ({ page }) => {
     await open(page, SCENES[0], 'full');
     const fam = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
     expect(fam).toMatch(/Cascadia Mono/);
-    await expect(page.locator('[class^="fx-"]')).toHaveCount(0);
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.locator('.fx-tui-frame')).toHaveCount(1);
+    await expect(page.locator('[class^="fx-"]:not(.fx-tui-frame, .fx-tui-boot)')).toHaveCount(0);
+    expect(await page.locator('.fx-tui-frame').evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
+  });
+
+  test('con movimiento «ninguno» el marco queda quieto y sin velo de arranque', async ({ page }) => {
+    await open(page, SCENES[0], 'none');
+    await expect(page.locator('.fx-tui-boot')).toHaveCount(0);
+    await expect(page.locator('.sbar__mode')).toHaveText(/\S/);
   });
 
   test('el cursor del compositor es un bloque con steps(1)', async ({ page }) => {

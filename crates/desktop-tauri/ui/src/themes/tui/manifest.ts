@@ -17,6 +17,7 @@ const tui: ThemeManifest = {
     { kind: 'cassette', name: 'Casete', load: ascii },
   ],
   swatch: ['#070b09', '#d3efe2', '#00ff9c'],
+  effects: () => import('./effects.ts'),
 };
 
 export default tui;

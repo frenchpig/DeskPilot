@@ -16,12 +16,18 @@
     --gauge-bar-radius: 0;
     --gauge-bar-h: 1.1em;
     --gauge-thin-h: 0.9em;
-    --shell-pad: 0px;
+    /* El marco de la ventana (`fx-tui-frame`) queda a 4 px del borde; arriba hay sitio para los títulos que cuelgan del trazo. */
+    --shell-pad: calc(0.8em + 8px) 10px 4px;
     --popover-bg: var(--bg);
     --scrim: rgba(0, 0, 0, 0.72);
     --control-h: 28px;
     --lh-body: 1.5;
     --tbg: var(--pane-bg);
+
+    /* Ventana mínima: columnas laterales más estrechas para que la central conserve ancho (la base lo hace en `:root`, que los tokens de esta piel pisan; el nesting no cabe en `tokens.css`). */
+    @media (max-width: 1099px) {
+      --rail-w: 72px; --tree-w: 212px; --side-w: 248px;
+    }
 
     body { font-size: 14px; line-height: 1.5; letter-spacing: 0; font-variant-ligatures: none; }
     textarea, input { caret-shape: block; }
@@ -32,6 +38,8 @@
       box-shadow: none;
     }
     .item[aria-current='true'], .menu__item[aria-current='true'], .palette__search:focus-within, .btn { box-shadow: none; }
+    /* La franja de «te esperan» es un borde de celda, no una sombra interior. */
+    .tree__wait .sess-item { box-shadow: none; border-left: 2px solid var(--warn); }
     .palette__search:focus-within { border-bottom-color: var(--focus); }
 
     /* Barras de desplazamiento de bloque: pulgar macizo y carril punteado (░). */
@@ -55,9 +63,52 @@
     .center[data-view='appearance']::before { content: var(--title-pre) 'Apariencia' var(--title-post) / ''; }
     .center:is([data-view='settings'], [data-view='startup'])::before { content: var(--title-pre) 'Ajustes' var(--title-post) / ''; }
     .center[data-view='missions']::before { content: var(--title-pre) 'Misiones' var(--title-post) / ''; }
-    .center:focus-within { border-color: var(--accent); }
+    .center:focus-within, .tree:focus-within, .rail:focus-within { border-color: var(--accent); }
     .tabs { padding-top: 0.5em; }
-    .shell { padding-top: 0.8em; }
+
+    /* ── Rail «Vistas»: caja con título en el borde, glifo de celda y etiqueta corta (como `[data-region='rail']` del prototipo) ── */
+    .rail { overflow: visible; align-items: stretch; padding: 14px 0 6px; gap: 1px; }
+    .rail::before {
+      content: var(--title-pre) 'Vistas' var(--title-post) / ''; position: absolute; top: -0.8em; left: 1ch; z-index: 1; padding: 0 1px;
+      font-size: var(--fs-1); line-height: 1.6; color: var(--accent-text); background: var(--bg); white-space: pre;
+    }
+    .rail__list { gap: 1px; justify-items: stretch; }
+    .rail__list li { display: block; }
+    .rail__foot { gap: 1px; justify-items: stretch; padding-top: 6px; }
+    .rail__btn {
+      display: grid; grid-template-columns: 4ch 1fr; place-items: center start; column-gap: 4px; width: 100%; height: 34px; min-height: 34px;
+      padding: 0 10px; border-radius: 0; color: var(--fg-muted); font-size: 12px; text-align: left; text-transform: lowercase;
+    }
+    .rail__btn > svg, .rail__label { display: none; }
+    .rail__btn::before { justify-self: center; font-size: 15px; line-height: 1; letter-spacing: -0.12em; color: var(--accent-text); }
+    /* El `::after` de `.hv` es la capa de hover (absoluta y transparente): aquí lleva la etiqueta y el hover lo pinta el propio botón. */
+    .rail__btn.hv::after { position: static; inset: auto; opacity: 1; background: transparent; color: inherit; }
+    .rail__btn:hover { background: var(--hover-overlay); color: var(--fg); }
+    .rail__btn[aria-current='page'] { background: var(--accent); color: var(--accent-fg); }
+    .rail__btn[aria-current='page']::before { position: static; width: auto; border-radius: 0; background: transparent; color: var(--accent-fg); }
+    .rail__btn[aria-expanded='true']::before { color: var(--info); }
+    .rail__toggle { border-bottom: 0; padding-bottom: 0; }
+    .rail__toggle::before { content: '☰' / ''; }
+    .rail__toggle::after { content: 'sesi' / ''; }
+    .rail__btn[data-nav='chat']::before { content: '▤' / ''; }
+    .rail__btn[data-nav='chat']::after { content: 'chat' / ''; }
+    .rail__btn[data-nav='conversations']::before { content: '◷' / ''; }
+    .rail__btn[data-nav='conversations']::after { content: 'hist' / ''; }
+    .rail__btn[data-nav='missions']::before { content: '⚑' / ''; }
+    .rail__btn[data-nav='missions']::after { content: 'misi' / ''; }
+    .rail__btn[data-nav='usage']::before { content: '▁▃▆' / ''; }
+    .rail__btn[data-nav='usage']::after { content: 'uso' / ''; }
+    .rail__btn[data-nav='docs']::before { content: '▦' / ''; }
+    .rail__btn[data-nav='docs']::after { content: 'bibl' / ''; }
+    .rail__btn[data-nav='settings']::before { content: '⚙' / ''; }
+    .rail__btn[data-nav='settings']::after { content: 'ajus' / ''; }
+    .rail__btn[data-nav='appearance']::before { content: '◐' / ''; }
+    .rail__btn[data-nav='appearance']::after { content: 'apar' / ''; }
+    .rail__foot li:last-child .rail__btn::before { content: '⌘' / ''; }
+    .rail__foot li:last-child .rail__btn::after { content: 'cmd' / ''; }
+    @media (max-width: 1099px) {
+      .rail__btn { padding: 0 6px; font-size: 11px; }
+    }
 
     /* ── Panel lateral: cada caja con su marco y su título en el borde ── */
     .side { padding: 0 1ch 1ch; gap: 0; background: transparent; border: 0; margin-left: 0; }

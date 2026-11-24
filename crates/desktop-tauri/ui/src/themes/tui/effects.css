@@ -1,0 +1,38 @@
+@layer effects {
+  /* Chevron de modo, reloj y rótulo de apariencia que `deskbar.ts` añade a la barra (no los emite ningún componente, por eso
+     viven aquí y no en `skin.css`). El chevron toma el color del estado de la sesión visible; el rótulo se va primero. */
+  :root[data-skin='tui'] .sbar__mode {
+    flex: none; margin-right: -4px; padding: 0 16px 0 8px; font-weight: 800; letter-spacing: 0.06em; line-height: calc(var(--status-h) - 4px);
+    color: var(--accent-fg); background: var(--accent);
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%);
+  }
+  :root[data-skin='tui']:is([data-st='permiso'], [data-st='plan'], [data-st='pregunta']) .sbar__mode { background: var(--warn); color: var(--pending-fg); }
+  :root[data-skin='tui']:is([data-st='error'], [data-st='desconectado']) .sbar__mode { background: var(--danger); color: var(--bg); }
+  :root[data-skin='tui']:is([data-st='vacio'], [data-st='terminada']) .sbar__mode { background: var(--info); color: var(--bg); }
+  :root[data-skin='tui'] .sbar__clock { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+  :root[data-skin='tui'] .sbar__look { color: var(--fg-subtle); text-transform: none; letter-spacing: 0; }
+  @container sbar (max-width: 1180px) {
+    :root[data-skin='tui'] .sbar__look { display: none; }
+  }
+
+  .fx-tui-frame, .fx-tui-boot { position: fixed; inset: 0; pointer-events: none; }
+
+  /* Marco de la ventana: UNA capa `fixed` aparte (nunca un `transform` en `.shell`, que rompería los `fixed` de dentro).
+     Su trazo queda a 4 px del borde; el tirón de error la mueve y, con error o sin servicio, vira a rojo. */
+  .fx-tui-frame { z-index: var(--z-fx); inset: 4px; border: 1px solid var(--line-strong); }
+  :root:is([data-st='error'], [data-st='desconectado']) .fx-tui-frame { border-color: var(--danger); }
+
+  /* Arranque: velo del color de fondo que se retira por pasos de celda. Una sola vez. */
+  .fx-tui-boot { z-index: calc(var(--z-fx) + 2); background: var(--bg); opacity: 0; animation: tui-boot 420ms steps(7, end) both; }
+
+  /* Con colores forzados del sistema ninguna capa decorativa debe tapar el texto. */
+  @media (forced-colors: active) {
+    .fx-tui-frame, .fx-tui-boot { display: none; }
+    :root[data-skin='tui'] .sbar__mode { forced-color-adjust: none; }
+  }
+
+  @keyframes tui-boot {
+    0% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
