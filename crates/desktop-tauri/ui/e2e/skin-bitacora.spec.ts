@@ -43,6 +43,27 @@ test('el título de sesión de la cabecera se ve entero (no queda cortado con pu
   expect(cut).toBe(false);
 });
 
+test('las mascotas de three.js dibujan en canvas (si hay WebGL) y se retiran al cambiar de piel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await openApp(page, { skin: 'bitacora', motion: 'full', stream: 'off', view: 'appearance' });
+  await expect(page.locator('[data-mascot-state] svg.bm')).toHaveCount(6);
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'));
+  if (webgl) {
+    const cvs = page.locator('[data-mascot-state] .bm__gl canvas');
+    await expect(cvs).toHaveCount(6);
+    await expect
+      .poll(() => cvs.first().evaluate((c: HTMLCanvasElement) => {
+        const px = c.getContext('2d')?.getImageData(0, 0, c.width, c.height).data;
+        return !!px && px.some((v, i) => i % 4 === 3 && v > 0);
+      }))
+      .toBe(true);
+  }
+  await page.keyboard.press('Alt+t');
+  await page.getByText('Golpe de Teatro', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-skin', 'golpe');
+  await expect(page.locator('.bm__gl canvas')).toHaveCount(0);
+});
+
 test('el cielo existe con la piel activa, se retira al cambiar de piel y `.shell` no lleva transform', async ({ page }) => {
   await boot(page, 1280);
   await expect(page.locator('canvas.fx-bt-sky')).toHaveCount(1);

@@ -655,11 +655,42 @@
     .lane { background: transparent; border: 1px dashed var(--tinta-3); border-radius: 3px; padding: 8px 10px; margin: 8px 6px; }
     .lane__name { font: 700 24px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido); }
     .chip-task { position: relative; background: #f7e08a; color: #3a2a10; border: 0; border-radius: 2px; box-shadow: 1px 2px 4px rgba(58, 42, 28, 0.3); }
+    .chip-task::after {
+      content: ''; position: absolute; inset-block-end: 0; inset-inline-end: 0; inline-size: 9px; block-size: 9px; pointer-events: none;
+      background: linear-gradient(135deg, transparent 50%, rgba(58, 42, 28, 0.22) 50%);
+    }
     .chip-task[aria-pressed='true'], .chip-task[data-selected='true'] { outline: 2px solid var(--oxido); outline-offset: 1px; }
     .dlg::backdrop { background: rgba(8, 7, 23, 0.74); }
     .dlg__head { padding: 10px 18px 8px 50px; background: var(--papel-1); border-bottom: 1px solid var(--papel-2); }
     .dlg__title { font: 700 30px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido); }
     .dlg__body { padding: 16px 20px 20px 52px; }
+
+    /* Vistas centrales (Ajustes, Uso, Biblioteca…): hoja de cuaderno con renglones y margen; el título se firma a mano. */
+    :is(.settings, .usage, .library, .appearance, .startup-view, .perms) {
+      background-image:
+        linear-gradient(90deg, transparent 13px, var(--paper-margin) 13px 15px, transparent 15px),
+        repeating-linear-gradient(transparent 0 27px, var(--paper-rule) 27px 28px);
+      background-attachment: local;
+    }
+    :is(.settings__title, .usage__title, .library__title, .appearance__title, .startup-view__title, #conversations-title) {
+      font: 700 38px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido);
+    }
+    .settings__path { font-family: var(--font-hand); font-size: 17px; color: var(--tinta-3); }
+    /* Ajustes: la sección activa se marca con una estrella y el color de la tinta, cada ajuste se separa con un trazo punteado. */
+    .settings .menu__item[aria-current='true'] { justify-content: flex-start; gap: 6px; background: transparent; border-color: transparent; color: var(--oxido); box-shadow: none; }
+    .settings .menu__item[aria-current='true']::before { content: '\2726'; color: var(--oxido); }
+    .settings .row + .row { border-top: 1px dashed var(--tinta-3); }
+    /* Uso: cada agente es una nota con cinta adhesiva. */
+    .usage .agent {
+      position: relative; margin-top: 12px; padding: 14px 14px 12px; background: var(--papel-0); border: 1px solid var(--papel-2); border-radius: 2px;
+      box-shadow: 1px 3px 6px rgba(58, 42, 28, 0.28);
+    }
+    .usage .agent::before {
+      content: ''; position: absolute; inset-block-start: -10px; inset-inline-start: 50%; inline-size: 74px; block-size: 18px;
+      margin-inline-start: -37px; background: oklch(0.84 0.1 88 / 0.7); transform: rotate(-2deg); pointer-events: none;
+    }
+    .usage .agent__name { font: 700 26px/1 var(--font-hand); text-transform: none; letter-spacing: 0; color: var(--oxido); }
+    .usage .agent__none { font-family: var(--font-hand); font-size: 19px; font-style: normal; text-align: center; color: var(--tinta-2); }
   }
 
   @keyframes bt-pulse { 50% { opacity: 0.25; transform: scale(0.7); } }

@@ -19,6 +19,24 @@ export const MOTION = {
   deal: { rise: 14, tilt: 1.2, ms: 520, each: 55, ease: 'outExpo' },
   /** Cielo: bucle de baja frecuencia sobre un canvas a escala reducida. */
   sky: { fps: 24, scale: 0.6, stars: 150, shooting: [9000, 22000], planetRadius: 0.05 },
+  /**
+   * Mascotas de three.js (`mascot/`): fotogramas por segundo, ritmo del cambio de ánimo, parpadeo (segundos entre parpadeos y
+   * duración en ms), mirada, muelle de squash y salto del clic, chisporroteo y resolución del render compartido por hueco.
+   */
+  mascot: {
+    fps: 30,
+    blend: 5,
+    blink: [2.2, 5.5],
+    blinkMs: 150,
+    wanderAfter: 3,
+    lookRate: 7,
+    hoverRate: 8,
+    boop: { k: 110, c: 9, hop: 4.4, gravity: 15, squash: 1, swapSquash: 0.55, swapHop: 2.3 },
+    crackle: [0.9, 2.4],
+    res: { md: 288, sm: 176 },
+    /** Contextos WebGL como máximo: uno por resolución, compartido por todas las mascotas de ese hueco. */
+    maxContexts: 2,
+  },
   /** Máximo de elementos animados a la vez por tanda. */
   maxTargets: 24,
   /** Espera máxima a que la interfaz pinte su región central. */
