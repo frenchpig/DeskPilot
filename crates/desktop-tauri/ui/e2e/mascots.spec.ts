@@ -81,11 +81,11 @@ for (const skin of SKINS) {
 }
 
 test('sin movimiento no se superponen fotogramas de la mascota ASCII y no corre ninguna animación infinita', async ({ page }) => {
-  for (const skin of ['crt', 'tui'] as Skin[]) {
-    await openApp(page, { skin, stream: 'off', motion: 'none' });
-    const visible = await page.locator('.tree__foot .mascot__f').evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== 'none').length);
-    expect(visible, skin).toBe(1);
-  }
+  await openApp(page, { skin: 'tui', stream: 'off', motion: 'none' });
+  const visible = await page.locator('.tree__foot .mascot__f').evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== 'none').length);
+  expect(visible, 'tui').toBe(1);
+  await openApp(page, { skin: 'crt', stream: 'off', motion: 'none' });
+  await expect(page.locator('.tree__foot .mascot')).toHaveAttribute('data-run', 'false');
   for (const skin of ['aero', 'glass'] as Skin[]) {
     await openApp(page, { skin, stream: 'off', motion: 'none' });
     await expect(page.locator('.tree__foot :is(svg.am, .gm, svg.cm, svg.ca)')).toHaveAttribute('data-run', 'false');

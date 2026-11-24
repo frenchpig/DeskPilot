@@ -12,6 +12,8 @@ const detail: ThemeDetail = {
     live: '[ACTIVO]',
     idle: '[LIBRE]',
     waiting: '[ESPERA]',
+    moodLabels: { running: 'Trabajando', waiting: 'Te espera', idle: 'Libre', ok: 'Hecho', error: 'Falló', killed: 'Interrumpida' },
+    ticker: { running: 'agente trabajando', waiting: 'el agente espera tu decisión', idle: 'terminal en calma', ok: 'tarea terminada', error: 'fallo en la última orden', killed: 'sesión interrumpida' },
   },
   mascotTexts: {
     terminal: 'Pantalla ámbar que teclea comandos.',

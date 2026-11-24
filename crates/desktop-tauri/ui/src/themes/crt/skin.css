@@ -9,7 +9,12 @@
     --gauge-track: #2a1e07;
     --gauge-bar-h: 12px;
     --gauge-bar-radius: 0;
-    --shell-pad: 24px var(--space-2) 0;
+    --gauge-thin-h: 8px;
+    /* El bisel del tubo (capa `fx-crt-scan`) ocupa --crt-bezel por lado: la interfaz se asienta dentro de la pantalla. */
+    --crt-bezel: 10px;
+    --crt-tube-radius: 22px;
+    --shell-pad: calc(var(--crt-bezel) + 24px) calc(var(--crt-bezel) + var(--space-2)) var(--crt-bezel);
+    --status-bleed: calc(-1 * var(--space-2));
     --popover-bg: var(--bg);
     --scrim: rgba(0, 0, 0, 0.7);
     /* Líneas de barrido: una sola definición para la capa de efectos, los diálogos y sus fondos (capa superior). */
@@ -57,9 +62,49 @@
   :root[data-skin='crt'] .rail__btn { border: 1px solid transparent; border-radius: 0; gap: 3px; color: var(--fg-muted); }
   :root[data-skin='crt'] .rail__btn:hover { color: var(--fg); }
   :root[data-skin='crt'] .rail__btn[aria-current='page'] { color: var(--accent-fg); border-color: var(--line-strong); }
-  :root[data-skin='crt'] .rail__btn[aria-current='page']::before { display: none; }
-  :root[data-skin='crt'] .rail__label { font: 15px/1 var(--font-vt); letter-spacing: 0; text-transform: uppercase; max-inline-size: none; text-overflow: clip; }
   :root[data-skin='crt'] .rail__foot { padding-top: var(--space-2); border-top: 1px dashed var(--line); }
+  /* Iconos de píxel 12×12 como máscara (hereda el color de la caja) y rótulo de cuatro letras en VT323; el icono vectorial y
+     el rótulo largo del componente se ocultan. Un enlace sin icono propio (vista de una extensión) conserva los suyos. */
+  :root[data-skin='crt'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) {
+    --crt-ic: var(--crt-ic-chat);
+    --crt-short: 'CHAT';
+    gap: 3px;
+  }
+  :root[data-skin='crt'] .rail__btn[data-nav='conversations'] { --crt-ic: var(--crt-ic-conversations); --crt-short: 'HIST'; }
+  :root[data-skin='crt'] .rail__btn[data-nav='missions'] { --crt-ic: var(--crt-ic-missions); --crt-short: 'MISI'; }
+  :root[data-skin='crt'] .rail__btn[data-nav='usage'] { --crt-ic: var(--crt-ic-usage); --crt-short: 'USO'; }
+  :root[data-skin='crt'] .rail__btn[data-nav='docs'] { --crt-ic: var(--crt-ic-docs); --crt-short: 'BIBL'; }
+  :root[data-skin='crt'] .rail__btn[data-nav='settings'] { --crt-ic: var(--crt-ic-settings); --crt-short: 'AJUS'; }
+  :root[data-skin='crt'] .rail__btn[data-nav='appearance'] { --crt-ic: var(--crt-ic-appearance); --crt-short: 'APAR'; }
+  :root[data-skin='crt'] .rail__btn[aria-label='Comandos'] { --crt-ic: var(--crt-ic-palette); --crt-short: '⌘K'; }
+  :root[data-skin='crt'] .rail__btn[data-drawer-toggle='tree'] { --crt-ic: var(--crt-ic-tree); --crt-short: 'SESI'; }
+  :root[data-skin='crt'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) > :is(svg, .rail__label) { display: none; }
+  :root[data-skin='crt'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::before {
+    content: ''; position: static; display: block; order: -1; width: 24px; height: 24px; border-radius: 0; background: currentColor;
+    -webkit-mask: var(--crt-ic) center / contain no-repeat; mask: var(--crt-ic) center / contain no-repeat;
+  }
+  :root[data-skin='crt'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::after {
+    content: var(--crt-short); position: static; inset: auto; display: block; background: none; opacity: 1; transition: none;
+    font: 15px/1 var(--font-vt); letter-spacing: 0; text-transform: uppercase;
+  }
+  :root[data-skin='crt'] .rail__btn[aria-current='page']::before { left: auto; top: auto; bottom: auto; }
+  :root[data-skin='crt'] .rail__label { font: 15px/1 var(--font-vt); letter-spacing: 0; text-transform: uppercase; max-inline-size: none; text-overflow: clip; }
+  @media (max-height: 719px) {
+    :root[data-skin='crt'] .rail__btn::after { display: none; }
+  }
+
+  /* Iconos de píxel del rail (generados de rejillas 12×12; un 1 = un cuadro). */
+  :root[data-skin='crt'] {
+    --crt-ic-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h10v1h-10zM1 2h1v1h-1zM10 2h1v1h-1zM1 3h1v1h-1zM3 3h2v1h-2zM6 3h2v1h-2zM10 3h1v1h-1zM1 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM3 5h2v1h-2zM6 5h1v1h-1zM10 5h1v1h-1zM1 6h1v1h-1zM10 6h1v1h-1zM1 7h10v1h-10zM3 8h3v1h-3zM4 9h2v1h-2zM4 10h1v1h-1z'/%3E%3C/svg%3E");
+    --crt-ic-conversations: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM2 2h2v1h-2zM8 2h2v1h-2zM1 3h1v1h-1zM5 3h1v1h-1zM10 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM5 5h4v1h-4zM10 5h1v1h-1zM1 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM10 7h1v1h-1zM2 8h2v1h-2zM8 8h2v1h-2zM4 9h4v1h-4z'/%3E%3C/svg%3E");
+    --crt-ic-missions: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h7v1h-7zM1 2h8v1h-8zM1 3h9v1h-9zM1 4h8v1h-8zM1 5h7v1h-7zM1 6h1v1h-1zM1 7h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1zM1 10h3v1h-3z'/%3E%3C/svg%3E");
+    --crt-ic-usage: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M9 2h2v1h-2zM9 3h2v1h-2zM6 4h2v1h-2zM9 4h2v1h-2zM6 5h2v1h-2zM9 5h2v1h-2zM3 6h2v1h-2zM6 6h2v1h-2zM9 6h2v1h-2zM3 7h2v1h-2zM6 7h2v1h-2zM9 7h2v1h-2zM1 8h1v1h-1zM3 8h2v1h-2zM6 8h2v1h-2zM9 8h2v1h-2zM1 9h1v1h-1zM3 9h2v1h-2zM6 9h2v1h-2zM9 9h2v1h-2zM1 10h10v1h-10z'/%3E%3C/svg%3E");
+    --crt-ic-docs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h5v1h-5zM7 1h5v1h-5zM1 2h1v1h-1zM5 2h1v1h-1zM7 2h1v1h-1zM11 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM1 4h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM11 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM1 6h1v1h-1zM5 6h1v1h-1zM7 6h1v1h-1zM11 6h1v1h-1zM1 7h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM1 8h1v1h-1zM5 8h1v1h-1zM7 8h1v1h-1zM11 8h1v1h-1zM1 9h5v1h-5zM7 9h5v1h-5z'/%3E%3C/svg%3E");
+    --crt-ic-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM1 2h10v1h-10zM4 3h4v1h-4zM7 5h4v1h-4zM1 6h10v1h-10zM7 7h4v1h-4zM2 9h4v1h-4zM1 10h10v1h-10zM2 11h4v1h-4z'/%3E%3C/svg%3E");
+    --crt-ic-appearance: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM2 2h2v1h-2zM6 2h4v1h-4zM1 3h1v1h-1zM6 3h5v1h-5zM1 4h1v1h-1zM6 4h5v1h-5zM1 5h1v1h-1zM6 5h5v1h-5zM1 6h1v1h-1zM6 6h5v1h-5zM1 7h1v1h-1zM6 7h5v1h-5zM1 8h1v1h-1zM6 8h5v1h-5zM2 9h2v1h-2zM6 9h4v1h-4zM4 10h4v1h-4z'/%3E%3C/svg%3E");
+    --crt-ic-palette: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h2v1h-2zM9 1h2v1h-2zM1 2h1v1h-1zM3 2h4v1h-4zM8 2h1v1h-1zM10 2h1v1h-1zM2 3h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM2 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM7 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM3 7h4v1h-4zM8 7h1v1h-1zM10 7h1v1h-1zM1 8h2v1h-2zM9 8h2v1h-2z'/%3E%3C/svg%3E");
+    --crt-ic-tree: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 1h2v1h-2zM1 2h2v1h-2zM4 2h6v1h-6zM3 4h7v1h-7zM1 6h2v1h-2zM1 7h2v1h-2zM4 7h6v1h-6zM3 9h7v1h-7z'/%3E%3C/svg%3E");
+  }
 
   /* Barra de pestañas recientes: pestañas de caja abierta por abajo; la activa se funde con el chat. */
   :root[data-skin='crt'] .tabs { background: var(--surface-1); border-bottom: 1px solid var(--line-strong); }
@@ -83,7 +128,19 @@
 
   /* ═══════ Revamp · chat: cabecera, mensajes, permiso/plan, docks, composer ═══════ */
   :root[data-skin='crt'] [data-role='head'] { background: var(--surface-1); border-bottom: 1px solid var(--line-strong); }
-  :root[data-skin='crt'] .abar__title { font: 26px/1 var(--font-vt); letter-spacing: 1px; color: var(--accent-text); text-shadow: var(--glow-soft); }
+  :root[data-skin='crt'] .abar__id { overflow: hidden; }
+  :root[data-skin='crt'] .abar__title { min-width: 0; flex: 0 1 auto; font: 26px/1 var(--font-vt); letter-spacing: 1px; color: var(--accent-text); text-shadow: var(--glow-soft); }
+  /* Cabecera de sesión como en el prototipo: estado en caja (llena cuando te espera), modelo y modo como chips con su valor a la
+     vista (aunque el chat sea estrecho; el icono sobra) e «Interrumpir» con su texto. */
+  :root[data-skin='crt'] .abar__line .status { flex: none; padding: 0 6px; border: 1px solid var(--line-strong); font: 16px/1.25 var(--font-vt); letter-spacing: 0.5px; color: var(--accent-text); }
+  :root[data-skin='crt'] .abar__line .status[data-s='waiting'] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  :root[data-skin='crt'] .abar__line .status[data-s='waiting'] .status__text { text-shadow: none; }
+  :root[data-skin='crt'] .abar__line .status__mark { display: none; }
+  :root[data-skin='crt'] .abar__tools .menu__btn { gap: 6px; padding-inline: 8px; font: 18px/1 var(--font-vt); letter-spacing: 0.5px; }
+  :root[data-skin='crt'] .abar__tools .menu__btn > svg:first-child:not(:last-child) { display: none; }
+  :root[data-skin='crt'] .abar__tools .menu__current { display: inline; max-inline-size: 11ch; white-space: nowrap; }
+  :root[data-skin='crt'] .abar__stoptext { display: inline; font: 18px/1 var(--font-vt); letter-spacing: 0.5px; }
+  :root[data-skin='crt'] .abar__stop > svg { display: none; }
   :root[data-skin='crt'] [data-role='searchbar'], :root[data-skin='crt'] [data-role='selbar'] { background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--accent-text); }
   :root[data-skin='crt'] [data-role='msg-user'] { background: var(--surface-2); border: 1px solid var(--line-strong); }
   :root[data-skin='crt'] [data-role='msg-agent'] { padding-left: var(--space-3); border-left: 1px solid var(--line-strong); }
@@ -203,7 +260,7 @@
   }
   :root[data-skin='crt'][data-narrow='on'] [data-role='ctx'] { display: none; }
   /* En ventana estrecha el centro ocupa el ancho entero: sin margen lateral, solo el hueco de los títulos arriba. */
-  :root[data-skin='crt'] .shell[data-narrow='true'] { --shell-pad: 24px 0 0; --status-bleed: 0px; }
+  :root[data-skin='crt'] .shell[data-narrow='true'] { --shell-pad: calc(var(--crt-bezel) + 24px) var(--crt-bezel) var(--crt-bezel); --status-bleed: 0px; }
 
   /* Medidores de texto: bloques en lugar de arco. */
   :root[data-skin='crt'] .gauge[data-variant='arc'] :is(.gauge__arc, .gauge__readout) { display: none; }
@@ -211,6 +268,23 @@
   :root[data-skin='crt'] .gauge[data-variant='arc'] .gauge__bar { display: block; }
   :root[data-skin='crt'] .gauge[data-variant='arc'] { justify-items: stretch; gap: 4px; }
   :root[data-skin='crt'] .bar__fill { background: repeating-linear-gradient(90deg, var(--bar-color) 0 7px, transparent 7px 9px); }
+
+  /* Medidores por segmentos (Uso y menú de contexto): pista de bloques apagados, relleno de bloques, cifra grande en VT323 con
+     halo y marca de ritmo con triángulo sobre la barra (umbral = raya discontinua). */
+  :root[data-skin='crt'] .gauge__bar { background: var(--seg-off); }
+  :root[data-skin='crt'] .gauge__row { align-items: flex-end; }
+  :root[data-skin='crt'] .gauge__label { text-transform: none; letter-spacing: 0; color: var(--fg-muted); }
+  :root[data-skin='crt'] .gauge__num { font: 26px/1 var(--font-vt); letter-spacing: 0; color: var(--accent-text); text-shadow: var(--glow); }
+  :root[data-skin='crt'] .gauge[data-tone='warn'] .gauge__num { color: var(--warn); }
+  :root[data-skin='crt'] .gauge[data-tone='danger'] .gauge__num { color: var(--danger); text-shadow: none; }
+  :root[data-skin='crt'] .gauge__alert { font: 15px/1 var(--font-vt); }
+  :root[data-skin='crt'] .gauge[data-thin='true'] .gauge__num { font-size: 20px; }
+  :root[data-skin='crt'] .gauge__detail { color: var(--fg-muted); font-size: 11.5px; }
+  :root[data-skin='crt'] .mark[data-kind='pace']::before { top: -4px; bottom: -2px; box-shadow: none; background: var(--fg); }
+  :root[data-skin='crt'] .mark[data-kind='pace']::after { content: '▼'; position: absolute; top: -14px; left: 0; transform: translateX(-50%); font-size: 10px; line-height: 1; color: var(--warn); }
+  :root[data-skin='crt'] .mark[data-kind='threshold']::before { border-left-color: var(--line-strong); }
+  :root[data-skin='crt'] .ctxmeter__bar { background: var(--seg-off); }
+  :root[data-skin='crt'] .ctxmeter__fill { background: repeating-linear-gradient(90deg, var(--ctxmeter-color) 0 4px, transparent 4px 6px); }
 
   :root[data-skin='crt'] .md__table-wrap, :root[data-skin='crt'] .code, :root[data-skin='crt'] .tool, :root[data-skin='crt'] .stg { border-style: solid; }
 

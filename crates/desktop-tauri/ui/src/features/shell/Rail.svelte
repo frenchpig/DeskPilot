@@ -27,7 +27,7 @@
     {#each groups.main as v (v.id)}
       {@const on = settings.view === v.id}
       <li>
-        <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} onclick={() => void navigate(v.id)}>
+        <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} data-nav={v.id} onclick={() => void navigate(v.id)}>
           {#if v.icon}{@const Icon = v.icon}<Icon size={20} weight={on ? 'fill' : 'regular'} aria-hidden="true" />{/if}
           <span class="rail__label" aria-hidden="true">{v.short ?? v.title}</span>
         </button>
@@ -40,7 +40,7 @@
       {#each groups.foot as v (v.id)}
         {@const on = settings.view === v.id}
         <li>
-          <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} onclick={() => void navigate(v.id)}>
+          <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} data-nav={v.id} onclick={() => void navigate(v.id)}>
             {#if v.icon}{@const Icon = v.icon}<Icon size={20} weight={on ? 'fill' : 'regular'} aria-hidden="true" />{/if}
           </button>
         </li>
