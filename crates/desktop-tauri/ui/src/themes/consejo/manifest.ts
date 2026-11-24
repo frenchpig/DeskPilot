@@ -17,6 +17,7 @@ const consejo: ThemeManifest = {
     { kind: 'consejo-torre', name: 'Torre', load: figure },
   ],
   swatch: ['#152e74', '#bec1c4', '#f2b705'],
+  effects: () => import('./effects.ts'),
 };
 
 export default consejo;

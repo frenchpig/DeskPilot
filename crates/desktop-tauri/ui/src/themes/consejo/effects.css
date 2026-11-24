@@ -1,0 +1,68 @@
+@layer effects {
+  /*
+   * Sello del estado de la sesión al inicio de la barra de estado, como el «modo» del escritorio del Consejo. `data-st` lo
+   * publica la raíz (`root-state`) y ningún componente lo emite, por eso vive aquí y no en `skin.css` (el contrato de
+   * pieles solo admite lo que una plantilla emite).
+   */
+  :root[data-skin='consejo'] {
+    &[data-st='trabajando'] { --cn-st: 'TRABAJANDO'; --cn-st-bg: var(--cn-navy); --cn-st-fg: oklch(0.99 0 0); --cn-st-box: none; }
+    &[data-st='permiso'] { --cn-st: 'PERMISO'; --cn-st-bg: var(--cn-led); --cn-st-fg: var(--cn-ink); --cn-st-box: none; }
+    &[data-st='plan'] { --cn-st: 'PLAN'; --cn-st-bg: var(--cn-led); --cn-st-fg: var(--cn-ink); --cn-st-box: none; }
+    &[data-st='pregunta'] { --cn-st: 'PREGUNTA'; --cn-st-bg: var(--cn-led); --cn-st-fg: var(--cn-ink); --cn-st-box: none; }
+    &[data-st='vacio'] { --cn-st: 'LISTA'; --cn-st-bg: var(--cn-gray-1); --cn-st-fg: var(--cn-ink); --cn-st-box: var(--bevel-in); }
+    &[data-st='terminada'] { --cn-st: 'TERMINADA'; --cn-st-bg: var(--cn-gray-1); --cn-st-fg: var(--cn-ink); --cn-st-box: var(--bevel-in); }
+    &[data-st='desconectado'] { --cn-st: 'SIN SEÑAL'; --cn-st-bg: #b3201a; --cn-st-fg: oklch(0.99 0 0); --cn-st-box: none; }
+    &[data-st='error'] { --cn-st: 'ERROR'; --cn-st-bg: #b3201a; --cn-st-fg: oklch(0.99 0 0); --cn-st-box: none; }
+    [data-region='status']::before {
+      content: var(--cn-st, 'LISTA') / ''; flex: none; padding: 1px 8px; background: var(--cn-st-bg, var(--cn-gray-1)); color: var(--cn-st-fg, var(--cn-ink)); box-shadow: var(--cn-st-box, none);
+      font: 400 17px/1.15 var(--font-led); letter-spacing: 0.1em;
+    }
+  }
+
+  /* Barras de título apagadas: con la ventana sin foco, y las regiones laterales mientras el foco está en otra. */
+  :root[data-skin='consejo'][data-focus='false'] [data-region] { --cn-bar: var(--cn-gray-4); }
+  :root[data-skin='consejo'] .shell:has([data-region='center']:focus-within) :is([data-region='tree'], [data-region='side']) { --cn-bar: var(--cn-gray-4); }
+  :root[data-skin='consejo'] .shell:has([data-region='tree']:focus-within) [data-region='center'] { --cn-bar: var(--cn-gray-4); }
+  :root[data-skin='consejo'] .shell:has([data-region='side']:focus-within) [data-region='center'] { --cn-bar: var(--cn-gray-4); }
+
+  /*
+   * Diario municipal (`diario.ts`) bajo la cabecera del chat: cabecera de periódico, titular por estado, cintillo LED y la
+   * ciudad isométrica (three.js, baja resolución a propósito). Es decorativo (`aria-hidden`); el cintillo corre solo con
+   * movimiento completo y solo se mueve con `transform`.
+   */
+  .fx-cn-paper { flex: none; container-type: inline-size; margin: 0 6px 6px; background: var(--cn-paper); box-shadow: 0 0 0 1px var(--cn-ink), 3px 3px 0 var(--cn-gray-4); overflow: hidden; }
+  .fx-cn-paper__body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(180px, 38%, 380px); }
+  .fx-cn-paper__news { display: grid; align-content: start; min-width: 0; padding: 6px 12px 0; }
+  .fx-cn-paper__mast { display: flex; align-items: baseline; gap: 14px; padding-bottom: 3px; border-bottom: 3px double var(--cn-ink); }
+  .fx-cn-paper__mast b { font: 700 28px/1 var(--font-masthead); color: var(--cn-ink); white-space: nowrap; }
+  .fx-cn-paper__edn { font: italic 12px var(--font-paper); color: oklch(0.38 0.03 92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx-cn-paper__hl { margin: 4px 0; min-height: 40px; font: 400 18px/1.08 var(--font-headline); text-transform: uppercase; letter-spacing: 0.01em; color: var(--cn-ink); text-wrap: balance; }
+  .fx-cn-paper__tick { margin: 0 -12px; height: 22px; overflow: hidden; background: var(--cn-night); color: var(--cn-lime); box-shadow: var(--bevel-in); font: 400 17px/22px var(--font-led); letter-spacing: 0.05em; white-space: nowrap; }
+  .fx-cn-paper__tick > span { display: inline-block; padding-left: 14px; }
+  .fx-cn-paper__city { position: relative; min-height: 112px; box-shadow: inset 0 0 0 1px var(--cn-ink); background: oklch(0.78 0.07 235); overflow: hidden; }
+  .fx-cn-paper__city canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .fx-cn-paper[data-city='off'] canvas { display: none; }
+  @container (max-width: 520px) {
+    .fx-cn-paper__body { grid-template-columns: minmax(0, 1fr) 150px; }
+    .fx-cn-paper__edn { display: none; }
+  }
+  @container (max-width: 420px) {
+    .fx-cn-paper__body { grid-template-columns: minmax(0, 1fr); }
+    .fx-cn-paper__city { display: none; }
+    .fx-cn-paper__hl { min-height: 34px; font-size: 16px; }
+    .fx-cn-paper__mast b { font-size: 24px; }
+  }
+  :root[data-skin='consejo'] [data-region='center']:not([data-view='chat']) > .fx-cn-paper,
+  :root[data-skin='consejo'] .chat[data-layout='zen'] > .fx-cn-paper,
+  :root[data-skin='consejo'] .shell[data-world='true'] .fx-cn-paper { display: none; }
+  :root[data-skin='consejo'][data-motion='full']:not(.reduced-motion) .fx-cn-paper__tick > span { padding-left: 100%; animation: cn-tick var(--cn-tick, 34s) linear infinite; will-change: transform; }
+
+  /*
+   * Terremoto de error (`quake.ts`): marco rojo y destello sobre toda la ventana, en una capa fija aparte de `.shell`.
+   * La sacudida y el destello los lanza WAAPI; en reposo la capa es invisible.
+   */
+  .fx-cn-quake { position: fixed; inset: 0; z-index: var(--z-fx); pointer-events: none; opacity: 0; background: var(--cn-red-hot); box-shadow: inset 0 0 0 6px var(--cn-red); }
+  .fx-cn-quake[data-tone='ok'] { background: var(--cn-lime); box-shadow: inset 0 0 0 6px var(--cn-zone-r); }
+
+  @keyframes cn-tick { to { transform: translateX(-100%); } }
+}
