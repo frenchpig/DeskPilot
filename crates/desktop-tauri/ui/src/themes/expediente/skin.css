@@ -300,6 +300,212 @@
   :root[data-skin='expediente'] .sbar { font-family: var(--font-mono); font-size: 12px; }
   :root[data-skin='expediente'] .sbar__dot { width: 7px; height: 7px; border-radius: 1px; background: var(--ex-amber); }
 
+  /* ═══════ Revamp · papel: las hojas pegadas sobre la noche cambian de tinta (permiso, plan, composer, menús, diálogos, paleta, avisos) ═══════ */
+  :root[data-skin='expediente'] {
+    --sel-row-bg: var(--ex-paper);
+    --sel-row-fg: var(--ex-ink);
+    --ex-night-line: #2a4150;
+    --ex-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .1 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+    --pane-border: 1px solid var(--ex-night-line);
+    --ex-ic-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4z' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-conversations: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M12 7v5l3 2' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-missions: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 21V4M6 5h12l-3 4 3 4H6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-usage: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-7-4.5-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.5-7 10-7 10z' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-docs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 4h6v16H5zM13 4h6v16h-6z' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-tree: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7h7l2 2h9v10H3z' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-palette: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 8l5 4-5 4M12 17h7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --ex-ic-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='3' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+    --ex-ic-appearance: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  /* Contenedores de papel: fondo con grano, tinta oscura y botones de papel (los componentes leen estos tokens). */
+  :root[data-skin='expediente'] :is([data-role='perm'], [data-role='plan'], [data-role='toast'], [data-role='completion'], .palette, .dlg, .menu__list, .suggest, [data-role='composer']) {
+    --fg: var(--ex-ink); --fg-muted: var(--ex-ink-soft); --fg-subtle: #6a563a;
+    --surface-1: #e4d6ac; --surface-2: var(--ex-paper); --surface-3: var(--ex-parch);
+    --line: rgba(120, 96, 52, 0.38); --line-strong: #b3a070;
+    --accent: #a8402f; --accent-text: #8d3426; --accent-fg: #f6eed8; --accent-soft: rgba(168, 64, 47, 0.14);
+    --ok: #2f6d36; --danger: #a8402f; --warn: #8a5a14; --info: #1f5f78;
+    --btn-bg: var(--ex-parch); --btn-fg: var(--ex-ink); --btn-border: 1px solid #b3a070; --btn-shadow: none;
+    --btn-primary-bg: #a8402f; --btn-primary-fg: #f6eed8; --btn-primary-border: 1px solid #6e2a1e; --btn-primary-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    --chip-border: 1px dashed #6a563a;
+    --field-bg: rgba(43, 33, 24, 0.06); --field-border: 1px solid #b3a070;
+    --hover-overlay: rgba(43, 33, 24, 0.08); --press-overlay: rgba(43, 33, 24, 0.14);
+    --code-bg: rgba(43, 33, 24, 0.09); --tool-bg: rgba(43, 33, 24, 0.07);
+    --sel-row-bg: var(--ex-ink); --sel-row-fg: var(--ex-parch);
+    --focus: #a8402f;
+    color: var(--ex-ink);
+  }
+  /* Elementos activos que se pegan como papel (fila, pestaña, rail, inspector): solo cambian de tinta. */
+  :root[data-skin='expediente'] :is(.tab[data-active='true'], .side__tab[aria-selected='true'], .sess[aria-current='true'], .rail__btn[aria-current='page'], [data-role='taskchip']) {
+    --fg: var(--ex-ink); --fg-muted: var(--ex-ink-soft); --fg-subtle: #6a563a; --accent-text: #8d3426; --ok: #2f6d36; --danger: #a8402f; --warn: #8a5a14; --line: rgba(120, 96, 52, 0.38); --line-strong: #8a6420;
+    color: var(--ex-ink);
+  }
+  :root[data-skin='expediente'] :is(.palette, .dlg, .menu__list, .suggest, [data-role='toast'], [data-role='completion']) { background: var(--ex-paper-grain), var(--ex-paper); border: 1px solid #8a6420; border-radius: 3px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65); }
+  :root[data-skin='expediente'] :is(.menu__list, .suggest, [data-role='completion']) { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); }
+  :root[data-skin='expediente'] :is(.palette, .dlg)::backdrop { background: rgba(5, 13, 20, 0.78); }
+  :root[data-skin='expediente'] :is(.palette, .dlg) :is(pre, code) { background: rgba(43, 33, 24, 0.08); }
+
+  /* ═══════ Revamp · cromo: cuatro regiones con filete de noche, rail con iconos de trazo y rótulos itálicos ═══════ */
+  :root[data-skin='expediente'] :is([data-region='rail'], [data-region='tree'], [data-region='center'], [data-region='side']) { position: relative; border: 1px solid var(--ex-night-line); border-radius: 4px; box-shadow: none; }
+  :root[data-skin='expediente'] :is([data-region='rail'], [data-region='tree'], [data-region='side']) { background: var(--surface-1); }
+  :root[data-skin='expediente'] [data-region='center'] { background: var(--bg); }
+  :root[data-skin='expediente'] .tree__brand { padding: 12px 14px 6px; border-bottom: 3px double var(--ex-night-line); background: none; }
+  :root[data-skin='expediente'] .tree__brand::after { content: none; }
+  :root[data-skin='expediente'] .tree__brand-name { min-width: 0; font: italic 600 20px/1.1 var(--font-display); letter-spacing: 0; text-shadow: none; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .tree__sec { display: flex; align-items: center; gap: 8px; font: italic 600 15px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .tree__sec::after { content: ''; order: 1; flex: 1; border-bottom: 1px dashed var(--ex-night-line); margin: 0 4px; }
+  :root[data-skin='expediente'] .tree__sec .num { order: 2; color: var(--fg-subtle); }
+  :root[data-skin='expediente'] .tree__foot { border-top: 3px double var(--ex-night-line); background: none; }
+
+  :root[data-skin='expediente'] [data-region='rail'] { gap: 2px; padding: 10px 0 6px; }
+  :root[data-skin='expediente'] .rail__btn { margin: 0; border: 1px dashed transparent; border-radius: 4px; gap: 1px; color: var(--fg-muted); }
+  :root[data-skin='expediente'] .rail__btn:hover { border-color: var(--ex-night-line); color: var(--fg); background: none; }
+  :root[data-skin='expediente'] .rail__btn[aria-current='page'] { background: var(--ex-paper); border-color: #8a6420; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4); }
+  :root[data-skin='expediente'] .rail__toggle { border-bottom: 1px dashed transparent; padding-bottom: 4px; }
+  :root[data-skin='expediente'] .rail__foot { padding-top: var(--space-2); border-top: 3px double var(--ex-night-line); }
+  /* Icono de trazo (máscara, color ocre; vino en la hoja activa) y rótulo itálico: sustituyen al icono y al rótulo del componente. */
+  :root[data-skin='expediente'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) {
+    --ex-ic: var(--ex-ic-chat); --ex-short: 'Caso';
+  }
+  :root[data-skin='expediente'] .rail__btn[data-nav='conversations'] { --ex-ic: var(--ex-ic-conversations); --ex-short: 'Archivo'; }
+  :root[data-skin='expediente'] .rail__btn[data-nav='missions'] { --ex-ic: var(--ex-ic-missions); --ex-short: 'Misiones'; }
+  :root[data-skin='expediente'] .rail__btn[data-nav='usage'] { --ex-ic: var(--ex-ic-usage); --ex-short: 'Salud'; }
+  :root[data-skin='expediente'] .rail__btn[data-nav='docs'] { --ex-ic: var(--ex-ic-docs); --ex-short: 'Biblioteca'; }
+  :root[data-skin='expediente'] .rail__btn[data-nav='settings'] { --ex-ic: var(--ex-ic-settings); --ex-short: 'Ajustes'; }
+  :root[data-skin='expediente'] .rail__btn[data-nav='appearance'] { --ex-ic: var(--ex-ic-appearance); --ex-short: 'Apariencia'; }
+  :root[data-skin='expediente'] .rail__btn[aria-label='Comandos'] { --ex-ic: var(--ex-ic-palette); --ex-short: 'Comandos'; }
+  :root[data-skin='expediente'] .rail__btn[data-drawer-toggle='tree'] { --ex-ic: var(--ex-ic-tree); --ex-short: 'Casos'; }
+  :root[data-skin='expediente'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) > :is(svg, .rail__label) { display: none; }
+  :root[data-skin='expediente'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::before {
+    content: ''; position: static; display: block; order: -1; width: 24px; height: 24px; border-radius: 0; background: var(--ex-ochre);
+    -webkit-mask: var(--ex-ic) center / contain no-repeat; mask: var(--ex-ic) center / contain no-repeat;
+  }
+  :root[data-skin='expediente'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::after {
+    content: var(--ex-short); position: static; inset: auto; display: block; background: none; opacity: 1; transition: none;
+    font: italic 12.5px/1 var(--font-ui); letter-spacing: 0;
+  }
+  :root[data-skin='expediente'] .rail__btn[aria-current='page']::before { left: auto; top: auto; bottom: auto; background: var(--ex-wine); }
+  @media (max-height: 719px) {
+    :root[data-skin='expediente'] .rail__btn::after { display: none; }
+  }
+  @media (max-width: 760px) {
+    :root[data-skin='expediente'] .rail__btn::after { display: none; }
+  }
+
+  /* Inspector y pestañas recientes: carpetas; la activa es una hoja de papel que se funde con el cuerpo. */
+  :root[data-skin='expediente'] .side__tabs { align-items: flex-end; gap: 2px; padding: 8px 10px 0; border-bottom: 3px double var(--ex-night-line); }
+  :root[data-skin='expediente'] .side__tab { position: relative; margin-bottom: -3px; padding: 6px 14px; border: 1px solid var(--ex-night-line); border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--fg-muted); background: var(--bg); font: italic 600 14.5px/1.2 var(--font-display); letter-spacing: 0; text-transform: none; }
+  :root[data-skin='expediente'] .side__tab:hover:not([aria-selected='true']) { color: var(--fg); border-color: #8a6420; }
+  :root[data-skin='expediente'] .side__tab[aria-selected='true'] { z-index: 1; background: var(--ex-paper-grain), var(--ex-paper); border-color: #8a6420; box-shadow: none; }
+  :root[data-skin='expediente'] .tabs { border-bottom: 1px solid var(--ex-night-line); }
+  :root[data-skin='expediente'] .tab { border: 1px solid var(--ex-night-line); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--surface-1); color: var(--fg-muted); box-shadow: none; }
+  :root[data-skin='expediente'] .tab[data-active='true'] { background: var(--ex-paper-grain), var(--ex-paper); border-color: #8a6420; font-weight: 600; box-shadow: none; }
+
+  /* Barra de estado y banda de conexión. */
+  :root[data-skin='expediente'] [data-region='status'] { color: var(--fg-muted); font-family: var(--font-mono); font-size: 12px; }
+  :root[data-skin='expediente'] [data-region='conn'] { background: var(--ex-wine); color: var(--ex-parch); border: 1px solid #6e2a1e; border-radius: 3px; font-style: italic; }
+
+  /* ═══════ Revamp · chat: cabecera, mensajes, permiso/plan en papel, docks y composer-hoja ═══════ */
+  :root[data-skin='expediente'] [data-role='head'] { border-bottom: 3px double var(--ex-night-line); }
+  :root[data-skin='expediente'] .abar__title { font: italic 700 20px/1.15 var(--font-display); color: var(--ex-parch); min-width: 0; flex: 0 1 auto; }
+  :root[data-skin='expediente'] .abar__id { flex: 1 1 auto; min-width: 21rem; }
+  :root[data-skin='expediente'] .abar { flex-wrap: nowrap; }
+  :root[data-skin='expediente'] .abar__tools { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  :root[data-skin='expediente'] .abar__tools .menu__current { display: none; }
+  @container chat (max-width: 800px) {
+    :root[data-skin='expediente'] .abar__stoptext, :root[data-skin='expediente'] .abar__sep,
+    :root[data-skin='expediente'] .abar__tools [data-role='ctx'] { display: none; }
+  }
+  :root[data-skin='expediente'] .abar__line .status { flex: 0 100 auto; min-width: 2.5rem; overflow: hidden; padding: 2px 12px; border: 0; border-radius: 3px; background: var(--ex-ochre); color: var(--ex-night-1); font: italic 700 13px/1.3 var(--font-display); letter-spacing: 0.05em; text-transform: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+  :root[data-skin='expediente'] .abar__line .status .status__mood { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-skin='expediente'] .abar__line .status[data-s='waiting'] { background: #8f2f25; color: var(--ex-parch); }
+  :root[data-skin='expediente'] .abar__line .status[data-s='error'] { background: var(--ex-red); color: var(--ex-night-1); }
+  :root[data-skin='expediente'] .abar__line .status[data-s='idle'] { background: var(--ex-teal); color: var(--ex-night-1); }
+  :root[data-skin='expediente'] .abar__line .status :is(.status__mark, .status__dots) { display: none; }
+  :root[data-skin='expediente'] .abar .menu__btn { max-width: none; }
+  :root[data-skin='expediente'] .abar__stop { color: var(--danger); border-color: var(--danger); background: none; }
+  :root[data-skin='expediente'] [data-role='searchbar'], :root[data-skin='expediente'] [data-role='selbar'] { background: var(--surface-1); border-bottom: 1px dashed var(--ex-night-line); }
+  :root[data-skin='expediente'] mark { color: inherit; background: color-mix(in oklab, var(--ex-ochre) 40%, transparent); outline: 1px solid var(--ex-ochre-deep); border-radius: 2px; }
+  :root[data-skin='expediente'] mark[aria-current='true'] { color: var(--ex-night-1); background: var(--ex-ochre); }
+
+  :root[data-skin='expediente'] .msg--assistant .msg__who { font: italic 700 15px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] .msg--assistant .msg__who::after { content: none; }
+  :root[data-skin='expediente'] .msg--assistant .msg__text { font-size: 16.5px; line-height: 1.55; color: #f1e6c9; }
+  :root[data-skin='expediente'] .msg--user { background: var(--ex-paper-grain), radial-gradient(120% 90% at 0% 0%, oklch(0.95 0.04 90), transparent 70%), var(--ex-paper); }
+  :root[data-skin='expediente'] .msg--user .msg__text { font-size: 15px; }
+  /* Pensamiento = globo de voz interior con su tinta (la voz 1, «lógica»); el texto va en cursiva dentro del globo. */
+  :root[data-skin='expediente'] .think { margin-left: 12px; border-left: 0; }
+  :root[data-skin='expediente'] .think__body { margin-top: 6px; padding: 8px 14px 9px; background: var(--surface-2); border: 1.5px solid var(--voz-1); border-radius: 16px 16px 16px 4px; font: italic 15px/1.45 var(--font-ui); color: #e8dcc0; }
+
+  /* Permiso y plan: hoja de papel con doble filete bajo el título; la mesa de dados que inyecta `effects.css` ocupa la primera columna. */
+  :root[data-skin='expediente'] :is([data-role='perm'], [data-role='plan']) { position: relative; flex-shrink: 0; padding: 12px 16px 14px; background: var(--ex-paper-grain), var(--ex-paper); border: 1px solid #8a6420; border-radius: 3px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); }
+  :root[data-skin='expediente'] :is([data-role='perm'], [data-role='plan']) .card__head { padding-bottom: 6px; border-bottom: 3px double var(--ex-ink-soft); }
+  :root[data-skin='expediente'] :is([data-role='perm'], [data-role='plan']) .card__title { font: italic 800 21px/1.2 var(--font-display); letter-spacing: 0.01em; color: var(--ex-wine); text-shadow: none; }
+  :root[data-skin='expediente'] :is([data-role='perm'], [data-role='plan']) .card__tool { font: 12px var(--font-mono); font-style: normal; color: var(--ex-ink-soft); border: 1px dashed var(--ex-ink-soft); border-radius: 3px; padding: 0 6px; }
+  :root[data-skin='expediente'] [data-role='perm-cmd'] { color: var(--ex-ink); background: rgba(43, 33, 24, 0.08); border-left: 3px solid #8a6420; font: 700 14px/1.4 var(--font-mono); }
+  :root[data-skin='expediente'] [data-role='perm'] .card__desc { color: var(--ex-ink-soft); }
+  :root[data-skin='expediente'] [data-role='plan'] ol { padding-left: 26px; font-size: 15.5px; }
+  :root[data-skin='expediente'] [data-role='plan'] li::marker { font: italic 700 15px var(--font-display); color: var(--ex-wine); }
+
+  /* Docks: cada bandeja se separa con raya discontinua; el terminal, con doble filete. */
+  :root[data-skin='expediente'] [data-role='docks'] { background: var(--surface-1); border-top: 1px dashed var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='dock-term'] { background: var(--surface-1); border-top: 3px double var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='term-bar'] > button:first-child { font: italic 600 15px var(--font-display); color: var(--ex-ochre); text-transform: none; letter-spacing: 0; }
+  :root[data-skin='expediente'] [data-role='term-body'] { background: #060f16; border-top: 1px dashed var(--ex-night-line); }
+
+  /* Composer: una hoja de papel sobre el escritorio; la barra de herramientas va dentro, bajo la tinta. */
+  :root[data-skin='expediente'] [data-role='composer'] { margin: 8px 16px 12px; background: var(--ex-paper-grain), var(--ex-paper); border: 1px solid #8a6420; border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4); }
+  :root[data-skin='expediente'] [data-role='composer']:focus-within { outline: 3px double var(--ex-wine); outline-offset: 2px; }
+  :root[data-skin='expediente'] .composer__box { background: transparent; border: 0; box-shadow: none; border-radius: 0; }
+  :root[data-skin='expediente'] .composer__input { font: 16px/1.4 var(--font-ui); color: var(--ex-ink); }
+  :root[data-skin='expediente'] .composer__input::placeholder { font-style: italic; color: #6a563a; }
+  :root[data-skin='expediente'] .composer__prompt { color: var(--ex-wine); }
+  :root[data-skin='expediente'] .composer__bar { border-top: 1px dashed var(--line); }
+  :root[data-skin='expediente'] .composer__bar > .btn:not(.btn--primary) { background: none; border: 1px dashed var(--ex-ink-soft); color: var(--ex-ink); box-shadow: none; }
+  :root[data-skin='expediente'] .composer__bar > .btn:not(.btn--primary):hover { background: var(--ex-ink); color: var(--ex-paper); }
+  :root[data-skin='expediente'] [data-role='hint'] { color: var(--ex-ink-soft); }
+
+  /* ═══════ Revamp · vistas: cabecera en Playfair, fichas con doble filete, tablas de formulario, ajustes ═══════ */
+  :root[data-skin='expediente'] [data-role='viewhead'] { border-bottom: 3px double var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='viewhead'] h2 { font: italic 700 25px/1.15 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-parch); }
+  :root[data-skin='expediente'] [data-sub] [data-role='viewhead'] h2 { font-size: 21px; }
+  :root[data-skin='expediente'] [data-role='card'] { padding: 11px 14px 13px; background: var(--surface-1); border: 1px solid var(--ex-night-line); border-radius: 3px; box-shadow: 0 6px 14px rgba(0, 0, 0, 0.22); }
+  :root[data-skin='expediente'] :is([data-role='card'] > :is(h3, h4, h5), .group__title) { font: italic 600 16px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-ochre); padding-bottom: 5px; border-bottom: 1px dashed var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='label'] { font: italic 600 14px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--fg-muted); }
+  :root[data-skin='expediente'] [data-role='table'] th { font: italic 600 14px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-ochre); border-bottom: 3px double var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='table'] td { border-bottom: 1px dashed var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='table'] tbody tr:hover { background: color-mix(in oklab, var(--ex-ochre) 9%, transparent); }
+  :root[data-skin='expediente'] [data-role='setting'] { border-bottom: 1px dashed var(--ex-night-line); }
+  :root[data-skin='expediente'] [data-role='banner'] { background: color-mix(in oklab, var(--ex-ochre) 10%, transparent); border: 1px dashed var(--ex-ochre-deep); border-radius: 3px; }
+  :root[data-skin='expediente'] [data-role='banner'][data-tone='error'] { border-color: var(--danger); background: color-mix(in oklab, var(--danger) 12%, transparent); }
+  :root[data-skin='expediente'] [data-role='band'] { background: var(--surface-1); border: 1px dashed var(--ex-night-line); border-radius: 3px; }
+  :root[data-skin='expediente'] [data-role='empty'] :is(h2, h3, h4) { font: italic 700 26px/1.2 var(--font-display); color: var(--ex-parch); }
+  :root[data-skin='expediente'] [data-role='lane'] { background: var(--surface-1); border: 1px dashed var(--ex-night-line); border-radius: 3px; }
+  :root[data-skin='expediente'] [data-role='lane'] h5 { font: italic 600 15px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ex-ochre); }
+  :root[data-skin='expediente'] [data-role='taskchip'] { background: var(--ex-paper-grain), var(--ex-paper); border: 1px solid #8a6420; border-radius: 2px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
+  :root[data-skin='expediente'] [data-role='taskchip'][aria-pressed='true'] { outline: 3px double var(--ex-wine); outline-offset: 1px; }
+  :root[data-skin='expediente'] [data-role='sidepane'] { background: var(--surface-1); border: 1px solid var(--ex-night-line); border-radius: 3px; }
+  :root[data-skin='expediente'] .settings .menu__item { border-radius: 6px 0 0 6px; font: italic 600 15px/1.3 var(--font-display); letter-spacing: 0; text-transform: none; }
+  :root[data-skin='expediente'] .settings .menu__item[aria-current='true'] { background: var(--ex-paper); color: var(--ex-ink); border: 1px solid #8a6420; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35); }
+
+  /* Menús, avisos, diálogos y paleta: papel con grano; la fila activa se escribe en tinta. */
+  :root[data-skin='expediente'] .menu__list .menu__item { border-radius: 2px; }
+  :root[data-skin='expediente'] .menu__list .menu__item[aria-checked='true']::before { content: '§'; margin-right: 6px; font: italic 700 15px var(--font-display); color: var(--accent); }
+  :root[data-skin='expediente'] .menu__list .menu__item[data-active='true'] { background: var(--ex-ink); color: var(--ex-parch); }
+  :root[data-skin='expediente'] [data-role='toast'] { padding: 9px 12px 9px 16px; border-radius: 2px; font-style: italic; transform: rotate(-0.5deg); }
+  :root[data-skin='expediente'] [data-role='toast'][data-tone='error'] { border-color: var(--ex-wine); }
+  :root[data-skin='expediente'] [data-role='dialog-head'] { padding-bottom: 8px; border-bottom: 3px double var(--ex-ink-soft); background: none; }
+  :root[data-skin='expediente'] [data-role='dialog-head'] h2 { font: italic 800 22px/1.2 var(--font-display); text-transform: none; letter-spacing: 0; color: var(--ex-wine); text-shadow: none; }
+  :root[data-skin='expediente'] .dlg__foot { border-top: 1px dashed var(--line-strong); background: none; }
+  :root[data-skin='expediente'] .palette__search { border-bottom: 1px dashed var(--line-strong); background: none; }
+  :root[data-skin='expediente'] .cmd { border-radius: 0; }
+  :root[data-skin='expediente'] .cmd[data-active='true'] { background: var(--ex-ink); color: var(--ex-parch); }
+
+  /* Medidores: cifra en cursiva grande (Playfair) sobre una pista de papel quemado. */
+  :root[data-skin='expediente'] .gauge__num { font: italic 700 22px/1 var(--font-display); color: var(--ex-parch); }
+  :root[data-skin='expediente'] .gauge[data-tone='warn'] .gauge__num { color: var(--warn); }
+  :root[data-skin='expediente'] .gauge[data-tone='danger'] .gauge__num { color: var(--danger); }
+  :root[data-skin='expediente'] .mark[data-kind='pace']::before { background: var(--ex-wine); box-shadow: 0 0 0 1px var(--ex-parch); }
+
   /* ---------- Movimiento (solo con movimiento completo) ---------- */
   :root[data-skin='expediente']:not(.reduced-motion):not([data-motion='none']) {
     & .tool__spin { animation: ex-tumble 0.9s steps(1, end) infinite; }
