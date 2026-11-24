@@ -141,6 +141,29 @@
   :root[data-skin='crt'] .abar__tools .menu__current { display: inline; max-inline-size: 11ch; white-space: nowrap; }
   :root[data-skin='crt'] .abar__stoptext { display: inline; font: 18px/1 var(--font-vt); letter-spacing: 0.5px; }
   :root[data-skin='crt'] .abar__stop > svg { display: none; }
+  /* Reparto del ancho en una sola fila: el título conserva sitio para ~16 caracteres (más el estado) y los chips ceden primero:
+     el modelo recorta su nombre con elipsis, «Interrumpir» pasa a icono en anchos medios y, con el chat más estrecho, el medidor
+     de contexto se oculta y modelo, permisos y colaboración quedan en icono + flecha (el valor sigue en su aria-label y título). */
+  :root[data-skin='crt'] .abar { flex-wrap: nowrap; gap: var(--space-2) var(--space-3); }
+  :root[data-skin='crt'] .abar__id { flex: 1 1 auto; min-width: 18.5rem; }
+  :root[data-skin='crt'] .abar__tools { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+  :root[data-skin='crt'] .abar__tools .menu { min-width: 0; }
+  :root[data-skin='crt'] .abar__tools .menu__btn { min-width: 0; }
+  :root[data-skin='crt'] .abar__tools .menu:first-child .menu__current { max-inline-size: 8ch; }
+  @container chat (max-width: 800px) {
+    :root[data-skin='crt'] .abar__stoptext { display: none; }
+    :root[data-skin='crt'] .abar__stop > svg { display: inline; }
+    :root[data-skin='crt'] .abar__sep { display: none; }
+    :root[data-skin='crt'] .abar__tools .menu:first-child .menu__current { max-inline-size: 5ch; }
+  }
+  @container chat (max-width: 640px) {
+    :root[data-skin='crt'] .abar__id { min-width: 18rem; }
+    :root[data-skin='crt'] .abar__tools { gap: 4px; }
+    :root[data-skin='crt'] .abar__tools .menu__btn { padding-inline: 6px; gap: 4px; }
+    :root[data-skin='crt'] .abar__tools [data-role='ctx'] { display: none; }
+    :root[data-skin='crt'] .abar__tools .menu__btn > svg:first-child:not(:last-child) { display: inline; }
+    :root[data-skin='crt'] .abar__tools .menu__current { display: none; }
+  }
   :root[data-skin='crt'] [data-role='searchbar'], :root[data-skin='crt'] [data-role='selbar'] { background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--accent-text); }
   :root[data-skin='crt'] [data-role='msg-user'] { background: var(--surface-2); border: 1px solid var(--line-strong); }
   :root[data-skin='crt'] [data-role='msg-agent'] { padding-left: var(--space-3); border-left: 1px solid var(--line-strong); }
