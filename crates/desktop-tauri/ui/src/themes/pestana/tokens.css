@@ -27,6 +27,14 @@
     --be-led-warn: oklch(0.55 0.14 70);
     --be-led-err: oklch(0.55 0.22 27);
     --be-led-off: oklch(0.52 0 90);
+    /* Revamp: borde de la selección, ámbar de aviso, verde de las barras y las sombras de ventana (duras, sin desenfoque). */
+    --be-sel-lo: oklch(0.65 0.08 265);
+    --be-amber: #e8a200;
+    --be-green: #2f8f3e;
+    --be-ok-tint: #d9f0dc;
+    --be-face-lo: oklch(0.83 0 90);
+    --etched: 0 0 0 1px var(--be-shade), 1px 1px 0 1px var(--be-white);
+    --hard: 3px 3px 0 oklch(0 0 0 / 0.32);
 
     /* Semánticos. */
     --bg: #d8d8d8; /* face */

@@ -1,0 +1,19 @@
+@layer effects {
+  /*
+   * Estado fino de la sesión visible (`data-st`): rótulo de la barra de estado y píldora de la cabecera. `data-st` lo publica
+   * la raíz (`root-state`) y no lo emite ningún componente, por eso vive aquí y no en `skin.css` (el contrato de pieles solo
+   * admite lo que una plantilla emite). `skin.css` ya cubre lo grueso con `data-mood`; esto distingue permiso, plan y pregunta.
+   */
+  :root[data-skin='pestana'] {
+    &[data-st='permiso'] { --pe-mode: 'Permiso'; }
+    &[data-st='plan'] { --pe-mode: 'Plan'; }
+    &[data-st='pregunta'] { --pe-mode: 'Pregunta'; }
+    &[data-st='vacio'] { --pe-mode: 'Vacío'; }
+    &[data-st='terminada'] { --pe-mode: 'Terminada'; }
+    &[data-st='desconectado'] { --pe-mode: 'Sin conexión'; }
+    &:is([data-st='permiso'], [data-st='plan'], [data-st='pregunta']) .sbar::before { color: var(--be-black); background: var(--be-amber); }
+    &:is([data-st='error'], [data-st='desconectado']) .sbar::before { color: var(--be-white); background: var(--be-red); }
+    &:is([data-st='vacio'], [data-st='terminada']) .sbar::before { color: var(--be-white); background: var(--be-dark); }
+    &:is([data-st='error'], [data-st='desconectado']) .abar .status { color: var(--be-white); background: var(--be-red); border-color: oklch(0.32 0.14 27); }
+  }
+}
