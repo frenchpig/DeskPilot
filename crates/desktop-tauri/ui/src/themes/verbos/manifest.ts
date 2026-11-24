@@ -17,6 +17,7 @@ const verbos: ThemeManifest = {
     { kind: 'verbos-cangrejo', name: 'Cangrejo', narrates: true, load: figure },
   ],
   swatch: ['#030306', '#64f8f8', '#fe75e5'],
+  effects: () => import('./effects.ts'),
 };
 
 export default verbos;

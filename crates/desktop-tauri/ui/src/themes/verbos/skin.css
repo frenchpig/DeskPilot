@@ -14,10 +14,6 @@
     --c5: var(--v-orange); --c6: var(--v-blue); --c7: var(--v-red); --c8: var(--v-white);
     --outline: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #000;
     --pace: 1.9s;
-    /* Escena: el arte va en data-URI porque un fondo SVG no ve las variables; los tonos son los de los primitivos, oscurecidos. */
-    --scene-moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' shape-rendering='crispEdges'%3E%3Cg fill='%23c9c59a'%3E%3Crect x='12' y='0' width='16' height='4'/%3E%3Crect x='8' y='4' width='24' height='4'/%3E%3Crect x='4' y='8' width='32' height='8'/%3E%3Crect x='0' y='16' width='40' height='8'/%3E%3Crect x='4' y='24' width='32' height='8'/%3E%3Crect x='8' y='32' width='24' height='4'/%3E%3Crect x='12' y='36' width='16' height='4'/%3E%3C/g%3E%3Cg fill='%23a8a478'%3E%3Crect x='12' y='12' width='8' height='4'/%3E%3Crect x='24' y='20' width='8' height='8'/%3E%3Crect x='8' y='24' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E");
-    --scene-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='150' shape-rendering='crispEdges'%3E%3Cg fill='%23b8c4ff'%3E%3Crect x='14' y='22' width='2' height='2'/%3E%3Crect x='62' y='60' width='2' height='2'/%3E%3Crect x='96' y='14' width='2' height='2'/%3E%3Crect x='140' y='48' width='2' height='2'/%3E%3Crect x='184' y='26' width='2' height='2'/%3E%3Crect x='30' y='104' width='2' height='2'/%3E%3Crect x='120' y='96' width='2' height='2'/%3E%3Crect x='206' y='88' width='2' height='2'/%3E%3C/g%3E%3Cg fill='%23ffffff'%3E%3Crect x='78' y='34' width='2' height='2'/%3E%3Crect x='160' y='112' width='2' height='2'/%3E%3Crect x='46' y='130' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
-    --scene-land: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 80' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Crect y='46' width='320' height='34' fill='%23090934'/%3E%3Cg fill='%230e0e48'%3E%3Crect x='0' y='54' width='320' height='2'/%3E%3Crect x='0' y='64' width='320' height='2'/%3E%3Crect x='0' y='74' width='320' height='2'/%3E%3C/g%3E%3Cg fill='%2322226a'%3E%3Crect x='236' y='50' width='28' height='2'/%3E%3Crect x='242' y='58' width='16' height='2'/%3E%3Crect x='246' y='68' width='8' height='2'/%3E%3C/g%3E%3Cg fill='%2316122b'%3E%3Crect x='0' y='38' width='70' height='10'/%3E%3Crect x='6' y='32' width='50' height='6'/%3E%3Crect x='14' y='26' width='30' height='6'/%3E%3Crect x='22' y='20' width='14' height='6'/%3E%3Crect x='268' y='42' width='34' height='4'/%3E%3Crect x='284' y='26' width='2' height='16'/%3E%3Crect x='287' y='28' width='10' height='12'/%3E%3C/g%3E%3Cg fill='%23f7d23e'%3E%3Crect x='26' y='40' width='2' height='2'/%3E%3Crect x='38' y='42' width='2' height='2'/%3E%3Crect x='50' y='40' width='2' height='2'/%3E%3Crect x='29' y='22' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E");
     /* Reloj de arena del cursor de SCUMM. */
     --hourglass: polygon(0 0, 100% 0, 100% 12%, 62% 50%, 100% 88%, 100% 100%, 0 100%, 0 88%, 38% 50%, 0 12%);
   }
@@ -40,9 +36,8 @@
     .chip { font-size: var(--fs-2); }
 
     /* ---------- Árbol: título de juego, verbos de navegación, escenas ---------- */
-    .tree__brand { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 74px; padding: 6px var(--space-4); border-bottom: 2px solid var(--line); background: linear-gradient(var(--v-night), var(--v-black)); }
-    .tree__brand::before { content: 'El secreto de' / ''; font-size: var(--fs-1); line-height: 1; color: var(--v-cyan); letter-spacing: 0.08em; }
-    .tree__brand-name { font-size: 40px; line-height: 0.95; color: var(--v-yellow); letter-spacing: 0.02em; text-shadow: 2px 2px 0 oklch(0.55 0.17 45), 3px 3px 0 #000, -1px -1px 0 #000; }
+    .tree__brand { min-height: 0; padding: 4px var(--space-3); border-bottom: 2px solid var(--line); background: var(--v-night); }
+    .tree__brand-name { font-size: 28px; line-height: 1; color: var(--v-yellow); letter-spacing: 0.02em; text-shadow: 2px 2px 0 oklch(0.55 0.17 45), 3px 3px 0 #000; }
     .navbtn { padding: 2px var(--space-3); font-size: var(--fs-3); font-weight: 400; line-height: 1.15; color: var(--v-gray); }
     .navbtn { white-space: nowrap; letter-spacing: 0; }
     .navbtn::before { content: 'Ir a ' / ''; flex: none; color: var(--v-magenta); }
@@ -51,13 +46,19 @@
     .navbtn:hover { color: var(--v-white); }
     .tree__tool { color: var(--v-magenta); }
     :is(.tree__nav, .tree__tools, .tree__brand) { border-bottom-width: 2px; }
-    .proj__head { font-size: var(--fs-2); font-weight: 400; color: var(--v-cyan); text-transform: none; letter-spacing: 0.02em; }
+    .proj__head { font-size: var(--fs-3); font-weight: 400; color: var(--v-blue); text-transform: none; letter-spacing: 0.02em; }
+    .tree__sec { font-size: var(--fs-2); font-weight: 400; color: var(--v-magenta); text-transform: uppercase; letter-spacing: 0.05em; }
+    .tree__wait .tree__sec { color: var(--v-yellow); }
+    .tree__sec .num { font-size: var(--fs-1); color: var(--v-dim); letter-spacing: 0; }
     .proj__count::after { content: ' esc.' / ''; }
     .sess { min-height: 38px; padding: 3px var(--space-2); }
     .sess__label { font-size: var(--fs-3); }
     .sess__act { font-size: var(--fs-1); color: var(--v-dim); }
-    .sess[aria-current='true'] { box-shadow: inset 4px 0 0 var(--v-yellow); font-weight: 400; }
-    .sess[aria-current='true'] .sess__label { color: var(--v-yellow); }
+    /* La escena elegida es el bloque cian del prototipo: texto negro sobre cian. */
+    .sess:hover:not([aria-current='true']) { background: var(--v-ink); color: var(--v-yellow); }
+    .sess[aria-current='true'] { background: var(--v-cyan); color: var(--v-black); font-weight: 400; }
+    .sess[aria-current='true'] :is(.sess__label, .sess__act, .status, .badge) { color: var(--v-black); }
+    .sess[aria-current='true'] .badge { background: var(--v-black); color: var(--v-cyan); border-color: var(--v-black); }
     .agent-badge { width: 22px; height: 22px; font: 400 15px var(--font-ui); color: var(--v-white); background: var(--v-night); border: 2px solid var(--line-strong); border-radius: 0; }
     .badge { font-size: var(--fs-1); line-height: 1.2; padding: 0 5px; font-weight: 400; }
     .tree__palette { color: var(--v-magenta); }
@@ -87,12 +88,13 @@
     }
 
     /* ---------- Pestañas: escenas ---------- */
-    .tabs { gap: var(--space-3); padding: 0 var(--space-3); border-bottom: 2px solid var(--line); }
-    .tabs::before { content: 'Escenas' / ''; flex: none; font-size: var(--fs-2); color: var(--v-magenta); }
+    .tabs { gap: var(--space-3); padding: 6px var(--space-3) 0; border-bottom: 2px solid var(--line); background: var(--v-night); }
     .tabs__list { gap: 4px; align-items: center; }
-    .tab { border: 2px solid var(--line); border-radius: 0; background: var(--v-black); }
-    .tab__main { height: 32px; font-size: var(--fs-2); }
-    .tab[data-active='true'] { border-color: var(--v-cyan); background: var(--v-ink); color: var(--v-white); font-weight: 400; }
+    .tab { border: 2px solid var(--line); border-radius: 0; background: var(--v-black); color: var(--v-dim); }
+    .tab:hover:not([data-active='true']) { background: var(--v-ink); color: var(--v-white); }
+    .tab__main { height: 30px; font-size: var(--fs-2); }
+    .tab[data-active='true'] { border-color: var(--v-magenta); background: var(--v-magenta); color: var(--v-black); font-weight: 400; }
+    .tab[data-active='true'] .tab__close { color: var(--v-black); }
     .tab[data-pending='true']:not([data-active='true']) { border-color: var(--v-magenta); }
     .tab__close { color: var(--v-dim); opacity: 1; }
     .tab__close:hover { color: var(--v-red); }
@@ -100,20 +102,16 @@
     .status__agents { padding: 0 5px; font: 400 var(--fs-2)/1.15 var(--font-ui); color: var(--v-black); background: var(--v-magenta); border: 0; border-radius: 0; box-shadow: 2px 2px 0 #000; }
 
     /* ---------- Cabecera de escena ---------- */
-    .abar { padding-block: var(--space-1); row-gap: 2px; border-bottom: 2px solid var(--line); }
-    .abar__title { font-size: var(--fs-4); font-weight: 400; color: var(--v-white); }
-    .abar__title::before { content: 'Escena: ' / ''; color: var(--v-magenta); }
+    /* La última fila de la cabecera es un hueco de `--vb-scene-h` donde `scene.ts` asienta el mar pintado (capa fija). */
+    .abar { --vb-scene-h: 56px; padding-block: var(--space-1) 0; row-gap: 2px; border-bottom: 2px solid var(--line); background: var(--v-night); }
+    .abar::after { content: ''; flex: 0 0 calc(100% + 2 * var(--space-4)); height: var(--vb-scene-h); margin: 2px calc(-1 * var(--space-4)) 0; background: linear-gradient(#3d7bf0 0 40%, #64f8f8 40% 70%, #2a4fb5 70%); }
+    .abar__id { padding-bottom: var(--space-1); }
+    .abar__title { font-size: 27px; line-height: 1; font-weight: 400; color: var(--v-yellow); text-shadow: 2px 2px 0 #000; }
     .abar__cwd { font: 400 var(--fs-1) var(--font-ui); color: var(--v-dim); }
 
     /* ---------- Chat: la escena y su gente ---------- */
-    .chat .vwrap {
-      padding: var(--space-3) var(--space-5);
-      background:
-        var(--scene-moon) calc(78% - 20px) calc(100% - 156px) / 40px 40px no-repeat,
-        var(--scene-land) left bottom / 100% 150px no-repeat,
-        var(--scene-stars) 0 0 / 220px 150px repeat,
-        linear-gradient(180deg, #04041a 0 20%, #070726 20% 40%, #0a0a33 40% 60%, #0d0d40 60% 80%, #10104a 80%);
-    }
+    /* El mar pintado vive en la cabecera (`scene.ts`); la conversación va sobre el fondo plano del marco. */
+    .chat .vwrap { padding: var(--space-3) var(--space-5); background: #07061a; }
     .msg { max-width: 58ch; }
     .msg__text { font-size: var(--fs-4); line-height: 1.08; text-shadow: var(--outline); text-wrap: pretty; }
     .msg__text code { padding: 0 3px; font: 400 var(--fs-3) var(--font-ui); color: var(--v-cyan); background: #000; text-shadow: none; }
@@ -405,6 +403,126 @@
     }
     /* La línea de frase ya está en el marco: el compositor completo no la repite. */
     .shell[data-world='true'][data-layout='full'] .composer::before { display: none; }
+
+    /* ═══════ Revamp · cromo: fondo tramado, marcos dobles con barra de título magenta, rail de iconos de píxel ═══════ */
+    --vb-diamond: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 0l4 4-4 4-4-4z' fill='%23f06cf0'/%3E%3C/svg%3E");
+    .shell { background: conic-gradient(#0b0a24 25%, #030306 0 50%, #0b0a24 0 75%, #030306 0) 0 0 / 4px 4px; }
+    :is([data-region='tree'], [data-region='center'], [data-region='side']) { --box-title: 'Chat'; }
+    [data-region='tree'] { --box-title: 'Mapa de islas'; }
+    [data-region='side'] { --box-title: 'Inventario'; }
+    [data-region='center'][data-view='usage'] { --box-title: 'Uso'; }
+    [data-region='center'][data-view='docs'] { --box-title: 'Biblioteca'; }
+    [data-region='center'][data-view='appearance'] { --box-title: 'Apariencia'; }
+    [data-region='center'][data-view='settings'] { --box-title: 'Ajustes'; }
+    [data-region='center'][data-view='startup'] { --box-title: 'Instalación'; }
+    [data-region='center'][data-view='missions'] { --box-title: 'Misiones'; }
+    [data-region='center'][data-view='conversations'] { --box-title: 'Historial'; }
+    [data-region='center'][data-view='permissions'] { --box-title: 'Permisos'; }
+    [data-region='center'] { background: #07061a; }
+    --vb-diamond-k: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M4 0l4 4-4 4-4-4z' fill='%23030306'/%3E%3C/svg%3E");
+    :is([data-region='tree'], [data-region='center'], [data-region='side'])::before {
+      content: var(--box-title) / ''; position: relative; z-index: 2; flex: none; display: flex; align-items: center; height: 28px; margin: -2px -2px 0; padding: 0 30px;
+      font: 400 24px/1 var(--font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--v-magenta);
+      background: var(--vb-diamond) left 12px center / 8px 8px no-repeat, var(--vb-diamond) right 12px center / 8px 8px no-repeat, var(--v-ink); border-bottom: 2px solid var(--line);
+    }
+    /* La caja con foco (el chat por defecto) lleva la barra magenta, como el original. */
+    .shell:not(:has([data-region='tree']:focus-within, [data-region='side']:focus-within)) [data-region='center']::before,
+    :is([data-region='tree'], [data-region='side']):focus-within::before {
+      color: var(--v-black);
+      background: var(--vb-diamond-k) left 12px center / 8px 8px no-repeat, var(--vb-diamond-k) right 12px center / 8px 8px no-repeat, var(--v-magenta);
+    }
+    [data-region='rail'] { padding: var(--space-2) 0; gap: 2px; }
+
+    /* Rail: iconos de píxel como máscara (hereda el color) y rótulo en mayúsculas; la vista activa se enciende en magenta. */
+    --vb-k: 3;
+    --vb-ic-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h14v1h-14zM0 1h1v1h-1zM13 1h1v1h-1zM0 2h1v1h-1zM13 2h1v1h-1zM0 3h1v1h-1zM3 3h2v1h-2zM6 3h2v1h-2zM9 3h2v1h-2zM13 3h1v1h-1zM0 4h1v1h-1zM13 4h1v1h-1zM0 5h1v1h-1zM13 5h1v1h-1zM0 6h14v1h-14zM3 7h4v1h-4zM4 8h3v1h-3zM5 9h2v1h-2z'/%3E%3C/svg%3E");
+    --vb-ic-hist: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 9' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h12v1h-12zM0 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM2 2h8v1h-8zM11 2h1v1h-1zM0 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM2 4h8v1h-8zM11 4h1v1h-1zM0 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM2 6h6v1h-6zM11 6h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM0 8h12v1h-12z'/%3E%3C/svg%3E");
+    --vb-ic-mis: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 11' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM2 0h9v1h-9zM0 1h1v1h-1zM2 1h2v1h-2zM9 1h3v1h-3zM0 2h1v1h-1zM2 2h1v1h-1zM4 2h2v1h-2zM7 2h2v1h-2zM10 2h2v1h-2zM0 3h1v1h-1zM2 3h1v1h-1zM4 3h2v1h-2zM7 3h2v1h-2zM10 3h2v1h-2zM0 4h1v1h-1zM2 4h2v1h-2zM9 4h3v1h-3zM0 5h1v1h-1zM2 5h4v1h-4zM7 5h5v1h-5zM0 6h1v1h-1zM2 6h3v1h-3zM6 6h1v1h-1zM8 6h4v1h-4zM0 7h1v1h-1zM2 7h9v1h-9zM0 8h1v1h-1zM0 9h1v1h-1zM0 10h1v1h-1z'/%3E%3C/svg%3E");
+    --vb-ic-uso: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' shape-rendering='crispEdges'%3E%3Cpath d='M5 1h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM1 3h2v1h-2zM5 3h2v1h-2zM9 3h2v1h-2zM1 4h2v1h-2zM5 4h2v1h-2zM9 4h2v1h-2zM1 5h2v1h-2zM5 5h2v1h-2zM9 5h2v1h-2zM1 6h2v1h-2zM5 6h2v1h-2zM9 6h2v1h-2zM0 7h12v1h-12z'/%3E%3C/svg%3E");
+    --vb-ic-bib: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 9' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h4v1h-4zM7 0h4v1h-4zM0 1h1v1h-1zM5 1h2v1h-2zM11 1h1v1h-1zM0 2h1v1h-1zM2 2h2v1h-2zM5 2h2v1h-2zM8 2h2v1h-2zM11 2h1v1h-1zM0 3h1v1h-1zM5 3h2v1h-2zM11 3h1v1h-1zM0 4h1v1h-1zM2 4h2v1h-2zM5 4h2v1h-2zM8 4h2v1h-2zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h2v1h-2zM11 5h1v1h-1zM0 6h1v1h-1zM2 6h2v1h-2zM5 6h2v1h-2zM8 6h2v1h-2zM11 6h1v1h-1zM0 7h1v1h-1zM5 7h2v1h-2zM11 7h1v1h-1zM1 8h4v1h-4zM7 8h4v1h-4z'/%3E%3C/svg%3E");
+    --vb-ic-ses: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h12v1h-12zM0 1h1v1h-1zM11 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM11 2h1v1h-1zM0 3h1v1h-1zM2 3h4v1h-4zM7 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM3 4h3v1h-3zM8 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM11 6h1v1h-1zM0 7h12v1h-12z'/%3E%3C/svg%3E");
+    --vb-ic-cmd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 5' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h4v1h-4zM0 1h1v1h-1zM5 1h1v1h-1zM0 2h1v1h-1zM5 2h7v1h-7zM0 3h1v1h-1zM5 3h7v1h-7zM1 4h4v1h-4zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h1v1h-1z'/%3E%3C/svg%3E");
+    --vb-ic-ajus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11' shape-rendering='crispEdges'%3E%3Cpath d='M5 0h1v1h-1zM2 1h1v1h-1zM5 1h1v1h-1zM8 1h1v1h-1zM3 2h5v1h-5zM2 3h2v1h-2zM7 3h2v1h-2zM2 4h1v1h-1zM8 4h1v1h-1zM0 5h3v1h-3zM5 5h1v1h-1zM8 5h3v1h-3zM2 6h1v1h-1zM8 6h1v1h-1zM2 7h2v1h-2zM7 7h2v1h-2zM3 8h5v1h-5zM2 9h1v1h-1zM5 9h1v1h-1zM8 9h1v1h-1zM5 10h1v1h-1z'/%3E%3C/svg%3E");
+    --vb-ic-apar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 10' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h5v1h-5zM1 1h2v1h-2zM8 1h2v1h-2zM0 2h1v1h-1zM10 2h1v1h-1zM0 3h1v1h-1zM3 3h2v1h-2zM7 3h2v1h-2zM10 3h1v1h-1zM0 4h1v1h-1zM10 4h1v2h-1zM0 5h1v1h-1zM2 5h2v1h-2zM6 5h2v1h-2zM0 6h1v1h-1zM9 6h1v1h-1zM1 7h2v1h-2zM4 7h4v1h-4zM3 8h1v1h-1zM8 8h1v1h-1zM4 9h4v1h-4z'/%3E%3C/svg%3E");
+    .rail__btn { gap: 2px; padding: 6px 2px 3px; border-radius: 0; color: var(--v-dim); }
+    .rail__btn:hover:not([aria-current='page']) { background: var(--v-ink); color: var(--v-white); }
+    .rail__btn[aria-current='page'] { background: var(--v-magenta); color: var(--v-black); }
+    .rail__toggle { border-bottom: 0; min-height: 0; padding-bottom: 3px; }
+    .rail__foot { padding-top: var(--space-2); }
+    .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) {
+      --vb-ic: var(--vb-ic-chat); --vb-iw: 14; --vb-ih: 10; --vb-short: 'CHAT';
+    }
+    .rail__btn[data-nav='conversations'] { --vb-ic: var(--vb-ic-hist); --vb-iw: 13; --vb-ih: 9; --vb-short: 'HIST'; }
+    .rail__btn[data-nav='missions'] { --vb-ic: var(--vb-ic-mis); --vb-iw: 12; --vb-ih: 11; --vb-short: 'MISI'; }
+    .rail__btn[data-nav='usage'] { --vb-ic: var(--vb-ic-uso); --vb-iw: 12; --vb-ih: 8; --vb-short: 'USO'; }
+    .rail__btn[data-nav='docs'] { --vb-ic: var(--vb-ic-bib); --vb-iw: 12; --vb-ih: 9; --vb-short: 'BIBL'; }
+    .rail__btn[data-nav='settings'] { --vb-ic: var(--vb-ic-ajus); --vb-iw: 11; --vb-ih: 11; --vb-short: 'AJUS'; }
+    .rail__btn[data-nav='appearance'] { --vb-ic: var(--vb-ic-apar); --vb-iw: 11; --vb-ih: 10; --vb-short: 'APAR'; }
+    .rail__btn[aria-label='Comandos'] { --vb-ic: var(--vb-ic-cmd); --vb-iw: 12; --vb-ih: 5; --vb-short: 'CMD'; }
+    .rail__btn[data-drawer-toggle='tree'] { --vb-ic: var(--vb-ic-ses); --vb-iw: 12; --vb-ih: 8; --vb-short: 'SESI'; }
+    .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) > svg { display: none; }
+    .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::before,
+    .rail__btn[aria-current='page']:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'])::before {
+      content: ''; position: static; inset: auto; display: block; order: -1; flex: none; border-radius: 0; background: currentColor;
+      width: calc(var(--vb-iw) * var(--vb-k) * 1px); height: calc(var(--vb-ih) * var(--vb-k) * 1px);
+      -webkit-mask: var(--vb-ic) center / 100% 100% no-repeat; mask: var(--vb-ic) center / 100% 100% no-repeat;
+    }
+    /* Los botones sin rótulo propio (pie del rail, cajón de sesiones, paleta) lo toman del icono; los demás usan `.rail__label`. */
+    .rail__btn:is(.rail__toggle, [aria-label='Comandos'], .rail__foot .rail__btn)::after {
+      content: var(--vb-short) / ''; position: static; inset: auto; display: block; background: none; opacity: 1; transition: none;
+      font: 400 18px/1 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase;
+    }
+    .rail__label { font: 400 18px/1 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; max-inline-size: 100%; }
+    @media (max-height: 719px) {
+      & { --vb-k: 2; }
+      .rail__btn:is(.rail__toggle, [aria-label='Comandos'], .rail__foot .rail__btn)::after { display: none; }
+    }
+
+    /* Árbol: búsqueda y acciones sobre fondo de noche; la barra de pestañas y el pie quedan dentro del marco. */
+    .tree__scroll { background: transparent; }
+    .tree__acts .btn { height: 28px; }
+
+    /* Cabecera de las vistas: título amarillo con sombra dura y regla de 2 px. */
+    [data-role='viewhead'] { min-height: 52px; padding: 6px 18px; border-bottom: 2px solid var(--line); background: var(--v-night); }
+    [data-role='viewhead'] :is(h1, h2) { font: 400 30px/1 var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--v-yellow); text-shadow: 2px 2px 0 #000; }
+    [data-role='card'] { background: #030306; border: 0; border-radius: 0; box-shadow: inset 0 0 0 2px var(--line); }
+    [data-role='card'] > :is(h3, h4, h5) { font-size: var(--fs-3); text-transform: uppercase; letter-spacing: 0.05em; color: var(--v-magenta); }
+    [data-role='label'] { font-size: var(--fs-2); text-transform: uppercase; letter-spacing: 0.04em; color: var(--v-cyan); }
+    [data-role='table'] th { font-size: var(--fs-2); font-weight: 400; text-transform: uppercase; letter-spacing: 0.05em; color: var(--v-magenta); border-bottom: 2px dashed var(--line); }
+    [data-role='table'] td { border-bottom: 2px solid var(--v-ink); }
+    [data-role='table'] tbody tr:hover td { background: var(--v-ink); }
+    [data-role='empty'] :is(h2, h3, h4) { font: 400 36px/1.05 var(--font-ui); color: var(--v-yellow); text-shadow: 3px 3px 0 #000; }
+    [data-role='seg'] > button[aria-pressed='true'] { background: var(--v-yellow); color: var(--v-black); border-color: var(--v-black); }
+    [data-role='taskchip'][aria-pressed='true'] { background: #030306; box-shadow: inset 0 0 0 2px var(--v-yellow), inset 0 0 0 4px var(--v-ink); color: var(--v-yellow); }
+    [data-role='toast'] { color: var(--v-yellow); background: #030306; border: 0; border-radius: 0; box-shadow: inset 0 0 0 2px var(--v-yellow), 4px 4px 0 #000; font-size: 24px; }
+    [data-role='toast'][data-tone='error'] { color: var(--v-red); box-shadow: inset 0 0 0 2px var(--v-red), 4px 4px 0 #000; }
+
+    /* Pestañas del inspector: la activa en magenta. */
+    .side__tab { padding: 0 12px; font-size: var(--fs-3); text-transform: uppercase; color: var(--v-dim); background: none; border-radius: 0; box-shadow: inset 0 0 0 2px var(--line); }
+    .side__tab:hover:not([aria-selected='true']) { color: var(--v-white); background: var(--v-ink); }
+    .side__tab[aria-selected='true'] { color: var(--v-black); background: var(--v-magenta); box-shadow: none; }
+
+    /* Barra de estado: franja de tinta a todo el ancho (el sello del estado lo pone `effects.css`). */
+    .sbar { margin-inline: calc(-1 * var(--gap)); padding-inline: var(--gap); background: var(--v-ink); border-top: 2px solid var(--line); }
+
+    /* Diálogos y paleta: marco doble con barra de título magenta sobre un fondo tramado. */
+    dialog:is(.dlg, .palette) { padding: 0; border: 2px solid var(--line); border-radius: 0; background: var(--v-night); color: var(--v-white); box-shadow: inset 0 0 0 2px #030306, inset 0 0 0 4px var(--v-ink), 6px 6px 0 0 #000; overflow: auto; }
+    dialog:is(.dlg, .palette)::backdrop { background: conic-gradient(rgba(3, 3, 6, 0.88) 25%, rgba(3, 3, 6, 0.7) 0 50%, rgba(3, 3, 6, 0.88) 0 75%, rgba(3, 3, 6, 0.7) 0) 0 0 / 4px 4px; backdrop-filter: none; }
+    .dlg__head { position: sticky; top: 0; z-index: 2; align-items: center; min-height: 28px; margin: 0; padding: 0 0 0 12px; background: var(--v-magenta); color: var(--v-black); border-bottom: 0; }
+    .dlg__title { font: 400 24px/1 var(--font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--v-black); }
+    .dlg__sub { color: var(--v-black); font-size: var(--fs-1); line-height: 1; }
+    .dlg__head:has(.dlg__sub) { padding-block: 3px; }
+    .dlg__head .btn { align-self: stretch; height: auto; padding: 0 12px; background: var(--v-black); color: var(--v-magenta); box-shadow: none; border: 0; }
+    .dlg__head .btn:hover { background: var(--v-yellow); color: var(--v-black); }
+    .palette__search { border-bottom: 2px solid var(--line); background: var(--v-magenta); }
+    .palette__input { font-size: var(--fs-4); color: var(--v-black); background: transparent; caret-color: var(--v-black); }
+    .palette__input::placeholder { color: var(--v-ink); }
+    :is(.btn--primary, .palette__search) .kbd { color: var(--v-black); border-color: var(--v-black); background: transparent; }
+    .cmd { color: var(--v-white); }
+    .cmd:hover:not([data-active='true']) { color: var(--v-yellow); }
+    .cmd[data-active='true'] { background: var(--v-cyan); color: var(--v-black); }
+    .cmd[data-active='true'] :is(.cmd__group, .cmd__title, .cmd__meta, .kbd) { color: var(--v-black); border-color: var(--v-black); }
+    .cmd[data-active='true'] .kbd { background: transparent; }
 
     /* ---------- Movimiento: solo transform y opacity, a saltos de píxel ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {

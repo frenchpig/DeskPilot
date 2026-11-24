@@ -55,7 +55,7 @@
     --lh-tight: 1.05;
     --lh-body: 1.12;
     --tabs-h: 46px;
-    --status-h: 30px;
+    --status-h: 34px;
     --control-h: 34px;
 
     /* Cero esquinas redondas, cero sombras suaves: bloques de píxel y contornos duros de 2 px. */
@@ -67,12 +67,16 @@
     --elev-2: 4px 4px 0 0 #030306;
     --elev-3: 6px 6px 0 0 #030306;
 
-    --pane-bg: #030306;
+    /* Marco doble de la época: línea exterior, línea interior y sombra dura de 4 px. */
+    --pane-bg: #100f2e; /* night */
     --pane-border: 2px solid var(--line);
     --pane-radius: 0;
-    --pane-shadow: none;
-    --gap: 6px;
-    --shell-pad: 6px;
+    --pane-shadow: inset 0 0 0 2px #030306, inset 0 0 0 4px #241a54, 4px 4px 0 0 #000;
+    --gap: 12px;
+    --shell-pad: 12px 12px 0;
+    --rail-w: 88px;
+    --tree-w: 300px;
+    --side-w: 330px;
     --collapse: 0px;
     --label-transform: none;
     --label-tracking: 0.02em;
