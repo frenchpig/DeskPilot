@@ -2,7 +2,7 @@ import type { ThemeDetail } from '../../lib/theme/types.ts';
 
 const detail: ThemeDetail = {
   motionProfile: 'phosphor',
-  fonts: ['IBM Plex Mono'],
+  fonts: ['IBM Plex Mono', 'VT323'],
   ramBudgetMiB: 130,
   voice: {
     brand: '[ AGENT-TEAM ]',

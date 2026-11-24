@@ -1,4 +1,5 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { startChoreo } from './choreo.ts';
 
 /** Vida de la huella de fósforo; el plan fija ≤90 ms. */
 export const GHOST_MS = 90;
@@ -44,8 +45,9 @@ export function ghostWorthy(rect: { width: number; height: number }): boolean {
 
 /**
  * Capas del CRT: scanlines con viñeta y esquinas de tubo (estáticas, una sola capa), un parpadeo de
- * fósforo de ≤0,5 Hz, el encendido inicial y la persistencia de fósforo. Todo corre solo con movimiento
- * completo y la ventana con foco; solo se animan `opacity` y `transform`.
+ * fósforo de ≤0,5 Hz, el encendido inicial, la persistencia de fósforo y la coreografía con anime.js
+ * (`choreo.ts`, cargada bajo demanda). Todo corre solo con movimiento completo y la ventana con foco;
+ * solo se animan `opacity` y `transform`.
  *
  * @param ctx contexto del motor de temas.
  * @returns función que quita las capas.
@@ -58,8 +60,10 @@ export function mount(ctx: EffectContext): () => void {
   const ghosts = new Set<HTMLElement>();
   const live = (): boolean => ctx.motion() === 'full' && ctx.active();
 
+  const choreo = typeof matchMedia === 'function' ? startChoreo(ctx) : null;
   const apply = (): void => {
     flicker.dataset.on = String(live());
+    choreo?.refresh();
   };
   apply();
   const unsubscribe = ctx.subscribe(apply);
@@ -75,6 +79,7 @@ export function mount(ctx: EffectContext): () => void {
     observer.disconnect();
     unsubscribe();
     warm?.();
+    choreo?.stop();
     ghosts.forEach((g) => g.remove());
     ghosts.clear();
     scan.remove();
