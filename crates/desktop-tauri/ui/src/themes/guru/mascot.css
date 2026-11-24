@@ -50,13 +50,14 @@
   /* =====================================================================
      Disquete y Puntero: la cara cambia de gesto según el estado.
      ===================================================================== */
-  .gum:is(.gum--disquete, .gum--puntero) :is([data-part='eyes-closed'], [data-part='eyes-x'], [data-part='mouth-smile'], [data-part='mouth-frown']) { opacity: 0; }
-  .gum:is(.gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes'] { opacity: 0; }
-  .gum:is(.gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes-closed'] { opacity: 1; }
-  .gum:is(.gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-flat'] { opacity: 0; }
-  .gum:is(.gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-smile'] { opacity: 1; }
-  .gum:is(.gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes'], [data-part='mouth-flat']) { opacity: 0; }
-  .gum:is(.gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes-x'], [data-part='mouth-frown']) { opacity: 1; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero) :is([data-part='eyes-closed'], [data-part='eyes-x'], [data-part='mouth-smile'], [data-part='mouth-frown']) { opacity: 0; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes'] { opacity: 0; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero):is([data-state='waiting'], [data-state='killed']) [data-part='eyes-closed'] { opacity: 1; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-flat'] { opacity: 0; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero)[data-state='ok'] [data-part='mouth-smile'] { opacity: 1; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes'], [data-part='mouth-flat']) { opacity: 0; }
+  .gum:is(.gum--boing, .gum--disquete, .gum--puntero)[data-state='error'] :is([data-part='eyes-x'], [data-part='mouth-frown']) { opacity: 1; }
+  .gum--boing[data-state='running'] [data-part='pupil'] { transform: translateX(2px); }
 
   .gum--disquete [data-part='disk'] { transform-origin: 50% 100%; }
   .gum--disquete [data-part='led'] { opacity: 0.4; }

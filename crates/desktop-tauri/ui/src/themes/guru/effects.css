@@ -1,0 +1,25 @@
+@layer effects {
+  .fx-gu-frame, .fx-gu-copper { position: fixed; inset: 0; pointer-events: none; }
+
+  /* Marco rojo del Guru Meditation: apagado en reposo; `effects.ts` lo hace parpadear y temblar al entrar en error. */
+  .fx-gu-frame { z-index: calc(var(--z-fx) + 1); border: 8px solid #ff0000; opacity: 0; }
+
+  /* Barras copper entre vistas: ocho franjas naranja, blanca y negra que `choreo.ts` cruza de lado a lado. */
+  .fx-gu-copper { z-index: calc(var(--z-fx) + 2); display: flex; flex-direction: column; overflow: hidden; }
+  .fx-gu-copper .cb { flex: 1; opacity: 0; transform: translateX(-105%); }
+  .fx-gu-copper .cb:nth-child(3n + 1) { background: #ff8800; }
+  .fx-gu-copper .cb:nth-child(3n + 2) { background: #ffffff; }
+  .fx-gu-copper .cb:nth-child(3n) { background: #000000; }
+
+  /* Pulso del System Request: un marco naranja que respira (solo opacity, ≈0,55 Hz). */
+  :root[data-skin='guru'][data-motion='full'] [data-role='perm']::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border: 2px solid #ff8800; opacity: 0;
+    animation: gu-perm 1.8s steps(1) infinite;
+  }
+  @keyframes gu-perm { 50% { opacity: 1; } }
+
+  @media (forced-colors: active), (prefers-reduced-motion: reduce) {
+    .fx-gu-frame, .fx-gu-copper { display: none; }
+    :root[data-skin='guru'] [data-role='perm']::after { animation: none; }
+  }
+}
