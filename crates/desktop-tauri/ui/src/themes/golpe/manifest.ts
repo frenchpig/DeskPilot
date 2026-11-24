@@ -17,6 +17,7 @@ const golpe: ThemeManifest = {
     { kind: 'golpe-cuervo', name: 'Cuervo con antifaz', load: mascara },
   ],
   swatch: ['#090707', '#dd0011', '#f9f8f5'],
+  effects: () => import('./effects.ts'),
 };
 
 export default golpe;
