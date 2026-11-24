@@ -1,0 +1,69 @@
+@layer effects {
+  /*
+   * Papel tramado (`wallpaper.ts`): lienzo fijo de baja resolución detrás de la interfaz. Sustituye al tramado estático
+   * de `body::before` mientras está montado (`data-mn-wall` lo pone el efecto y lo quita al apagar la piel).
+   */
+  .fx-mn-wall { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+  :root[data-skin='manivela'][data-mn-wall] body::before { display: none; }
+
+  /*
+   * Sello del estado de la sesión al inicio de la barra de estado: la tinta se invierte como la tecla de modo de la
+   * consola. `data-st` lo publica la raíz (`root-state`) y ningún componente lo emite, por eso vive aquí y no en `skin.css`
+   * (el contrato de pieles solo admite lo que una plantilla emite).
+   */
+  :root[data-skin='manivela'] {
+    &[data-st='trabajando'] { --mn-st: 'Trabajando'; }
+    &[data-st='permiso'] { --mn-st: 'Permiso'; }
+    &[data-st='plan'] { --mn-st: 'Plan'; }
+    &[data-st='pregunta'] { --mn-st: 'Pregunta'; }
+    &[data-st='vacio'] { --mn-st: 'En reposo'; }
+    &[data-st='terminada'] { --mn-st: 'Terminada'; }
+    &[data-st='error'] { --mn-st: 'Error'; }
+    &[data-st='desconectado'] { --mn-st: 'Sin conexión'; }
+    [data-region='status']::before {
+      content: var(--mn-st, 'Listo') / ''; flex: none; align-self: stretch; display: grid; place-items: center; padding: 0 12px;
+      margin-left: calc(var(--space-4) * -1); background: var(--ink); color: var(--paper); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    &[data-st='error'] .sbar__counts, &[data-st='desconectado'] .sbar__counts { text-decoration: line-through; text-decoration-thickness: 2px; opacity: 0.7; }
+    &[data-st='vacio'] .caret { display: none; }
+  }
+
+  /*
+   * Iconos de píxel del riel (`px.ts` publica `--ic-*`): máscara que hereda el color de la caja, así la vista activa
+   * (tinta sobre papel invertida) y el hover se leen igual. El icono vectorial del componente se oculta.
+   */
+  :root[data-skin='manivela'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) {
+    --mn-ic: var(--ic-chat); --mn-ic-w: 28px; --mn-ic-h: 20px;
+    & > svg { display: none; }
+    &::before {
+      content: ''; display: block; position: static; inset: auto; flex: none; width: var(--mn-ic-w); height: var(--mn-ic-h); border-radius: 0; background: currentColor;
+      -webkit-mask: var(--mn-ic) center / contain no-repeat; mask: var(--mn-ic) center / contain no-repeat;
+    }
+  }
+  :root[data-skin='manivela'] .rail__btn {
+    &[data-nav='conversations'] { --mn-ic: var(--ic-hist); }
+    &[data-nav='missions'] { --mn-ic: var(--ic-mis); }
+    &[data-nav='usage'] { --mn-ic: var(--ic-uso); }
+    &[data-nav='docs'] { --mn-ic: var(--ic-bib); }
+    &[data-nav='settings'] { --mn-ic: var(--ic-ajus); }
+    &[data-nav='appearance'] { --mn-ic: var(--ic-apar); }
+    &[aria-label='Comandos'] { --mn-ic: var(--ic-cmd); }
+    &[data-drawer-toggle='tree'] { --mn-ic: var(--ic-ses); --mn-ic-w: 20px; --mn-ic-h: 12px; }
+  }
+
+  /* Manivela del riel (`crank.ts`): base circular con borde de 2 px, brazo y pomo cuadrados que giran a saltos de 30°. */
+  .mn-crank {
+    position: relative; display: block; width: 56px; height: 56px; margin: 0 auto 6px; padding: 0; border: 0; border-radius: 0; background: none;
+    color: var(--ink); cursor: grab; touch-action: none; box-shadow: none;
+  }
+  .mn-crank:active { cursor: grabbing; }
+  .mn-crank__base { position: absolute; inset: 4px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); box-shadow: 2px 2px 0 var(--ink); }
+  .mn-crank__base::after { content: ''; position: absolute; inset: 7px; border: 2px dotted var(--ink); border-radius: 50%; }
+  .mn-crank__arm { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  .mn-crank__arm::before { content: ''; position: absolute; left: -5px; top: -5px; z-index: 2; width: 10px; height: 10px; background: var(--ink); border: 2px solid var(--paper); }
+  .mn-crank__arm b { position: absolute; left: -1px; top: -2px; width: 22px; height: 4px; background: var(--ink); }
+  .mn-crank__arm b::after { content: ''; position: absolute; right: -6px; top: -5px; width: 12px; height: 12px; background: var(--ink); border: 2px solid var(--paper); outline: 2px solid var(--ink); }
+  .mn-crank.is-jam .mn-crank__base { border-style: dashed; }
+  .mn-crank:focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+  @media (max-height: 640px) { .mn-crank { display: none; } }
+}
