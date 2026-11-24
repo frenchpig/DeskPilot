@@ -23,6 +23,19 @@ export const MOTION = {
   boot: { lines: 70, bar: 1500, hold: 260, fade: 300 },
   /** Sparkline de la barra de estado (alturas con scaleY): cadencia y suelo de cada barra. */
   spark: { bars: 12, ms: 520, floor: 0.08, idle: 0.12 },
+  /**
+   * Vida de las mascotas (`mascot/life.ts`): parpadeo (pausa `min`..`max`, párpado cerrado `ms`, probabilidad de doble
+   * parpadeo), gestos espontáneos (`fidget`), alcance de la mirada en píxeles, bostezo, clic y vistazo (`glance`).
+   * Los ritmos de los bucles del cuerpo (`--d-*`) viven en `mascot.css`.
+   */
+  mascot: {
+    blink: { min: 2400, max: 6000, ms: 130, double: 0.22 },
+    fidget: { min: 6500, max: 12000, act: 620 },
+    reach: 240,
+    yawn: 1500,
+    click: { ms: 900 },
+    glance: { ms: 1100, x: 0.9 },
+  },
   /** Espera máxima a que la interfaz pinte su región central antes de renunciar al arranque. */
   shellWaitMs: 5000,
   /** Tope de elementos animados por pasada, para no crear cientos de animaciones. */
