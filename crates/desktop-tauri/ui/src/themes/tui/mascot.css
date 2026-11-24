@@ -1,0 +1,23 @@
+/*
+ * Mascotas de la TUI (robot-terminal, búho, casete): el canvas de celdas lo dibuja `mascot/controller.ts`, con su tamaño en
+ * píxeles; aquí solo la caja y el globo de texto del pie del árbol. Sin radios ni sombras: el globo es una línea con un
+ * puntero `❮`, como el estado de una TUI.
+ */
+@layer skin {
+  .tui-mascot { display: inline-flex; align-items: flex-end; gap: 0.6ch; max-width: 100%; line-height: 1; }
+  .tui-mascot canvas { display: block; flex: none; cursor: pointer; }
+  .tui-mascot__say {
+    min-width: 0;
+    margin-bottom: 1.4em;
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: clip;
+  }
+  .tui-mascot__say::before { content: '❮ ' / ''; color: var(--accent-text); }
+  .tui-mascot__say[hidden] { display: none; }
+  .tui-mascot[data-state='waiting'] .tui-mascot__say::before { color: var(--warn); }
+  .tui-mascot[data-state='error'] .tui-mascot__say::before { color: var(--danger); }
+}

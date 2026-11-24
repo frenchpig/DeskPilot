@@ -11,11 +11,21 @@
   :root[data-skin='tui']:is([data-st='vacio'], [data-st='terminada']) .sbar__mode { background: var(--info); color: var(--bg); }
   :root[data-skin='tui'] .sbar__clock { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
   :root[data-skin='tui'] .sbar__look { color: var(--fg-subtle); text-transform: none; letter-spacing: 0; }
+  /* Sparkline de actividad: una barra por muestra; color del acento con el agente trabajando y tenue en reposo. */
+  :root[data-skin='tui'] .sbar__spark { color: var(--fg-subtle); letter-spacing: 0; text-transform: none; }
+  :root[data-skin='tui'][data-st='trabajando'] .sbar__spark { color: var(--accent-text); }
+  :root[data-skin='tui'][data-st='error'] .sbar__spark { color: var(--danger); }
   @container sbar (max-width: 1180px) {
     :root[data-skin='tui'] .sbar__look { display: none; }
   }
+  @container sbar (max-width: 900px) {
+    :root[data-skin='tui'] .sbar__spark { display: none; }
+  }
 
-  .fx-tui-frame, .fx-tui-boot { position: fixed; inset: 0; pointer-events: none; }
+  .fx-tui-frame, .fx-tui-boot, .fx-tui-cells { position: fixed; inset: 0; pointer-events: none; }
+
+  /* Capa de celdas (three.js, `cells.ts`): cubre la ventana por debajo del marco; solo suma luz o tapa con el fondo. */
+  .fx-tui-cells { z-index: calc(var(--z-fx) - 1); width: 100%; height: 100%; }
 
   /* Marco de la ventana: UNA capa `fixed` aparte (nunca un `transform` en `.shell`, que rompería los `fixed` de dentro).
      Su trazo queda a 4 px del borde; el tirón de error la mueve y, con error o sin servicio, vira a rojo. */
@@ -27,7 +37,7 @@
 
   /* Con colores forzados del sistema ninguna capa decorativa debe tapar el texto. */
   @media (forced-colors: active) {
-    .fx-tui-frame, .fx-tui-boot { display: none; }
+    .fx-tui-frame, .fx-tui-boot, .fx-tui-cells { display: none; }
     :root[data-skin='tui'] .sbar__mode { forced-color-adjust: none; }
   }
 
