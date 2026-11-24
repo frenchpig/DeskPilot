@@ -1,12 +1,17 @@
 <script lang="ts">
   import { mascotRun } from '../../features/shell/mascot-run.svelte.ts';
   import type { FigureProps, MascotSize } from '../../features/shell/mascot.ts';
+  import type { MotionLevel } from '../../lib/motion/engine.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
   import { FRAME, OFF, SHELL_CURSOR, SPARKS, SPEED, THINK_DOTS, ZZZ, glyphPath, variantOf } from './sprites.ts';
+  import { TOY_GRID, TOY_PX, createToy } from './toy-canvas.ts';
 
   /**
    * Los juguetes de cuerda de «manivela»: pato, gato y robot de píxeles en dos tintas. `kind` elige el juguete; cada uno
-   * cubre los seis estados (la animación vive en `mascot.css`, por `data-state`) y las siete poses (el utensilio que
-   * sostiene mientras trabaja). Con tamaño `xs` se ocultan los detalles finos. Se queda quieto sin foco o sin uso reciente.
+   * cubre los seis estados y las siete poses (el utensilio que sostiene mientras trabaja, en el SVG). Los tamaños `md` y
+   * `sm` los dibujan en un canvas 2D (`toy-canvas.ts`: escenario y salto al cambiar de ánimo); el tamaño `xs` y la falta de
+   * contexto 2D usan el SVG, cuya animación vive en `mascot.css` por `data-state` y oculta los detalles finos en `xs`.
+   * Todo se queda quieto sin foco, sin uso reciente o con el movimiento apagado.
    */
   let { kind = 'manivela-pato', mood, pose = null, size = 'md' }: FigureProps = $props();
 
@@ -18,9 +23,46 @@
   const run = $derived(mascotRun.running);
   const glyph = $derived(pose && pose !== 'ready' && mood === 'running' ? glyphPath(pose) : '');
 
+  let cv = $state<HTMLCanvasElement>();
+  let fallback = $state(false);
+  const canvasMode = $derived(size !== 'xs' && !fallback);
+  const cell = $derived(size === 'md' ? TOY_GRID.md : TOY_GRID.sm);
+
+  /** Sin foco o sin movimiento no se anima; el modo sutil sigue a medio ritmo y el completo solo con uso reciente. */
+  const level = (): MotionLevel => {
+    if (!prefs.active || prefs.effective === 'none') return 'none';
+    if (prefs.effective === 'subtle') return 'subtle';
+    return mascotRun.running ? 'full' : 'none';
+  };
+
   $effect(() => mascotRun.watch());
+
+  /** Arranca el lazo del canvas al montarlo y lo libera al desmontar; sin contexto 2D pasa al SVG. */
+  $effect(() => {
+    const canvas = cv;
+    if (!canvas || size === 'xs') return;
+    const toy = createToy(canvas, { size: size === 'md' ? 'md' : 'sm', getState: () => mood, getKind: () => kind, getLevel: level });
+    if (!toy) {
+      fallback = true;
+      return;
+    }
+    return () => toy.destroy();
+  });
 </script>
 
+{#if canvasMode}
+  <canvas
+    class="mn-cv"
+    bind:this={cv}
+    style="width: {cell[0] * TOY_PX}px; height: {cell[1] * TOY_PX}px"
+    aria-hidden="true"
+    data-kind={kind}
+    data-state={mood}
+    data-pose={pose}
+    data-size={size}
+    data-run={run}
+  ></canvas>
+{:else}
 <svg
   class="mn"
   viewBox="0 0 32 32"
@@ -67,3 +109,4 @@
     </g>
   {/if}
 </svg>
+{/if}

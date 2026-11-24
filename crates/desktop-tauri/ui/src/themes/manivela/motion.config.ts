@@ -19,6 +19,11 @@ export const MOTION = {
   crank: { ticks: 12, auto: 0.9, jam: [-2, 2, 0] },
   /** Fondo tramado: fotogramas por segundo y factor de reducción (cada píxel del lienzo ocupa `scale` px CSS). */
   wallpaper: { fps: 12, scale: 3, drift: 1, subtle: 0.4 },
+  /**
+   * Juguetes en canvas (`toy-canvas.ts`): fotogramas por segundo de la animación, frecuencia de revisión del lazo,
+   * duración del salto al cambiar de ánimo (ms), altura del salto (celdas) y factor del modo sutil.
+   */
+  toy: { fps: 8, draw: 16, swapMs: 560, hop: 6, subtle: 0.5 },
   /** Espera máxima a que la interfaz pinte su región central antes de renunciar al reparto inicial. */
   shellWaitMs: 5000,
   /** Tope de elementos animados por pasada, para no crear cientos de animaciones. */

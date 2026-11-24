@@ -78,7 +78,7 @@
     .sess__act[data-status='busy']::before { content: '» ' / ''; }
     .sess__act[data-status='waiting']::before { content: 'zZ ' / ''; }
     .tree__foot { justify-items: stretch; }
-    .tree__foot > .mn { justify-self: center; }
+    .tree__foot > :is(.mn, .mn-cv) { justify-self: center; }
 
     /* ---------- Marcas de estado: forma y tramado, sin color ---------- */
     .status[data-s] { color: inherit; }
@@ -197,7 +197,7 @@
     .btn--primary:hover:not([disabled]) { background-color: var(--paper); color: var(--ink); }
     .btn:active:not([disabled]) { transform: translate(2px, 2px); }
     .btn--danger { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-    .btn[disabled], .btn[aria-disabled='true'] { border: 0; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); text-decoration: line-through; text-decoration-thickness: 2px; }
+    .btn[disabled], .btn[aria-disabled='true'] { border: 2px dotted var(--ink); background: var(--paper); color: var(--ink); box-shadow: none; opacity: 0.5; cursor: not-allowed; }
     .btn--primary:is([disabled], [aria-disabled='true']) { background: var(--paper); color: var(--ink); }
     .kbd { border-radius: 0; border-width: 2px; border-color: var(--ink); background: var(--paper); color: var(--ink); }
     .btn--primary .kbd { color: var(--paper); background: var(--ink); border-color: var(--paper); }
@@ -234,7 +234,7 @@
     .agents { gap: var(--space-4); }
     :is(.agent, .sa, .slive) { margin: 2px; border: 0; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); }
     .agent__name, .sa__label { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-1); }
-    .agents__empty, .box__empty, .side__note { box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); text-align: center; }
+    .agents__empty, .box__empty, .side__note { box-shadow: none; border: 0; background: none; color: var(--ink); text-align: left; }
     .gauge { color: var(--ink); text-transform: uppercase; letter-spacing: 0.06em; }
     .bar { padding: 2px; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); margin: 2px; }
     .bar__fill { inset: 2px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 8px); transform: translateX(round(down, calc((var(--p) - 1) * 100%), 8px)); }
