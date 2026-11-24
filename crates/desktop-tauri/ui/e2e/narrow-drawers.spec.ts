@@ -18,6 +18,16 @@ async function openNarrow(page: Page, params: Record<string, string> = {}): Prom
 const drawerAttr = (page: Page) => page.locator('html').getAttribute('data-drawer');
 const focusedRegion = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-region]')?.getAttribute('data-region') ?? null);
 
+/** Caja de contenido de `.shell` (sin su padding): las pieles con marco, como el bisel de CRT, restan ancho útil. */
+const shellContent = (page: Page) =>
+  page.evaluate(() => {
+    const shell = document.querySelector('.shell')!;
+    const box = shell.getBoundingClientRect();
+    const style = getComputedStyle(shell);
+    const left = box.left + parseFloat(style.paddingLeft);
+    return { left, right: box.right - parseFloat(style.paddingRight), width: box.right - parseFloat(style.paddingRight) - left };
+  });
+
 test('en estrecho el árbol y el lateral no son columnas: arrancan cerrados y el centro ocupa el ancho', async ({ page }) => {
   await openNarrow(page);
   await expect(page.locator('html')).toHaveAttribute('data-narrow', 'on');
@@ -25,12 +35,11 @@ test('en estrecho el árbol y el lateral no son columnas: arrancan cerrados y el
   await expect(page.locator('[data-region="tree"]')).toHaveCount(0);
   await expect(page.locator('[data-region="side"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: TREE_BUTTON })).toHaveAttribute('aria-expanded', 'false');
-  const { center, rail, viewport } = await page.evaluate(() => ({
+  const { center, rail } = await page.evaluate(() => ({
     center: document.querySelector('[data-region="center"]')!.getBoundingClientRect().width,
     rail: document.querySelector('[data-region="rail"]')!.getBoundingClientRect().width,
-    viewport: innerWidth,
   }));
-  expect(center + rail).toBeGreaterThan(viewport - 24);
+  expect(center + rail).toBeGreaterThan((await shellContent(page)).width - 24);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -63,7 +72,7 @@ test('el panel lateral se abre desde las pestañas, el clic fuera lo cierra y el
   await expect(side).toBeVisible();
   await expect.poll(() => focusedRegion(page)).toBe('side');
   const box = (await side.boundingBox())!;
-  expect(box.x + box.width).toBeGreaterThan(NARROW.width - 4);
+  expect(box.x + box.width).toBeGreaterThan((await shellContent(page)).right - 4);
   await page.locator('[data-role="scrim"]').click({ position: { x: 100, y: 200 } });
   await expect(page.locator('html')).toHaveAttribute('data-drawer', '');
   await expect(side).toHaveCount(0);
