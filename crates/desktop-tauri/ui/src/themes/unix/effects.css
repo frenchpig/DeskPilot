@@ -118,3 +118,120 @@
   :root[data-skin='unix']:not([data-motion='none']) .fl-agent:is([data-state='waiting'], [data-state='failed']) { animation: ux-blink 0.8s steps(2, jump-none) infinite; }
   @keyframes ux-blink { 50% { opacity: 0.35; } }
 }
+
+/*
+ * Escritorio Indigo Magic (revamp): lo que `chrome.ts` añade al DOM y las reglas que dependen de un estado de la raíz
+ * (`data-st`, `data-ux-win`). Todo el movimiento es solo transform/opacity y se apaga con `data-motion='none'`.
+ */
+@layer effects {
+  /* ---------- Toolchest: barra fija de arriba (capa aparte; nada de transform en `.shell`) ---------- */
+  :root[data-skin='unix'] .fx-ux-chest {
+    position: fixed; inset: 0 0 auto 0; z-index: var(--z-popover); height: var(--ux-chest-h, 28px);
+    display: flex; align-items: center; gap: 4px; padding: 0 var(--gap);
+    color: var(--irix-ink); font: 600 12.5px var(--font-ui);
+    background: var(--irix-s1); border-bottom: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
+  }
+  :root[data-skin='unix'] .fx-ux-chest button {
+    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; margin: 0;
+    font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 0; box-shadow: none; cursor: pointer;
+  }
+  :root[data-skin='unix'] .fx-ux-chest button:hover { background: var(--irix-s2); border-color: var(--irix-shade); }
+  :root[data-skin='unix'] .fx-ux-chest button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  :root[data-skin='unix'] .fx-ux-chest__main[aria-expanded='true'] { color: #fff; background: var(--irix-indigo); border-color: var(--irix-frame); }
+  :root[data-skin='unix'] .fx-ux-chest__main b { font-weight: 800; letter-spacing: 0.02em; }
+  :root[data-skin='unix'] .fx-ux-chest__logo {
+    width: 16px; height: 18px; flex: none;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: conic-gradient(from -60deg at 50% 50%, #cfe0ff 0 120deg, #4f86ff 120deg 240deg, #1d3d96 240deg 360deg);
+  }
+  :root[data-skin='unix'] .fx-ux-chest__bar { width: 2px; height: 18px; margin: 0 4px; background: var(--irix-shade); box-shadow: 1px 0 0 var(--irix-lite); }
+  :root[data-skin='unix'] .fx-ux-chest__spacer { flex: 1; }
+  :root[data-skin='unix'] .fx-ux-chest__kbd {
+    padding: 0 4px; margin-left: 4px; font: 500 10.5px var(--font-mono); color: var(--fg-muted);
+    background: var(--irix-s2); border: 1px solid var(--irix-shade);
+  }
+  :root[data-skin='unix'] .fx-ux-chest__host { font: 500 12px var(--font-mono); color: var(--fg-muted); }
+  :root[data-skin='unix'] .fx-ux-chest__clock { min-width: 68px; text-align: right; font: 600 12.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+  :root[data-skin='unix'] .fx-ux-chest__led { width: 10px; height: 10px; background: #55e08f; border: 1px solid var(--irix-frame); }
+  :root[data-skin='unix'] .fx-ux-chest__led[data-led='run'] { background: #5ad2ff; }
+  :root[data-skin='unix'] .fx-ux-chest__led[data-led='warn'] { background: #ffc65c; }
+  :root[data-skin='unix'] .fx-ux-chest__led[data-led='err'] { background: #ff5a6b; }
+  :root[data-skin='unix'][data-motion='full'] .fx-ux-chest__led:is([data-led='run'], [data-led='warn'], [data-led='err']) { animation: ux-blink 1.1s steps(2, jump-none) infinite; }
+
+  /* Menú del Toolchest. */
+  :root[data-skin='unix'] .fx-ux-chest__menu {
+    position: absolute; top: 100%; left: var(--gap); width: 290px; margin-top: 3px; padding: 3px;
+    display: grid; background: var(--irix-s1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-3);
+  }
+  :root[data-skin='unix'] .fx-ux-chest__menu[hidden] { display: none; }
+  :root[data-skin='unix'] .fx-ux-chest__mi { width: 100%; min-height: 26px; padding: 0 10px; font-weight: 500; }
+  :root[data-skin='unix'] .fx-ux-chest__mi:is(:hover, :focus-visible) { color: #fff; background: var(--irix-indigo); border-color: transparent; outline: 0; }
+  :root[data-skin='unix'] .fx-ux-chest__mi .fx-ux-chest__kbd { margin-left: auto; }
+  :root[data-skin='unix'] .fx-ux-chest__mi:is(:hover, :focus-visible) .fx-ux-chest__kbd { color: #fff; background: #14264d; border-color: #7d97d2; }
+  :root[data-skin='unix'] .fx-ux-chest__sep { height: 0; margin: 3px 2px; border: 0; border-top: 1px solid var(--irix-shade); box-shadow: 0 1px 0 var(--irix-lite); }
+
+  /* ---------- Barra de estado: chip de estado, gr_osview y rótulo de apariencia ---------- */
+  :root[data-skin='unix'] .sbar__st {
+    padding: 0 8px; font: 800 11px var(--font-mono); letter-spacing: 0.04em;
+    color: var(--term-muted); background: var(--irix-term); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in);
+  }
+  :root[data-skin='unix'] .sbar__st[data-st='trabajando'] { color: var(--term-run); }
+  :root[data-skin='unix'] .sbar__st:is([data-st='permiso'], [data-st='plan'], [data-st='pregunta']) { color: var(--term-pend); }
+  :root[data-skin='unix'] .sbar__st:is([data-st='error'], [data-st='desconectado']) { color: var(--term-fail); }
+  :root[data-skin='unix'] .sbar__st[data-st='terminada'] { color: var(--term-ok); }
+  :root[data-skin='unix'] .sbar__spark {
+    display: flex; align-items: flex-end; gap: 2px; width: 78px; height: 18px; padding: 1px;
+    background: var(--irix-term); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-in);
+  }
+  :root[data-skin='unix'] .sbar__spark i { flex: 1; align-self: stretch; display: block; background: var(--term-ok); transform: scaleY(0.1); transform-origin: bottom; }
+  :root[data-skin='unix'] .sbar__look { color: var(--fg-subtle); text-transform: none; letter-spacing: 0; }
+  @container sbar (max-width: 1180px) {
+    :root[data-skin='unix'] .sbar__look { display: none; }
+  }
+  @container sbar (max-width: 760px) {
+    :root[data-skin='unix'] .sbar__spark { display: none; }
+  }
+
+  /* ---------- Ventana activa: solo la última región tocada lleva la barra de título índigo ---------- */
+  :root[data-skin='unix'][data-ux-win]:not([data-ux-win='center']) [data-region='center']::before,
+  :root[data-skin='unix'][data-ux-win]:not([data-ux-win='tree']) [data-region='tree'] > .tree__brand,
+  :root[data-skin='unix'][data-ux-win]:not([data-ux-win='side']) [data-region='side'] > .pane__title,
+  :root[data-skin='unix'][data-ux-win]:not([data-ux-win='rail']) [data-region='rail']::before {
+    color: #101828; background-color: #7d8aa6; box-shadow: inset 0 1px 0 #a9b3cc, inset 0 -1px 0 #56627a;
+  }
+  :root[data-skin='unix'][data-ux-win]:not([data-ux-win='tree']) [data-region='tree'] > .tree__brand::after { color: #101828; }
+
+  /* ---------- Marco de error «core dumped»: capa fija, solo opacity (la enciende `core.ts`) ---------- */
+  :root[data-skin='unix'] .fx-ux-core {
+    position: fixed; inset: 0; z-index: var(--z-fx); opacity: 0; pointer-events: none;
+    box-shadow: inset 0 0 0 4px #ff3b4e, inset 0 0 90px 10px rgba(255, 59, 78, 0.5);
+  }
+
+  /* ---------- Arranque de consola IRIX: telón que se retira solo ---------- */
+  :root[data-skin='unix'] .fx-ux-boot {
+    position: fixed; inset: 0; z-index: calc(var(--z-fx) + 20); display: grid; place-items: center;
+    background: #02050c; color: var(--term-fg);
+  }
+  :root[data-skin='unix'] .fx-ux-boot__card { display: grid; gap: 8px; justify-items: center; width: 520px; max-width: 94vw; padding: 14px 24px 22px; }
+  :root[data-skin='unix'] .fx-ux-boot__title { font: 800 26px/1 var(--font-ui); color: #fff; letter-spacing: 0.01em; }
+  :root[data-skin='unix'] .fx-ux-boot__sub { font: 12.5px var(--font-mono); color: var(--term-muted); }
+  :root[data-skin='unix'] .fx-ux-boot__log {
+    width: 100%; min-height: 120px; margin: 0; padding: 0; font: 11.5px/1.5 var(--font-mono); color: var(--term-ok);
+    white-space: pre-wrap; background: none; border: 0; box-shadow: none;
+  }
+  :root[data-skin='unix'] .fx-ux-boot__bar { display: block; width: 100%; height: 16px; padding: 1px; background: #05080f; border: 1px solid #26407a; }
+  :root[data-skin='unix'] .fx-ux-boot__bar i {
+    display: block; height: 100%; transform: scaleX(0); transform-origin: left;
+    background: repeating-linear-gradient(90deg, #2b4a8c 0 8px, #4f86ff 8px 10px);
+  }
+  :root[data-skin='unix'] .fx-ux-boot__skip { font-size: 11.5px; color: #8a9bbd; }
+
+  @media (forced-colors: active) {
+    :root[data-skin='unix'] :is(.fx-ux-core, .fx-ux-boot) { display: none; }
+  }
+  @media (max-width: 760px) {
+    :root[data-skin='unix'] :is(.fx-ux-chest__host, .fx-ux-chest__bar, .fx-ux-chest__led, .fx-ux-chest__menu .fx-ux-chest__kbd, .fx-ux-chest__i .fx-ux-chest__kbd) { display: none; }
+    :root[data-skin='unix'] .fx-ux-chest__clock { min-width: 0; font-size: 11px; }
+    :root[data-skin='unix'] .fx-ux-chest__menu { width: min(290px, 92vw); }
+  }
+}
