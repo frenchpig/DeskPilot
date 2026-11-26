@@ -53,7 +53,7 @@ describe('registro de pieles', () => {
 
   it('los efectos son diferidos: nunca un módulo ya cargado', () => {
     for (const t of THEMES) if (t.effects) expect(typeof t.effects).toBe('function');
-    expect(themeById('tui').effects).toBeUndefined();
+    expect(themeById('tui').effects).toBeDefined();
     expect(themeById('aero').effects).toBeDefined();
   });
 
