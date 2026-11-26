@@ -30,12 +30,30 @@
     --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', ui-monospace, monospace;
     --r-1: 8px;
     --r-2: 12px;
-    --r-3: 18px;
+    --r-3: 16px;
+    --control-h: 30px;
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-    --pane-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(222, 243, 252, 0.7));
-    --pane-border: 1px solid rgba(255, 255, 255, 0.92);
-    --pane-radius: var(--r-3);
-    --pane-shadow: 0 0 0 1px rgba(10, 80, 125, 0.34), inset 0 0 14px rgba(255, 255, 255, 0.55), 0 18px 34px -16px rgba(8, 60, 110, 0.55);
+    /* Gel y cristal de Frutiger Aero: mitad superior brillante, luz de rebote debajo. */
+    --ae-stripes: repeating-linear-gradient(118deg, rgba(255, 255, 255, 0.1) 0 2px, rgba(255, 255, 255, 0) 2px 11px);
+    --ae-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(222, 243, 252, 0.72));
+    --ae-glass-s: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(236, 248, 254, 0.88));
+    --ae-rim: 0 0 0 1px rgba(10, 80, 125, 0.34), inset 0 0 14px rgba(255, 255, 255, 0.55), 0 8px 24px rgba(8, 70, 120, 0.22);
+    --ae-rim-s: 0 0 0 1px rgba(10, 80, 125, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(8, 70, 120, 0.12);
+    --ae-gel: linear-gradient(180deg, #fff 0%, #e6f4fc 49%, #c9e5f5 50%, #e4f4fc 100%);
+    --ae-gel-hov: linear-gradient(180deg, #f4fbff 0%, #cdeafa 49%, #a9d9f2 50%, #d6effb 100%);
+    --ae-gel-pri: linear-gradient(180deg, #b4e9fb 0%, #62cdf3 49%, #2cb0e6 50%, #7fdcf8 100%);
+    --ae-gel-pri-hov: linear-gradient(180deg, #d2f4ff 0%, #7ddcff 49%, #3bbcf0 50%, #98e6fb 100%);
+    --ae-gel-amb: linear-gradient(180deg, #ffe7a8, #f6c14a 49%, #eda518 50%, #f9d57b);
+    --ae-gel-red: linear-gradient(180deg, #e0665c 0%, #c0352b 49%, #a8281f 50%, #cf4c42 100%);
+    --ae-gel-grn: linear-gradient(180deg, #c8f0b8, #7fd266 49%, #53b23d 50%, #99dd82);
+    --ae-btn-rim: 0 0 0 1px rgba(10, 80, 125, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.8), 0 2px 4px rgba(8, 70, 120, 0.15);
+    --ae-btn-rim-pri: 0 0 0 1px rgba(5, 80, 125, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 2px 5px rgba(8, 70, 120, 0.25);
+
+    --pane-bg: var(--ae-stripes), var(--ae-glass);
+    --pane-border: 0 solid transparent;
+    --pane-radius: var(--r-2);
+    --pane-shadow: var(--ae-rim);
     --gap: 10px;
     --collapse: 0px;
     --label-transform: none;
@@ -44,15 +62,15 @@
     --title-border: 1px solid var(--line);
 
     /* Botones de gel: mitad superior brillante, mitad inferior con luz de rebote. */
-    --btn-bg: linear-gradient(180deg, #ffffff 0%, #e6f4fc 49%, #c9e5f5 50%, #e4f4fc 100%);
-    --btn-fg: var(--fg);
-    --btn-border: 1px solid rgba(10, 80, 125, 0.55);
-    --btn-radius: var(--r-2);
-    --btn-shadow: inset 0 1px 0 #ffffff, inset 0 -9px 9px -8px rgba(96, 200, 242, 0.7), 0 2px 4px rgba(8, 60, 100, 0.25);
-    --btn-primary-bg: linear-gradient(180deg, #b4e9fb 0%, #62cdf3 49%, #2cb0e6 50%, #7fdcf8 100%);
+    --btn-bg: var(--ae-gel);
+    --btn-fg: #04324f;
+    --btn-border: 0 solid transparent;
+    --btn-radius: 15px;
+    --btn-shadow: var(--ae-btn-rim);
+    --btn-primary-bg: var(--ae-gel-pri);
     --btn-primary-fg: var(--accent-fg);
-    --btn-primary-border: 1px solid rgba(6, 100, 150, 0.75);
-    --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -9px 10px -7px rgba(200, 250, 255, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.5), 0 4px 10px rgba(6, 100, 150, 0.4);
+    --btn-primary-border: 0 solid transparent;
+    --btn-primary-shadow: var(--ae-btn-rim-pri);
     --chip-bg: rgba(255, 255, 255, 0.7);
     --chip-border: 1px solid var(--line);
     --chip-radius: 999px;
@@ -90,8 +108,8 @@
     --dur-base-ms: 260;
     --dur-slow-ms: 380;
     --dur-view-ms: 340;
-    --ease-enter: var(--spring-bounce);
-    --ease-move: var(--spring-bounce);
+    --ease-enter: var(--spring);
+    --ease-move: var(--spring);
     --anim-enter: enter-rise;
     --anim-pop: enter-pop;
     --view-in: vt-rise-in;

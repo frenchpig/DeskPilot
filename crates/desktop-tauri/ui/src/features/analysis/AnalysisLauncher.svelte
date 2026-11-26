@@ -52,7 +52,7 @@
   }
 </script>
 
-<Dialog title="Buscar mejoras o auditar" subtitle="Claude analiza el proyecto y escribe un informe; no toca el código." onclose={() => dialogs.close()} width={680} focus="input[name='kind']:checked">
+<Dialog name="analysis" title="Buscar mejoras o auditar" subtitle="Claude analiza el proyecto y escribe un informe; no toca el código." onclose={() => dialogs.close()} width={680} focus="input[name='kind']:checked">
   <form onsubmit={(e) => { e.preventDefault(); void launch(); }} class="an">
     {#if createError}
       <div class="an__fail" role="alert">

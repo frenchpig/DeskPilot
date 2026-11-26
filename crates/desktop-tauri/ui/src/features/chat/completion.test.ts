@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySuggestion, LOCAL_COMMANDS, localCommand, MAX_ITEMS, mention, mergeCommands, suggest, wordBeforeCursor } from './completion.ts';
+import { applySuggestion, compactCommand, LOCAL_COMMANDS, localCommand, MAX_ITEMS, mention, mergeCommands, suggest, wordBeforeCursor } from './completion.ts';
 
 const cmd = (name: string, description = '') => ({ name, description });
 
@@ -62,5 +62,15 @@ describe('autocompletado del compositor', () => {
     expect(localCommand('/compact')).toBeNull();
     expect(localCommand('hola /export')).toBeNull();
     expect(localCommand('')).toBeNull();
+  });
+
+  it('compactCommand extrae las instrucciones de /compact y no confunde otros comandos', () => {
+    expect(compactCommand('/compact')).toEqual({ instructions: '' });
+    expect(compactCommand('  /compact  ')).toEqual({ instructions: '' });
+    expect(compactCommand('/compact conserva los tests')).toEqual({ instructions: 'conserva los tests' });
+    expect(compactCommand('/compact línea uno\nlínea dos')).toEqual({ instructions: 'línea uno\nlínea dos' });
+    expect(compactCommand('/compactar')).toBeNull();
+    expect(compactCommand('hola /compact')).toBeNull();
+    expect(compactCommand('')).toBeNull();
   });
 });

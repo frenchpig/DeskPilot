@@ -17,6 +17,6 @@ const expediente: ThemeManifest = {
     { kind: 'expediente-placa', name: 'Placa', load: figure },
   ],
   swatch: ['#08131c', '#e8b048', '#c74b43'],
-};
+  effects: () => import('./effects.ts'),};
 
 export default expediente;

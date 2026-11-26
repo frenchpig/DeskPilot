@@ -1,0 +1,61 @@
+@layer effects {
+  /*
+   * Sello del estado de la sesión al inicio de la barra de estado: el cuadro de «modo» del prototipo. `data-st` lo publica la
+   * raíz (`root-state`) y no lo emite ningún componente, por eso vive aquí y no en `skin.css`.
+   */
+  :root[data-skin='verbos'] {
+    &[data-st='trabajando'] { --vb-st: 'Trabajando'; --vb-st-bg: var(--v-cyan); }
+    &[data-st='permiso'] { --vb-st: 'Permiso'; --vb-st-bg: var(--v-magenta); }
+    &[data-st='plan'] { --vb-st: 'Plan'; --vb-st-bg: var(--v-magenta); }
+    &[data-st='pregunta'] { --vb-st: 'Pregunta'; --vb-st-bg: var(--v-magenta); }
+    &[data-st='vacio'] { --vb-st: 'En calma'; --vb-st-bg: var(--v-green); }
+    &[data-st='terminada'] { --vb-st: 'Terminada'; --vb-st-bg: var(--v-green); }
+    &[data-st='error'] { --vb-st: 'Naufragio'; --vb-st-bg: var(--v-red); }
+    &[data-st='desconectado'] { --vb-st: 'Sin conexión'; --vb-st-bg: var(--v-red); }
+    .sbar::before {
+      content: var(--vb-st) / ''; order: -1; flex: none; align-self: stretch; display: flex; align-items: center;
+      margin: 0 var(--space-2) 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4);
+      font: 400 21px/1 var(--font-ui); color: var(--v-black); background: var(--vb-st-bg, var(--v-cyan));
+    }
+  }
+
+  /* Escena pintada: capa fija con el canvas de píxeles sobre el hueco de la cabecera del chat (`scene.ts`). */
+  .fx-vb-scene { position: fixed; z-index: 1; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; pointer-events: none; background: #030306; }
+  .fx-vb-scene canvas { display: block; flex: none; image-rendering: pixelated; }
+
+  /*
+   * Línea de frase y panel de nueve verbos (`verbs.ts`), inyectados al principio del compositor: el panel a la izquierda, a la
+   * altura de la caja de texto, y la línea de frase («Mirar escritorio…») arriba de los dos. Con una tarjeta pendiente, en
+   * ventanas de menos de 760 px de alto o con el chat estrecho se retiran y el compositor vuelve a su forma simple.
+   */
+  .fx-vb-sentence, .fx-vb-verbs { display: none; }
+  @media (min-height: 760px) {
+    @container chat (min-width: 640px) {
+      .chat:not(:has(.chat__dock)) .composer:has(> .fx-vb-verbs) { display: grid; grid-template-columns: 276px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: start; }
+      .chat:not(:has(.chat__dock)) .composer:has(> .fx-vb-verbs) > :not(.fx-vb-sentence, .fx-vb-verbs) { grid-column: 2; }
+      .chat:not(:has(.chat__dock)) .fx-vb-sentence { display: block; grid-column: 1 / -1; height: 36px; padding: 2px 14px; text-align: center; font: 400 28px/1.1 var(--font-ui); color: var(--v-cyan); text-shadow: 2px 2px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .chat:not(:has(.chat__dock)) .fx-vb-verbs { display: grid; grid-column: 1; grid-row: 2 / span 8; grid-template-columns: repeat(3, 1fr); gap: 3px; align-content: start; }
+    }
+  }
+  .fx-vb-sentence__verb { color: var(--v-magenta); }
+  .fx-vb-verb { display: grid; align-content: center; justify-items: center; height: 36px; padding: 0; border: 0; border-radius: 0; background: var(--v-ink); color: var(--v-magenta); font: 400 25px/0.95 var(--font-ui); box-shadow: inset 0 0 0 2px var(--v-black), inset 0 0 0 3px var(--line); cursor: pointer; }
+  .fx-vb-verb b { font-weight: 400; }
+  .fx-vb-verb small { font-size: 15px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--v-gray); }
+  .fx-vb-verb:hover { background: var(--line); color: var(--v-white); }
+  .fx-vb-verb:hover small { color: var(--v-white); }
+  .fx-vb-verb:focus-visible { outline: 2px solid var(--v-white); outline-offset: 1px; }
+  .fx-vb-verb[aria-pressed='true'] { background: var(--v-yellow); color: var(--v-black); }
+  .fx-vb-verb[aria-pressed='true'] small { color: var(--v-black); }
+
+  /* Bocadillo del narrador sobre su figura del pie del árbol: contorno del color de su voz y sombra dura. */
+  .fx-vb-bubble { position: fixed; z-index: var(--z-fx); padding: 4px 12px 5px; font: 400 25px/1.05 var(--font-ui); color: var(--vb-voice, var(--v-yellow)); background: #030306; box-shadow: inset 0 0 0 2px var(--vb-voice, var(--v-yellow)), 4px 4px 0 #000; pointer-events: none; }
+
+  /* Cortina de columnas al cambiar de vista: cubre la región central y se retira con transform (anime.js). */
+  .fx-vb-wipe { position: fixed; z-index: var(--z-fx); display: flex; overflow: hidden; pointer-events: none; }
+  .fx-vb-wipe__col { flex: 1; background: #030306; transform-origin: top; }
+  .fx-vb-wipe__col:nth-child(3n) { background: #241a54; }
+  .fx-vb-wipe__col:nth-child(5n) { background: #48408b; }
+
+  /* Marco rojo del naufragio: parpadea en cortes secos con la opacidad. */
+  .fx-vb-flash { position: fixed; z-index: var(--z-fx); opacity: 0; pointer-events: none; box-shadow: inset 0 0 0 4px #ff726b, inset 0 0 0 8px #030306, inset 0 0 0 10px #ff726b; }
+}

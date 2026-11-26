@@ -31,7 +31,7 @@ pub const FEATURES: &[&str] = &[
     "sessions_watch_wait_v1", "snapshot_delta_v1", "library_v1",
     "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1",
     "conversation_delete_v1", "queue_edit_v1", "agent_activity_v1", "followup", "drain_v1",
-    "permissions_v1", "tool_detail_v1", "worktrees_cleanup_v1",
+    "permissions_v1", "tool_detail_v1", "worktrees_cleanup_v1", "compact_instructions_v1",
 ];
 /// Espera máxima de las peticiones aparcadas de misiones (`mission_watch`, `mission_board`).
 const MISSION_WAIT: Duration = Duration::from_secs(30);
@@ -1717,7 +1717,7 @@ mod tests {
 
     #[test]
     fn el_servicio_anuncia_las_capacidades_nuevas() {
-        for feature in ["followup", "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1", "worktrees_cleanup_v1"] {
+        for feature in ["followup", "panel_data_v2", "panel_items_v1", "task_blocker_v1", "models_v1", "worktrees_cleanup_v1", "compact_instructions_v1"] {
             assert!(FEATURES.contains(&feature), "{feature}");
         }
         assert!(SESSION_METHODS.contains(&"models_list"));

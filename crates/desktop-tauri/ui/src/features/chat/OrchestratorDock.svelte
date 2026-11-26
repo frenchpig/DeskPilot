@@ -38,13 +38,14 @@
 
 <style>
   @layer components {
-    .orch { flex: none; display: flex; align-items: center; gap: var(--space-2); margin: 0 var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--pane-radius); }
+    /* Una línea dentro de la bandeja: sin márgenes propios (los pone la bandeja). */
+    .orch { flex: 1 1 16rem; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-1) var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--pane-radius); }
     .orch[data-busy='true'] { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
     .orch__head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 4px; font-size: var(--fs-1); font-weight: 600; color: var(--accent-text); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .orch__who { flex: none; }
     .orch__empty { font-size: var(--fs-2); font-style: italic; color: var(--fg-muted); }
     .orch__body { font-size: var(--fs-2); min-width: 0; overflow-wrap: anywhere; max-height: 7.2em; overflow: hidden; }
-    .orch[data-compact='true'] .orch__head { margin-bottom: 0; }
+    .orch[data-compact='true'] .orch__head { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
     .orch__line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 400; color: var(--fg-muted); text-transform: none; letter-spacing: normal; }
   }
 </style>

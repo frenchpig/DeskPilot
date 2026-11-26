@@ -14,20 +14,24 @@
     --accent-text: #ffb000;
     --accent-fg: #0d0900;
     --accent-soft: #3a2800;
-    --ok: #d6e86b;
+    --ok: #7dff7d;
     --warn: #ffd24a;
     --danger: #ff6a45;
     --info: #ffcf6b;
 
     --font-ui: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
     --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+    /* Rótulos de caja, títulos de vista y cifras grandes: VT323, la fuente de fósforo de terminal del revamp. */
+    --font-vt: 'VT323', 'IBM Plex Mono', ui-monospace, monospace;
+    --seg: repeating-linear-gradient(90deg, var(--accent) 0 7px, transparent 7px 9px);
+    --seg-off: repeating-linear-gradient(90deg, var(--accent-soft) 0 7px, transparent 7px 9px);
 
     --pane-bg: var(--surface-1);
     --pane-border: 1px solid var(--line-strong);
     --pane-radius: 0;
     --pane-shadow: none;
-    --collapse: -1px;
-    --gap: 0px;
+    --collapse: 0px;
+    --gap: 8px;
     --title-pre: '▐ ';
     --title-post: ' ▌';
     --label-transform: uppercase;

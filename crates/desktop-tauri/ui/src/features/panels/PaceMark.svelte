@@ -10,7 +10,7 @@
   let { at, kind, label }: Props = $props();
 </script>
 
-<span class="mark" data-kind={kind} data-mark={kind === 'relay' ? 'relay' : undefined} style:--at={Math.min(1, Math.max(0, at))} title={label} aria-hidden="true"></span>
+<span class="mark" data-role="pace" data-kind={kind} data-mark={kind === 'relay' ? 'relay' : undefined} style:--at={Math.min(1, Math.max(0, at))} title={label} aria-hidden="true"></span>
 
 <style>
   @layer components {

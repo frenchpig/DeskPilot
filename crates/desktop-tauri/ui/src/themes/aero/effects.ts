@@ -1,4 +1,5 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { startChoreo } from './choreo.ts';
 
 /** Máximo de burbujas simultáneas (presupuesto de la piel). */
 export const MAX_BUBBLES = 24;
@@ -143,10 +144,12 @@ export function mount(ctx: EffectContext): () => void {
     if (host.dataset.run !== 'true') refresh();
   };
 
+  const choreo = typeof matchMedia === 'function' ? startChoreo(ctx) : null;
   refresh();
   const unsubscribe = ctx.subscribe(() => {
     if (ctx.active() && ctx.motion() === 'full') lastActivity = performance.now();
     refresh();
+    choreo?.refresh();
   });
   window.addEventListener('pointermove', wake, { passive: true });
   window.addEventListener('pointerdown', wake, { passive: true });
@@ -155,6 +158,7 @@ export function mount(ctx: EffectContext): () => void {
   return () => {
     window.clearTimeout(timer);
     unsubscribe();
+    choreo?.stop();
     window.removeEventListener('pointermove', wake);
     window.removeEventListener('pointerdown', wake);
     window.removeEventListener('keydown', wake);

@@ -17,6 +17,7 @@ const pestana: ThemeManifest = {
     { kind: 'pestana-pila', name: 'Pila', load: figure },
   ],
   swatch: ['#336699', '#ffcb03', '#d8d8d8'],
+  effects: () => import('./effects.ts'),
 };
 
 export default pestana;

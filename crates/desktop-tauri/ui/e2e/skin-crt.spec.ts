@@ -222,10 +222,11 @@ test.describe('capas de efecto', () => {
     expect(await label()).toContain('Sesión');
   });
 
-  test('la mascota ASCII del terminal VT100 aparece en el árbol', async ({ page }) => {
+  test('la mascota de canvas del terminal VT100 aparece en el árbol', async ({ page }) => {
     await boot(page, 'full');
     const mascot = page.locator('.mascot').first();
     await expect(mascot).toBeVisible();
-    await expect(mascot).toContainText('┌───┐');
+    await expect(mascot).toHaveAttribute('data-kind', 'terminal');
+    await expect(mascot.locator('canvas')).toBeVisible();
   });
 });

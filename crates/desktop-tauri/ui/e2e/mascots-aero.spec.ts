@@ -41,7 +41,6 @@ test.describe('mascotas de Aero', () => {
       await page.screenshot({ path: `${DIR}/aero-${option}-permiso-pendiente.png`, animations: 'disabled' });
       await allow(page);
       await expect(page.locator(`.work ${SELECTOR[option]}`)).toHaveAttribute('data-pose', 'shell');
-      await expect(page.locator(`[data-box="header"] ${SELECTOR[option]}`)).toHaveAttribute('data-pose', 'shell');
       await page.screenshot({ path: `${DIR}/aero-${option}-chat-activo.png`, animations: 'disabled' });
     });
   }
@@ -112,6 +111,6 @@ test.describe('mascotas de Aero', () => {
     expect(box.x).toBeGreaterThanOrEqual(foot.x);
     expect(box.x + box.width).toBeLessThanOrEqual(foot.x + foot.width);
     expect(box.y + box.height).toBeLessThanOrEqual(palette.y);
-    await expect(page.locator('.work .ca__bubble, [data-box="header"] .ca__bubble')).toHaveCount(0);
+    await expect(page.locator('.work .ca__bubble')).toHaveCount(0);
   });
 });

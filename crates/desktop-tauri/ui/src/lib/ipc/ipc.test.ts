@@ -303,7 +303,8 @@ describe('MockIpc', () => {
     const plan = await ipc.call('worktrees_cleanup', { session: 's1', mode: 'dry_run' });
     const removable = plan.items.filter((i) => i.removable);
     const blocked = plan.items.filter((i) => !i.removable && !i.main);
-    expect([removable.length, blocked.length]).toEqual([1, 1]);
+    expect([removable.length, blocked.length]).toEqual([1, 3]);
+    expect(blocked.map((b) => b.label)).toEqual(['feat/pendiente', 'feat/ignorados', 'feat/vacia']);
     expect(blocked[0]).toMatchObject({ dirty: 1 });
     expect(blocked[0].reason).toMatch(/sin seguimiento/);
     const paths = [removable[0].path, blocked[0].path];

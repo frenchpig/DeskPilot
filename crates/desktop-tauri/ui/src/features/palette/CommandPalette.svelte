@@ -1,6 +1,6 @@
 <script lang="ts">
   import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
-  import { collectCommands, filterCommands } from '../../lib/keys/registry.ts';
+  import { collectCommands, collectLazyCommands, filterCommands, type Command } from '../../lib/keys/registry.ts';
   import { palette, settings } from '../../lib/stores/index.ts';
   import { runCommand } from '../../lib/stores/keyboard.ts';
 
@@ -8,12 +8,27 @@
   let query = $state('');
   let active = $state(0);
 
-  const commands = collectCommands();
+  /** Se vuelve a reunir al abrir: hay comandos dinámicos (las macros guardadas) que cambian entre aperturas. */
+  let commands = $state.raw<Command[]>([]);
   const results = $derived(filterCommands(commands, query));
+
+  /**
+   * Reúne los comandos y, cuando termina su carga, añade los diferidos (las macros): el catálogo no entra en el JS
+   * inicial, así que llegan un instante después de abrir.
+   */
+  function refreshCommands(): void {
+    const base = collectCommands();
+    commands = base;
+    void collectLazyCommands().then((extra) => {
+      if (extra.length > 0) commands = [...base, ...extra];
+    });
+  }
+  refreshCommands();
 
   $effect(() => {
     if (!dialog) return;
     if (palette.open && !dialog.open) {
+      refreshCommands();
       query = '';
       active = 0;
       dialog.showModal();
@@ -43,7 +58,7 @@
   }
 </script>
 
-<dialog class="palette pop" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (palette.open = false)} onclick={(e) => { if (e.target === dialog) palette.open = false; }}>
+<dialog class="palette pop" data-dialog="palette" bind:this={dialog} aria-label="Paleta de comandos" onclose={() => (palette.open = false)} onclick={(e) => { if (e.target === dialog) palette.open = false; }}>
   <div class="palette__search">
     <MagnifyingGlass size={16} aria-hidden="true" />
     <input
@@ -63,7 +78,7 @@
     />
     <span class="kbd">Esc</span>
   </div>
-  <ul class="palette__list" id="palette-list" role="listbox" aria-label="Comandos">
+  <ul class="palette__list" data-role="list" id="palette-list" role="listbox" aria-label="Comandos">
     {#each results as cmd, i (cmd.id)}
       <!-- El teclado lo gestiona el combobox (flechas y Enter); la opción solo atiende al puntero. -->
       <li

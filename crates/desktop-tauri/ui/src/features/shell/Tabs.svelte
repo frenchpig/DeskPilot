@@ -31,14 +31,15 @@
   }
 </script>
 
-<div class="tabs">
+<div class="tabs" data-role="tabs">
   <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
       {@const ready = pending === 0 && unseen.has(s.id)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready} data-relay={relayRole(s.relay)}>
+      <li class="tab" data-role="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready} data-relay={relayRole(s.relay)}>
         <button
           class="tab__main hv"
+          data-role="tab-main"
           type="button"
           aria-current={sessions.activeId === s.id && inChat ? 'true' : undefined}
           title="{s.label} · {s.project}{ready ? ' · Listo' : ''}. Doble clic para renombrar"
@@ -60,7 +61,7 @@
   <button class="btn btn--icon" type="button" aria-label="Nueva sesión" title="Nueva sesión" onclick={newTab}>
     <Plus size={16} aria-hidden="true" />
   </button>
-  <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
+  <button class="btn btn--icon tabs__side" type="button" data-drawer-toggle="side" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
     <SidebarSimple size={16} aria-hidden="true" />
   </button>
 </div>

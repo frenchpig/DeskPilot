@@ -1,0 +1,6 @@
+/* Capa del cielo de Bitácora: canvas fijo detrás de `.shell`. Con el cielo vivo se retiran las estrellas de CSS del cuerpo. */
+@layer effects {
+  .fx-bt-sky { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  :root[data-skin='bitacora'][data-sky='on'] body { background: var(--noche-0); }
+  :root[data-skin='bitacora'][data-sky='on'] body::before { display: none; }
+}

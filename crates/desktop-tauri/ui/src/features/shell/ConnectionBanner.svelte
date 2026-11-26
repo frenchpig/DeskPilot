@@ -37,7 +37,7 @@
 </script>
 
 {#if banner}
-  <div class="conn" data-tone={banner.tone} data-service={connection.service.phase} role="status" aria-live="polite">
+  <div class="conn" data-region="conn" data-role="banner" data-tone={banner.tone} data-service={connection.service.phase} role="status" aria-live="polite">
     <p class="conn__text">{banner.text}
       {#if retry}<button class="btn conn__retry" type="button" disabled={busy} onclick={() => void recheck()}><ArrowClockwise size={14} aria-hidden="true" />Reintentar</button>{/if}
     </p>
@@ -66,7 +66,8 @@
 
 <style>
   @layer components {
-    .conn { flex: none; display: grid; gap: var(--space-1); padding: 6px var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); border-bottom: 1px solid var(--line); }
+    /* Fila propia del grid de `.shell` (área `conn`): sin aviso no se pinta y la fila mide 0. */
+    .conn { grid-area: conn; display: grid; gap: var(--space-1); padding: 6px var(--space-4); font-size: var(--fs-1); color: var(--fg-muted); background: var(--surface-1); border-bottom: 1px solid var(--line); }
     .conn[data-tone='warn'] { color: var(--warn); }
     .conn[data-tone='danger'] { color: var(--danger); }
     .conn[data-tone='info'] { color: var(--info); }

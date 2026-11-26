@@ -4,7 +4,7 @@ import { FLOWS_TEXT, WORKTREES_TEXT } from './fixtures.ts';
 import { PANELS_FULL } from './fixtures.ts';
 import { parsePanelData } from './model.ts';
 import { sideTab, stepSideTab } from './feed.svelte.ts';
-import { groupBoxes, visibleBoxes } from './layout.ts';
+import { groupBoxes, visibleBoxes, visibleHistory } from './layout.ts';
 
 describe('parseWorktrees', () => {
   const v = parseWorktrees(WORKTREES_TEXT);
@@ -92,49 +92,70 @@ describe('items estructurados (panel_items_v1)', () => {
 });
 
 describe('visibleBoxes', () => {
-  const base = { agent: 'claude', busy: false, streaming: '', worktrees: null, flows: 0 };
+  const base = { agent: 'claude', worktrees: null, flows: 0 };
 
-  it('sesión completa: prioriza el swarm activo tras el encabezado', () => {
+  it('sesión completa: sin caja del agente y con el swarm activo primero', () => {
     const boxes = visibleBoxes({ ...base, data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
-    expect(boxes).toEqual(['header', 'swarm', 'plan', 'worktrees', 'diff', 'code', 'origin', 'asked', 'said', 'flows', 'activity', 'recap', 'log']);
+    expect(boxes).toEqual(['swarm', 'plan', 'activity', 'flows', 'diff', 'worktrees', 'code', 'history']);
+    expect(boxes).not.toContain('header');
   });
 
   it('sesión vacía: solo las cajas que siempre están', () => {
-    expect(visibleBoxes({ ...base, data: parsePanelData({}) })).toEqual(['header', 'swarm', 'activity', 'recap', 'log']);
+    expect(visibleBoxes({ ...base, data: parsePanelData({}) })).toEqual(['activity', 'swarm', 'history']);
   });
 
-  it('plan para Cursor, un solo worktree, origen igual al último mensaje y orquestador en curso', () => {
+  it('plan para Cursor, un solo worktree y plan en markdown', () => {
     const d = parsePanelData({ origin: 'hola', asked: 'hola' });
-    expect(visibleBoxes({ ...base, agent: 'cursor', data: d, worktrees: 1 })).toEqual(['header', 'plan', 'asked', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: true, data: d })).toEqual(['header', 'asked', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: true, streaming: 'x', data: parsePanelData({}) })).not.toContain('said');
-    expect(visibleBoxes({ ...base, busy: true, lastAssistant: 'sigo aquí', streaming: 'nuevo', data: parsePanelData({}) })).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: false, lastAssistant: 'sigo aquí', data: parsePanelData({}) })).toEqual(['header', 'said', 'swarm', 'activity', 'recap', 'log']);
-    expect(visibleBoxes({ ...base, busy: false, data: d })).not.toContain('said');
+    expect(visibleBoxes({ ...base, agent: 'cursor', data: d, worktrees: 1 })).toEqual(['plan', 'activity', 'swarm', 'history']);
     expect(visibleBoxes({ ...base, data: parsePanelData({ plan_markdown: '# Plan' }) })).toContain('plan');
+  });
+
+  it('el orden no cambia entre turnos: el texto del turno solo vive en el historial', () => {
+    const d = parsePanelData({ asked: 'hola' });
+    const parked = visibleBoxes({ ...base, data: d });
+    expect(visibleBoxes({ ...base, lastAssistant: 'sigo aquí', data: d })).toEqual(parked);
+    expect(visibleBoxes({ ...base, lastAssistant: 'otra respuesta', data: parsePanelData({ asked: 'otra', said: 'x' }) })).toEqual(parked);
+  });
+});
+
+describe('visibleHistory', () => {
+  const base = { agent: 'claude', worktrees: null, flows: 0 };
+
+  it('sesión completa: los cinco filtros en orden', () => {
+    expect(visibleHistory({ ...base, data: parsePanelData(PANELS_FULL) })).toEqual(['origin', 'asked', 'said', 'recap', 'log']);
+  });
+
+  it('sesión vacía: solo resumen y log', () => {
+    expect(visibleHistory({ ...base, data: parsePanelData({}) })).toEqual(['recap', 'log']);
+  });
+
+  it('origen igual a lo preguntado no se ofrece; lo dicho sale del último mensaje del agente', () => {
+    const d = parsePanelData({ origin: 'hola', asked: 'hola' });
+    expect(visibleHistory({ ...base, data: d })).toEqual(['asked', 'recap', 'log']);
+    expect(visibleHistory({ ...base, lastAssistant: 'sigo aquí', data: d })).toEqual(['asked', 'said', 'recap', 'log']);
   });
 });
 
 describe('groupBoxes', () => {
-  it('reparte en orden por pestaña y deja fuera la cabecera del agente', () => {
-    const boxes = visibleBoxes({ agent: 'claude', busy: false, streaming: '', data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
+  it('reparte en orden por sección', () => {
+    const boxes = visibleBoxes({ agent: 'claude', data: parsePanelData(PANELS_FULL), worktrees: 4, flows: 2 });
     expect(groupBoxes(boxes)).toEqual({
-      now: ['plan', 'origin', 'asked', 'said'],
-      work: ['swarm', 'worktrees', 'diff', 'code', 'flows'],
-      log: ['activity', 'recap', 'log'],
+      now: ['swarm', 'plan', 'activity', 'flows'],
+      changes: ['diff', 'worktrees', 'code'],
+      history: ['history'],
     });
   });
 
-  it('sin cajas: pestañas vacías', () => {
-    expect(groupBoxes(['header'])).toEqual({ now: [], work: [], log: [] });
+  it('sin cajas: secciones vacías', () => {
+    expect(groupBoxes([])).toEqual({ now: [], changes: [], history: [] });
   });
 });
 
 describe('stepSideTab', () => {
   it('avanza y retrocede dando la vuelta en los extremos', () => {
     sideTab.id = 'now';
-    expect(stepSideTab(-1)).toBe('log');
+    expect(stepSideTab(-1)).toBe('history');
     expect(stepSideTab(1)).toBe('now');
-    expect(stepSideTab(1)).toBe('work');
+    expect(stepSideTab(1)).toBe('changes');
   });
 });

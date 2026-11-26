@@ -15,8 +15,8 @@
   const live = $derived(ctl.rows.filter((r) => r.attention !== 'done' && r.attention !== 'canceled').length);
 </script>
 
-<section class="ov" aria-labelledby="ov-title">
-  <header class="ov__head">
+<section class="ov" data-sub="overview" aria-labelledby="ov-title">
+  <header class="ov__head" data-role="viewhead">
     <h2 id="ov-title" class="ov__title">Misiones</h2>
     <p class="ov__count num" aria-live="polite">{ctl.rows.length} en total · {live} en marcha</p>
     <div class="ov__actions">
@@ -28,14 +28,14 @@
   {#if !ctl.loaded}
     <Skeleton lines={5} label="Cargando las misiones" />
   {:else if rows.length === 0}
-    <div class="ov__empty">
+    <div class="ov__empty" data-role="empty">
       <p class="ov__empty-title">No hay misiones todavía</p>
       <p>Una misión reparte un objetivo entre los proyectos y agentes de un equipo, alinea sus planes y te pide aprobación antes de ejecutar.</p>
       <button class="btn btn--primary" type="button" onclick={() => void ctl.newMission()}><Plus size={14} weight="bold" aria-hidden="true" />Crear la primera misión</button>
     </div>
   {:else}
-    <div class="ov__scroll">
-      <table class="ov__table">
+    <div class="ov__scroll" data-role="viewbody">
+      <table class="ov__table" data-role="table">
         <caption class="sr-only">Misiones, las que necesitan tu atención primero</caption>
         <thead>
           <tr><th scope="col">Estado</th><th scope="col">Objetivo</th><th scope="col">Equipo</th><th scope="col">Etapa</th><th scope="col">Progreso</th><th scope="col" class="r">Costo</th><th scope="col" class="r">Movida</th></tr>

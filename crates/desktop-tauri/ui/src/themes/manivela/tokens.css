@@ -56,9 +56,9 @@
     --elev-3: 6px 6px 0 0 var(--ink);
 
     --pane-bg: var(--paper);
-    --pane-border: 0 none;
+    --pane-border: 2px solid var(--ink);
     --pane-radius: 0;
-    --pane-shadow: var(--outline-2);
+    --pane-shadow: 4px 4px 0 0 var(--ink);
     --gap: 14px;
     --shell-pad: 14px;
     --collapse: 0px;

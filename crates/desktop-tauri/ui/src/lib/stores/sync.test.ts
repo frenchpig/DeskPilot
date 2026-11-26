@@ -3,7 +3,7 @@ import { IpcError } from '../ipc/client.ts';
 import { MockIpc } from '../ipc/mock.ts';
 import type { ConnectionStatus, SnapshotDelta, SyncMsg } from '../ipc/types.ts';
 import type { ChatEntry } from '../types.ts';
-import { Actions, COMPACT_INSTRUCTIONS_MAX, PERMISSION_MODES } from './actions.ts';
+import { Actions, clipChars, COMPACT_INSTRUCTIONS_MAX, PERMISSION_MODES } from './actions.ts';
 import { ChatStore } from './chat.svelte.ts';
 import { InteractionsStore, MissionsStore, PanelsStore } from './collections.svelte.ts';
 import { ConnectionStore } from './connection.svelte.ts';
@@ -780,6 +780,22 @@ describe('Actions', () => {
     expect(lastCommand().data).toEqual({ session: 's1', instructions: 'conserva los tests' });
     expect(await actions.compact('x'.repeat(900))).toBe(true);
     expect((lastCommand().data.instructions as string).length).toBe(COMPACT_INSTRUCTIONS_MAX);
+  });
+
+  it('compactar recorta por caracteres: un emoji en el borde no deja un subrogado suelto', async () => {
+    expect(await actions.compact('x'.repeat(COMPACT_INSTRUCTIONS_MAX - 1) + '😀' + 'y')).toBe(true);
+    const sent = lastCommand().data.instructions as string;
+    expect(Array.from(sent)).toHaveLength(COMPACT_INSTRUCTIONS_MAX);
+    expect(sent.endsWith('😀')).toBe(true);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(sent)).toBe(false);
+    expect(clipChars('😀😀', 1)).toBe('😀');
+  });
+
+  it('compactar no envía instrucciones si el servicio no anuncia compact_instructions_v1', async () => {
+    const status = stores.connection.status;
+    stores.connection.status = { ...status, features: status.features.filter((f) => f !== 'compact_instructions_v1') };
+    expect(await actions.compact('conserva los tests')).toBe(true);
+    expect(lastCommand()).toEqual({ type: 'compact', data: { session: 's1' } });
   });
 
   it('cyclePermissionMode recorre los modos', async () => {

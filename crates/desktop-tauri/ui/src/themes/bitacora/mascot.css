@@ -16,6 +16,9 @@
   /* Sobre el papel claro del chat, los dorados se oscurecen para seguir viéndose. */
   .center .bm { --m-ring: #b4570a; --m-spark: #c9690c; }
   .bm * { transform-box: fill-box; transform-origin: center; }
+  /* Versión de three.js (md/sm): el canvas llena el hueco. */
+  .bm__gl { overflow: visible; }
+  .bm__gl canvas { display: block; width: 100%; height: 100%; }
 
   /* ---------- Partes compartidas ---------- */
   .bm :is(.bm__loop, .bm__nova, .bm__halo, .bm__mark-ok, .bm__spark, .bm__eyes-x, .bm__char, .bm__crack, .bm__beam, .bm__flame-jet, .bm__smoke, .bm__coal, .bm__body--toast, .bm__mouth) { opacity: 0; }

@@ -17,6 +17,7 @@ const turbo: ThemeManifest = {
     { kind: 'turbo-cursor', name: 'Cursor', load: figure },
   ],
   swatch: ['#0000aa', '#55ffff', '#aaaaaa'],
+  effects: () => import('./effects.ts'),
 };
 
 export default turbo;

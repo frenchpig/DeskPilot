@@ -78,7 +78,7 @@
     .sess__act[data-status='busy']::before { content: '» ' / ''; }
     .sess__act[data-status='waiting']::before { content: 'zZ ' / ''; }
     .tree__foot { justify-items: stretch; }
-    .tree__foot > .mn { justify-self: center; }
+    .tree__foot > :is(.mn, .mn-cv) { justify-self: center; }
 
     /* ---------- Marcas de estado: forma y tramado, sin color ---------- */
     .status[data-s] { color: inherit; }
@@ -197,7 +197,7 @@
     .btn--primary:hover:not([disabled]) { background-color: var(--paper); color: var(--ink); }
     .btn:active:not([disabled]) { transform: translate(2px, 2px); }
     .btn--danger { text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-    .btn[disabled], .btn[aria-disabled='true'] { border: 0; background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); text-decoration: line-through; text-decoration-thickness: 2px; }
+    .btn[disabled], .btn[aria-disabled='true'] { border: 2px dotted var(--ink); background: var(--paper); color: var(--ink); box-shadow: none; opacity: 0.5; cursor: not-allowed; }
     .btn--primary:is([disabled], [aria-disabled='true']) { background: var(--paper); color: var(--ink); }
     .kbd { border-radius: 0; border-width: 2px; border-color: var(--ink); background: var(--paper); color: var(--ink); }
     .btn--primary .kbd { color: var(--paper); background: var(--ink); border-color: var(--paper); }
@@ -234,7 +234,7 @@
     .agents { gap: var(--space-4); }
     :is(.agent, .sa, .slive) { margin: 2px; border: 0; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); }
     .agent__name, .sa__label { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-1); }
-    .agents__empty, .box__empty, .side__note { box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink); text-align: center; }
+    .agents__empty, .box__empty, .side__note { box-shadow: none; border: 0; background: none; color: var(--ink); text-align: left; }
     .gauge { color: var(--ink); text-transform: uppercase; letter-spacing: 0.06em; }
     .bar { padding: 2px; border-radius: 0; box-shadow: var(--outline-2); background: var(--paper); margin: 2px; }
     .bar__fill { inset: 2px; border-radius: 0; background: repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 8px); transform: translateX(round(down, calc((var(--p) - 1) * 100%), 8px)); }
@@ -362,10 +362,8 @@
     .shell[data-world='true'][data-layout='full'] .center::after { top: 50%; height: 48px; margin-top: -24px; -webkit-mask: var(--px-crank) no-repeat; mask: var(--px-crank) no-repeat; }
 
     /* ---------- Barra de estado: tira invertida ---------- */
-    .sbar { margin: 2px; padding: 0 var(--space-4); background: var(--ink); color: var(--paper); box-shadow: var(--outline-2); font-family: var(--font-mono); font-size: 18px; }
-    .sbar__dot { width: 8px; height: 8px; border-radius: 0; background: var(--paper); }
-    .sbar__link[data-state='offline'] { color: var(--paper); }
-    .sbar__link[data-state='offline'] .sbar__dot { background: transparent; box-shadow: inset 0 0 0 2px var(--paper); animation: mn-blink calc(1s * var(--ms) + 0.001s) steps(1) infinite; }
+    .sbar__dot { width: 8px; height: 8px; border-radius: 0; }
+    .sbar__link[data-state='offline'] .sbar__dot { background: transparent; animation: mn-blink calc(1s * var(--ms) + 0.001s) steps(1) infinite; }
 
     /* ---------- Diálogos, paleta, menús ---------- */
     :is(.dlg, .palette, .menu__list, .suggest) { border: 0; border-radius: 0; background: var(--paper); color: var(--ink); box-shadow: var(--outline-2), 6px 6px 0 0 var(--ink); backdrop-filter: none; overflow: visible; }
@@ -393,6 +391,65 @@
       -webkit-mask-image: var(--dither-50); mask-image: var(--dither-50); -webkit-mask-size: 8px 8px; mask-size: 8px 8px;
       opacity: 0; animation: mn-flash 0.4s steps(1) 1;
     }
+  }
+
+  /*
+   * Revamp: consola de dos tintas del prototipo. Cajas con borde de 2 px y sombra dura (`--pane-*`), el título de cada
+   * región como etiqueta invertida sobre el borde, riel de teclas, barra de estado con sello de modo (effects.css).
+   * Los glifos de píxel, el papel tramado y la manivela los publican los efectos (`effects.ts`).
+   */
+  :root[data-skin='manivela'] {
+    .pane { margin: 0; }
+    :is([data-region='rail'], [data-region='tree'], [data-region='center'], [data-region='side']) { overflow: visible; }
+    [data-region='center'] { background: var(--paper); --box-title: 'Chat'; }
+    [data-region='tree'] { --box-title: 'Sesiones'; }
+    [data-region='side'] { --box-title: 'Inspector'; }
+    [data-region='center'][data-view='docs'] { --box-title: 'Biblioteca'; }
+    [data-region='center'][data-view='usage'] { --box-title: 'Uso'; }
+    [data-region='center'][data-view='appearance'] { --box-title: 'Apariencia'; }
+    [data-region='center'][data-view='settings'], [data-region='center'][data-view='startup'] { --box-title: 'Ajustes'; }
+    [data-region='center'][data-view='missions'] { --box-title: 'Misiones'; }
+    [data-region='center'][data-view='conversations'] { --box-title: 'Historial'; }
+    [data-region='center'][data-view='permissions'] { --box-title: 'Permisos'; }
+    :is([data-region='tree'], [data-region='center'], [data-region='side'])::before {
+      content: var(--box-title) / ''; position: absolute; top: -12px; left: 12px; z-index: 3; height: 20px; padding: 0 8px;
+      background: var(--ink); color: var(--paper); line-height: 20px; white-space: nowrap; letter-spacing: 0.04em;
+    }
+    .tree, .center, .side { padding-top: 6px; }
+    .tree__brand { background: none; color: var(--ink); padding-top: 4px; }
+
+    /* Riel: teclas con borde que se invierten al elegirse; el icono de píxel lo pone effects.css. */
+    [data-region='rail'] { padding: 8px 0; gap: 2px; background: var(--paper); }
+    .rail__btn { width: calc(100% - 12px); min-height: 44px; gap: 0; border: 2px solid transparent; border-radius: 0; color: var(--ink); box-shadow: none; }
+    .rail__btn:hover:not([aria-current='page']) { background: none; color: var(--ink); border-color: var(--ink); }
+    .rail__btn[aria-current='page'], .rail__btn[aria-current='page']:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .rail__btn[aria-current='page']::before { display: none; }
+    .rail__label { font-size: 12px; text-transform: none; line-height: 1; margin-top: 2px; }
+    .rail__toggle { border-bottom: 2px solid transparent; }
+    .rail__foot { padding-top: 4px; }
+
+    /* Barra de estado: caja de papel con el sello de modo invertido al inicio (el sello vive en effects.css). */
+    .sbar { margin: 0; padding: 0 var(--space-4); background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: none; font-family: var(--font-ui); font-size: 13px; text-transform: none; letter-spacing: 0; }
+    .sbar__dot { background: var(--ink); }
+    .sbar__wait, .sbar__week { color: var(--ink); }
+    .sbar__link[data-state='offline'] { color: var(--ink); }
+    .sbar__link[data-state='offline'] .sbar__dot { box-shadow: inset 0 0 0 2px var(--ink); }
+    .sbar__ticker, .sbar__cwd { font-family: var(--font-mono); font-size: 18px; font-style: normal; }
+    .sbar__world { box-shadow: var(--outline-2); }
+
+    /* Diálogos: ventana con la barra de título invertida; la paleta lleva su etiqueta sobre el borde como las regiones. */
+    .dlg__head { color: var(--paper); background: var(--ink); border-bottom: 0; }
+    .dlg__head :is(.dlg__title, .dlg__sub) { color: var(--paper); }
+    .dlg__head .btn { color: var(--paper); background: var(--ink); box-shadow: inset 0 0 0 2px var(--paper); }
+    .dlg__head .btn:hover:not([disabled]) { color: var(--ink); background: var(--paper); }
+    .palette::before {
+      content: 'Comandos' / ''; position: absolute; top: -12px; left: 12px; z-index: 3; height: 20px; padding: 0 8px;
+      background: var(--ink); color: var(--paper); line-height: 20px; letter-spacing: 0.04em;
+    }
+
+    /* Código: papel con contorno y tinta, nunca tinta sobre tinta (el `code` en línea invierte las tintas). */
+    .code { background: var(--paper); border: 2px solid var(--ink); }
+    .code__pre code, .code__pre .tk { padding: 0; background: none; color: var(--ink); font-size: inherit; }
   }
 
   @media (prefers-reduced-motion: reduce) {

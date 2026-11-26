@@ -42,36 +42,36 @@
 
 <div class="row" data-kind={kind} data-matched={matched} data-seq={sequence} data-selected={selected}>
   {#if selecting && sequence !== undefined}
-    <label class="row__pick"><input type="checkbox" checked={selected} onchange={() => ontoggle?.(sequence)} aria-label="Seleccionar este mensaje" /></label>
+    <label class="row__pick" data-role="sel-box"><input type="checkbox" checked={selected} onchange={() => ontoggle?.(sequence)} aria-label="Seleccionar este mensaje" /></label>
   {/if}
   {#if streaming !== undefined}
-    <article class="msg msg--assistant" aria-label="Respuesta en curso">
+    <article class="msg msg--assistant" data-role="msg-agent" aria-label="Respuesta en curso">
       <header class="msg__head">
         <Mascot mood="running" pose="edit" size="xs" />
-        <span class="msg__who">{voice.assistant}</span>
-        <span class="chip" data-tone="accent">{voice.live}</span>
+        <span class="msg__who" data-role="who">{voice.assistant}</span>
+        <span class="chip" data-role="streaming" data-tone="accent">{voice.live}</span>
       </header>
-      <Markdown source={streaming} caret />
+      <Markdown data-role="msg-body" source={streaming} caret />
     </article>
   {:else if item && 'User' in item}
-    <article class="msg msg--user">
-      <header class="msg__head"><span class="msg__who">{voice.user} Tú</span></header>
-      <p class="msg__text">{item.User}</p>
+    <article class="msg msg--user" data-role="msg-user">
+      <header class="msg__head"><span class="msg__who" data-role="who">{voice.user} Tú</span></header>
+      <p class="msg__text" data-role="msg-body">{item.User}</p>
     </article>
   {:else if item && 'Assistant' in item}
-    <article class="msg msg--assistant">
+    <article class="msg msg--assistant" data-role="msg-agent">
       <header class="msg__head">
         <Mascot mood="ok" pose="ready" size="xs" />
-        <span class="msg__who">{voice.assistant}</span>
+        <span class="msg__who" data-role="who">{voice.assistant}</span>
       </header>
-      <Markdown source={item.Assistant} />
+      <Markdown data-role="msg-body" source={item.Assistant} />
     </article>
   {:else if item && 'Tool' in item}
     <ToolRow id={item.Tool.id} name={item.Tool.name} label={item.Tool.label} kind={item.Tool.kind} status={item.Tool.status} detail={item.Tool.detail} />
   {:else if item && 'Thinking' in item}
     <ThinkingRow text={item.Thinking} {sequence} />
   {:else if item && 'Note' in item}
-    <p class="note"><span>{item.Note}</span></p>
+    <p class="note" data-role="note"><span>{item.Note}</span></p>
   {:else if item && 'Error' in item}
     <div class="err" role="group" aria-label="Error"><WarningOctagon size={18} weight="fill" aria-hidden="true" /><p>{item.Error}</p></div>
   {/if}

@@ -141,7 +141,10 @@
     .tab[data-pending='true']::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px; background: var(--g-red); pointer-events: none; }
     .tab[data-pending='true'][data-active='true']::after { background: var(--g-red-deep); }
     .abar { gap: 4px var(--space-3); padding: 6px 20px 8px 22px; border-bottom: 0; background-image: linear-gradient(var(--g-red), var(--g-red)); background-size: calc(100% - 8px) 4px; background-position: 0 100%; background-repeat: no-repeat; }
+    .abar__id { flex: 1 1 380px; }
     .abar__title { font-family: var(--font-display); font-size: 22px; line-height: 1.2; font-weight: 400; letter-spacing: 0.06em; }
+    /* El título de sesión nunca se recorta: las letras de rescate ocupan más que el texto llano, y si no caben pasa a otra línea. */
+    .abar__rename { overflow: visible; text-overflow: clip; white-space: normal; }
     .abar__tools { gap: 4px; }
     .abar .menu__btn { max-width: 120px; }
     .abar__sep { background: var(--line-strong); transform: skewX(-20deg); }
@@ -398,6 +401,34 @@
     :is(.dlg, .palette, .menu__list, .suggest) { border: 3px solid var(--g-paper); border-radius: 0; box-shadow: 8px 8px 0 var(--g-red); }
     .menu__list, .suggest { box-shadow: 5px 5px 0 var(--g-red); }
     :is(.menu__item, .suggest__row, .palette__row)[aria-current='true'], .suggest__row[data-active='true'] { background: var(--sel-row-bg); color: var(--sel-row-fg); }
+
+    /* ---------- Revamp: riel, secciones del árbol y barra de estado ---------- */
+    .rail__label { font-family: var(--font-display); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+    /* Rótulo del riel: un recorte rojo inclinado (el prototipo lo arma con letras sueltas; aquí es un solo trozo de papel). */
+    .rail > .rail__list::before {
+      content: 'VISTAS' / ''; display: block; margin-bottom: 6px; padding: 1px 7px 1px 5px;
+      font-family: var(--font-display); font-size: 11px; letter-spacing: 0.12em; color: var(--g-paper); background: var(--g-red);
+      transform: rotate(-4deg); clip-path: polygon(0 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+    }
+    .tree__sec { font-family: var(--font-display); font-size: 15px; font-weight: 400; letter-spacing: 0.14em; color: var(--accent-text); }
+    .tree__wait .tree__sec { color: var(--g-yellow); }
+    .tree__sec .num { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; color: var(--fg-muted); }
+
+    /* ---------- Revamp: títulos de vista como recortes de papel, y la lista de ajustes ---------- */
+    :is([data-role='viewhead'] :is(h1, h2), .library__title, .appearance__title, .ov__title, .tl__title, .nm__title, .te__title) {
+      display: inline-block; padding: 2px 14px 2px 10px; font-family: 'Abril Fatface', Georgia, serif; font-size: 24px; font-weight: 400;
+      letter-spacing: 0.04em; text-transform: uppercase; color: var(--g-ink-0); background: var(--g-paper);
+      margin-bottom: 8px; box-shadow: 4px 4px 0 var(--g-red); transform: rotate(-1.2deg);
+    }
+    .settings__body .menu__item { font-family: var(--font-display); font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+    .settings__body .menu__item[aria-current='true'] { color: var(--g-paper); background: var(--g-red); }
+    .menu__dirty { background: var(--g-yellow); clip-path: var(--gp-diamond); border-radius: 0; }
+    .settings__body .menu__item[aria-current='true'] .menu__dirty { background: var(--g-paper); }
+
+    /* ---------- Revamp: diálogos ---------- */
+    .dlg__head { padding-right: 28px; background: var(--g-red); color: var(--g-paper); clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%); }
+    .dlg__sub { color: var(--g-paper); }
+    .dlg__title { font-family: var(--font-display); font-size: 20px; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--g-paper); }
   }
 
   /* Sin GPU: la tarjeta de permiso deja de inclinarse y el cartel del Mundo cambia el filtro por una losa rectangular. */

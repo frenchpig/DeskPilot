@@ -307,6 +307,8 @@ pub enum ErrorCode {
     OutcomeUnknown,
     /// La respuesta serializada supera el tope del servicio; no es reintentable.
     TooLarge,
+    /// Hay demasiado trabajo en curso de este tipo; reintentar más tarde (no es un conflicto de estado).
+    Busy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

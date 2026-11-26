@@ -20,10 +20,10 @@ test.describe('voz de las pieles', () => {
     await expect(prefix).toBeVisible();
     await expect(prefix).toHaveText(/^(Tirada|Check fallido)$/);
     await expect(prefix).toHaveAttribute('aria-hidden', 'true');
-    const mood = page.locator('[data-box="header"] .status__mood');
+    const mood = page.locator('.abar .status__mood');
     await expect(mood).toHaveText('A la espera de tu palabra');
     await expect(mood).toHaveAttribute('aria-hidden', 'true');
-    await expect(page.locator('[data-box="header"] .status .sr-only')).toHaveText('Fumando, a la espera de tu palabra');
+    await expect(page.locator('.abar .status .sr-only')).toHaveText('Fumando, a la espera de tu palabra');
     await expect(page.locator('.sbar__ticker')).not.toHaveText('');
     // El estado neutral sigue disponible para lectores de pantalla.
     await expect(page.locator('.tool__line').first()).toHaveAttribute('aria-label', /en curso|listo|falló/);

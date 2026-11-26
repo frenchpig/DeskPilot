@@ -24,19 +24,32 @@ export interface TreeSource {
 
 type TreeModule = { projectMissions?: TreeSource };
 
-const modules = import.meta.glob<TreeModule>('/src/features/*/tree.svelte.ts', { eager: true });
+/** Se cargan bajo demanda: las misiones del árbol (y su lógica) no entran en el JS inicial. */
+const modules = import.meta.glob<TreeModule>('/src/features/*/tree.svelte.ts');
 
 /**
  * Reúne las fuentes de las features.
  *
- * @param source módulos `tree.svelte.ts` (por defecto, los descubiertos por glob).
+ * @param source módulos `tree.svelte.ts` ya cargados.
  * @returns las fuentes válidas, en el orden de las rutas.
  */
-export function treeSources(source: Record<string, TreeModule> = modules): TreeSource[] {
+export function treeSources(source: Record<string, TreeModule>): TreeSource[] {
   return Object.keys(source).sort().flatMap((path) => {
     const s = source[path].projectMissions;
     return s && typeof s.load === 'function' && typeof s.forProject === 'function' ? [s] : [];
   });
+}
+
+/**
+ * Descarga los `tree.svelte.ts` de las features y reúne sus fuentes.
+ *
+ * @param source cargadores de los módulos (por defecto, los descubiertos por glob).
+ * @returns las fuentes válidas, en el orden de las rutas.
+ */
+export async function loadTreeSources(source: Record<string, () => Promise<TreeModule>> = modules): Promise<TreeSource[]> {
+  const paths = Object.keys(source);
+  const loaded = await Promise.all(paths.map((path) => source[path]()));
+  return treeSources(Object.fromEntries(paths.map((path, i) => [path, loaded[i]])));
 }
 
 /**

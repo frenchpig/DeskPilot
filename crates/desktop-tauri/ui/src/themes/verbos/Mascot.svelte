@@ -3,23 +3,18 @@
 
   /** Lado en píxeles de la figura (la caja del dibujo es cuadrada, de 20 celdas) por hueco: pie del árbol, cabecera y chat. */
   export const SIDE: Readonly<Record<MascotSize, number>> = { md: 104, sm: 50, xs: 30 };
-
-  /** Estados en los que la figura del pie del árbol dice una frase suelta, como un personaje de la aventura. */
-  export const SPEAKING: ReadonlySet<string> = new Set(['waiting', 'ok', 'error']);
 </script>
 
 <script lang="ts">
   import { mascotRun } from '../../features/shell/mascot-run.svelte.ts';
   import type { FigureProps } from '../../features/shell/mascot.ts';
-  import { activeVoice } from '../../lib/theme/detail.svelte.ts';
-  import { moodLabelOf } from '../../lib/theme/voice.ts';
   import { FIGURES, GRID, MARKS, glyphOf, variantOf } from './sprites.ts';
 
   /**
    * Mascota de Verbos: tres personajes de píxeles del mismo mundo (loro pirata, calavera parlanchina y cangrejo de
    * capitán). Cada uno cubre los seis estados y las siete poses; las piezas se mueven desde `mascot.css` según
    * `data-state` y solo mientras `data-run` es verdadero (movimiento completo, ventana activa y uso reciente). En `xs`
-   * se omiten los detalles. En el pie del árbol (`md`) el personaje dice la frase de su ánimo, sacada de la voz de la piel.
+   * se omiten los detalles. Sus frases las dice el bocadillo del narrador (`narrator.ts`).
    */
   let { kind, mood, pose = null, size = 'md' }: FigureProps = $props();
 
@@ -27,7 +22,6 @@
   const run = $derived(mascotRun.running);
   /** El utensilio de la pose solo se dibuja mientras hay una herramienta en curso. */
   const glyph = $derived(pose !== null && pose !== 'ready' && mood === 'running' ? glyphOf(pose) : null);
-  const say = $derived(size === 'md' && SPEAKING.has(mood) ? moodLabelOf(activeVoice(), mood) : '');
 
   $effect(() => mascotRun.watch());
 </script>
@@ -64,5 +58,4 @@
       </g>
     {/if}
   </svg>
-  {#if say}<span class="vbm__say" data-mood={mood}>{say}</span>{/if}
 </span>

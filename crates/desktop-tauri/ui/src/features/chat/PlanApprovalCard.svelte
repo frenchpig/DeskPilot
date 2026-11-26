@@ -59,7 +59,7 @@
 
 <svelte:window {onkeydown} />
 
-<section class="plan pop" role="group" aria-labelledby={titleId} data-kind="plan">
+<section class="plan pop" data-role="plan" role="group" aria-labelledby={titleId} data-kind="plan">
   <p class="sr-only" role="alert">El agente propone un plan. {canApprove ? 'Y aprueba, D pide cambios y N rechaza.' : 'N lo rechaza.'}</p>
   <header class="plan__head">
     <ListChecks size={18} weight="fill" aria-hidden="true" />
@@ -68,7 +68,7 @@
   </header>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="plan__body" tabindex="0" role="region" aria-label="Texto del plan"><Markdown source={planText(view)} /></div>
-  <div class="plan__actions">
+  <div class="plan__actions" data-role="actions">
     {#if canApprove}
       <button class="btn btn--primary" type="button" disabled={approveMode === null || busy} aria-busy={busy} title={approveMode ? `Aprobar y pasar al modo ${approveMode}` : 'Ningún modo disponible para aprobar planes'} onclick={() => approve(approveMode)}>Aprobar <span class="kbd">Y</span></button>
       {#if modes.includes('acceptEdits')}<button class="btn" type="button" disabled={busy} aria-busy={busy} onclick={() => approve('acceptEdits')}>Aprobar · aceptar ediciones <span class="kbd">E</span></button>{/if}

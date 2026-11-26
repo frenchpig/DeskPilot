@@ -79,8 +79,8 @@
     .btn:active { box-shadow: inset 1px 1px 0 var(--be-dark), inset -1px -1px 0 var(--be-white); padding-top: 1px; transform: none; }
     .btn--primary { margin: 2px; }
     .btn:focus-visible { outline: 1px dotted var(--be-black); outline-offset: -4px; }
-    .chip { padding: 0 6px; font: 600 12px var(--font-ui); color: var(--be-black); }
-    .chip[data-tone='accent'] { background: var(--be-yellow); border: 1px solid var(--be-black); border-radius: 0; }
+    .chip { padding: 0 8px; font: 400 11px/16px var(--font-ui); color: var(--be-black); background: var(--be-white); border: 1px solid var(--be-shade); border-radius: 9px; }
+    .chip[data-tone='accent'] { background: var(--be-yellow); border-color: var(--be-yellow-lo); font-weight: 600; }
 
     /* ---------- LED de Pulse: tres barras; ocupado las mueve, el resto las deja fijas ---------- */
     .status { --led: var(--be-led-off); --h1: 0.3; --h2: 0.3; --h3: 0.3; gap: 2px; align-items: flex-end; color: var(--fg-muted); }
@@ -140,18 +140,15 @@
     .msg__text { font-size: 14px; line-height: 1.55; }
     .msg__text code { padding: 0 3px; font: 700 13px var(--font-mono); background: var(--be-hi); border: 1px solid var(--be-shade); }
     .msg__head { font-size: 12px; }
-    .msg--assistant .msg__who { font-weight: 700; letter-spacing: 0.01em; }
-    .msg--assistant .msg__who::after { content: ':'; }
+    /* Respuesta del agente: ventana gris con relieve y su etiqueta negra de rótulo amarillo. */
+    .msg--assistant { position: relative; display: grid; gap: 5px; max-width: 92%; padding: 8px 12px 10px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out); }
+    .msg--assistant .msg__who { justify-self: start; padding: 0 9px; color: var(--be-yellow); background: var(--be-black); border-radius: 2px; font: 700 10.5px/16px var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; }
     .msg__head .chip { background: var(--be-yellow); border: 1px solid var(--be-black); border-radius: 0; }
 
-    /* Mensaje del usuario: una mini ventana con su pestaña. */
-    .row[data-kind='User'] { display: flex; justify-content: flex-end; padding-top: 26px; }
-    .msg--user { position: relative; padding: 8px 12px 9px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }
-    .msg--user .msg__head {
-      position: absolute; left: 0; top: -17px; margin: 0; padding: 0 14px 0 8px; height: 17px; align-items: center; background: var(--be-yellow);
-      box-shadow: 0 -1px 0 var(--be-black), -1px 0 0 var(--be-black); border-radius: 5px 0 0 0; clip-path: polygon(-2px -2px, calc(100% - 9px) -2px, 100% 100%, -2px 100%);
-    }
-    .msg--user .msg__who { color: var(--be-black); font-family: var(--font-mono); font-weight: 700; }
+    /* Mensaje del usuario: nota amarilla pálida con borde de amarillo oscuro, a la derecha del hilo. */
+    .row[data-kind='User'] { display: flex; justify-content: flex-end; }
+    .msg--user { max-width: 80%; padding: 6px 12px; background: var(--be-yellow-hi); border: 1px solid var(--be-yellow-lo); border-radius: 3px; box-shadow: none; }
+    .msg--user .msg__head { display: none; }
     .msg--user .msg__text { font-size: 14px; }
 
     .note { font: 12px var(--font-mono); }
@@ -211,19 +208,21 @@
     .think__label { color: var(--be-black); }
     .think__peek, .think__body { color: var(--fg-muted); font-style: normal; }
 
-    /* Permiso = BAlert: franja de iconos a la izquierda, botones a la derecha. */
-    .card { position: relative; padding: 12px 14px 12px 56px; background: var(--be-face); border: 0; border-radius: 0; box-shadow: var(--window); }
-    .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 40px; background: repeating-linear-gradient(135deg, oklch(0.8 0 90) 0 2px, oklch(0.88 0 90) 2px 4px); border-right: 1px solid var(--be-shade); }
-    .card::after {
-      content: '!' / ''; position: absolute; left: 8px; top: 12px; width: 24px; height: 22px; padding-top: 7px; text-align: center; color: var(--be-black);
-      background: var(--be-yellow); font: 800 14px/1 var(--font-ui); clip-path: polygon(50% 0, 100% 100%, 0 100%);
-    }
-    .card__title { font: 700 14px var(--font-ui); }
-    .card__cmd { font-family: var(--font-mono); font-size: 12.5px; background: var(--be-field); box-shadow: var(--bevel-in); border-radius: 0; padding: 5px var(--space-2); }
-    .card__actions { justify-content: flex-end; }
+    /* Permiso y plan = ventana de Be: barra de título amarilla con su caja de cierre, el comando en un terminal negro y
+       los botones debajo. */
+    .card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 0 2px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out), var(--hard); }
+    .card > :not(.card__head, .card__actions, .sr-only) { margin-inline: 14px; }
+    .card__head { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; min-height: 22px; margin: 0; padding: 0 12px 0 28px; background: var(--be-yellow); border-bottom: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset 0 -1px 0 var(--be-yellow-lo); }
+    .card__head::before { content: ''; position: absolute; left: 8px; top: 5px; width: 11px; height: 11px; background: var(--be-yellow-hi); border: 1px solid var(--be-black); }
+    .card__head > svg { display: none; }
+    .card__head .chip { margin-left: auto; }
+    .card__title { font: 700 12px var(--font-ui); }
+    .card__head + * { margin-top: 4px; }
+    .card__cmd { padding: 4px 10px; color: oklch(0.93 0.05 150); font: 13px/1.4 var(--font-mono); background: var(--be-black); border: 1px solid oklch(0 0 0); border-radius: 0; box-shadow: inset 1px 1px 0 oklch(0 0 0); }
+    .card__actions { justify-content: flex-end; padding-inline: 14px; }
 
-    /* Error = ventana del Debugger con su pestaña roja. */
-    .err { position: relative; margin-top: 18px; align-items: flex-start; padding: 12px 14px; color: var(--be-black); background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-black), var(--bevel-out); }
+    /* Error = ventana del Debugger con su pestaña roja, desprendida: el reposo torcido repite `MOTION.detach` (choreo.ts). */
+    .err { position: relative; margin-top: 18px; transform: translate(8px, 5px) rotate(-1.2deg); transform-origin: 0 0; align-items: flex-start; padding: 12px 14px; color: var(--be-black); background: var(--be-face); border: 0; border-radius: 0; box-shadow: 0 0 0 1px var(--be-black), var(--bevel-out); }
     .err::before { content: ''; position: absolute; left: 0; top: -19px; width: 60px; height: 19px; background: var(--be-red); border-radius: 6px 0 0 0; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 100%, 0 100%); }
     .err > svg { box-sizing: border-box; flex: none; width: 22px; height: 22px; padding: 3px; color: var(--be-white); background: var(--be-red); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 
@@ -452,6 +451,120 @@
     .sbar__link[data-state='offline'] { color: var(--danger); font-weight: 600; }
     .sbar__link[data-state='offline'] .sbar__dot { background: var(--be-led-err); }
     .sbar__cwd { font-family: var(--font-mono); font-size: 12px; }
+
+    /* ======================= Revamp R4 (prototipo pestana-revamp) =======================
+       Escritorio azul, ventanas grises con bisel de 1 px, pestaña amarilla, Deskbar con la vista activa en amarillo, hojas
+       hundidas blancas para el contenido y avisos con franja lateral. Estilo por los ganchos del contrato (data-region,
+       data-role, ...) y por las clases del componente; nada de lo de abajo mueve el layout de otras pieles. */
+
+    /* Estado de la sesión en la barra de estado: el rótulo negro de la izquierda cambia de texto y de color con `data-mood`
+       (el matiz fino por `data-st` vive en `effects.css`). */
+    --pe-mode: 'Listo';
+    &[data-mood='running'] { --pe-mode: 'Trabajando'; }
+    &[data-mood='waiting'] { --pe-mode: 'Te espera'; }
+    &[data-mood='ok'] { --pe-mode: 'Listo'; }
+    &[data-mood='error'] { --pe-mode: 'Error'; }
+    &[data-mood='killed'] { --pe-mode: 'Detenida'; }
+
+    /* Ventanas del árbol y del inspector: cuelgan de su pestaña como el chat y bajan a la misma línea que su cara. */
+    &:not([data-narrow='on']) {
+      .tree, .side { position: relative; margin-top: var(--tabs-h); overflow: visible; }
+      .tree::before, .side::before {
+        content: 'Sesiones' / ''; position: absolute; left: -1px; bottom: calc(100% - 1px); z-index: 3; display: flex; align-items: center; box-sizing: border-box;
+        height: 22px; min-width: 128px; padding: 0 22px 0 26px; color: var(--be-dark); background: var(--be-tab-idle); border: 1px solid var(--be-black); border-bottom: 0;
+        border-radius: 5px 12px 0 0; box-shadow: inset 1px 1px 0 var(--be-white); font: 600 12px/20px var(--font-ui);
+      }
+      .side::before { content: 'Inspector' / ''; }
+      .tree::after, .side::after {
+        content: ''; position: absolute; left: 6px; bottom: calc(100% + 5px); z-index: 4; width: 11px; height: 11px; pointer-events: none;
+        background: var(--be-yellow-hi); border: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-white), inset -1px -1px 0 var(--be-shade);
+      }
+      .tree:focus-within::before, .side:focus-within::before { color: var(--tab-fg); background: var(--tab); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset 0 -1px 0 var(--be-yellow-lo); z-index: 4; }
+    }
+
+    /* Deskbar (rail): iconos con rótulo; la vista activa en amarillo con su bisel, el resto se levanta al pasar. */
+    .rail { padding: 6px 0 8px; gap: 3px; }
+    .rail__btn { position: relative; border: 1px solid transparent; border-radius: 2px; color: var(--be-black); background: none; box-shadow: none; }
+    .rail__btn:hover { background: var(--be-white); border-color: var(--be-shade); }
+    .rail__btn:active { box-shadow: var(--bevel-in); }
+    .rail__btn[aria-current='page'] { font-weight: 600; background: var(--be-yellow); border-color: var(--be-black); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset -1px -1px 0 var(--be-yellow-lo); }
+    .rail__toggle { background: var(--be-face); border-color: var(--be-black); box-shadow: var(--bevel-out); }
+    .rail__toggle:hover { background: var(--be-yellow-hi); }
+    .rail__label { font-size: 11px; line-height: 1; }
+
+    /* Cabecera del chat: el estado es una píldora que cambia de color con `data-s` del componente. */
+    .abar .status { flex: none; max-width: none; padding: 0 9px; color: var(--be-black); background: var(--be-white); border: 1px solid var(--be-shade); border-radius: 9px; font: 600 11px/16px var(--font-ui); }
+    .abar .status[data-s='busy'] { background: var(--be-ok-tint); border-color: var(--be-green); }
+    .abar .status[data-s='waiting'] { background: var(--be-yellow); border-color: var(--be-yellow-lo); }
+    .abar .status[data-tone='fail'] { color: var(--be-white); background: var(--be-red); border-color: oklch(0.32 0.14 27); }
+    .abar__stop { font-weight: 600; }
+    .ctxmeter__bar { height: 12px; background: var(--be-field); border: 1px solid var(--be-dark); border-radius: 0; box-shadow: inset 1px 1px 0 var(--be-shade); }
+    .ctxmeter__fill { background: var(--be-green); border-radius: 0; }
+    .ctxmeter:is([data-tone='warn'], [data-tone='danger']) .ctxmeter__fill { background: var(--be-red); }
+    .ctxmeter__num { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    /* Herramientas: rótulo negro con el nombre de la herramienta. */
+    .tool:not([data-nested]) .tool__name { padding: 0 8px; color: var(--be-white); background: var(--be-black); border-radius: 2px; font-weight: 700; }
+
+    /* Inspector: pestañas amarillas sobre una hoja gris más oscura. */
+    .side__tabs { align-items: flex-end; gap: 3px; padding: 6px 6px 0 10px; border-block: 0; border-bottom: 1px solid var(--be-black); }
+    .side__tab {
+      position: relative; flex: 0 1 auto; min-height: 0; height: 23px; margin-bottom: -1px; padding: 0 13px; color: var(--be-dark); background: var(--be-tab-idle);
+      border: 1px solid var(--be-black); border-bottom: 0; border-radius: 4px 9px 0 0; box-shadow: inset 1px 1px 0 var(--be-white); font-weight: 500;
+    }
+    .side__tab:hover { background: var(--be-yellow-hi); }
+    .side__tab[aria-selected='true'] { z-index: 2; height: 25px; color: var(--be-black); background: var(--be-yellow); box-shadow: inset 1px 1px 0 var(--be-yellow-hi); font-weight: 700; }
+    [data-role='sidepane'] { margin: 0 10px 12px; padding: 4px 12px 12px; background: var(--be-face-lo); border: 1px solid var(--be-black); box-shadow: inset 0 1px 0 var(--be-white); }
+
+    /* Cajas del inspector: borde grabado con el título como leyenda. */
+    .box { position: relative; margin-top: 9px; padding: 14px 12px 10px; border: 0; box-shadow: var(--etched); }
+    .box + .box { border-top: 0; }
+    .box__toggle { position: absolute; top: -8px; left: 8px; width: auto; max-width: calc(100% - 16px); min-height: 0; padding: 0 6px; background: var(--be-face-lo); }
+    .box__name { height: auto; padding: 0; background: none; box-shadow: none; clip-path: none; border-radius: 0; font: 700 11px/1.4 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; }
+    .box[data-tone='alert'] .box__name { color: var(--be-red); background: none; box-shadow: none; }
+
+    /* Hojas de las vistas: la cabecera con su línea grabada y el cuerpo en un campo hundido y blanco. */
+    [data-role='viewhead'] { border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); }
+    [data-role='viewbody'] { margin: 0 10px 10px; padding: 16px; background: var(--be-field); border: 1px solid var(--be-dark); box-shadow: inset 1px 1px 0 var(--be-shade); }
+    [data-role='viewbody'] .menu { align-self: start; padding: 2px; background: var(--be-field); border: 1px solid var(--be-dark); box-shadow: inset 1px 1px 0 var(--be-shade); }
+    [data-role='viewbody'] .menu__item[aria-current] { background: var(--be-sel); box-shadow: inset 0 0 0 1px var(--be-sel-lo); }
+    [data-role='setting'] { border-bottom: 1px solid var(--be-shade); box-shadow: 0 1px 0 var(--be-white); }
+    [data-role='setting'][data-dirty='true'] { padding-left: 12px; box-shadow: inset 4px 0 0 var(--be-yellow), 0 1px 0 var(--be-white); }
+    [data-role='table'] { background: var(--be-field); border: 1px solid var(--be-dark); box-shadow: inset 1px 1px 0 var(--be-shade); }
+    [data-role='table'] th { background: var(--be-face); border-right: 1px solid var(--be-shade); border-bottom: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-white); font-weight: 700; }
+    [data-role='table'] tbody tr:hover td { background: oklch(0.96 0.015 265); }
+    [data-role='lane'] { background: var(--be-face-lo); border: 1px solid var(--be-dark); box-shadow: inset 1px 1px 0 var(--be-shade); }
+    [data-role='taskchip'][aria-pressed='true'] { background: var(--be-sel); box-shadow: inset 0 0 0 1px var(--be-sel-lo), inset 0 0 0 2px var(--be-white); }
+
+    /* Avisos: franja lateral amarilla (roja si es un fallo, ámbar si es una advertencia) con la exclamación. */
+    [data-role='banner'] { position: relative; padding-left: 38px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: inset 24px 0 0 var(--be-yellow), inset 25px 0 0 var(--be-yellow-lo), inset 26px 1px 0 var(--be-white); }
+    [data-role='banner']::before { content: '!' / ''; position: absolute; left: 0; top: 50%; width: 24px; margin-top: -9px; text-align: center; color: var(--be-black); font: 800 16px/18px var(--font-ui); }
+    [data-role='banner']:is([data-tone='error'], [data-tone='danger']) { box-shadow: inset 24px 0 0 var(--be-red), inset 25px 0 0 oklch(0.32 0.14 27), inset 26px 1px 0 var(--be-white); }
+    [data-role='banner']:is([data-tone='error'], [data-tone='danger'])::before { color: var(--be-white); }
+    [data-role='banner'][data-tone='warn'] { box-shadow: inset 24px 0 0 var(--be-amber), inset 25px 0 0 oklch(0.55 0.12 80), inset 26px 1px 0 var(--be-white); }
+    [data-role='toast'] { padding-left: 16px; background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: inset 6px 0 0 var(--be-yellow), inset 7px 0 0 var(--be-yellow-lo), var(--bevel-out), var(--hard); }
+    [data-role='toast'][data-tone='danger'] { box-shadow: inset 6px 0 0 var(--be-red), inset 7px 0 0 oklch(0.32 0.14 27), var(--bevel-out), var(--hard); }
+
+    /* Diálogos y paleta: cada uno es una ventana con su barra amarilla y caja de cierre. */
+    dialog[data-dialog] { color: var(--be-black); background: var(--be-face); border: 1px solid var(--be-black); border-radius: 0; box-shadow: var(--bevel-out), var(--hard); }
+    dialog[data-dialog]::backdrop { background: oklch(0.25 0.06 255 / 0.6); }
+    [data-role='dialog-head'] { position: sticky; top: 0; z-index: 2; min-height: 24px; padding: 0 4px 0 28px; background: var(--be-yellow); border-bottom: 1px solid var(--be-black); box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset 0 -1px 0 var(--be-yellow-lo); }
+    [data-role='dialog-head']::before { content: ''; position: absolute; left: 8px; top: 6px; width: 11px; height: 11px; background: var(--be-yellow-hi); border: 1px solid var(--be-black); }
+    [data-role='dialog-head'] :is(h2, .dlg__title) { font: 700 12.5px var(--font-ui); }
+    [data-role='dialog-head'] .btn--icon { width: 20px; min-height: 0; height: 18px; padding: 0; border-radius: 2px; }
+    dialog[data-dialog='palette']::before {
+      content: '\25A1  Paleta de comandos' / ''; display: block; height: 22px; padding: 0 12px 0 9px; background: var(--be-yellow); border-bottom: 1px solid var(--be-black);
+      box-shadow: inset 1px 1px 0 var(--be-yellow-hi), inset 0 -1px 0 var(--be-yellow-lo); font: 700 12px/21px var(--font-ui);
+    }
+    dialog[data-dialog='palette'] [data-role='list'] { background: var(--be-field); border: 1px solid var(--be-dark); box-shadow: inset 1px 1px 0 var(--be-shade); }
+    .cmd[data-active='true'] { background: var(--be-sel); box-shadow: inset 0 0 0 1px var(--be-sel-lo); font-weight: 600; }
+
+    /* Barra de estado: a la izquierda el rótulo negro con el estado de la sesión, en ámbar si espera y en rojo si falla. */
+    .sbar::before { content: var(--pe-mode) / ''; order: -1; flex: none; padding: 0 9px; color: var(--be-yellow); background: var(--be-black); border-radius: 2px; font: 700 11px/18px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+    &[data-mood='waiting'] .sbar::before { color: var(--be-black); background: var(--be-amber); }
+    &[data-mood='error'] .sbar::before { color: var(--be-white); background: var(--be-red); }
+    &:is([data-mood='idle'], [data-mood='killed']) .sbar::before { color: var(--be-white); background: var(--be-dark); }
+    .sbar__world { height: 20px; min-height: 0; padding: 0 8px; font-size: 12px; }
 
     /* ---------- Movimiento (solo transform y opacity). Sin él, los estilos de arriba son el fotograma legible. ---------- */
     &:not(.reduced-motion):not([data-motion='none']) {

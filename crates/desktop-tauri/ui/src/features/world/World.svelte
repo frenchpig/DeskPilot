@@ -339,7 +339,8 @@
   });
 </script>
 
-<div class="world" data-view={sceneView} data-chat={chatVisible} data-layout={prefs.worldLayout} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
+<div class="world-host" data-view="mundo" style:display="contents">
+<div class="world" data-role="world" data-view={sceneView} data-chat={chatVisible} data-layout={prefs.worldLayout} data-mood={mood} data-focused={focused} data-wkit={hasWorldKit(prefs.skin) ? '' : undefined}>
   <header class="world__header">
     <div class="world__brand"><Terminal size={17} weight="bold" aria-hidden="true" /><span>DESKPILOT</span><strong>{vocab.brand}</strong></div>
     <nav class="world__nav" aria-label="Vistas">
@@ -364,7 +365,7 @@
     <button class="world__primary" type="button" aria-label="Nueva sesión" onclick={newSession}>+ Nueva sesión</button>
   </div>
 
-  <div class="world__stage" data-chat={chatVisible} bind:clientWidth={stageWidth}>
+  <div class="world__stage" data-role="stage" data-chat={chatVisible} bind:clientWidth={stageWidth}>
     <div class="world__strip" aria-hidden="true" bind:clientWidth={stripWidth}></div>
     <div class="world__scene" bind:this={host} data-world="true" aria-label="Mundo de sesiones de {project?.name ?? 'proyectos'}">
       <div class="fsn__labels"></div>
@@ -391,6 +392,7 @@
     </div>
     <aside
       class="world__mission"
+      data-role="world-panel"
       aria-live="polite"
       data-focused={focused && active !== null}
       data-open={focused}
@@ -423,7 +425,7 @@
         <button class="world__unfocus" type="button" onclick={clearFocus}>Ver mundo</button>
       {/if}
     </aside>
-    <div class="world__cam" role="group" aria-label="Cámara del mundo">
+    <div class="world__cam" data-slot="cam" role="group" aria-label="Cámara del mundo">
       <span class="world__cam-hint">Girar · zoom · clic vacío aleja</span>
       <button type="button" onclick={resetCamera} disabled={!scene} title="Restablecer ángulo">
         <ArrowsOutCardinal size={14} aria-hidden="true" /> Ángulo
@@ -453,7 +455,7 @@
     <div class="world__sessions" aria-label="Todos los chats del proyecto">
       {#each ownSessions as session (session.id)}
         <div class="world__session" data-active={session.id === sessions.activeId} data-phase={sessionPhase(session.id, session.status)}>
-          <button class="world__session-open" type="button" aria-label="Abrir chat {session.label}" aria-current={session.id === sessions.activeId && settings.view === 'chat' ? 'true' : undefined} onclick={() => selectSession(session.id)}>
+          <button class="world__session-open" data-role="tower" type="button" aria-label="Abrir chat {session.label}" aria-current={session.id === sessions.activeId && settings.view === 'chat' ? 'true' : undefined} onclick={() => selectSession(session.id)}>
             <span class="world__session-led" aria-hidden="true"></span><span class="world__session-label">{session.label}</span>
             {#if sessionPending(session.id, session.status) > 0}<span class="world__session-pending" aria-label="requiere atención">!</span>{/if}
           </button>
@@ -464,4 +466,5 @@
       {#if ownSessions.length === 0}<span class="world__dock-empty">Sin chats en este proyecto</span>{/if}
     </div>
   </footer>
+</div>
 </div>

@@ -1,53 +1,33 @@
 <script lang="ts">
   import Command from 'phosphor-svelte/lib/Command';
   import SidebarSimple from 'phosphor-svelte/lib/SidebarSimple';
-  import { connection, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
-  import { themeById } from '../../lib/theme/registry.ts';
-  import Mascot from './Mascot.svelte';
-  import { mascotChoice } from './mascot-choice.svelte.ts';
-  import { mascotKind, narratesTool } from './mascot-choice.ts';
-  import { mascotState } from './mascot.ts';
-  import { liveActivity } from '../chat/live-activity.ts';
-  import { railMascotSize, splitRailViews } from './rail.ts';
-  import { sessionPhase } from './phase.ts';
+  import { palette, settings } from '../../lib/stores/index.ts';
+  import { splitRailViews } from './rail.ts';
   import { allViews, navigate } from './registry.ts';
-  import { endTone } from './session-end.ts';
 
-  /** Vistas de trabajo arriba; ajustes y apariencia al pie, junto a la paleta. */
+  /** Vistas de trabajo arriba; ajustes y apariencia al pie, junto a la paleta. La mascota vive al pie del árbol. */
   const groups = splitRailViews(allViews().filter((v) => v.nav !== false));
-
-  let viewportHeight = $state(typeof innerHeight === 'number' ? innerHeight : Infinity);
-  const mascotSize = $derived(railMascotSize(viewportHeight));
-  /** Estado de la mascota: el de la sesión activa corregido por lo pendiente («esperando», no «trabajando»). */
-  const mascot = $derived(mascotState(
-    sessions.active ? sessionPhase(sessions.active.id, sessions.active.status) : undefined, connection.online, endTone(sessions.active?.end_reason),
-  ));
-  /** Pose de la herramienta en curso; solo la usan las figuras que la narran (la pinza). */
-  const pose = $derived(
-    narratesTool(mascotKind(prefs.skin, themeById(prefs.skin).mascot, mascotChoice.picks)) ? (liveActivity(sessions.active?.id ?? null)?.pose ?? null) : null,
-  );
 </script>
 
-<svelte:window bind:innerHeight={viewportHeight} />
-
-<nav class="rail pane" aria-label="Vistas">
+<nav class="rail pane" data-region="rail" aria-label="Vistas">
   <button
     class="rail__btn rail__toggle hv"
     type="button"
     aria-label="Panel de sesiones"
     title="Panel de sesiones ({settings.keymap.label('toggle_tree')})"
-    aria-expanded={settings.treeOpen}
+    aria-expanded={settings.treeShown}
     aria-controls="shell-tree"
-    onclick={() => (settings.treeOpen = !settings.treeOpen)}
+    data-drawer-toggle="tree"
+    onclick={() => settings.toggleTree()}
   >
-    <SidebarSimple size={18} weight={settings.treeOpen ? 'fill' : 'regular'} aria-hidden="true" />
+    <SidebarSimple size={18} weight={settings.treeShown ? 'fill' : 'regular'} aria-hidden="true" />
   </button>
 
   <ul class="rail__list">
     {#each groups.main as v (v.id)}
       {@const on = settings.view === v.id}
       <li>
-        <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} onclick={() => void navigate(v.id)}>
+        <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} data-nav={v.id} onclick={() => void navigate(v.id)}>
           {#if v.icon}{@const Icon = v.icon}<Icon size={20} weight={on ? 'fill' : 'regular'} aria-hidden="true" />{/if}
           <span class="rail__label" aria-hidden="true">{v.short ?? v.title}</span>
         </button>
@@ -60,7 +40,7 @@
       {#each groups.foot as v (v.id)}
         {@const on = settings.view === v.id}
         <li>
-          <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} onclick={() => void navigate(v.id)}>
+          <button class="rail__btn hv" type="button" aria-current={on ? 'page' : undefined} aria-label={v.title} title={v.title} data-nav={v.id} onclick={() => void navigate(v.id)}>
             {#if v.icon}{@const Icon = v.icon}<Icon size={20} weight={on ? 'fill' : 'regular'} aria-hidden="true" />{/if}
           </button>
         </li>
@@ -71,7 +51,6 @@
         </button>
       </li>
     </ul>
-    {#if mascotSize !== 'none'}<div class="rail__mascot"><Mascot mood={mascot} {pose} size={mascotSize} /></div>{/if}
   </div>
 </nav>
 
@@ -96,7 +75,6 @@
     }
     .rail__toggle { min-height: 36px; padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); border-radius: 0; }
     .rail__foot { margin-top: auto; display: grid; gap: var(--space-2); justify-items: center; width: 100%; }
-    .rail__mascot { display: grid; place-items: center; width: 100%; padding-top: var(--space-2); border-top: 1px solid var(--line); }
   }
   @media (max-height: 719px) {
     .rail__label { display: none; }

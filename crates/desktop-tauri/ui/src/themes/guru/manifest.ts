@@ -17,6 +17,7 @@ const guru: ThemeManifest = {
     { kind: 'guru-puntero', name: 'Puntero', load: figure },
   ],
   swatch: ['#0055aa', '#ff8800', '#ffffff'],
+  effects: () => import('./effects.ts'),
 };
 
 export default guru;

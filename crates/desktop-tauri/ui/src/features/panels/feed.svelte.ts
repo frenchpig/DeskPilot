@@ -6,7 +6,7 @@
  */
 import { toIpcError, type IpcClient } from '../../lib/ipc/client.ts';
 import type { UsageSnapshot } from '../../lib/ipc/types.ts';
-import { SIDE_TABS, type SideTab } from './layout.ts';
+import { DEFAULT_HISTORY_FILTER, SIDE_TABS, type HistoryFilter, type SideTab } from './layout.ts';
 import { parsePanelData, type PanelData } from './model.ts';
 
 export interface FeedEntry { data: PanelData; /** Reloj local (ms) de la lectura. */ at: number }
@@ -134,6 +134,9 @@ export class BoxState {
 
 /** Pestaña elegida del panel lateral; sobrevive a cambiar de vista o de sesión. */
 export const sideTab = $state<{ id: SideTab }>({ id: 'now' });
+
+/** Filtro elegido del historial; sobrevive a cambiar de sesión y de turno. */
+export const historyFilter = $state<{ id: HistoryFilter }>({ id: DEFAULT_HISTORY_FILTER });
 
 /**
  * Pasa a la pestaña vecina del panel lateral, dando la vuelta en los extremos.

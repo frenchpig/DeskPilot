@@ -1,4 +1,7 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { startChoreo } from './choreo.ts';
+import { mountDeskbar } from './deskbar.ts';
+import { MOTION } from './motion.config.ts';
 
 /** Vida de la huella de fósforo; el plan fija ≤90 ms. */
 export const GHOST_MS = 90;
@@ -43,9 +46,51 @@ export function ghostWorthy(rect: { width: number; height: number }): boolean {
 }
 
 /**
- * Capas del CRT: scanlines con viñeta y esquinas de tubo (estáticas, una sola capa), un parpadeo de
- * fósforo de ≤0,5 Hz, el encendido inicial y la persistencia de fósforo. Todo corre solo con movimiento
- * completo y la ventana con foco; solo se animan `opacity` y `transform`.
+ * Indica si el estado de sesión pasó a «error» (el golpe del tubo solo salta en la transición, no mientras dura).
+ *
+ * @param before valor anterior de `data-st` en la raíz, o `null`.
+ * @param after valor actual.
+ * @returns `true` si acaba de entrar en error.
+ */
+export function enteredError(before: string | null, after: string | null): boolean {
+  return after === 'error' && before !== 'error';
+}
+
+/**
+ * Cuadros WAAPI del golpe de error: sacudida y apretón de escala de la capa del tubo (solo `transform`).
+ *
+ * @returns los cuadros con su `offset`, terminando en reposo.
+ */
+export function shakeFrames(): Keyframe[] {
+  return [
+    { offset: 0, transform: 'none' },
+    ...MOTION.tube.shake.map((f) => ({ offset: f.at, transform: `translate(${f.x}px, ${f.y}px) scaleX(${f.sx})` })),
+  ];
+}
+
+/**
+ * Sacude la capa del tubo cuando la sesión visible entra en error. La capa es `fixed` y está aparte de `.shell`,
+ * así que el golpe no crea contextos de apilamiento sobre la interfaz.
+ *
+ * @param scan capa del tubo.
+ * @param root raíz que publica `data-st`.
+ * @param live devuelve `true` si hay movimiento completo y la ventana tiene foco.
+ * @returns función que desconecta el observador.
+ */
+function watchTubeShock(scan: HTMLElement, root: HTMLElement, live: () => boolean): () => void {
+  const observer = new MutationObserver((records) => {
+    const hit = records.some((r) => enteredError(r.oldValue, root.getAttribute('data-st')));
+    if (hit && live() && typeof scan.animate === 'function') scan.animate(shakeFrames(), { duration: MOTION.tube.ms, easing: MOTION.tube.ease });
+  });
+  observer.observe(root, { attributes: true, attributeOldValue: true, attributeFilter: ['data-st'] });
+  return () => observer.disconnect();
+}
+
+/**
+ * Capas del CRT: el tubo (bisel, esquinas oscuras, viñeta, scanlines y resplandor, una sola capa estática que se sacude
+ * al entrar en error), el reloj y el rótulo de apariencia de la barra de estado (`deskbar.ts`), un parpadeo de fósforo de ≤0,5 Hz, el encendido inicial, la persistencia de fósforo y la
+ * coreografía con anime.js (`choreo.ts`, cargada bajo demanda). Todo corre solo con movimiento completo y la ventana
+ * con foco; solo se animan `opacity` y `transform`.
  *
  * @param ctx contexto del motor de temas.
  * @returns función que quita las capas.
@@ -58,13 +103,17 @@ export function mount(ctx: EffectContext): () => void {
   const ghosts = new Set<HTMLElement>();
   const live = (): boolean => ctx.motion() === 'full' && ctx.active();
 
+  const choreo = typeof matchMedia === 'function' ? startChoreo(ctx) : null;
   const apply = (): void => {
     flicker.dataset.on = String(live());
+    choreo?.refresh();
   };
   apply();
   const unsubscribe = ctx.subscribe(apply);
 
   const warm = live() ? startWarmUp() : null;
+  const unshock = watchTubeShock(scan, ctx.root, live);
+  const undeskbar = mountDeskbar(ctx);
 
   const observer = new MutationObserver((records) => {
     if (live()) leaveTrail(records, ghosts);
@@ -73,8 +122,11 @@ export function mount(ctx: EffectContext): () => void {
 
   return () => {
     observer.disconnect();
+    unshock();
+    undeskbar();
     unsubscribe();
     warm?.();
+    choreo?.stop();
     ghosts.forEach((g) => g.remove());
     ghosts.clear();
     scan.remove();

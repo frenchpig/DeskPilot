@@ -137,14 +137,14 @@
 <svelte:window {onkeydown} />
 
 {#if draft.minimized}
-  <div class="qsheet qsheet--min" bind:this={root} role="group" aria-label="Pregunta pendiente minimizada" data-kind="question">
+  <div class="qsheet qsheet--min" data-role="sheet-min" bind:this={root} role="group" aria-label="Pregunta pendiente minimizada" data-kind="question">
     <Question size={16} weight="fill" aria-hidden="true" />
     <span class="qsheet__min-text"><strong>El agente espera tu decisión</strong> · {done}/{count} · {questions[Math.min(draft.step, count - 1)]?.question}</span>
     {#if pending > 1}<span class="chip" data-tone="warn">{pending - 1} en cola</span>{/if}
     <button class="btn btn--primary qsheet__resume" type="button" onclick={() => setMinimized(false)}>Responder</button>
   </div>
 {:else}
-  <form class="qform qsheet pop" bind:this={root} onsubmit={submit} aria-labelledby="qform-{interaction.id}" data-kind="question">
+  <form class="qform qsheet pop" data-role="sheet" bind:this={root} onsubmit={submit} aria-labelledby="qform-{interaction.id}" data-kind="question">
     <header class="qsheet__head">
       <span class="qsheet__mark" aria-hidden="true"><Question size={16} weight="fill" /></span>
       <h3 id="qform-{interaction.id}" class="qform__title">El agente necesita una decisión</h3>
@@ -167,7 +167,7 @@
       </nav>
     {/if}
 
-    <div class="qsheet__body">
+    <div class="qsheet__body" data-role="sheet-body">
     {#if current}
       {@const qi = draft.step}
       <fieldset class="q">
@@ -179,7 +179,7 @@
         <div class="qsheet__grid" data-preview={hasPreview}>
           <div class="q__opts">
             {#each current.options as opt, oi (opt.label)}
-              <label class="opt hv" onpointerenter={() => (pointed = oi)} onpointerleave={() => (pointed = -1)}>
+              <label class="opt hv" data-role="opt" onpointerenter={() => (pointed = oi)} onpointerleave={() => (pointed = -1)}>
                 <input
                   type={current.multi ? 'checkbox' : 'radio'}
                   name="q{qi}-{interaction.id}"
@@ -192,7 +192,7 @@
                 <span class="opt__text"><span class="opt__label">{opt.label}</span>{#if opt.description}<span class="opt__desc" title={opt.description}>{opt.description}</span>{/if}</span>
               </label>
             {/each}
-            <label class="other">
+            <label class="other" data-role="opt">
               <span class="other__label">{current.secret ? 'Respuesta secreta' : 'Otra (opcional)'}</span>
               <input
                 class="field other__input"
@@ -212,7 +212,7 @@
         </div>
       </fieldset>
     {:else}
-      <dl class="qsheet__review" aria-label="Revisión de respuestas">
+      <dl class="qsheet__review" data-role="review" aria-label="Revisión de respuestas">
         {#each questions as q, i (i)}
           <div class="qsheet__review-row" data-done={answered(draft.states[i])}>
             <dt>{q.header || q.question}</dt>
@@ -224,7 +224,7 @@
     {/if}
     </div>
 
-    <div class="qform__actions">
+    <div class="qform__actions" data-role="actions">
       <button class="btn btn--ghost qsheet__discard" type="button" disabled={busy} onclick={discard} data-tone={confirming ? 'danger' : undefined}>{confirming ? '¿Descartar respuestas? Confirmar' : 'Descartar'}</button>
       <p class="qform__hint" aria-live="polite">{hint}</p>
       {#if current}<span class="qform__keys" aria-hidden="true"><span class="kbd">1–{Math.min(current.options.length, KEYED_OPTIONS)}</span> eligen</span>{/if}

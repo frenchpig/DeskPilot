@@ -1,6 +1,6 @@
 import type { ThemeManifest } from '../../lib/theme/types.ts';
 
-const orb = () => import('../../features/shell/GlassMascot.svelte');
+const orb = () => import('./Mascot.svelte');
 
 const glass: ThemeManifest = {
   id: 'glass',

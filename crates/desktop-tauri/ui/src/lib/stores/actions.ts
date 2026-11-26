@@ -1,4 +1,5 @@
 import { newRequestId, toIpcError, type IpcClient, type IpcError } from '../ipc/client.ts';
+import { FEATURES } from '../ipc/gate.ts';
 import type { InteractionReply, SessionCommand } from '../ipc/types.ts';
 import { permissionPayload, type AgentKind, type JsonValue } from '../types.ts';
 import { SERVICE_COPY } from './connection.svelte.ts';
@@ -13,6 +14,17 @@ export const PERMISSION_MODES = ['default', 'plan', 'force'] as const;
 
 /** Caracteres máximos de las instrucciones de compactación (el servicio recorta a lo mismo). */
 export const COMPACT_INSTRUCTIONS_MAX = 500;
+
+/**
+ * Recorta un texto a `max` caracteres (puntos de código), nunca por la mitad de un par subrogado.
+ *
+ * @param text texto de entrada.
+ * @param max máximo de caracteres.
+ * @returns el texto, recortado si hacía falta.
+ */
+export function clipChars(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('');
+}
 
 /**
  * Acciones del usuario sobre la sesión activa. Cada una es un `session_command` con `request_id`
@@ -93,13 +105,16 @@ export class Actions {
   /**
    * Compacta el contexto de la sesión activa.
    *
-   * @param instructions indicaciones para el resumen; se dejan en una línea y acotadas. Claude las recibe en
-   *   `/compact`; Codex las ignora (el servicio lo avisa en el chat) y Cursor no compacta.
+   * @param instructions indicaciones para el resumen; se dejan en una línea y acotadas por caracteres (no por
+   *   unidades UTF-16, para no partir un par subrogado). Claude las recibe en `/compact`; Codex las ignora (el
+   *   servicio lo avisa en el chat) y Cursor no compacta. Si el servicio no anuncia `compact_instructions_v1`
+   *   no se envían y se compacta sin ellas.
    */
   async compact(instructions?: string): Promise<boolean> {
     const session = this.session;
     if (!session) return false;
-    const guide = instructions?.replace(/\s+/g, ' ').trim().slice(0, COMPACT_INSTRUCTIONS_MAX);
+    const supported = this.s.connection.status.features.includes(FEATURES.compactInstructions);
+    const guide = supported ? clipChars(instructions?.replace(/\s+/g, ' ').trim() ?? '', COMPACT_INSTRUCTIONS_MAX).trimEnd() : '';
     return this.run({ type: 'compact', data: guide ? { session, instructions: guide } : { session } });
   }
 

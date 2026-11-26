@@ -18,6 +18,8 @@ export const FEATURES = {
   permissions: 'permissions_v1',
   toolDetail: 'tool_detail_v1',
   worktreesCleanup: 'worktrees_cleanup_v1',
+  /** El comando `compact` admite `instructions` (indicaciones para el resumen). */
+  compactInstructions: 'compact_instructions_v1',
 } as const;
 
 /** Qué capacidad exige cada comando; los que no figuran los atiende cualquier servicio. */

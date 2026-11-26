@@ -14,9 +14,11 @@
     caret?: boolean;
     /** Pone `id` a los encabezados para enlazar desde un índice. */
     anchors?: boolean;
+    /** Vocabulario del revamp (`data-role`) que el contenedor propaga, p. ej. `msg-body` dentro de un mensaje. */
+    'data-role'?: string;
   }
 
-  let { blocks, source = '', caret = false, anchors = false }: Props = $props();
+  let { blocks, source = '', caret = false, anchors = false, 'data-role': role }: Props = $props();
 
   /** Respuesta del núcleo ligada a la fuente que la produjo. */
   let remote = $state.raw<{ source: string; blocks: Block[] | null } | null>(null);
@@ -48,7 +50,7 @@
   }
 </script>
 
-<div class="md">
+<div class="md" data-role={role}>
   {#each nodes as b, i}
     {#if b.t === 'p'}
       <p><Inline nodes={b.c} />{#if caret && i === lastIndex}<span class="caret" aria-hidden="true"></span>{/if}</p>

@@ -76,7 +76,7 @@
   }
 </script>
 
-<Dialog title="Nueva sesión" subtitle={project.path} onclose={() => dialogs.close()} width={620} focus="input[name='agent']:checked">
+<Dialog name="launcher" title="Nueva sesión" subtitle={project.path} onclose={() => dialogs.close()} width={620} focus="input[name='agent']:checked">
   <form onsubmit={(e) => { e.preventDefault(); void launch(); }} class="sl">
     {#if createError}
       <div class="sl__fail" role="alert">

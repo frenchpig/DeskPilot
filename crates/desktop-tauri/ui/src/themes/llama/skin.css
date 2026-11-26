@@ -51,7 +51,13 @@
 
     /* ---------- Árbol = lista de reproducción ---------- */
     & .tree__brand { justify-content: center; background: var(--ridges), var(--ll-metal-3); border-bottom: 1px solid var(--ll-metal-line); }
-    & .tree__brand-name { padding: 0 12px; background: var(--ll-metal-3); font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+    & .tree__brand { justify-content: space-between; padding: 0 6px 0 10px; gap: 6px; }
+    & .tree__brand-name { flex: 0 1 auto; padding: 0; background: transparent; font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; text-shadow: var(--lcd-glow); }
+    /* Primera acción = tecla «NUEVA F2» del reproductor (la acción y su atajo siguen siendo los de la interfaz). */
+    & .tree__acts > .tree__act:first-child { display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 0 6px 0 10px; background: var(--lcd); box-shadow: var(--lcd-box); border: 0; border-radius: 2px; color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .tree__acts > .tree__act:first-child svg { display: none; }
+    & .tree__acts > .tree__act:first-child::before { content: 'Nueva'; font: 700 14px/1 var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; }
+    & .tree__acts > .tree__act:first-child::after { content: 'F2'; position: static; inset: auto; width: auto; height: auto; opacity: 1; transform: none; padding: 1px 4px; background: var(--ll-metal-3); box-shadow: var(--bevel-up); color: var(--fg-muted); font: 700 11px/1 var(--font-ui); letter-spacing: 0.06em; text-shadow: none; }
     & .tree__nav { grid-template-columns: 1fr 1fr; gap: 5px; padding: 8px; border-bottom-color: var(--ll-metal-line); }
     & .navbtn { justify-content: center; min-height: 28px; background: var(--raised); box-shadow: var(--bevel-up); border: 1px solid var(--ll-metal-line); border-radius: 3px; color: var(--fg); font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
     & .navbtn[aria-current='page'] { background: var(--ll-metal-lo); box-shadow: var(--bevel-down); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
@@ -247,7 +253,8 @@
 
     & .gauge { padding: 4px 4px 0; }
     & .gauge__label { font: 700 12px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
-    & .gauge__num { color: var(--lcd-fg); font: 400 17px/1 var(--font-lcd); letter-spacing: 0.05em; }
+    & .gauge__num { display: inline-flex; align-items: baseline; gap: 2px; color: var(--gauge-color); font: 400 26px/1 var(--font-seg); letter-spacing: 0.06em; text-shadow: 0 0 8px color-mix(in oklch, var(--gauge-color) 45%, transparent); }
+    & .gauge__alert { margin-left: 8px; font: 700 12px var(--font-ui); letter-spacing: 0.14em; text-shadow: none; }
     & .gauge__detail { font-family: var(--font-lcd); font-size: 15px; }
     & .gauge__track { height: 14px; background: var(--lcd-bg); box-shadow: var(--lcd-box); border-radius: 2px; }
     & .gauge__bar { inset: 2px; border-radius: 0; background: transparent; }
@@ -382,6 +389,116 @@
     & .slive__meta { color: var(--lcd-dim); font: 400 15px var(--font-lcd); }
     & .slive__acts .btn { height: 20px; font-size: 11px; }
 
+    /* ═══════ Revamp · escritorio y chasis: trama de rombos, remaches y barra de título acanalada por región ═══════ */
+    --brush: repeating-linear-gradient(90deg, oklch(1 0 0 / 0.035) 0 1px, transparent 1px 3px);
+    --groove: repeating-linear-gradient(180deg, oklch(1 0 0 / 0.22) 0 1px, oklch(0 0 0 / 0.35) 1px 2px, transparent 2px 4px);
+    --rivet: radial-gradient(circle at 35% 35%, var(--ll-metal-hi), var(--ll-metal-3) 70%);
+    --well: #0b1015;
+    background-image:
+      radial-gradient(ellipse at 50% 120%, oklch(0.87 0.21 148 / 0.12), transparent 60%),
+      repeating-linear-gradient(45deg, oklch(1 0 0 / 0.025) 0 2px, transparent 2px 6px);
+    background-attachment: fixed;
+
+    & :is([data-region='rail'], [data-region='tree'], [data-region='center'], [data-region='side']) {
+      padding-top: 22px;
+      background: var(--rivet) left 5px bottom 5px / 6px 6px no-repeat, var(--rivet) right 5px bottom 5px / 6px 6px no-repeat, var(--pane-bg);
+      box-shadow: var(--bevel-up), 0 6px 16px oklch(0.1 0.01 255 / 0.4);
+    }
+    & :is([data-region='rail'], [data-region='tree'], [data-region='center'], [data-region='side'])::before {
+      content: ''; position: absolute; top: 3px; left: 3px; right: 3px; height: 14px; z-index: 2;
+      background: var(--groove), linear-gradient(180deg, var(--ll-metal-3), var(--ll-metal-lo)); box-shadow: var(--bevel-down); pointer-events: none;
+    }
+    & :is([data-region='rail'], [data-region='tree'], [data-region='center'], [data-region='side'])::after {
+      content: var(--box-title); position: absolute; top: 3px; left: 50%; z-index: 3; height: 14px; padding: 0 9px; transform: translateX(-50%);
+      background: var(--ll-metal-3); color: var(--lcd-fg); font: 400 14px/14px var(--font-lcd); letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap;
+      text-shadow: var(--lcd-glow); pointer-events: none;
+    }
+    & [data-region='rail'] { --box-title: 'Vistas'; }
+    & [data-region='tree'] { --box-title: 'Playlist'; }
+    & [data-region='side'] { --box-title: 'Ecualizador'; }
+    & [data-region='center'] { --box-title: 'Llama · Reproductor'; }
+    & [data-region='center'][data-view='docs'] { --box-title: 'Biblioteca'; }
+    & [data-region='center'][data-view='usage'] { --box-title: 'Uso'; }
+    & [data-region='center'][data-view='appearance'] { --box-title: 'Apariencia'; }
+    & [data-region='center'][data-view='settings'] { --box-title: 'Ajustes'; }
+    & [data-region='center'][data-view='startup'] { --box-title: 'Instalación'; }
+    & [data-region='center'][data-view='missions'] { --box-title: 'Misiones'; }
+    & [data-region='center'][data-view='conversations'] { --box-title: 'Historial'; }
+    & [data-region='center'][data-view='permissions'] { --box-title: 'Permisos'; }
+    & .drawer > [data-region]::after { content: var(--box-title); }
+
+    /* Rail: teclas de metal; la vista activa es una pantalla LCD encendida. */
+    & .rail__btn { width: calc(100% - 12px); border: 0; border-radius: 0; background: var(--brush), var(--raised); box-shadow: var(--bevel-up); color: var(--fg-muted); }
+    & .rail__btn:hover { color: var(--fg); background: var(--brush), linear-gradient(180deg, var(--ll-metal-hi), var(--ll-metal-2)); }
+    & .rail__btn:active { box-shadow: var(--bevel-down); }
+    & .rail__btn[aria-current='page'] { color: var(--lcd-fg); background: var(--lcd); box-shadow: var(--lcd-box), inset 0 0 10px oklch(0.87 0.21 148 / 0.18); text-shadow: var(--lcd-glow); }
+    & .rail__btn[aria-current='page']::before { display: none; }
+    & .rail__btn[aria-current='page'] svg { filter: drop-shadow(0 0 4px oklch(0.87 0.21 148 / 0.7)); }
+    & .rail__label { font: 700 10px/1.1 var(--font-ui); letter-spacing: 0.1em; }
+    & .rail__foot { padding-top: 6px; }
+
+    /* Pestañas recientes: teclas de metal; la activa se hunde en una pantalla LCD. */
+    & .tabs { background: transparent; border-bottom: 1px solid var(--ll-metal-line); }
+    & .tab { border: 0; border-radius: 0; background: var(--brush), var(--raised); box-shadow: var(--bevel-up); color: var(--fg-muted); }
+    & .tab[data-active='true'] { background: var(--lcd); box-shadow: var(--lcd-box); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .tab:hover:not([data-active='true']) { background: var(--brush), linear-gradient(180deg, var(--ll-metal-hi), var(--ll-metal-2)); }
+
+    /* Pestañas del panel lateral = botones de ecualizador. */
+    & .side__tab { border-radius: 0; font: 700 12px/1 var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; background: var(--brush), var(--raised); box-shadow: var(--bevel-up); color: var(--fg-muted); }
+    & .side__tab[aria-selected='true'] { background: var(--lcd); box-shadow: var(--lcd-box); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .box { background: var(--ll-metal-3); box-shadow: var(--bevel-up); border-radius: 0; }
+    & .box__name { font: 400 17px/1 var(--font-lcd); letter-spacing: 0.06em; text-transform: none; text-shadow: var(--lcd-glow); }
+
+    /* ═══════ Revamp · vistas: cabecera de pantalla LCD, pozo oscuro, tarjetas de metal, tablas y ajustes de panel ═══════ */
+    & [data-region='center'] > [data-view]:not([data-view='chat']) { margin: 0 8px; background: var(--scan), var(--well); box-shadow: var(--lcd-box); }
+    & [data-role='viewhead'] :is(h1, h2) {
+      align-self: flex-start; width: fit-content; padding: 1px 12px; font: 400 28px/1.1 var(--font-lcd); letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--lcd-fg); background: var(--lcd); box-shadow: var(--lcd-box); text-shadow: 0 0 8px oklch(0.87 0.21 148 / 0.45);
+    }
+    & [data-role='card'] { padding: 8px 12px 12px; background: var(--ll-metal-3); border: 0; border-radius: 0; box-shadow: var(--bevel-up); }
+    & [data-role='card'] > :is(h3, h4, h5), & .group__title { font: 400 16px/1 var(--font-lcd); letter-spacing: 0.14em; color: var(--lcd-amber); text-shadow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    & [data-role='label'] { font: 700 12px/1.2 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); }
+    & [data-role='table'] { background: var(--lcd); box-shadow: var(--lcd-box); }
+    & [data-role='table'] th { font: 400 16px/1 var(--font-lcd); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); background: var(--ll-metal-3); box-shadow: var(--bevel-up); text-shadow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    & [data-role='table'] td { font: 400 17px/1.2 var(--font-lcd); color: var(--lcd-fg); border-bottom: 1px solid oklch(0.87 0.21 148 / 0.12); }
+    & [data-role='table'] tbody tr:nth-child(even) { background: oklch(0.87 0.21 148 / 0.04); }
+    & [data-role='table'] tbody tr:hover { background: var(--sel-blue); }
+    & [data-role='table'] tbody tr:hover td { color: var(--sel-fg); }
+    & [data-role='setting'] { border-bottom: 0; background: linear-gradient(180deg, transparent calc(100% - 2px), oklch(0 0 0 / 0.65) calc(100% - 2px) calc(100% - 1px), oklch(1 0 0 / 0.13) calc(100% - 1px)); }
+    & [data-role='setting'][data-dirty='true'] { background-color: oklch(0.85 0.155 85 / 0.06); }
+    & [data-role='banner'], & [data-role='band'] { background: var(--lcd); box-shadow: var(--lcd-box); border: 0; border-radius: 0; color: var(--lcd-amber); font-family: var(--font-lcd); font-size: 18px; text-shadow: 0 0 6px oklch(0.85 0.155 85 / 0.42); }
+    & [data-role='banner'][data-tone='error'] { color: var(--lcd-red); text-shadow: 0 0 6px oklch(0.76 0.19 35 / 0.45); }
+    & [data-role='note']::before { content: '♪ '; color: var(--lcd-amber); }
+    & [data-role='empty'] :is(h2, h3, h4) { font: 400 30px/1.1 var(--font-lcd); letter-spacing: 0.08em; text-transform: uppercase; color: var(--lcd-fg); text-shadow: 0 0 8px oklch(0.87 0.21 148 / 0.45); }
+    & [data-role='lane'] { background: var(--ll-metal-3); border: 0; border-radius: 0; box-shadow: var(--bevel-down); }
+    & [data-role='lane'] h5 { font: 400 16px/1 var(--font-lcd); letter-spacing: 0.14em; text-transform: uppercase; color: var(--lcd-amber); }
+    & [data-role='taskchip'] { border: 0; border-radius: 0; background: var(--brush), var(--raised); box-shadow: var(--bevel-up); }
+    & [data-role='taskchip'][aria-pressed='true'] { background: var(--lcd); box-shadow: var(--lcd-box), inset 0 0 8px oklch(0.87 0.21 148 / 0.2); color: var(--lcd-fg); }
+    & [data-role='sidepane'] { background: var(--ll-metal-3); border: 0; border-radius: 0; box-shadow: var(--bevel-up); }
+    & [data-role='toast'] { background: var(--brush), var(--raised); border: 0; border-radius: 0; box-shadow: var(--bevel-up), var(--elev-3); }
+    & [data-role='toast']::before { content: '♪ '; color: var(--lcd-fg); }
+    & [data-role='toast'][data-tone='error']::before { content: '✕ '; color: var(--lcd-red); }
+    & :is(input:not([type]), input[type='text'], input[type='search'], input[type='number'], input[type='password'], textarea, select, .field) {
+      background: var(--lcd); border: 0; border-radius: 0; box-shadow: var(--lcd-box); color: var(--lcd-fg); font: 400 18px/1.2 var(--font-lcd); caret-color: var(--lcd-fg);
+    }
+    & :is(input[type='checkbox'], input[type='radio']):not(.sr-only) { appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; background: var(--lcd-bg); box-shadow: var(--lcd-box); }
+    & input[type='radio']:not(.sr-only) { border-radius: 50%; }
+    & :is(input[type='checkbox'], input[type='radio']):not(.sr-only):checked::before { content: ''; width: 8px; height: 8px; background: var(--lcd-fg); box-shadow: 0 0 6px var(--lcd-fg); }
+    & input[type='radio']:not(.sr-only):checked::before { border-radius: 50%; }
+    & .settings .menu__item { border-radius: 0; background: var(--brush), var(--raised); box-shadow: var(--bevel-up); font: 700 13px/1 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-muted); }
+    & .settings .menu__item[aria-current='true'] { background: var(--lcd); box-shadow: var(--lcd-box); color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+
+    /* Diálogos y paleta: ventanas con barra de título acanalada y su título en una pastilla LCD. */
+    & :is(.dlg, .palette)::backdrop { background: oklch(0.15 0.04 195 / 0.75); }
+    & .dlg__head { padding: 4px 6px; background: var(--groove), linear-gradient(180deg, var(--ll-metal-3), var(--ll-metal-lo)); box-shadow: var(--bevel-down); border-bottom: 0; }
+    & .dlg__titles { flex: 0 1 auto; padding: 0 10px; background: var(--ll-metal-3); }
+    & .dlg__title { font: 400 15px/18px var(--font-lcd); letter-spacing: 0.14em; color: var(--lcd-fg); text-shadow: var(--lcd-glow); }
+    & .dlg__sub { font: 400 15px/1 var(--font-lcd); color: var(--lcd-dim); }
+    & .dlg__body { background: var(--ll-metal-2); }
+    & .dlg__foot { background: var(--ll-metal-2); border-top: 1px solid var(--ll-metal-line); box-shadow: inset 0 1px 0 var(--ll-metal-hi); }
+    & .palette__search { background: var(--lcd); box-shadow: var(--lcd-box); }
+    & .cmd { font-family: var(--font-lcd); }
+
     /* ---------- Chat completo del Mundo: la ventana principal del reproductor flotando sobre la habitación ---------- */
     & .shell[data-world='true'][data-layout='full'] .center {
       padding: 20px 6px 6px; border: 1px solid var(--ll-metal-line); border-radius: 5px;
@@ -391,11 +508,11 @@
     }
     /* Título de la ventana sobre las estrías y, a la derecha, los tres botoncitos de minimizar, plegar y cerrar. */
     & .shell[data-world='true'][data-layout='full'] .center::before {
-      content: 'LLAMA  ·  CHAT COMPLETO' / ''; position: absolute; top: 4px; left: 50%; z-index: 1; padding: 0 10px; transform: translateX(-50%);
-      color: var(--lcd-fg); background: var(--ll-metal-2); font: 700 10px/13px var(--font-ui); letter-spacing: 0.24em; text-shadow: var(--lcd-glow); pointer-events: none;
+      content: 'LLAMA  ·  CHAT COMPLETO' / ''; position: absolute; top: 4px; left: 50%; right: auto; z-index: 1; height: auto; padding: 0 10px; transform: translateX(-50%);
+      color: var(--lcd-fg); background: var(--ll-metal-2); box-shadow: none; font: 700 10px/13px var(--font-ui); letter-spacing: 0.24em; text-shadow: var(--lcd-glow); pointer-events: none;
     }
     & .shell[data-world='true'][data-layout='full'] .center::after {
-      content: ''; position: absolute; top: 5px; right: 10px; z-index: 1; inline-size: 56px; block-size: 11px; pointer-events: none;
+      content: ''; position: absolute; top: 5px; left: auto; right: 10px; z-index: 1; inline-size: 56px; block-size: 11px; height: 11px; padding: 0; transform: none; pointer-events: none;
       background:
         linear-gradient(var(--ll-metal-hi), var(--ll-metal-lo)) 0 0 / 15px 11px no-repeat,
         linear-gradient(var(--ll-metal-hi), var(--ll-metal-lo)) 20px 0 / 15px 11px no-repeat,

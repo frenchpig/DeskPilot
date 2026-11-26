@@ -10,8 +10,8 @@
   let { ctl }: Props = $props();
 </script>
 
-<section class="tl" aria-labelledby="tl-title">
-  <header class="tl__head">
+<section class="tl" data-sub="teams" aria-labelledby="tl-title">
+  <header class="tl__head" data-role="viewhead">
     <button class="btn" type="button" onclick={() => void ctl.summary()}><CaretLeft size={14} weight="bold" aria-hidden="true" />Resumen</button>
     <h2 id="tl-title" class="tl__title">Equipos</h2>
     <button class="btn btn--primary tl__new" type="button" onclick={() => void ctl.editTeam(null)}><Plus size={14} weight="bold" aria-hidden="true" />Nuevo equipo</button>
@@ -26,7 +26,7 @@
   {:else}
     <ul class="tl__list">
       {#each ctl.teams as team (team.id)}
-        <li class="team">
+        <li class="team" data-role="card">
           <div class="team__main">
             <h3 class="team__name">{team.name}</h3>
             <p class="team__sub">{team.members.length} {team.members.length === 1 ? 'miembro' : 'miembros'}</p>

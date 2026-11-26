@@ -114,6 +114,47 @@
   :root[data-skin='guru'] .btn--danger:hover { color: var(--ami-black); background: var(--ami-red); }
   :root[data-skin='guru'] .btn--icon { min-height: 0; }
 
+  /* ---------- Rail: iconos de píxel del Workbench (16×16 como máscara que hereda el color) con su rótulo de cuatro letras ---------- */
+  :root[data-skin='guru'] [data-region='rail'] { gap: 2px; padding: 8px 0; background: var(--ami-blue); }
+  :root[data-skin='guru'] .rail__btn { width: calc(100% - 10px); min-height: 0; margin: 0 5px; padding: 6px 2px 4px; gap: 0; color: var(--ami-white); background: none; border-radius: 0; }
+  :root[data-skin='guru'] .rail__btn:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .rail__btn:active { color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .rail__btn[aria-current='page'] { color: var(--ami-black); background: var(--ami-orange); }
+  :root[data-skin='guru'] .rail__toggle { padding-bottom: 4px; border-bottom: 0; }
+  :root[data-skin='guru'] .rail__foot { padding-top: var(--space-2); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .rail__btn[data-nav='chat'] { --gu-ic: var(--gu-ic-chat); --gu-short: 'chat'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='conversations'] { --gu-ic: var(--gu-ic-hist); --gu-short: 'hist'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='missions'] { --gu-ic: var(--gu-ic-mis); --gu-short: 'misi'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='usage'] { --gu-ic: var(--gu-ic-uso); --gu-short: 'uso'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='docs'] { --gu-ic: var(--gu-ic-bib); --gu-short: 'bibl'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='settings'] { --gu-ic: var(--gu-ic-ajus); --gu-short: 'ajus'; }
+  :root[data-skin='guru'] .rail__btn[data-nav='appearance'] { --gu-ic: var(--gu-ic-apar); --gu-short: 'apar'; }
+  :root[data-skin='guru'] .rail__btn[aria-label='Comandos'] { --gu-ic: var(--gu-ic-cmd); --gu-short: 'cmd'; }
+  :root[data-skin='guru'] .rail__btn[data-drawer-toggle='tree'] { --gu-ic: var(--gu-ic-ses); --gu-short: 'ses'; }
+  :root[data-skin='guru'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree']) > :is(svg, .rail__label) { display: none; }
+  :root[data-skin='guru'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::before {
+    content: ''; position: static; display: block; width: 28px; height: 28px; border-radius: 0; background: currentColor;
+    -webkit-mask: var(--gu-ic) center / contain no-repeat; mask: var(--gu-ic) center / contain no-repeat;
+  }
+  :root[data-skin='guru'] .rail__btn:is([data-nav='chat'], [data-nav='conversations'], [data-nav='missions'], [data-nav='usage'], [data-nav='docs'], [data-nav='settings'], [data-nav='appearance'], [aria-label='Comandos'], [data-drawer-toggle='tree'])::after {
+    content: var(--gu-short); position: static; inset: auto; display: block; width: auto; height: auto; background: none; border: 0; opacity: 1; transform: none; transition: none;
+    font: 18px/1 var(--font-ui); text-transform: uppercase;
+  }
+  @media (max-height: 699px) {
+    :root[data-skin='guru'] .rail__btn::after { display: none; }
+  }
+  :root[data-skin='guru'] {
+    --gu-ic-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M1 2h14v12H1zM3 4h10v8H3zM4 6h2v1H4zM5 7h2v1H5zM4 8h2v1H4zM8 9h4v1H8z'/%3E%3C/svg%3E");
+    --gu-ic-hist: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M5 1h6v1h2v1h1v2h1v6h-1v2h-1v1h-2v1H5v-1H3v-1H2v-2H1V5h1V3h1V2h2zM5 3v1H4v1H3v6h1v1h1v1h6v-1h1v-1h1V5h-1V4h-1V3zM7 4h2v4h3v2H7z'/%3E%3C/svg%3E");
+    --gu-ic-mis: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M3 1h2v14H3zM5 2h8v1h1v1h-1v1h-1v1h1v1h1v1H5z'/%3E%3C/svg%3E");
+    --gu-ic-uso: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M2 9h3v6H2zM6 4h3v11H6zM10 7h3v8h-3z'/%3E%3C/svg%3E");
+    --gu-ic-bib: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M2 2h12v12H2zM3 3v10h4V3zM9 3v10h4V3zM4 5h2v1H4zM4 7h2v1H4zM10 5h2v1h-2zM10 7h2v1h-2z'/%3E%3C/svg%3E");
+    --gu-ic-ses: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M1 3h6v2h8v9H1zM2 6v7h12V6z'/%3E%3C/svg%3E");
+    --gu-ic-cmd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M5 1h2v14H5zM9 1h2v14H9zM1 5h14v2H1zM1 9h14v2H1z'/%3E%3C/svg%3E");
+    --gu-ic-ajus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M2 4h12v2H2zM2 10h12v2H2zM4 2h3v6H4zM9 8h3v6H9z'/%3E%3C/svg%3E");
+    --gu-ic-apar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M2 2h12v12H2zM4 4v3h3V4zM9 4v3h3V4zM4 9v3h3V9zM9 9v3h3V9z'/%3E%3C/svg%3E");
+  }
+
   /* ---------- LED de la disquetera: ocupado parpadea; los demás estados se distinguen por forma ---------- */
   :root[data-skin='guru'] .status { --mk: var(--ami-orange); color: var(--mk); gap: 6px; }
   :root[data-skin='guru'] :is(.tree, .side) .status { --mk: var(--ami-white); }
@@ -166,16 +207,32 @@
   :root[data-skin='guru'] .center .tabs .btn--icon:hover { color: var(--ami-white); background: var(--ami-black); }
 
   /* ---------- Cabecera, chat y composer: consola negra ---------- */
-  /* Compacta: título y ruta en una fila y los botones en otra (menú del modelo recortado para que no envuelvan a una tercera). */
-  :root[data-skin='guru'] .abar { gap: 4px var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 2px solid var(--ami-white); }
-  :root[data-skin='guru'] .abar__tools { gap: 4px; }
-  :root[data-skin='guru'] .abar .menu__btn { max-width: 108px; }
-  :root[data-skin='guru'] .abar__title { font: 26px/1 var(--font-ui); }
-  :root[data-skin='guru'] .abar__cwd { font-size: 16px; line-height: 1.1; color: var(--ami-orange); }
+  /* Una sola fila como en el prototipo: el título (con la ruta debajo) conserva su sitio y los menús ceden primero. */
+  :root[data-skin='guru'] .abar { flex-wrap: nowrap; gap: 4px var(--space-2); min-height: 52px; padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .abar__id { flex: 1 1 auto; min-width: 16rem; overflow: hidden; }
+  :root[data-skin='guru'] .abar__tools { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+  :root[data-skin='guru'] .abar__tools .menu { min-width: 0; }
+  :root[data-skin='guru'] .abar .menu__btn { min-width: 0; max-width: 120px; padding-inline: 6px; gap: 4px; }
+  :root[data-skin='guru'] .abar__title { min-width: 0; max-width: 100%; flex: 0 0 auto; font: 26px/1 var(--font-ui); }
+  :root[data-skin='guru'] .abar__cwd { font-size: 17px; line-height: 1.1; color: var(--ami-orange); }
   :root[data-skin='guru'] .abar__sep { background: var(--ami-white); }
+  /* Estado de la sesión como etiqueta de bloque; «Interrumpir» y «Ship it» conservan su texto. */
+  :root[data-skin='guru'] .abar__line .status { flex: 0 8 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; background: var(--ami-white); --mk: var(--ami-black); color: var(--ami-black); font-size: 17px; }
+  :root[data-skin='guru'] .abar__line .status[data-s='waiting'] { background: var(--ami-orange); }
+  :root[data-skin='guru'] .abar__stoptext { display: inline; }
+  @container chat (max-width: 900px) {
+    :root[data-skin='guru'] .abar__tools [data-role='ctx'], :root[data-skin='guru'] .abar__sep { display: none; }
+  }
+  @container chat (max-width: 720px) {
+    :root[data-skin='guru'] .abar__id { min-width: 11rem; }
+    :root[data-skin='guru'] .abar__stoptext { display: none; }
+    :root[data-skin='guru'] .abar__title { font-size: 22px; }
+  }
   /* `.chat` es el contenedor de toda la vista (cabecera, lista, dock y composer): el relleno va solo en la lista. */
   :root[data-skin='guru'] .chat .vwrap { padding: var(--space-3) var(--space-5) 0; }
-  :root[data-skin='guru'] .chat__dock { --chat-dock-min: 120px; border-top: 2px solid var(--ami-white); }
+  /* El dock aloja el System Request: con más sitio la cabecera y los botones fijados no se pisan (a 720 px de alto el título tapaba «Permitir»). */
+  :root[data-skin='guru'] .chat__dock { --chat-dock-min: 120px; max-height: 40%; border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .chat__dock[data-kind='question'] { max-height: none; }
   :root[data-skin='guru'] .msg__text { font-size: 22px; line-height: 1.15; }
   :root[data-skin='guru'] .msg__text code { color: var(--ami-orange); font-family: var(--font-mono); }
   :root[data-skin='guru'] .msg__head { font-size: 18px; font-weight: 400; }
@@ -250,22 +307,30 @@
   :root[data-skin='guru'] :is(.think__peek, .think__body) { font-style: normal; color: var(--ami-white); }
   :root[data-skin='guru'] .think__body { font-family: var(--font-mono); font-size: 18px; background: var(--ami-black); padding: var(--space-2); }
 
-  /* Permiso = System Request: ventana blanca con barra de título negra. */
-  :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); border-radius: 0; outline: 2px solid var(--ami-white); outline-offset: 0; box-shadow: none; }
-  :root[data-skin='guru'] .card__head { margin: 0 calc(var(--space-3) * -1) var(--space-2); padding: 1px var(--space-3); color: var(--ami-orange); background: var(--ami-black); }
-  :root[data-skin='guru'] .card__title { font-size: 24px; font-weight: 400; color: var(--ami-orange); }
+  /* Permiso y plan = System Request: ventana azul de marco blanco con la barra de título blanca (como en el prototipo). La barra
+     y los botones fijados ocupan una sola línea para caber en el dock; el cuerpo es lo que se desplaza. */
+  :root[data-skin='guru'] .card { padding: 0 var(--space-3) var(--space-3); color: var(--ami-white); background: var(--ami-blue); border: 3px solid var(--ami-white); border-radius: 0; outline: 1px solid var(--ami-black); outline-offset: 0; box-shadow: none; }
+  :root[data-skin='guru'] .card__head { align-items: center; gap: var(--space-2); min-height: 26px; margin: 0 calc(var(--space-3) * -1) var(--space-2); padding: 0 var(--space-2); color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .card__head::before { content: ''; flex: none; width: 18px; height: 18px; border: 2px solid var(--ami-black); background: var(--ami-white); box-shadow: inset 0 0 0 4px var(--ami-white), inset 0 0 0 6px var(--ami-black); }
+  :root[data-skin='guru'] .card__title { min-width: 0; overflow: hidden; font-size: 22px; line-height: 1.1; font-weight: 400; color: var(--ami-black); text-overflow: ellipsis; white-space: nowrap; }
   :root[data-skin='guru'] .card__title::before { content: 'System Request: ' / ''; }
-  :root[data-skin='guru'] .card__tool { color: var(--ami-orange); }
-  :root[data-skin='guru'] .card__desc { color: var(--ami-black); }
-  :root[data-skin='guru'] .card__cmd { color: var(--ami-white); background: var(--ami-black); border: 0; font-size: 20px; }
+  :root[data-skin='guru'] .card__tool { padding: 0 8px; color: var(--ami-white); background: var(--ami-black); }
+  :root[data-skin='guru'] .card__head .chip { color: var(--ami-white); background: var(--ami-black); border: 0; }
+  :root[data-skin='guru'] .card__desc { color: var(--ami-white); }
+  :root[data-skin='guru'] .card__cmd { color: var(--ami-white); background: var(--ami-black); border: 2px solid var(--ami-white); font-size: 20px; }
   :root[data-skin='guru'] .card__cmd code::before { color: var(--ami-orange); }
-  :root[data-skin='guru'] .card__more { color: var(--ami-black); }
-  :root[data-skin='guru'] .card__busy, :root[data-skin='guru'] .card__rules, :root[data-skin='guru'] .card__rules code { color: var(--ami-black); }
-  :root[data-skin='guru'] .card__actions { margin-top: var(--space-3); }
-  :root[data-skin='guru'] .card .btn { padding: 0 var(--space-5); border-color: var(--ami-black); }
-  :root[data-skin='guru'] .card .btn--danger { color: var(--ami-red); border-color: var(--ami-black); }
+  :root[data-skin='guru'] .card__more { color: var(--ami-white); text-decoration: underline; text-underline-offset: 3px; }
+  :root[data-skin='guru'] .card__busy, :root[data-skin='guru'] .card__rules, :root[data-skin='guru'] .card__rules code { color: var(--ami-white); }
+  :root[data-skin='guru'] .card__actions { margin-top: var(--space-3); gap: 6px; background: linear-gradient(var(--ami-blue), var(--ami-blue)); border-top: 0; }
+  :root[data-skin='guru'] .card .btn { min-height: 28px; padding: 0 var(--space-3); }
+  :root[data-skin='guru'] .card .btn--danger { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); }
   :root[data-skin='guru'] .card .chip { color: var(--ami-white); }
   :root[data-skin='guru'] .card__diff { border: 0; }
+  :root[data-skin='guru'] .card .kbd { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='plan'] ol { padding-left: 38px; }
+  :root[data-skin='guru'] [data-role='plan'] li::marker { color: var(--ami-orange); }
+  /* El permiso pulsa como el cursor de arranque: un marco naranja por dentro del blanco, solo opacity (bloque de movimiento). */
+  :root[data-skin='guru'] [data-role='perm'] { position: relative; }
 
   /* Error = recuadro rojo del Guru Meditation: el mensaje real queda a la vista y el borde rojo parpadea despacio (ver movimiento). */
   :root[data-skin='guru'] .err {
@@ -281,7 +346,7 @@
 
   :root[data-skin='guru'] .composer { border-top: 2px solid var(--ami-white); }
   :root[data-skin='guru'] .composer__box { padding: 2px var(--space-2); }
-  :root[data-skin='guru'] .composer__prompt { color: var(--ami-orange); font-size: 22px; }
+  :root[data-skin='guru'] .composer__prompt { color: var(--ami-white); font-size: 22px; }
   :root[data-skin='guru'] .composer__input { font-size: 22px; }
   :root[data-skin='guru'] .composer__hint, :root[data-skin='guru'] .composer__note { font-size: 18px; }
   :root[data-skin='guru'] .suggest { border: 2px solid var(--ami-white); border-radius: 0; }
@@ -440,12 +505,82 @@
   /* ---------- Barra de estado: barra de título de la pantalla ---------- */
   :root[data-skin='guru'] .sbar { padding: 0 var(--space-3); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); font-size: 19px; }
   :root[data-skin='guru'] .sbar::before { content: 'AgentTeam Workbench' / ''; flex: none; margin-right: var(--space-3); padding-right: var(--space-4); border-right: 2px solid var(--ami-black); }
+  /* «Te esperan» es la etiqueta de modo del prototipo (bloque naranja sobre la barra blanca; el naranja suelto no llegaba a AA). */
+  :root[data-skin='guru'] .sbar__wait { padding: 0 8px; color: var(--ami-black); background: var(--ami-orange); font-weight: 400; }
+  :root[data-skin='guru'] .sbar__week { color: var(--ami-black); font-weight: 400; }
   :root[data-skin='guru'] .sbar__ticker { font-style: normal; }
   :root[data-skin='guru'] .sbar__dot { width: 12px; height: 8px; border-radius: 0; background: var(--ami-black); }
   :root[data-skin='guru'] .sbar__link[data-state] .sbar__dot { clip-path: none; background: var(--ami-black); }
   :root[data-skin='guru'] .sbar__link[data-state='offline'] { color: var(--ami-black); font-weight: 400; }
   :root[data-skin='guru'] .sbar__link[data-state='offline'] .sbar__dot { background: var(--ami-red); box-shadow: 0 0 0 2px var(--ami-black); }
   :root[data-skin='guru'] .sbar__cwd { font-size: 18px; }
+
+  /* ---------- Revamp · vistas: cabecera de 30 px, tarjetas azules con rótulo, tablas punteadas, ajustes en filas ---------- */
+  :root[data-skin='guru'] [data-role='viewhead'] { min-height: 52px; padding: 4px 18px; border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] [data-role='viewhead'] h2 { font: 30px/1 var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--ami-white); }
+  :root[data-skin='guru'] [data-sub] [data-role='viewhead'] h2 { font-size: 26px; }
+  :root[data-skin='guru'] [data-role='viewbody'] { padding: 16px 18px; gap: 14px; }
+  :root[data-skin='guru'] [data-role='card'] { padding: 6px 10px 10px; color: var(--ami-white); background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; box-shadow: none; }
+  :root[data-skin='guru'] :is([data-role='card'] > :is(h3, h4, h5), .group__title) { font: 20px/1.1 var(--font-ui); letter-spacing: 0; text-transform: uppercase; color: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='label'] { font: 18px/1.1 var(--font-ui); letter-spacing: 0; text-transform: uppercase; color: var(--ami-orange); }
+  :root[data-skin='guru'] [data-role='table'] th { font: 19px/1.1 var(--font-ui); letter-spacing: 0; text-transform: uppercase; color: var(--ami-white); border-bottom: 2px solid var(--ami-orange); }
+  :root[data-skin='guru'] [data-role='table'] td { border-bottom: 0; background: linear-gradient(90deg, var(--ami-white) 50%, transparent 0) bottom / 4px 1px repeat-x; }
+  :root[data-skin='guru'] [data-role='table'] tbody tr:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='setting'] { border-bottom: 0; background: linear-gradient(90deg, var(--ami-white) 50%, transparent 0) bottom / 4px 1px repeat-x; }
+  :root[data-skin='guru'] [data-role='banner'], :root[data-skin='guru'] [data-role='band'] { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] [data-role='banner'][data-tone='warn'], :root[data-skin='guru'] [data-role='band'][data-tone='warn'] { border-color: var(--ami-orange); }
+  :root[data-skin='guru'] [data-role='banner'][data-tone='error'], :root[data-skin='guru'] [data-role='band'][data-tone='error'] { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); }
+  :root[data-skin='guru'] [data-role='note']::before { content: none; }
+  :root[data-skin='guru'] [data-role='empty'] :is(h2, h3, h4) { font: 34px/1.1 var(--font-ui); color: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='lane'] { background: var(--ami-black); border: 2px dashed var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] [data-role='lane'] h5 { font: 20px/1.1 var(--font-ui); text-transform: uppercase; color: var(--ami-orange); }
+  :root[data-skin='guru'] [data-role='taskchip'] { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] [data-role='taskchip']:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='taskchip'][aria-pressed='true'] { color: var(--ami-black); background: var(--ami-orange); border-color: var(--ami-black); }
+  :root[data-skin='guru'] [data-role='sidepane'] { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] .settings .menu__item { border-radius: 0; font: 21px/1.1 var(--font-ui); text-transform: uppercase; color: var(--ami-white); }
+  :root[data-skin='guru'] .settings .menu__item[aria-current='true'] { color: var(--ami-black); background: var(--ami-orange); box-shadow: inset 0 0 0 2px var(--ami-black); }
+  :root[data-skin='guru'] [data-role='toast'] { color: var(--ami-black); background: var(--ami-white); border: 3px solid var(--ami-black); outline: 3px solid var(--ami-white); border-radius: 0; box-shadow: none; font-size: 22px; }
+  :root[data-skin='guru'] [data-role='toast'][data-tone='error'] { color: var(--ami-red); background: var(--ami-black); border-color: var(--ami-red); outline-color: var(--ami-black); }
+
+  /* Cabecera, pie y raya de composer/docks del chat: líneas blancas de 2 px, cada bandeja sobre fondo azul. */
+  :root[data-skin='guru'] [data-role='head'], :root[data-skin='guru'] [data-role='searchbar'], :root[data-skin='guru'] [data-role='selbar'] { background: transparent; }
+  :root[data-skin='guru'] :is([data-role='searchbar'], [data-role='selbar']) { background: var(--ami-blue); border-bottom: 2px solid var(--ami-white); color: var(--ami-white); }
+  :root[data-skin='guru'] [data-role='docks'] { background: var(--ami-blue); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] [data-role='ship'] { background: var(--ami-blue); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] [data-role='dock-term'] { background: var(--ami-black); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] [data-role='term-bar'] > button:first-child { font: 18px/1 var(--font-ui); text-transform: uppercase; }
+  :root[data-skin='guru'] [data-role='term-body'] { background: var(--ami-black); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] [data-role='jump'] { color: var(--ami-black); background: var(--ami-orange); border: 2px solid var(--ami-black); border-radius: 0; }
+  :root[data-skin='guru'] [data-role='streaming']::after { content: ''; display: inline-block; width: 10px; height: 18px; margin-left: 3px; background: var(--ami-orange); vertical-align: middle; }
+  :root[data-skin='guru'] [data-role='completion'] { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; outline: 1px solid var(--ami-black); box-shadow: none; }
+  :root[data-skin='guru'] [data-role='composer'] .composer__box { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; }
+  :root[data-skin='guru'] [data-role='composer'] .composer__box:focus-within { border-color: var(--ami-orange); box-shadow: none; }
+  :root[data-skin='guru'] .composer__bar { border-top: 0; }
+
+  /* Inspector: pestañas en mayúsculas; la elegida se pinta de naranja. */
+  :root[data-skin='guru'] [data-slot='side-head'] { border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .side__tab { border-radius: 0; font: 21px/1.1 var(--font-ui); text-transform: uppercase; color: var(--ami-white); box-shadow: inset 0 0 0 2px var(--ami-white); }
+  :root[data-skin='guru'] .side__tab[aria-selected='true'] { color: var(--ami-black); background: var(--ami-orange); box-shadow: inset 0 0 0 2px var(--ami-black); }
+
+  /* Menús desplegables: ventana azul de marco blanco; la fila activa se invierte. */
+  :root[data-skin='guru'] .menu__list { background: var(--ami-blue); border: 2px solid var(--ami-white); border-radius: 0; outline: 1px solid var(--ami-black); box-shadow: none; }
+  :root[data-skin='guru'] .menu__list .menu__item { border-radius: 0; color: var(--ami-white); }
+  :root[data-skin='guru'] .menu__list .menu__item[data-active='true'] { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .menu__list .menu__item[aria-checked='true']::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: currentColor; box-shadow: inset 0 0 0 2px currentColor; }
+  :root[data-skin='guru'] .menu__list .menu__item[aria-checked='false']::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; box-shadow: inset 0 0 0 2px currentColor; }
+
+  /* ---------- Diálogos y paleta: ventanas del Workbench (barra blanca con gadget de cierre, fondo punteado) ---------- */
+  :root[data-skin='guru'] :is(.palette, .dlg) { color: var(--ami-white); background: var(--ami-blue); border: 3px solid var(--ami-white); border-radius: 0; outline: 1px solid var(--ami-black); box-shadow: none; }
+  :root[data-skin='guru'] :is(.palette, .dlg)::backdrop { background: var(--ami-black) conic-gradient(var(--ami-white) 25%, transparent 0 50%, var(--ami-white) 0 75%, transparent 0) 0 0 / 4px 4px; opacity: 0.8; }
+  :root[data-skin='guru'] [data-role='dialog-head'] { align-items: center; gap: var(--space-2); min-height: 26px; padding: 0 var(--space-2); color: var(--ami-black); background: var(--ami-white); border-bottom: 2px solid var(--ami-black); }
+  :root[data-skin='guru'] [data-role='dialog-head'] h2 { font: 22px/1 var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--ami-black); }
+  :root[data-skin='guru'] .dlg__foot { background: var(--ami-blue); border-top: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .palette__search { background: var(--ami-blue); border-bottom: 2px solid var(--ami-white); }
+  :root[data-skin='guru'] .palette__input { caret-color: var(--ami-orange); }
+  :root[data-skin='guru'] .cmd { border-bottom: 0; border-radius: 0; font-size: 22px; }
+  :root[data-skin='guru'] .cmd:hover { color: var(--ami-black); background: var(--ami-white); }
+  :root[data-skin='guru'] .cmd[data-active='true'] { color: var(--ami-black); background: var(--ami-orange); }
 
   /* ---------- Apariencia: la opción elegida se marca con marco naranja grueso (el relleno es negro) ---------- */
   :root[data-skin='guru'] :is(.skin, .motion, .size, .figure):has(input:checked) { border: 3px solid var(--ami-orange); }

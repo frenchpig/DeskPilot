@@ -1,0 +1,9 @@
+/*
+ * Mascotas del CRT (terminal VT100, búho, casete): el canvas lo dibuja `mascot/controller.ts`; aquí solo su caja. Escala entera
+ * y sin suavizado para que el píxel se vea como en el prototipo; el resplandor es una sombra estática del canvas.
+ */
+@layer skin {
+  .crt-mascot { display: inline-block; line-height: 0; }
+  .crt-mascot canvas { display: block; width: 48px; height: 52px; image-rendering: pixelated; cursor: pointer; filter: drop-shadow(0 0 5px rgba(255, 176, 0, 0.3)); }
+  .crt-mascot[data-state='error'] canvas { filter: drop-shadow(0 0 5px rgba(255, 90, 60, 0.4)); }
+}

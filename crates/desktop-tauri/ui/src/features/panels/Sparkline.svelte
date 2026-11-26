@@ -17,7 +17,7 @@
   const width = $derived(Math.max(1, shown.length) * CELL);
 </script>
 
-<svg class="spark" viewBox="0 0 {width} {HEIGHT}" width={width} height={HEIGHT} role="img" aria-label={label} preserveAspectRatio="none">
+<svg class="spark" data-role="spark" viewBox="0 0 {width} {HEIGHT}" width={width} height={HEIGHT} role="img" aria-label={label} preserveAspectRatio="none">
   {#each levels as level, i}
     {@const h = Math.max(1.5, ((level + 1) / LEVELS) * HEIGHT)}
     <rect class="spark__bar" class:spark__bar--last={i === levels.length - 1} x={i * CELL + 0.5} y={HEIGHT - h} width={CELL - 1} height={h} />

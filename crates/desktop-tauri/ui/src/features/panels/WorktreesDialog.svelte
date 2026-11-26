@@ -47,7 +47,7 @@
   });
 </script>
 
-<Dialog open={dialogs.worktrees} title="Worktrees del proyecto" onclose={() => (dialogs.worktrees = false)} {onkeydown}>
+<Dialog name="worktrees" open={dialogs.worktrees} title="Worktrees del proyecto" onclose={() => (dialogs.worktrees = false)} {onkeydown}>
   {#snippet actions()}
     <button class="btn" type="button" onclick={reload}><ArrowClockwise size={14} aria-hidden="true" />Releer <span class="kbd">r</span></button>
   {/snippet}
@@ -88,7 +88,7 @@
         {#if !canClean}
           <p class="wtc__note" role="status">{unsupported}</p>
         {:else}
-          <p class="wtc__intro">Solo se pueden retirar los worktrees limpios y ya fusionados en <code>{cleanup.base ?? base}</code>. Nunca se fuerza: lo que tiene trabajo sin guardar se queda.</p>
+          <p class="wtc__intro">Solo se pueden retirar los worktrees sin cambios ni archivos ignorados, con commits propios ya fusionados en <code>{cleanup.base ?? base}</code>. Nunca se fuerza: lo que tiene trabajo sin guardar se queda.</p>
           {#if cleanup.phase === 'loading' && cleanup.items.length === 0}
             <Skeleton lines={3} label="Evaluando qué se puede limpiar" />
           {:else if cleanup.items.length > 0}

@@ -42,9 +42,9 @@
   }
 </script>
 
-<section class="conversations" aria-labelledby="conversations-title">
-  <header><h1 id="conversations-title">Conversaciones</h1><p>Consulta y retoma tus conversaciones de Claude, Codex y Cursor. Abrir una conversación cerrada no inicia al agente; enviar un mensaje o reiniciarla sí.</p></header>
-  <form class="filters" onsubmit={(e) => { e.preventDefault(); void searchContents(); }}>
+<section class="conversations" data-view="conv" aria-labelledby="conversations-title">
+  <header data-role="viewhead"><h1 id="conversations-title">Conversaciones</h1><p>Consulta y retoma tus conversaciones de Claude, Codex y Cursor. Abrir una conversación cerrada no inicia al agente; enviar un mensaje o reiniciarla sí.</p></header>
+  <form class="filters" data-role="form" onsubmit={(e) => { e.preventDefault(); void searchContents(); }}>
     <label>Buscar<input class="field" type="search" bind:value={query} oninput={changed} placeholder="Nombre, proyecto o proveedor" /></label>
     <label>Estado<select class="field" bind:value={filter}><option value="all">Todas</option><option value="active">Abiertas</option><option value="closed">Cerradas</option></select></label>
     <button class="btn" type="submit" disabled={searching || !query.trim() || !connection.online}>{searching ? 'Buscando…' : 'Buscar también en mensajes'}</button>
@@ -57,7 +57,7 @@
         <button class="conversation" type="button" onclick={() => open(row.id)}><strong>{row.label}</strong><span class="conversation__meta"><span class="agent-badge" aria-hidden="true"><AgentMark agent={row.agent} /></span>{row.project} · {agentLabel(row.agent)} · {row.status === 'ended' ? 'Cerrada' : row.status === 'interrupted' ? endText('interrupted', row) : 'Abierta'}</span><small>{row.cwd}</small></button>
         <div class="conversation-actions"><button class="btn" type="button" disabled={!connection.online} onclick={() => dialogs.open('rename', { session: row.id })}>Renombrar</button><button class="btn" type="button" onclick={() => dialogs.open('close', { session: row.id })}>{row.status === 'ended' ? 'Eliminar…' : 'Cerrar…'}</button></div>
       </li>
-    {:else}<li class="empty">No hay conversaciones que coincidan. Las sesiones nuevas aparecerán aquí automáticamente.</li>{/each}
+    {:else}<li class="empty" data-role="empty">No hay conversaciones que coincidan. Las sesiones nuevas aparecerán aquí automáticamente.</li>{/each}
   </ul>
 </section>
 

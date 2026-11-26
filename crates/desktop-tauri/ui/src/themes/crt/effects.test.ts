@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MotionLevel } from '../../lib/motion/engine.ts';
 import type { EffectContext } from '../../lib/theme/types.ts';
-import { GHOST_MS, MAX_GHOST_HEIGHT, WARM_MS, ghostWorthy, isOn, lostActive, mount } from './effects.ts';
+import { GHOST_MS, MAX_GHOST_HEIGHT, WARM_MS, enteredError, ghostWorthy, isOn, lostActive, mount, shakeFrames } from './effects.ts';
 
 /** Contexto de pruebas con movimiento y foco editables. */
 function makeCtx(motion: MotionLevel, active = true) {
@@ -22,6 +22,48 @@ function makeCtx(motion: MotionLevel, active = true) {
 
 afterEach(() => {
   document.body.innerHTML = '';
+});
+
+describe('golpe de error del tubo', () => {
+  it('solo salta al entrar en error, no mientras dura ni al salir', () => {
+    expect(enteredError('trabajando', 'error')).toBe(true);
+    expect(enteredError(null, 'error')).toBe(true);
+    expect(enteredError('error', 'error')).toBe(false);
+    expect(enteredError('error', 'vacio')).toBe(false);
+  });
+
+  it('los cuadros solo usan transform, parten y terminan en reposo', () => {
+    const frames = shakeFrames();
+    expect(frames[0]).toMatchObject({ offset: 0, transform: 'none' });
+    expect(frames.at(-1)).toMatchObject({ offset: 1, transform: 'translate(0px, 0px) scaleX(1)' });
+    for (const f of frames) expect(Object.keys(f).sort()).toEqual(['offset', 'transform']);
+  });
+
+  it('sacude la capa del tubo al pasar a error y no con movimiento reducido', async () => {
+    const calls: Keyframe[][] = [];
+    const proto = HTMLElement.prototype as unknown as { animate?: (k: Keyframe[]) => unknown };
+    const original = proto.animate;
+    proto.animate = (k: Keyframe[]) => {
+      calls.push(k);
+      return {};
+    };
+    const { ctx, state } = makeCtx('full');
+    const unmount = mount(ctx);
+    document.documentElement.dataset.st = 'trabajando';
+    await new Promise((r) => setTimeout(r, 0));
+    document.documentElement.dataset.st = 'error';
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.length).toBe(1);
+    state.motion = 'none';
+    document.documentElement.dataset.st = 'vacio';
+    await new Promise((r) => setTimeout(r, 0));
+    document.documentElement.dataset.st = 'error';
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.length).toBe(1);
+    unmount();
+    delete document.documentElement.dataset.st;
+    proto.animate = original;
+  });
 });
 
 describe('persistencia de fósforo', () => {
@@ -98,7 +140,7 @@ describe('capas del CRT', () => {
   it('darse de baja libera la suscripción y el encendido pendiente', () => {
     const { ctx, subs } = makeCtx('full');
     const unmount = mount(ctx);
-    expect(subs.size).toBe(1);
+    expect(subs.size).toBe(2);
     unmount();
     expect(subs.size).toBe(0);
     expect(document.querySelector('.fx-crt-warm')).toBeNull();

@@ -7,6 +7,7 @@ import { rt, sessions } from '../../lib/stores/index.ts';
 import { sendMessage } from '../chat/actions.ts';
 import { selectedText } from '../chat/commands.ts';
 import { localCommand } from '../chat/completion.ts';
+import { composerFill } from '../chat/composer-fill.svelte.ts';
 import { drafts } from '../chat/history.ts';
 import { runLocalCommand } from '../chat/local-commands.ts';
 import { terminal } from '../chat/terminal.svelte.ts';
@@ -79,6 +80,7 @@ export function createMacroHost(confirm: (request: ConfirmRequest) => Promise<bo
     },
     fill(session, text) {
       drafts.set(session, text);
+      composerFill.request(session);
     },
     async send(session, text) {
       if (session === sessions.activeId) return sendMessage(text);

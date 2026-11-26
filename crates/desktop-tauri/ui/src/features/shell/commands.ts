@@ -39,6 +39,6 @@ export function commands(): Command[] {
     { id: 'tab.prev', title: 'Pestaña anterior', group: 'Sesión', key: 'prev_tab', run: () => sessions.cycleTab(-1) },
     { id: 'project.next', title: 'Proyecto siguiente', group: 'Sesión', key: 'next_project', run: () => sessions.cycleProject(1) },
     { id: 'project.prev', title: 'Proyecto anterior', group: 'Sesión', key: 'prev_project', run: () => sessions.cycleProject(-1) },
-    { id: 'tree.toggle', title: 'Mostrar u ocultar el árbol de proyectos', group: 'Vista', key: 'toggle_tree', run: () => { settings.treeOpen = !settings.treeOpen; } },
+    { id: 'tree.toggle', title: 'Mostrar u ocultar el árbol de proyectos', group: 'Vista', key: 'toggle_tree', run: () => settings.toggleTree() },
   ];
 }

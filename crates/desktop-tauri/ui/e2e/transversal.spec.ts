@@ -54,23 +54,24 @@ test.describe('servicio simulado', () => {
 });
 
 test.describe('mascota del terminal', () => {
-  test('con movimiento completo alterna dos fotogramas al trabajar y espera con un permiso pendiente', async ({ page }) => {
+  test('con movimiento completo la mascota de canvas corre, espera con un permiso pendiente y trabaja al resolverlo', async ({ page }) => {
     await openApp(page, { skin: 'crt', motion: 'full', stream: 'off' });
     const mascot = page.locator('.tree__foot .mascot');
     await expect(mascot).toHaveAttribute('data-state', 'waiting');
-    await expect(mascot.locator('.mascot__f')).toHaveCount(1);
+    await expect(mascot).toHaveAttribute('data-run', 'true');
+    await expect(mascot.locator('canvas')).toHaveCount(1);
     const dock = page.locator('.chat__dock');
     await dock.getByRole('button', { name: /^Permitir/ }).first().click();
     await dock.getByRole('button', { name: /^Descartar/ }).click();
     await expect(mascot).toHaveAttribute('data-state', 'running');
-    await expect(mascot.locator('.mascot__f')).toHaveCount(2);
   });
 
-  test('sin movimiento queda un solo fotograma, sin superponer el B', async ({ page }) => {
+  test('sin movimiento la mascota queda congelada (data-run falso) y sigue pintando su canvas', async ({ page }) => {
     await openApp(page, { skin: 'crt', motion: 'none', stream: 'off' });
-    const frames = page.locator('.tree__foot .mascot__f');
-    const visible = await frames.evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== 'none').length);
-    expect(visible).toBe(1);
+    const mascot = page.locator('.tree__foot .mascot');
+    await expect(mascot).toHaveAttribute('data-run', 'false');
+    const drawn = await mascot.locator('canvas').evaluate((cv: HTMLCanvasElement) => cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data.some((v) => v !== 0));
+    expect(drawn).toBe(true);
   });
 });
 

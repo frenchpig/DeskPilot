@@ -19,7 +19,7 @@
   }
 </script>
 
-<Dialog title="Renombrar sesión" subtitle={current?.cwd} width={440} onclose={() => dialogs.close()} focus="#rename-input">
+<Dialog name="rename" title="Renombrar sesión" subtitle={current?.cwd} width={440} onclose={() => dialogs.close()} focus="#rename-input">
   <form onsubmit={(e) => { e.preventDefault(); void submit(); }}>
     <label class="rn">
       <span class="rn__label">Nombre</span>

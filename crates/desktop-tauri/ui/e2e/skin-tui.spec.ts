@@ -103,12 +103,29 @@ test.describe('forma de la piel', () => {
     }
   });
 
-  test('tipografía monoespaciada y sin efectos montados', async ({ page }) => {
+  test('tipografía monoespaciada y capas fijas de efectos (el marco y, perezosa, la de celdas)', async ({ page }) => {
     await open(page, SCENES[0], 'full');
     const fam = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
     expect(fam).toMatch(/Cascadia Mono/);
-    await expect(page.locator('[class^="fx-"]')).toHaveCount(0);
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.locator('.fx-tui-frame')).toHaveCount(1);
+    await expect(page.locator('[class^="fx-"]:not(.fx-tui-frame, .fx-tui-boot, .fx-tui-cells)')).toHaveCount(0);
+    expect(await page.locator('.fx-tui-frame').evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
+    expect(await page.locator('.fx-tui-cells').count()).toBeLessThanOrEqual(1);
+  });
+
+  test('con movimiento «ninguno» el marco queda quieto, sin velo de arranque ni capa de celdas', async ({ page }) => {
+    await open(page, SCENES[0], 'none');
+    await expect(page.locator('.fx-tui-boot')).toHaveCount(0);
+    await expect(page.locator('.fx-tui-cells')).toHaveCount(0);
+    await expect(page.locator('.sbar__mode')).toHaveText(/\S/);
+  });
+
+  test('la barra de estado lleva el sparkline y la mascota del pie es un canvas de celdas', async ({ page }) => {
+    await open(page, SCENES[0], 'none');
+    await expect(page.locator('.sbar__spark')).toHaveText(/^[▁▂▃▄▅▆▇█]{14}$/);
+    const canvas = page.locator('.tree__foot .tui-mascot canvas');
+    await expect(canvas).toHaveCount(1);
+    expect((await canvas.boundingBox())?.width ?? 0).toBeGreaterThan(30);
   });
 
   test('el cursor del compositor es un bloque con steps(1)', async ({ page }) => {

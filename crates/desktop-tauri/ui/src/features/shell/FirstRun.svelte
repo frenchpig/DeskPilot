@@ -17,7 +17,7 @@
   const step = $derived(blocked ? 0 : firstProject ? 1 : 2);
 </script>
 
-<section class="first" aria-labelledby="first-title">
+<section class="first" data-view="firstrun" aria-labelledby="first-title">
   {#if blocked}
     <h2 id="first-title" class="first__title">Este servicio no puede alojar chats</h2>
     <p class="first__text">Es anterior a las sesiones compartidas. Las misiones siguen funcionando; para abrir chats, actualiza el servicio cuando no haya misiones activas.</p>

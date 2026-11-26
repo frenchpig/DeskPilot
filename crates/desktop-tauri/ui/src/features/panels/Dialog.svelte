@@ -12,8 +12,10 @@
     /** Teclas propias del diálogo (recibe las pulsadas con el foco dentro, también en el encabezado). */
     onkeydown?: (e: KeyboardEvent) => void;
     children: Snippet;
+    /** Nombre del diálogo en el vocabulario del revamp (`data-dialog`): `swarm`, `worktrees`… */
+    name?: string;
   }
-  let { open, title, onclose, actions, onkeydown, children }: Props = $props();
+  let { open, title, onclose, actions, onkeydown, children, name }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
   const uid = $props.id();
@@ -25,8 +27,8 @@
   });
 </script>
 
-<dialog class="dlg pop" bind:this={dialog} aria-labelledby="{uid}-title" {onclose} {onkeydown} onclick={(e) => { if (e.target === dialog) onclose(); }}>
-  <header class="dlg__head">
+<dialog class="dlg pop" data-dialog={name} bind:this={dialog} aria-labelledby="{uid}-title" {onclose} {onkeydown} onclick={(e) => { if (e.target === dialog) onclose(); }}>
+  <header class="dlg__head" data-role="dialog-head">
     <h2 class="dlg__title" id="{uid}-title">{title}</h2>
     <div class="dlg__actions">
       {@render actions?.()}
@@ -35,7 +37,7 @@
   </header>
   <!-- La región con scroll necesita foco de teclado para poder leerse sin ratón. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="dlg__body" role="region" aria-label={title} tabindex="0">{#if open}{@render children()}{/if}</div>
+  <div class="dlg__body" data-role="dialog-body" role="region" aria-label={title} tabindex="0">{#if open}{@render children()}{/if}</div>
 </dialog>
 
 <style>

@@ -208,6 +208,8 @@ pub fn changes(prev: &[Worktree], next: &[Worktree], at: u64) -> Vec<Change> {
 
 /// Tope de worktrees que una limpieza puede retirar de una vez.
 pub const CLEANUP_MAX_PATHS: usize = 64;
+/// Rutas ignoradas que se nombran en el motivo de rechazo.
+const IGNORED_NAMED: usize = 3;
 /// Error de `apply` cuando el token ya no corresponde al estado del repo.
 pub const STALE_TOKEN: &str = "el estado de los worktrees cambió desde la simulación: repítela";
 
@@ -266,6 +268,37 @@ fn merged_branches(dir: &str, base: &str) -> Result<Vec<String>, String> {
     Ok(text.lines().filter_map(|l| l.trim().strip_prefix("refs/heads/")).map(str::to_string).collect())
 }
 
+/// Etiquetas del reflog de una rama que prueban un commit propio (se excluyen creación y avances rápidos).
+const OWN_COMMIT_TAGS: [&str; 4] = ["commit", "cherry-pick", "revert", "am"];
+
+/// La rama tuvo al menos un commit propio, según su reflog.
+///
+/// Una rama recién creada, o movida solo por avances rápidos, aparece como «fusionada» en
+/// `git branch --merged` sin que contenga trabajo. Falla cerrado: sin reflog legible devuelve `false`.
+///
+/// @param repo carpeta del worktree principal.
+/// @param branch rama local sin `refs/heads/`.
+fn has_own_commits(repo: &str, branch: &str) -> bool {
+    let refname = format!("refs/heads/{branch}");
+    git(repo, &["reflog", "show", "--format=%gs", &refname, "--"])
+        .map(|text| text.lines().any(|l| l.split(':').next().and_then(|tag| tag.split_whitespace().next()).is_some_and(|t| OWN_COMMIT_TAGS.contains(&t))))
+        .unwrap_or(false)
+}
+
+/// Rutas ignoradas por git (`! ruta` en `status --porcelain=v2 --ignored`).
+fn ignored_paths(text: &str) -> Vec<String> {
+    text.lines().filter_map(|l| l.strip_prefix("! ")).map(str::to_string).collect()
+}
+
+/// Nombra hasta tres rutas y cuenta las restantes.
+fn name_paths(paths: &[String]) -> String {
+    let shown = paths.iter().take(IGNORED_NAMED).cloned().collect::<Vec<_>>().join(", ");
+    match paths.len().saturating_sub(IGNORED_NAMED) {
+        0 => shown,
+        more => format!("{shown} y {more} más"),
+    }
+}
+
 /// Canoniza una ruta; si no existe, la deja como está.
 fn canon(path: &str) -> std::path::PathBuf {
     Path::new(path).canonicalize().unwrap_or_else(|_| std::path::PathBuf::from(path))
@@ -280,11 +313,11 @@ fn has_open_session(w: &Worktree, open_cwds: &[String]) -> bool {
 /// Decide si un worktree se puede retirar.
 ///
 /// @param w worktree con su estado de archivos ya leído.
-/// @param merged su rama está fusionada en la base.
-/// @param open una sesión abierta trabaja dentro.
-/// @param status_ok el estado de archivos se leyó bien.
+/// @param facts lo averiguado fuera del worktree (fusión, sesión, estado, ignorados, commits propios).
 /// @returns el motivo del rechazo, o `None` si es removible.
-fn refusal(w: &Worktree, merged: bool, open: bool, status_ok: bool) -> Option<String> {
+fn refusal(w: &Worktree, facts: &Facts) -> Option<String> {
+    let Facts { merged, open, status_ok, ignored, own_commits } = facts;
+    let (merged, open, status_ok, own_commits) = (*merged, *open, *status_ok, *own_commits);
     if w.main {
         return Some("es el worktree principal".into());
     }
@@ -306,13 +339,76 @@ fn refusal(w: &Worktree, merged: bool, open: bool, status_ok: bool) -> Option<St
     if w.dirty() > 0 {
         return Some(format!("tiene {} archivos con cambios o sin seguimiento ({})", w.dirty(), dirty_label(w)));
     }
+    if !ignored.is_empty() {
+        return Some(format!("tiene {} archivos ignorados que se perderían ({})", ignored.len(), name_paths(ignored)));
+    }
     if w.branch.is_none() {
         return Some("HEAD separado: sus commits podrían perderse".into());
     }
     if !merged {
         return Some("su rama no está fusionada en la base".into());
     }
+    if !own_commits {
+        return Some("sin commits propios: la rama no tiene trabajo integrado que respalde retirarla".into());
+    }
     None
+}
+
+/// Datos de un worktree que `refusal` necesita además de su estado de archivos.
+struct Facts {
+    merged: bool,
+    open: bool,
+    status_ok: bool,
+    /// Rutas ignoradas que `git worktree remove` borraría sin aviso.
+    ignored: Vec<String>,
+    own_commits: bool,
+}
+
+/// Lectura del repo previa a juzgar worktrees: lista, base y ramas fusionadas.
+struct Context {
+    list: Vec<Worktree>,
+    repo: String,
+    base: Option<String>,
+    /// `None` si no se pudo leer la lista de ramas fusionadas.
+    merged: Option<Vec<String>>,
+    /// Carpetas de sesiones abiertas, incluida la del solicitante.
+    open: Vec<String>,
+}
+
+/// Lee lo común a todos los worktrees del repo que contiene `dir`.
+///
+/// @throws el mensaje de git si `dir` no está en un repositorio.
+fn context(dir: &str, open_cwds: &[String]) -> Result<Context, String> {
+    let list = parse_list(&git(dir, &["worktree", "list", "--porcelain"])?);
+    let repo = list.first().map(|w| w.path.clone()).ok_or("el repositorio no tiene worktrees")?;
+    let base = detect_base(&repo, &list);
+    let merged = base.as_deref().map(|b| merged_branches(&repo, b)).and_then(Result::ok);
+    let mut open: Vec<String> = open_cwds.to_vec();
+    open.push(dir.to_string());
+    Ok(Context { list, repo, base, merged, open })
+}
+
+/// Lee el estado de un worktree y decide si se puede retirar.
+///
+/// Es la única comprobación previa al borrado: `classify` la aplica a todos y `remove` a la ruta pedida.
+fn judge(ctx: &Context, mut w: Worktree) -> Candidate {
+    let open = has_open_session(&w, &ctx.open);
+    let skip_status = w.main || w.bare || w.prunable || open || !Path::new(&w.path).is_dir();
+    let mut ignored = Vec::new();
+    let status_ok = skip_status
+        || git(&w.path, &["status", "--porcelain=v2", "--untracked-files=normal", "--ignored"])
+            .map(|t| {
+                apply_status(&mut w, &t);
+                ignored = ignored_paths(&t);
+            })
+            .is_ok();
+    let merged = ctx.merged.as_ref().zip(w.branch.as_ref()).is_some_and(|(set, b)| set.contains(b));
+    let own_commits = merged && w.branch.as_deref().is_some_and(|b| has_own_commits(&ctx.repo, b));
+    let mut reason = refusal(&w, &Facts { merged, open, status_ok, ignored, own_commits });
+    if reason.is_none() && (ctx.base.is_none() || ctx.merged.is_none()) {
+        reason = Some("no se pudo determinar la rama base (main o master)".into());
+    }
+    Candidate { merged, removable: reason.is_none(), reason: reason.unwrap_or_default(), worktree: w }
 }
 
 /// Lee el repo que contiene `dir` y clasifica cada worktree como removable o no.
@@ -323,24 +419,9 @@ fn refusal(w: &Worktree, merged: bool, open: bool, status_ok: bool) -> Option<St
 /// @param open_cwds carpetas de las sesiones abiertas.
 /// @throws el mensaje de git si `dir` no está en un repositorio.
 pub fn classify(dir: &str, open_cwds: &[String]) -> Result<Cleanup, String> {
-    let list = parse_list(&git(dir, &["worktree", "list", "--porcelain"])?);
-    let repo = list.first().map(|w| w.path.clone()).ok_or("el repositorio no tiene worktrees")?;
-    let base = detect_base(&repo, &list);
-    let merged = base.as_deref().map(|b| merged_branches(&repo, b)).and_then(Result::ok);
-    let mut open: Vec<String> = open_cwds.to_vec();
-    open.push(dir.to_string());
-    let items = list.into_iter().map(|mut w| {
-        let is_open = has_open_session(&w, &open);
-        let skip_status = w.main || w.bare || w.prunable || is_open || !Path::new(&w.path).is_dir();
-        let status_ok = skip_status || git(&w.path, &["status", "--porcelain=v2", "--untracked-files=normal"]).map(|t| apply_status(&mut w, &t)).is_ok();
-        let is_merged = merged.as_ref().zip(w.branch.as_ref()).is_some_and(|(set, b)| set.contains(b));
-        let mut reason = refusal(&w, is_merged, is_open, status_ok);
-        if reason.is_none() && (base.is_none() || merged.is_none()) {
-            reason = Some("no se pudo determinar la rama base (main o master)".into());
-        }
-        Candidate { merged: is_merged, removable: reason.is_none(), reason: reason.unwrap_or_default(), worktree: w }
-    }).collect();
-    Ok(Cleanup { repo, base, items })
+    let ctx = context(dir, open_cwds)?;
+    let items = ctx.list.iter().cloned().map(|w| judge(&ctx, w)).collect();
+    Ok(Cleanup { repo: ctx.repo, base: ctx.base, items })
 }
 
 /// Token de una simulación: huella de los worktrees removibles en este momento.
@@ -379,7 +460,7 @@ pub fn plan(dir: &str, open_cwds: &[String]) -> Result<(Cleanup, String), String
 
 /// Retira un worktree y borra su rama local ya fusionada.
 ///
-/// Revalida el estado justo antes de actuar. No existe modo forzado: usa `git worktree remove` sin
+/// Revalida solo esa ruta (no el repo entero) justo antes de actuar. No existe modo forzado: usa `git worktree remove` sin
 /// `--force` y `git branch -d` (nunca `-D`), y termina con `git worktree prune`. No toca ramas remotas.
 ///
 /// @param dir cualquier carpeta del repo.
@@ -388,19 +469,20 @@ pub fn plan(dir: &str, open_cwds: &[String]) -> Result<(Cleanup, String), String
 /// @throws el motivo del rechazo, o el error de git si no pudo retirarlo.
 pub fn remove(dir: &str, path: &str, open_cwds: &[String]) -> Result<Removal, String> {
     let requested = Path::new(path).canonicalize().map_err(|e| format!("ruta inválida: {e}"))?;
-    let cleanup = classify(dir, open_cwds)?;
-    let item = cleanup.items.iter().find(|i| canon(&i.worktree.path) == requested).ok_or("la ruta no es un worktree de este repositorio")?;
+    let ctx = context(dir, open_cwds)?;
+    let target = ctx.list.iter().find(|w| canon(&w.path) == requested).cloned().ok_or("la ruta no es un worktree de este repositorio")?;
+    let item = judge(&ctx, target);
     if !item.removable {
-        return Err(item.reason.clone());
+        return Err(item.reason);
     }
     let (listed, branch) = (item.worktree.path.as_str(), item.worktree.branch.clone().ok_or("el worktree no tiene rama")?);
-    git(&cleanup.repo, &["worktree", "remove", "--", listed])?;
+    git(&ctx.repo, &["worktree", "remove", "--", listed])?;
     let mut removal = Removal { path: listed.to_string(), branch_deleted: false, note: None };
-    match git(&cleanup.repo, &["branch", "-d", "--", &branch]) {
+    match git(&ctx.repo, &["branch", "-d", "--", &branch]) {
         Ok(_) => removal.branch_deleted = true,
         Err(e) => removal.note = Some(format!("se conserva la rama {branch}: {e}")),
     }
-    if let Err(e) = git(&cleanup.repo, &["worktree", "prune"]) {
+    if let Err(e) = git(&ctx.repo, &["worktree", "prune"]) {
         removal.note = Some(format!("{}; worktree prune falló: {e}", removal.note.unwrap_or_default()));
     }
     Ok(removal)
@@ -711,6 +793,13 @@ mod tests {
             path
         }
 
+        /// Crea un worktree con un commit propio ya integrado en `main` (rama fusionada y con trabajo).
+        fn integrated(&self, name: &str) -> String {
+            let path = self.worktree(name, true);
+            self.git(&self.main(), &["merge", "-q", "--no-ff", "-m", name, name]);
+            path
+        }
+
         fn branches(&self) -> String {
             self.git(&self.main(), &["branch", "--format=%(refname:short)"])
         }
@@ -729,7 +818,7 @@ mod tests {
     #[test]
     fn clasifica_fusionados_sucios_bloqueados_y_abiertos() {
         let repo = Repo::new();
-        let clean = repo.worktree("limpio", false);
+        let clean = repo.integrated("limpio");
         let unmerged = repo.worktree("avanzado", true);
         let dirty = repo.worktree("sucio", false);
         let locked = repo.worktree("fijo", false);
@@ -751,6 +840,40 @@ mod tests {
     }
 
     #[test]
+    fn un_archivo_ignorado_impide_retirar_y_se_nombra() {
+        let repo = Repo::new();
+        let wt = repo.integrated("con-env");
+        std::fs::write(Path::new(&repo.main()).join(".git/info/exclude"), ".env\n*.db\n").expect("exclude");
+        let before = classify(&repo.main(), &[]).expect("classify");
+        assert!(find(&before, &wt).removable, "sin ignorados es removable");
+        for name in [".env", "a.db", "b.db", "c.db"] {
+            std::fs::write(Path::new(&wt).join(name), "secreto").expect("ignored");
+        }
+        let c = classify(&repo.main(), &[]).expect("classify");
+        let item = find(&c, &wt);
+        assert!(!item.removable && item.worktree.dirty() == 0, "{item:?}");
+        assert!(item.reason.contains("ignorados") && item.reason.contains(".env"), "{}", item.reason);
+        assert!(item.reason.matches(".db").count() == 2 && item.reason.contains("1 más"), "nombra hasta tres: {}", item.reason);
+        let err = remove(&repo.main(), &wt, &[]).expect_err("rechazado");
+        assert!(err.contains("ignorados"), "{err}");
+        assert!(Path::new(&wt).join(".env").exists());
+    }
+
+    #[test]
+    fn una_rama_sin_commits_propios_no_es_removible() {
+        let repo = Repo::new();
+        let fresh = repo.worktree("recien", false);
+        let c = classify(&repo.main(), &[]).expect("classify");
+        let item = find(&c, &fresh);
+        assert!(item.merged && !item.removable && item.reason.contains("sin commits propios"), "{item:?}");
+        assert!(remove(&repo.main(), &fresh, &[]).expect_err("rechazado").contains("sin commits propios"));
+        repo.git(&repo.main(), &["commit", "-q", "--allow-empty", "-m", "avance de main"]);
+        let c = classify(&repo.main(), &[]).expect("classify");
+        assert!(!find(&c, &fresh).removable, "una base que avanza no le da trabajo propio");
+        assert!(Path::new(&fresh).is_dir() && repo.branches().contains("recien"));
+    }
+
+    #[test]
     fn el_worktree_del_solicitante_cuenta_como_sesion_abierta() {
         let repo = Repo::new();
         let own = repo.worktree("propio", false);
@@ -761,7 +884,7 @@ mod tests {
     #[test]
     fn retira_un_worktree_fusionado_y_su_rama_local() {
         let repo = Repo::new();
-        let wt = repo.worktree("hecho", false);
+        let wt = repo.integrated("hecho");
         let removal = remove(&repo.main(), &wt, &[]).expect("remove");
         assert!(removal.branch_deleted, "{removal:?}");
         assert!(!Path::new(&wt).exists());
@@ -812,11 +935,11 @@ mod tests {
     #[test]
     fn apply_exige_un_token_vigente() {
         let repo = Repo::new();
-        let wt = repo.worktree("viejo", false);
+        let wt = repo.integrated("viejo");
         let (_, token) = plan(&repo.main(), &[]).expect("plan");
         assert!(apply(&repo.main(), &[], std::slice::from_ref(&wt), "falso").expect_err("token").contains("cambió"));
         assert!(apply(&repo.main(), &[], &[], &token).is_err(), "sin rutas");
-        repo.worktree("nuevo", false);
+        repo.integrated("nuevo");
         assert!(apply(&repo.main(), &[], std::slice::from_ref(&wt), &token).is_err(), "otro removible invalida el token");
         assert!(Path::new(&wt).is_dir());
         let (_, fresh) = plan(&repo.main(), &[]).expect("plan");

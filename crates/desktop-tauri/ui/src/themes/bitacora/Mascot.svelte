@@ -2,13 +2,20 @@
   import { mascotRun } from '../../features/shell/mascot-run.svelte.ts';
   import PoseGlyph from '../../features/shell/PoseGlyph.svelte';
   import type { FigureProps } from '../../features/shell/mascot.ts';
+  import type { MotionLevel } from '../../lib/motion/engine.ts';
+  import { prefs } from '../../lib/stores/prefs.svelte.ts';
+  import { MOTION } from './motion.config.ts';
+  import type { MascotHandle } from './mascot/controller.ts';
   import { ANCHOR, GLYPH_AT, SIZE, SPARKS, dotAt, raysPath, sparkPath, variantOf } from './mascot-shapes.ts';
 
   /**
    * Mascotas de la bitácora. `kind` elige entre tres figuras del campamento: «malvavisco» (el del palo, que se tuesta),
-   * «sonda» (exploradora con lente) y «fogata». Las tres cubren los seis estados (`mood`) y las siete poses; en `waiting`
-   * dibujan el anillo del bucle de 22 min y en `killed` quedan quietas y apagadas. Todo el movimiento vive en
-   * `mascot.css` (por `[data-state]`, solo transform/opacity) y se detiene sin foco, tras 10 s sin uso o con movimiento nulo.
+   * «sonda» (exploradora con lente) y «fogata». Las tres cubren los seis estados (`mood`) y las siete poses. Los huecos
+   * `md` y `sm` las dibujan en three.js (un canvas por mascota que comparte un renderizador por resolución; el módulo se
+   * importa al montar y se libera al desmontar). El hueco `xs`, la falta de WebGL, el exceso de contextos y la pérdida del
+   * contexto usan el SVG: en `waiting` dibuja el anillo del bucle de 22 min y en `killed` queda quieto y apagado. Todo el
+   * movimiento del SVG vive en `mascot.css` (por `[data-state]`, solo transform/opacity) y se detiene sin foco, tras 10 s
+   * sin uso o con movimiento nulo.
    */
   let { kind = 'bitacora-malvavisco', mood, pose = null, size = 'md' }: FigureProps = $props();
 
@@ -20,7 +27,41 @@
   const holding = $derived(pose !== null && pose !== 'ready' && mood === 'running');
   const px = $derived(SIZE[size]);
 
+  let cv = $state<HTMLCanvasElement>();
+  let fallback = $state(false);
+  let ready = $state(false);
+  const canvasMode = $derived(size !== 'xs' && !fallback);
+  const side = $derived(size === 'md' ? MOTION.mascot.res.md : MOTION.mascot.res.sm);
+
+  /** Sin foco de la ventana o sin movimiento no se anima; con la interfaz en reposo baja a la mitad de ritmo. */
+  const level = (): MotionLevel => (!prefs.active || prefs.effective === 'none' ? 'none' : mascotRun.running ? prefs.effective : 'subtle');
+
   $effect(() => mascotRun.watch());
+
+  /**
+   * Crea la mascota de three.js al montar el canvas (el módulo se importa aquí para que el inicio de la app no cargue
+   * three.js) y la libera al desmontar. Si no hay WebGL o no quedan contextos, pasa al SVG.
+   */
+  $effect(() => {
+    const canvas = cv;
+    if (!canvas || size === 'xs') return;
+    let mine: MascotHandle | null = null;
+    let gone = false;
+    void import('./mascot/controller.ts')
+      .then(({ createMascot }) => {
+        if (gone) return;
+        mine = createMascot(canvas, { size: size === 'md' ? 'md' : 'sm', getMood: () => mood, getKind: () => kind, getLevel: level, onLost: () => { fallback = true; } });
+        ready = true;
+      })
+      .catch(() => {
+        if (!gone) fallback = true;
+      });
+    return () => {
+      gone = true;
+      ready = false;
+      mine?.destroy();
+    };
+  });
 </script>
 
 <svg class="bm" viewBox="0 0 100 100" width={px} height={px} aria-hidden="true" focusable="false" data-kind={variant} data-state={mood} data-run={run} data-size={size} data-pose={pose}>
@@ -33,6 +74,10 @@
     </g>
   {/snippet}
 
+  {#if canvasMode}
+    <foreignObject class="bm__gl" x="0" y="0" width="100" height="100"><canvas bind:this={cv} width={side} height={side}></canvas></foreignObject>
+  {/if}
+  {#if !(canvasMode && ready)}
   <!-- Anillo del bucle (22 min): pista punteada + arco de progreso con su marcador. Solo se ve en «waiting». -->
   <g class="bm__loop">
     <circle class="bm__loop-track" cx={anchor.x} cy={anchor.y} r={anchor.r} stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.5 3.5" stroke-linecap="round" opacity="0.7" data-detail />
@@ -132,6 +177,7 @@
 
   <!-- Destello de «ok» -->
   <path class="bm__mark-ok" d="M84 6l2.2 6.3L92.5 14.5 86.2 16.7 84 23 81.8 16.7 75.5 14.5 81.8 12.3z" stroke-width="1.2" stroke-linejoin="round" />
+  {/if}
 
   {#if holding && pose}
     <g class="bm__tool" transform="translate({GLYPH_AT[variant][0]} {GLYPH_AT[variant][1]})" data-detail><PoseGlyph {pose} {run} /></g>

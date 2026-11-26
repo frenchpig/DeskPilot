@@ -15,8 +15,9 @@
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
   import { dialogs } from '../shell/dialogs.svelte.ts';
+  import { mascotState } from '../shell/mascot.ts';
   import { phaseOf, sessionPending } from '../shell/phase.ts';
-  import { confirmedPhase, isSilent } from '../shell/session-end.ts';
+  import { confirmedPhase, endTone, isSilent } from '../shell/session-end.ts';
   import StatusMark from '../shell/StatusMark.svelte';
   import { compactSession, FALLBACK_MODES, interruptSession, relaySession, restartSession, setCollaboration, setModel, setPermissionMode } from './actions.ts';
   import { relayBlockedReason } from './relay.ts';
@@ -60,6 +61,10 @@
   const phase = $derived(phaseOf(busy ? 'busy' : summary.status, sessionPending(summary.id, summary.status)));
   /** Lo que se pinta: igual que `phase`, salvo `unknown` mientras el enlace con el servicio está caído. */
   const shown = $derived(confirmedPhase(phase, !connection.linkLost));
+  /** Ánimo de la sesión: da la etiqueta temática del estado en las pieles con `voice.moodLabels`. */
+  const mood = $derived(mascotState(phase, connection.online, endTone(summary.end_reason)));
+  /** Lo que el agente está pensando mientras trabaja; reemplaza a la ruta en la segunda línea de la barra. */
+  const thought = $derived(shown === 'busy' ? (panelData?.thought ?? '') : '');
   /** Ocupada pero sin señales: el agente puede estar colgado, así que también se ofrece reiniciarlo. */
   const silent = $derived(isSilent(shown, summary.silent_since));
   const canRestart = $derived(summary.status === 'ended' || summary.status === 'interrupted' || silent);
@@ -85,25 +90,29 @@
   ]);
 </script>
 
-<header class="abar">
+<header class="abar" data-role="head">
   <div class="abar__id">
     <div class="abar__line">
-      <h2 class="abar__title"><button class="abar__rename" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
-      <StatusMark status={shown} agents={summary.active_agents} end={summary} />
+      <h2 class="abar__title"><button class="abar__rename" data-role="title" type="button" title="Renombrar ({settings.keymap.label('rename_session')})" onclick={() => dialogs.open('rename', { session: summary.id })}><ThemedTitle text={summary.label} /></button></h2>
+      <StatusMark status={shown} agents={summary.active_agents} {mood} end={summary} />
     </div>
-    <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
+    {#if thought}
+      <span class="abar__thought head__thought" title={thought}>{thought}</span>
+    {:else}
+      <span class="abar__cwd" title={summary.cwd}>{summary.cwd}</span>
+    {/if}
   </div>
-  <div class="abar__tools">
-    <Menu label="Modelo" current={model} items={models} selected={model} icon={Cpu} hint={hint('model')} disabled={!summary.capabilities.model_selection} empty="El catálogo de modelos aún no está disponible." onpick={(id) => void setModel(id)} />
-    <Menu label="Modo de permisos" current={modeLabel(mode)} items={modes} selected={mode} icon={ShieldCheck} hint={hint('perm_mode')} onpick={(id) => void setPermissionMode(id)} />
+  <div class="abar__tools" data-role="tools">
+    <Menu name="model" label="Modelo" current={model} items={models} selected={model} icon={Cpu} hint={hint('model')} disabled={!summary.capabilities.model_selection} empty="El catálogo de modelos aún no está disponible." onpick={(id) => void setModel(id)} />
+    <Menu name="mode" label="Modo de permisos" current={modeLabel(mode)} items={modes} selected={mode} icon={ShieldCheck} hint={hint('perm_mode')} onpick={(id) => void setPermissionMode(id)} />
     {#if summary.capabilities.collaboration_mode}
       <Menu label="Colaboración" current={COLLAB_LABELS[collaboration] ?? collaboration} items={collabs} selected={collaboration} icon={Brain} onpick={(id) => void setCollaboration(id)} />
     {/if}
     <ContextMeter contextTokens={panelData?.contextTokens ?? 0} contextWindow={panelData?.contextWindow ?? 0} {limits} now={nowSecs} relay={summary.relay} />
-    <span class="abar__sep" aria-hidden="true"></span>
+    <span class="abar__sep" data-role="sep" aria-hidden="true"></span>
     {#if busy || summary.status === 'busy'}
       <button class="btn btn--danger abar__stop" type="button" disabled={interrupting} aria-label={interrupting ? 'Interrumpiendo…' : 'Interrumpir al agente'} title="Interrumpir ({hint('interrupt')})" onclick={() => void interruptSession()}>
-        <Stop size={14} weight="fill" aria-hidden="true" />{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}
+        <Stop size={14} weight="fill" aria-hidden="true" /><span class="abar__stoptext">{interrupting ? 'Interrumpiendo…' : 'Interrumpir'}</span>
       </button>
     {/if}
     {#if canRestart}
@@ -121,14 +130,18 @@
     .abar__title { font-size: var(--fs-4); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); }
     .abar__rename { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
     .abar__cwd { font-size: var(--fs-1); color: var(--fg-muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .abar__thought { font-size: var(--fs-1); font-style: italic; color: var(--info); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .abar__tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
     .abar :global(.menu__btn) { max-width: 160px; }
     .abar__sep { width: 1px; height: 20px; background: var(--line); }
     .abar__line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en el título) se oculta y el estado recorta su texto. */
-    @container chat (max-width: 760px) {
+    /* Con el chat estrecho (contenedor `chat`, declarado en ChatView) la barra cabe en una sola fila: los selectores quedan en icono + flecha (el valor sigue en el aria-label y el título), la ruta (ya visible en el título) se oculta, «Interrumpir» queda en icono (su aria-label y título no cambian) y el estado recorta su texto. */
+    /* El umbral (900 px) cubre el chat de una ventana de 900 px sin columnas laterales (cajones): con el layout completo (~830 px) la barra pasaría a dos filas. */
+    @container chat (max-width: 900px) {
       .abar { padding-block: var(--space-1); min-height: 0; }
-      .abar__tools :global(.menu__current), .abar__cwd { display: none; }
+      .abar__id { flex-basis: 100px; }
+      .abar__stoptext { display: none; }
+      .abar__tools :global(.menu__current), .abar__cwd, .abar__thought { display: none; }
       .abar__line :global(.status) { min-width: 0; }
       .abar__line :global(.status__text) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }

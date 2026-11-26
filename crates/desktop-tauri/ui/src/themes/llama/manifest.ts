@@ -17,6 +17,7 @@ const llama: ThemeManifest = {
     { kind: 'llama-auriculares', name: 'Auriculares', load: figure },
   ],
   swatch: ['#023e40', '#5af87f', '#fcc53f'],
+  effects: () => import('./effects.ts'),
 };
 
 export default llama;
