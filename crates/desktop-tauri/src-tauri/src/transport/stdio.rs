@@ -25,7 +25,7 @@ use super::{BoxFuture, Connection, LinkInfo, SUSPEND_CLOSE_REASON, Transport, va
 use crate::error::{CallError, decode_service_body};
 
 /// Espera máxima al saludo (incluye el arranque en frío de WSL y, si hace falta, del servicio).
-pub const HELLO_TIMEOUT: Duration = Duration::from_secs(25);
+pub const HELLO_TIMEOUT: Duration = Duration::from_secs(180);
 /// Una entrada abandonada por plazo vencido se descarta si el puente no responde en este tiempo.
 const ABANDON_TTL: Duration = Duration::from_secs(60);
 /// El vigilante corre cada segundo: si el reloj de pared avanza más que esto entre dos vueltas, el equipo estuvo suspendido.

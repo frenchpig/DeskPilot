@@ -31,7 +31,7 @@ const DEPLOY_COMMAND = /^\s*(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:deploy|publ
 export function shipPrompt(id: string): string {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new RangeError('Identificador de Ship it inválido.');
 
-  return `Ship it. Prepara y realiza el despliegue de este proyecto usando su configuración y flujo existentes. No inventes un destino ni cambies los permisos o aprobaciones vigentes. Si necesitas aprobación, solicítala por el flujo habitual. Comprueba el resultado real del despliegue antes de declararlo exitoso. Si falla o no es posible desplegarlo, explica la causa sin fingir señales de éxito. Termina tu última respuesta con una sola línea JSON, sin bloque de código ni texto después, con exactamente estas claves: {"ship_id":${JSON.stringify(id)},"status":"success" o "failure","detail":"resumen breve"}. Usa "success" solo si verificaste el despliegue; en cualquier otro caso usa "failure".`;
+  return `Ship it. Usa el flujo del proyecto; no inventes destino ni cambies permisos. Verifica el resultado real. Termina con una sola línea JSON final: {"ship_id":${JSON.stringify(id)},"status":"success"|"failure","detail":"breve"}. "success" solo si verificaste el despliegue.`;
 }
 
 /**
