@@ -21,7 +21,7 @@
 </script>
 
 {#if list.length > 0}
-  <ul class="atts" aria-label="Adjuntos del mensaje">
+  <ul class="atts" data-role="strip" aria-label="Adjuntos del mensaje">
     {#each list as a (a.key)}
       <li class="att" data-status={a.status}>
         {#if a.preview}

@@ -45,8 +45,8 @@ describe('piel TUI: accesibilidad del texto generado', () => {
 });
 
 describe('piel TUI: presupuesto', () => {
-  it('no monta efectos en ejecución y respeta su presupuesto de RAM', () => {
-    expect(tui.effects).toBeUndefined();
+  it('sus efectos son diferidos (solo el marco, la barra y el velo de arranque) y respeta su presupuesto de RAM', () => {
+    expect(typeof tui.effects).toBe('function');
     expect(detail.ramBudgetMiB).toBe(120);
     expect(detail.motionProfile).toBe('steps');
   });

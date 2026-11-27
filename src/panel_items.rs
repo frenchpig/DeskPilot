@@ -7,7 +7,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::missions::{Class, Mission, Stage, State};
-use crate::worktrees::{self, Worktree};
+use crate::worktrees::{self, Candidate, Cleanup, Outcome, Worktree};
 
 /// Eventos de misión que viajan en el log del equipo.
 pub const TEAM_LOG_ITEMS: usize = 20;
@@ -26,6 +26,41 @@ pub fn worktree_item(w: &Worktree) -> Value {
         "dirty": w.dirty(), "dirty_label": worktrees::dirty_label(w),
         "ahead": w.ahead, "behind": w.behind, "distance_label": worktrees::distance_label(w),
         "subject": w.subject, "commit_ts": w.commit_ts,
+    })
+}
+
+/// Un worktree evaluado para la limpieza: los datos de `worktree_item` más el veredicto.
+///
+/// @param c worktree clasificado por `worktrees::classify`.
+/// @returns objeto con `merged`, `removable` y `reason` (vacío si es removible).
+pub fn cleanup_item(c: &Candidate) -> Value {
+    let mut item = worktree_item(&c.worktree);
+    item["merged"] = json!(c.merged);
+    item["removable"] = json!(c.removable);
+    item["reason"] = json!(c.reason);
+    item
+}
+
+/// Respuesta de la simulación (`dry_run`): todos los worktrees con su veredicto y el token de `apply`.
+///
+/// @param c lectura del repo.
+/// @param token el que debe presentar `apply`.
+pub fn cleanup_plan(c: &Cleanup, token: &str) -> Value {
+    json!({
+        "mode": "dry_run", "repo": c.repo, "base": c.base, "token": token,
+        "items": c.items.iter().map(cleanup_item).collect::<Vec<_>>(),
+    })
+}
+
+/// Respuesta de `apply`: un resultado por ruta pedida.
+///
+/// @param outcomes resultados de `worktrees::apply`.
+pub fn cleanup_results(outcomes: &[Outcome]) -> Value {
+    json!({
+        "mode": "apply",
+        "results": outcomes.iter().map(|o| json!({
+            "path": o.path, "ok": o.ok, "error": o.error, "branch_deleted": o.branch_deleted,
+        })).collect::<Vec<_>>(),
     })
 }
 

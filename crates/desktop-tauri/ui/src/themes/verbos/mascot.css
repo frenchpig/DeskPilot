@@ -31,12 +31,6 @@
   .vbm[data-state='killed'] { filter: grayscale(0.85) brightness(0.75); opacity: 0.8; }
   .vbm[data-state='error'] [data-part='figure'] { filter: saturate(0.5) brightness(0.9); }
 
-  /* Frase del personaje (solo en el pie del árbol): texto flotante con contorno negro, sin globo, como en el juego. */
-  .vbm__say { position: absolute; left: 50%; bottom: calc(100% + 2px); width: 236px; transform: translateX(-50%); text-align: center; text-wrap: balance; font-size: var(--fs-3); line-height: 1.02; color: var(--v-orange); text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 2px 0 #000; pointer-events: none; }
-  .vbm__say[data-mood='waiting'] { color: var(--v-yellow); }
-  .vbm__say[data-mood='ok'] { color: var(--v-green); }
-  .vbm__say[data-mood='error'] { color: var(--v-red); }
-
   /* =====================================================================
      Loro: el pirata de la maqueta, de pie sobre el escenario.
      ===================================================================== */

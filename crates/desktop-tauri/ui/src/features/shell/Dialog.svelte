@@ -14,8 +14,10 @@
     subtitle?: string;
     /** Elemento que recibe el foco al abrir; por defecto, el primer control. */
     focus?: string;
+    /** Nombre del diálogo en el vocabulario del revamp (`data-dialog`): `launcher`, `rename`, `close`… */
+    name?: string;
   }
-  let { title, onclose, children, footer, width = 560, subtitle, focus }: Props = $props();
+  let { title, onclose, children, footer, width = 560, subtitle, focus, name }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
   const titleId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
@@ -36,20 +38,21 @@
 
 <dialog
   class="dlg pop"
+  data-dialog={name}
   bind:this={dialog}
   aria-labelledby={titleId}
   style:--dlg-w="{width}px"
   {oncancel}
   onclick={(e) => { if (e.target === dialog) onclose(); }}
 >
-  <header class="dlg__head">
+  <header class="dlg__head" data-role="dialog-head">
     <div class="dlg__titles">
       <h2 id={titleId} class="dlg__title">{title}</h2>
       {#if subtitle}<p class="dlg__sub">{subtitle}</p>{/if}
     </div>
     <button class="btn btn--icon" type="button" aria-label="Cerrar" onclick={onclose}><X size={16} aria-hidden="true" /></button>
   </header>
-  <div class="dlg__body">{@render children()}</div>
+  <div class="dlg__body" data-role="dialog-body">{@render children()}</div>
   {#if footer}<footer class="dlg__foot">{@render footer()}</footer>{/if}
 </dialog>
 

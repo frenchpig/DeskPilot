@@ -30,8 +30,13 @@
     --pane-border: 1px solid var(--line-strong);
     --pane-radius: 0;
     --pane-shadow: none;
-    --collapse: -1px;
-    --gap: 0px;
+    /* Las cuatro cajas de línea van separadas una celda (8 px) como en el prototipo; el marco de la ventana lo pinta `fx-tui-frame`. */
+    --collapse: 0px;
+    --gap: 8px;
+    --rail-w: 84px;
+    --tree-w: 290px;
+    --side-w: 336px;
+    --status-h: 26px;
     --title-pre: '┤ ';
     --title-post: ' ├';
     --label-transform: none;

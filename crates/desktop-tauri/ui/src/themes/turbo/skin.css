@@ -85,6 +85,8 @@
     .sbar__link { margin-left: auto; }
     .sbar__cwd { font-family: var(--font-ui); }
     .sbar__ticker { font-style: normal; }
+    /* El amarillo de «te esperan» y de la semana no llega a AA sobre el gris de la barra: aquí van en el rojo de las teclas rápidas. */
+    .sbar__wait, .sbar__week { color: var(--tb-hot); }
     .sbar__dot { width: 1ch; height: 1ch; border-radius: 0; background: var(--tb-black); }
     .sbar__link[data-state] .sbar__dot { clip-path: none; background: var(--tb-black); }
     .sbar__link[data-state='offline'] { color: var(--tb-hot); font-weight: 600; }
@@ -127,7 +129,23 @@
     /* Rail: botones de la barra de herramientas de Turbo Pascal, sin redondeo; la vista activa es la barra cian del menú. */
     .rail__btn { border-radius: 0; color: var(--tb-white); }
     .rail__btn[aria-current='page'] { color: var(--tb-black); background: var(--tb-cyan); }
-    .rail__btn[aria-current='page']::before { display: none; }
+    /* Cada vista es un glifo de texto del IDE (>_  (@)  |>  |||  [=]) sobre su rótulo, como en el prototipo; el icono SVG se oculta.
+       El `::before` de la vista activa (barra de acento de la base) pasa a ser el glifo: se anulan sus posición, ancho y fondo. */
+    .rail__btn > svg { display: none; }
+    .rail__btn::before, .rail__btn[aria-current='page']::before {
+      content: '·'; position: static; inset: auto; width: auto; border-radius: 0; background: none;
+      font: 600 20px / 1 var(--font-ui); letter-spacing: 0; white-space: pre; color: inherit;
+    }
+    .rail__toggle::before { content: '[≡]'; font-size: 16px; }
+    .rail__btn[data-nav='chat']::before { content: '>_'; }
+    .rail__btn[data-nav='conversations']::before { content: '(@)'; }
+    .rail__btn[data-nav='missions']::before { content: '|>'; }
+    .rail__btn[data-nav='usage']::before { content: '|||'; }
+    .rail__btn[data-nav='docs']::before { content: '[=]'; }
+    .rail__btn[data-nav='settings']::before { content: '*'; }
+    .rail__btn[data-nav='appearance']::before { content: '~'; }
+    .rail__foot .rail__btn:not([data-nav])::before { content: '#'; }
+    .rail__label { font-size: 11px; }
     :is(.rail__btn, .sess, .proj__head):hover { color: var(--tb-black); background: var(--tb-cyan); }
     .tree__tools .btn { justify-content: flex-start; }
     .tree__scroll { padding: 8px 6px; }
@@ -554,7 +572,7 @@
       content: ''; position: fixed; inset: 0; z-index: 10; pointer-events: none;
       background: conic-gradient(var(--tb-black) 25%, transparent 0) 0 0 / 4px 4px;
     }
-    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) :is(.center, .tree, .side, .sbar) {
+    &[data-mood='waiting']:not(:has(.shell[data-world='true'])) :is(.rail, .center, .tree, .side, .sbar) {
       position: relative; z-index: 11;
     }
     &[data-mood='waiting']:not(:has(.shell[data-world='true'])) .shell::before,

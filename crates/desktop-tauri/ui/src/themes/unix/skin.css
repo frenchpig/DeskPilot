@@ -30,7 +30,7 @@
   :root[data-skin='unix'] .tree__brand::after { content: 'IRIX 6.5' / ''; margin-left: auto; color: #cfe0ff; font: 600 10px var(--font-mono); letter-spacing: 0.04em; }
   /* Botón de menú de la ventana, a la izquierda del título. */
   :root[data-skin='unix'] :is(.pane__title, .dlg__head)::before {
-    content: ''; flex: none; width: 14px; height: 14px; background: #b8c3d8; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
+    content: ''; flex: none; align-self: center; width: 14px; height: 14px; background: #b8c3d8; border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out);
   }
   :root[data-skin='unix'] .dlg__head { padding: 0 var(--space-2) 0 var(--space-3); gap: var(--space-2); border-bottom: 1px solid var(--irix-frame); }
   :root[data-skin='unix'] .dlg__titles { flex: 1; min-width: 0; }
@@ -38,6 +38,76 @@
   :root[data-skin='unix'] .dlg__sub { color: #dbe3f2; }
   :root[data-skin='unix'] .dlg { background: var(--surface-1); border: 1px solid var(--irix-frame); box-shadow: var(--bevel-out), var(--elev-3); }
   :root[data-skin='unix'] :is(.dlg__head, .card__head) .btn { color: var(--fg); }
+
+  /* ---------- Icon Catalog (el rail): ventana con barra de título y un campo hundido con los iconos de IRIX ---------- */
+  :root[data-skin='unix'] [data-region='rail'] { padding: 0 0 6px; gap: 4px; background: var(--field-bg); }
+  /* Barra de título de 4Dwm para el rail y el centro (los otros dos paneles ya llevan la suya): botón de menú de ventana a la izquierda. */
+  :root[data-skin='unix'] :is([data-region='rail'], [data-region='center'])::before {
+    order: -1; align-self: stretch; flex: none; display: flex; align-items: center; height: 24px; padding: 0 8px 0 26px; margin-bottom: 2px;
+    color: #fff; font: 700 12.5px var(--font-ui); white-space: nowrap; overflow: hidden;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><rect x='.5' y='.5' width='13' height='13' fill='%23b8c3d8' stroke='%230c1424'/><rect x='3' y='6' width='8' height='2' fill='%230c1220'/></svg>") 6px center / 14px 14px no-repeat var(--irix-indigo);
+    border-bottom: 1px solid var(--irix-frame); box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466;
+  }
+  :root[data-skin='unix'] [data-region='rail']::before { content: 'Vistas' / ''; }
+  :root[data-skin='unix'] [data-region='center']::before { content: 'Escritorio' / ''; margin-bottom: 0; }
+  :root[data-skin='unix'] [data-region='center'][data-view='chat']::before { content: 'Sesión · Chat' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='conversations']::before { content: 'Historial · conversaciones' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='missions']::before { content: 'Misiones' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='usage']::before { content: 'Uso de la cuenta · gr_osview' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='docs']::before { content: 'Biblioteca · man y planes' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='appearance']::before { content: 'Apariencia · Desktop' / ''; }
+  :root[data-skin='unix'] [data-region='center'][data-view='settings']::before { content: 'Ajustes · Control Panel' / ''; }
+
+  /* Los cajones estrechos cuelgan de debajo de la tira de pestañas, que ahora arranca bajo la barra de título de 24 px. */
+  :root[data-skin='unix'] :is(.drawer, .scrim) { margin-top: calc(var(--tabs-h) + 24px); }
+
+  /* Uso = ventanas del monitor: cada agente es una ventana con barra de título índigo y el cuerpo con respiro. */
+  :root[data-skin='unix'] .usage__grid .agent { gap: var(--space-3); padding: 0 0 var(--space-3); border-top-width: 1px; background: var(--surface-2); }
+  :root[data-skin='unix'] .usage__grid .agent > :not(.agent__name) { margin-inline: var(--space-3); }
+  :root[data-skin='unix'] .usage__grid .agent__name {
+    padding: 4px var(--space-3); color: #fff; font: 700 12.5px var(--font-ui);
+    background: var(--irix-indigo); border-bottom: 1px solid var(--irix-frame); box-shadow: inset 0 1px 0 #6f8cc9, inset 0 -1px 0 #1c3466;
+  }
+  :root[data-skin='unix'] .rail__btn {
+    width: calc(var(--rail-w) - 12px); min-height: 56px; padding: 4px 2px 3px; gap: 2px; color: var(--irix-ink);
+    background: none; border: 1px solid transparent; border-radius: 0; box-shadow: none;
+  }
+  :root[data-skin='unix'] .rail__btn:hover { border-color: var(--irix-shade); }
+  :root[data-skin='unix'] .rail__btn[aria-current='page'] { color: #fff; background: var(--irix-indigo); border-color: var(--irix-frame); box-shadow: var(--btn-primary-shadow); }
+  :root[data-skin='unix'] .rail__btn[aria-current='page']::before { display: none; }
+  :root[data-skin='unix'] .rail__label { font: 500 11.5px var(--font-ui); text-transform: none; }
+  :root[data-skin='unix'] .rail__toggle { min-height: 56px; padding-bottom: 3px; border-bottom: 1px solid transparent; }
+  :root[data-skin='unix'] .rail__foot { gap: 2px; padding-top: 4px; border-top: 1px solid var(--irix-shade); box-shadow: 0 -1px 0 var(--irix-lite); }
+  /* Cada vista tiene su icono de degradados; el glifo de la interfaz se oculta y el SVG pasa a ser el lienzo del icono. */
+  :root[data-skin='unix'] .rail__btn svg {
+    width: 32px; height: 32px; background: center / contain no-repeat var(--ux-icon, none);
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='c' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23d9e0ee'/><stop offset='1' stop-color='%237f8cab'/></linearGradient></defs><rect x='3' y='6' width='26' height='20' fill='url(%23c)' stroke='%230c1424'/><rect x='6' y='9' width='20' height='5' fill='%230e1626' stroke='%230c1424'/><path d='M8 11.5h6' stroke='%237fd8ff' stroke-width='1.6'/><path d='M7 18h18M7 21.5h12' stroke='%232b4a8c' stroke-width='1.5'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn svg > * { display: none; }
+  :root[data-skin='unix'] .rail__toggle svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='y' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ffe7a4'/><stop offset='1' stop-color='%23c9871a'/></linearGradient><linearGradient id='c' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23d9e0ee'/><stop offset='1' stop-color='%237f8cab'/></linearGradient></defs><path d='M3 9h10l2 3h14v15H3Z' fill='url(%23y)' stroke='%230c1424'/><path d='M3 14h26v13H3Z' fill='url(%23c)' stroke='%230c1424'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='chat'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='c' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23d9e0ee'/><stop offset='1' stop-color='%237f8cab'/></linearGradient><linearGradient id='b' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%235f7cc0'/><stop offset='1' stop-color='%231c2f64'/></linearGradient></defs><rect x='3' y='4' width='26' height='19' fill='url(%23c)' stroke='%230c1424'/><rect x='6' y='7' width='20' height='13' fill='%230e1626' stroke='%230c1424'/><path d='M8 11l4 3-4 3' fill='none' stroke='%237fd8ff' stroke-width='1.6'/><rect x='14' y='16' width='6' height='1.6' fill='%237fd8ff'/><path d='M11 25h10l2 3H9Z' fill='url(%23b)' stroke='%230c1424'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='conversations'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='y' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ffe7a4'/><stop offset='1' stop-color='%23c9871a'/></linearGradient><linearGradient id='a' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f1f4f9'/><stop offset='.55' stop-color='%239fb0d6'/><stop offset='1' stop-color='%233d5594'/></linearGradient></defs><path d='M3 9h10l2 3h14v15H3Z' fill='url(%23y)' stroke='%230c1424'/><path d='M3 14h26v13H3Z' fill='url(%23a)' stroke='%230c1424'/><path d='M6 18h20M6 22h14' stroke='%232b4a8c' stroke-width='1.5'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='missions'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='r' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ff9aa6'/><stop offset='1' stop-color='%23a21a28'/></linearGradient></defs><path d='M8 3v26' stroke='%230c1424' stroke-width='3'/><path d='M8 3v26' stroke='%23d3d9e3' stroke-width='1.2'/><path d='M10 5h16l-4 6 4 6H10Z' fill='url(%23r)' stroke='%230c1424'/><ellipse cx='8' cy='29' rx='6' ry='2' fill='%230c1424' opacity='.4'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='usage'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='c' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23d9e0ee'/><stop offset='1' stop-color='%237f8cab'/></linearGradient><linearGradient id='b' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%235f7cc0'/><stop offset='1' stop-color='%231c2f64'/></linearGradient><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%239af0b4'/><stop offset='1' stop-color='%231c7a3c'/></linearGradient><linearGradient id='y' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ffe7a4'/><stop offset='1' stop-color='%23c9871a'/></linearGradient></defs><rect x='3' y='3' width='26' height='26' fill='url(%23c)' stroke='%230c1424'/><rect x='7' y='17' width='4' height='9' fill='url(%23b)' stroke='%230c1424'/><rect x='14' y='10' width='4' height='16' fill='url(%23g)' stroke='%230c1424'/><rect x='21' y='14' width='4' height='12' fill='url(%23y)' stroke='%230c1424'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='docs'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='c' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23d9e0ee'/><stop offset='1' stop-color='%237f8cab'/></linearGradient><linearGradient id='b' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%235f7cc0'/><stop offset='1' stop-color='%231c2f64'/></linearGradient><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%239af0b4'/><stop offset='1' stop-color='%231c7a3c'/></linearGradient><linearGradient id='r' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23ff9aa6'/><stop offset='1' stop-color='%23a21a28'/></linearGradient></defs><rect x='4' y='6' width='7' height='21' fill='url(%23b)' stroke='%230c1424'/><rect x='12' y='4' width='7' height='23' fill='url(%23r)' stroke='%230c1424'/><rect x='20' y='8' width='8' height='19' fill='url(%23g)' stroke='%230c1424'/><rect x='3' y='27' width='26' height='3' fill='url(%23c)' stroke='%230c1424'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='settings'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='a' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f1f4f9'/><stop offset='.55' stop-color='%239fb0d6'/><stop offset='1' stop-color='%233d5594'/></linearGradient><linearGradient id='b' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%235f7cc0'/><stop offset='1' stop-color='%231c2f64'/></linearGradient></defs><path d='M13 3h6l1 4 3 1.7 4-1.6 3 5.2-3.2 2.7v3.4l3.2 2.7-3 5.2-4-1.6L20 25l-1 4h-6l-1-4-3-1.7-4 1.6-3-5.2 3.2-2.7v-3.4L2 10.6l3-5.2 4 1.6L12 7Z' fill='url(%23a)' stroke='%230c1424'/><circle cx='16' cy='16' r='4.2' fill='url(%23b)' stroke='%230c1424'/></svg>");
+  }
+  :root[data-skin='unix'] .rail__btn[data-nav='appearance'] svg {
+    --ux-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='a' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f1f4f9'/><stop offset='.55' stop-color='%239fb0d6'/><stop offset='1' stop-color='%233d5594'/></linearGradient></defs><path d='M16 3C8 3 3 9 3 16s5 13 12 13c3 0 3-3 1.5-4.5S17 21 20 21h5c3 0 4-2 4-5C29 8 23 3 16 3Z' fill='url(%23a)' stroke='%230c1424'/><rect x='8' y='11' width='5' height='5' fill='%23ff5a6b' stroke='%230c1424'/><rect x='15' y='7' width='5' height='5' fill='%23ffc65c' stroke='%230c1424'/><rect x='21' y='12' width='5' height='5' fill='%2355e08f' stroke='%230c1424'/></svg>");
+  }
 
   /* ---------- Árbol ---------- */
   :root[data-skin='unix'] .tree__nav { background: var(--surface-1); }

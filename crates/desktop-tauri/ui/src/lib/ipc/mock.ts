@@ -8,11 +8,16 @@ import { AGENT_USAGE, MOCK_NOW, PROJECTS, STREAM_SCRIPT, makeHistory, makeSnapsh
 import { DEFAULT_STUB_SEED, createServiceStub, type StubService } from '../../mocks/service-stub.ts';
 import { DOC_ENTRIES,DOC_FILES, MISSION_BOARD, PLAN_ENTRIES, PLAN_FILES } from '../../mocks/library.ts';
 import { MockPermissions } from '../../mocks/permissions.ts';
+import { MockWorktrees } from '../../mocks/worktrees.ts';
 import { parseMarkdown } from '../md/parse.ts';
 import { asJson, type ChatEntry, type Interaction, type Panels, type SessionSummary } from '../types.ts';
 import { IpcError, type IpcClient } from './client.ts';
 import type { Attachment } from './gen/index.ts';
-import { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, type MockOptions } from './mock-options.ts';
+import { DEFAULT_MOCK_OPTIONS, MAX_PAGE_SIZE, MOCK_RELAY_GRACE_MS, type MockOptions } from './mock-options.ts';
+import type { RelayInfo } from './gen/index.ts';
+
+/** Relevo en reposo de una sesión de la maqueta (umbral de Codex y Cursor). */
+const MOCK_RELAY: RelayInfo = { state: 'idle', at_tokens: 200_000, deadline: null, chain: 0, from: null, to: null, reason: null };
 import type { CallArgs, CallResult, CallableName, InteractionReply, SessionCommand, SnapshotDelta, SyncMsg } from './types.ts';
 
 interface SnapshotRequest { session: string; after_rev?: number | null; history_instance?: string | null; panels_rev?: string | null }
@@ -93,6 +98,8 @@ export class MockIpc implements IpcClient {
   private service: StubService = createServiceStub(DEFAULT_STUB_SEED);
   /** Reglas de permisos de los agentes, como `src/permission_rules.rs`. */
   private permissions = new MockPermissions();
+  /** Limpieza de worktrees (`worktrees_cleanup`), como `src/worktrees.rs`. */
+  private worktrees = new MockWorktrees();
   /** Contador de llamadas por comando; lo usan las pruebas para comprobar qué viajó por IPC. */
   readonly calls: { cmd: string; args: unknown }[] = [];
 
@@ -109,7 +116,9 @@ export class MockIpc implements IpcClient {
     this.seen.clear();
     this.service = createServiceStub(DEFAULT_STUB_SEED);
     this.permissions = new MockPermissions();
+    this.worktrees = new MockWorktrees();
     this.sessions = this.opts.empty ? [] : PROJECTS.flatMap((p) => p.sessions.map((s) => ({ ...s, active_agents: s.id === MAIN_SESSION ? swarmWorking(this.opts.swarm) : s.active_agents })));
+    if (this.opts.relay) this.sessions = this.sessions.map((s) => (s.id === MAIN_SESSION ? { ...s, relay: { ...MOCK_RELAY, state: 'armed', deadline: Date.now() + MOCK_RELAY_GRACE_MS } } : s));
     this.data = new Map(this.sessions.map((s) => [s.id, this.createData(s)]));
     this.instanceCounter += 1;
     if (this.opts.stream === 'frozen' && !this.opts.empty) this.mainData().streaming = STREAM_SCRIPT.slice(0, STREAM_SCRIPT.indexOf(FROZEN_MARKER));
@@ -217,7 +226,7 @@ export class MockIpc implements IpcClient {
   private status(state: 'connecting' | 'connected' | 'reconnecting', attempt = 0) {
     return {
       state, transport: 'mock' as const, attempt, message: null,
-      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1', 'permissions_v1', 'tool_detail_v1'],
+      features: this.opts.legacy ? LEGACY_FEATURES : [...LEGACY_FEATURES, 'sessions_watch_wait_v1', 'snapshot_delta_v1', 'library_v1', 'panel_data_v2', 'panel_items_v1', 'task_blocker_v1', 'models_v1', 'conversation_delete_v1', 'queue_edit_v1', 'agent_activity_v1', 'drain_v1', 'permissions_v1', 'tool_detail_v1', 'worktrees_cleanup_v1', 'compact_instructions_v1'],
       latency_ms: state === 'connected' ? 4 : null,
     };
   }
@@ -230,13 +239,24 @@ export class MockIpc implements IpcClient {
     return this.data.get(MAIN_SESSION) as SessionData;
   }
 
+  /**
+   * Aplica `?perm=` a las interacciones iniciales de la sesión principal.
+   *
+   * @param all guion completo (permiso y pregunta).
+   * @returns todas si `perm` no se indicó, solo el permiso con `perm=1` y ninguna con `perm=0`.
+   */
+  private mainInteractions(all: Interaction[]): Interaction[] {
+    if (this.opts.perm === null) return all;
+    return this.opts.perm ? all.filter((i) => i.kind === 'permission') : [];
+  }
+
   private createData(s: SessionSummary): SessionData {
     const instance = `mock-${this.instanceCounter}`;
     if (s.id === MAIN_SESSION) {
       const snap = makeSnapshot({ history: this.opts.history, questionFirst: this.opts.questionFirst });
       return {
         transcript: snap.history.entries.map((entry: ChatEntry) => ({ entry, rev: entry.sequence })),
-        rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: snap.interactions,
+        rev: snap.history.entries.at(-1)?.sequence ?? 0, instance, epoch: 0, interactions: this.mainInteractions(snap.interactions),
         panels: this.opts.swarm > 0 ? ({ ...snap.panels, agents: swarmAgents(this.opts.swarm) } as Panels) : snap.panels,
         panelsRev: 1, streaming: '', model: snap.model, permissionMode: snap.permission_mode,
       };
@@ -265,6 +285,7 @@ export class MockIpc implements IpcClient {
       case 'startup_check': return this.stub(cmd, args);
       case 'permissions_get': return this.permissions.get((args.cwd as string | null | undefined) ?? null);
       case 'permissions_update': return this.permissions.update(args);
+      case 'worktrees_cleanup': return this.worktrees.cleanup(args);
       case 'plans_list': return PLAN_ENTRIES;
       case 'docs_list': return DOC_ENTRIES;
       case 'plans_read': return this.read(PLAN_FILES, args.path as string);
@@ -407,7 +428,9 @@ export class MockIpc implements IpcClient {
       case 'set_model': this.session(command.data.session).model = command.data.model; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
       case 'set_permission_mode': this.session(command.data.session).permissionMode = command.data.mode; this.pushDelta(command.data.session, this.session(command.data.session).rev); break;
       case 'restart': this.updateSummary(command.data.session, { status: 'idle' }); this.append(command.data.session, { Note: 'Sesión reiniciada.' }); break;
-      case 'compact': this.append(command.data.session, { Note: command.type === 'compact' ? 'Contexto compactado.' : 'Sesión reiniciada.' }); break;
+      case 'compact': this.compact(command.data.session, command.data.instructions); break;
+      case 'relay': this.updateSummary(command.data.session, { relay: { ...MOCK_RELAY, state: 'handoff' } }); break;
+      case 'relay_cancel': this.updateSummary(command.data.session, { relay: MOCK_RELAY }); break;
     }
     return { ok: true };
   }
@@ -432,6 +455,23 @@ export class MockIpc implements IpcClient {
     this.sessions = [...this.sessions, summary];
     this.data.set(id, { ...this.createData(summary), transcript: [], rev: 0 });
     this.emit({ type: 'sessions', data: this.sessions });
+  }
+
+  /**
+   * Compacta el contexto como el servicio: Claude recibe las instrucciones, Codex las ignora con un aviso
+   * y Cursor lo rechaza.
+   *
+   * @param session sesión a compactar.
+   * @param instructions indicaciones opcionales para el resumen.
+   * @throws `IpcError` `unsupported` si el agente es Cursor.
+   */
+  private compact(session: string, instructions?: string): void {
+    const agent = this.sessions.find((s) => s.id === session)?.agent;
+    if (agent === 'cursor') throw new IpcError('unsupported', 'Cursor gestiona su contexto automáticamente');
+    const guide = instructions?.replace(/\s+/g, ' ').trim();
+    let note = 'Contexto compactado.';
+    if (guide) note += agent === 'codex' ? ' Codex compacta sin instrucciones: se ignoraron las indicaciones.' : ` Indicaciones: ${guide}`;
+    this.append(session, { Note: note });
   }
 
   private updateSummary(session: string, patch: Partial<SessionSummary>): void {

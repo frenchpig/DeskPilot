@@ -95,7 +95,7 @@
   }
 </script>
 
-<div class="tool" data-status={status} data-open={open} data-kind={kind} data-glyph={glyph} data-nested={nested || undefined}>
+<div class="tool" data-role="tool" data-status={status} data-open={open} data-kind={kind} data-glyph={glyph} data-nested={nested || undefined}>
   <button class="tool__line" type="button" aria-expanded={open} aria-label="{name}: {label}, {STATUS_LABEL[status]}{duration ? `, ${duration}` : ''}. {open ? 'Ocultar' : 'Ver'} detalle" onclick={toggle}>
     <span class="tool__kind"><Icon size={15} weight="regular" aria-hidden="true" /></span>
     {#if prefix}<span class="tool__prefix" aria-hidden="true">{prefix}</span>{/if}
@@ -112,14 +112,14 @@
     <CaretDown size={12} weight="bold" aria-hidden="true" class="tool__caret" />
   </button>
   {#if kind === 'Spawn' && live.length > 0}
-    <ul class="tool__live" aria-label="Subagentes trabajando">
+    <ul class="tool__live" data-role="live" aria-label="Subagentes trabajando">
       {#each live as a (a.id || a.label)}
         <li><SwarmAgent agent={a} compact /></li>
       {/each}
     </ul>
   {/if}
   {#if open}
-    <div class="tool__more">
+    <div class="tool__more" data-role="tool-detail">
       {#if entry?.state !== 'ready'}<p class="tool__full">{label}</p>{/if}
       <ToolDetailBody {name} {status} {detail} {entry} onretry={retry} />
       {#if kind === 'Spawn' && subagents.length > 0}

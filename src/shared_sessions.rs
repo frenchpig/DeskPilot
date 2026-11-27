@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::mpsc::Receiver};
 
+mod relay;
+
 type Result<T> = std::result::Result<T, ProtocolError>;
 
 /// Interacción de un CreatePlan sin `ExitPlanMode`.
@@ -25,6 +27,16 @@ const PLAN_REVIEW_ID: &str = "plan-review";
 
 /// Intervalo mínimo entre escrituras de `sessions.json` disparadas por el bucle de eventos.
 const PERSIST_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Limpiezas de worktrees simultáneas que acepta el servicio; la siguiente recibe `busy`.
+const CLEANUP_TASKS_MAX: usize = 4;
+/// Cuánto vive una limpieza que nadie recoge antes de descartarse.
+const CLEANUP_TASK_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Espera sugerida (ms) al rechazar por `busy`.
+const CLEANUP_RETRY_MS: u64 = 2000;
+
+/// Una limpieza de worktrees lanzada en otro hilo y el instante en que empezó.
+type CleanupTask = (std::time::Instant, crate::task::Task<std::result::Result<Value, ProtocolError>>);
 
 /// Claves de `panels` que no se guardan: el proveedor las vuelve a enviar al recuperar la sesión.
 const EPHEMERAL_PANELS: &[&str] = &["slash_commands"];
@@ -81,6 +93,15 @@ struct Saved {
     /// el servicio muere antes de completar la reanudación.
     #[serde(default, skip_serializing_if = "is_zero")]
     resume_attempts: u32,
+    /// Sesión de la que esta es relevo automático (el traspaso salió de aquella).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relayed_from: Option<SessionId>,
+    /// Sesión que relevó a esta cuando su contexto se llenó.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relayed_to: Option<SessionId>,
+    /// Relevos encadenados desde la sesión original (0 = no es un relevo).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    relay_chain: u32,
     #[serde(default, skip_serializing)]
     transcript: Vec<ChatEntry>,
     #[serde(skip)]
@@ -289,6 +310,14 @@ struct Live {
     hibernate_after: std::time::Duration,
     /// Desde cuándo la sesión no hace nada ni da señales; `None` mientras trabaja o espera a la persona.
     idle_since: Option<std::time::Instant>,
+    /// Tokens de contexto desde los que se releva la sesión; cero lo desactiva.
+    relay_at: u64,
+    /// Relevos encadenados máximos desde la sesión original.
+    relay_max_chain: u32,
+    /// Gracia entre el aviso de relevo y el traspaso (`[sessions] relay_grace_secs`).
+    relay_grace: std::time::Duration,
+    /// Plantilla del traspaso (`[sessions] relay_template`); vacía = la incluida.
+    relay_template: String,
 }
 
 /// Cuánto se espera a que llegue el aviso de salida del lector antes de dar por terminado un proceso
@@ -397,6 +426,8 @@ pub struct Sessions {
     upload_activity: BTreeMap<String, std::time::Instant>,
     delegates: BTreeMap<String, usize>,
     panel_tasks: BTreeMap<(SessionId, String), crate::task::Task<PanelRead>>,
+    /// Limpiezas de worktrees en curso o sin recoger, con el instante en que empezaron.
+    cleanup_tasks: BTreeMap<(SessionId, String), CleanupTask>,
     usage: crate::usage::AccountUsage,
     usage_refresh: crate::usage::ClaudeUsageRefresh,
     usage_dirty: bool,
@@ -428,6 +459,8 @@ pub struct Sessions {
     guard: crate::service_guard::Guard,
     /// Espera creciente entre intentos de guardado tras un fallo de E/S; el servicio sigue vivo.
     persist_gate: crate::service_guard::RetryGate,
+    /// Relevo automático de cada sesión viva; solo en memoria (ver `relay`).
+    relays: BTreeMap<SessionId, relay::RelayRun>,
 }
 
 /// Diferencia entre el reloj de pared y el monótono entre dos ticks a partir de la cual se da por hecho
@@ -553,6 +586,7 @@ impl Sessions {
             };
             interrupted_on_start += u32::from(settle_after_restart(record));
             settle_dead_session(record);
+            record.snapshot.summary.relay = relay::info_after_restart(record);
             let rounds = record.snapshot.panels.get("past_rounds").filter(|rounds| rounds.is_array()).map(view_past_rounds);
             if let Some(view) = record.view.as_mut() {
                 match rounds {
@@ -574,6 +608,7 @@ impl Sessions {
             uploads: BTreeMap::new(),
             upload_activity: BTreeMap::new(),
             panel_tasks: BTreeMap::new(),
+            cleanup_tasks: BTreeMap::new(),
             delegates: BTreeMap::new(),
             usage: crate::usage::AccountUsage::load(directory).map_err(unavailable)?,
             usage_refresh: crate::usage::ClaudeUsageRefresh::default(),
@@ -591,6 +626,7 @@ impl Sessions {
             clock: ClockWatch::new(),
             guard: crate::service_guard::Guard::new(std::time::Instant::now()),
             persist_gate: crate::service_guard::RetryGate::new(crate::service_guard::RETRY_MAX),
+            relays: BTreeMap::new(),
         };
         sessions.persist()?;
         Ok(sessions)
@@ -898,6 +934,7 @@ impl Sessions {
                 self.panel_tasks.insert(key, crate::task::Task::spawn(move || read_panel(&cwd, &provider_id, &panel)));
                 Ok(json!({"ready":false}))
             }
+            "worktrees_cleanup" => self.worktrees_cleanup(params),
             "models_list" => self.models_list(params),
             "sessions_delegate" => self.delegate(params),
             "sessions_attach" => {
@@ -1049,6 +1086,52 @@ impl Sessions {
 
     /// Límites de cuenta conocidos, para las vistas de uso del servicio.
     pub fn usage(&self) -> &crate::usage::AccountUsage { &self.usage }
+
+    /// Carpetas de las sesiones que no han terminado (incluye las interrumpidas, que pueden reanudarse).
+    fn open_cwds(&self) -> Vec<String> {
+        self.saved.values().filter(|s| s.snapshot.summary.status != SessionStatus::Ended)
+            .map(|s| s.snapshot.summary.cwd.clone()).collect()
+    }
+
+    /// Limpieza de worktrees del repo de una sesión, en dos pasos: `dry_run` clasifica y devuelve un
+    /// token; `apply` retira las rutas pedidas solo si el token sigue vigente. Trabaja en otro hilo:
+    /// se repite la misma petición hasta que responde `ready`.
+    ///
+    /// @param params `session`, `mode` (`dry_run` | `apply`) y, para `apply`, `paths` y `token`.
+    /// @returns `{ready:false}` o `{ready:true, mode, ...}` con `items` y `token` (dry_run) o `results` (apply).
+    /// @throws `invalid_request` por parámetros inválidos; `conflict` si el token venció; `busy` si hay
+    /// demasiadas limpiezas pendientes; `not_found` sin sesión.
+    fn worktrees_cleanup(&mut self, params: &Value) -> Result<Value> {
+        let id = SessionId(params["session"].as_str().ok_or_else(|| invalid("falta sesión"))?.into());
+        let mode = params["mode"].as_str().filter(|m| ["dry_run", "apply"].contains(m)).ok_or_else(|| invalid("mode debe ser dry_run o apply"))?;
+        let cwd = self.saved.get(&id).ok_or_else(not_found)?.snapshot.summary.cwd.clone();
+        let apply = if mode == "apply" { Some(cleanup_apply_args(params)?) } else { None };
+        let key = (id, format!("worktrees_cleanup:{mode}:{}", apply.as_ref().map(|(token, paths)| format!("{token}:{}", paths.join("\n"))).unwrap_or_default()));
+        self.expire_cleanup_tasks(std::time::Instant::now());
+        if let Some((_, task)) = self.cleanup_tasks.get(&key) {
+            return match task.poll() {
+                crate::task::Poll::Ready(result) => { self.cleanup_tasks.remove(&key); result }
+                crate::task::Poll::Lost => { self.cleanup_tasks.remove(&key); Err(unavailable("se interrumpió la limpieza de worktrees")) }
+                crate::task::Poll::Pending => Ok(json!({"ready":false})),
+            };
+        }
+        if self.cleanup_tasks.len() >= CLEANUP_TASKS_MAX {
+            return Err(busy("hay demasiadas limpiezas de worktrees pendientes; reintenta en unos segundos"));
+        }
+        let open = self.open_cwds();
+        self.cleanup_tasks.insert(key, (std::time::Instant::now(), crate::task::Task::spawn(move || run_cleanup(&cwd, &open, apply))));
+        Ok(json!({"ready":false}))
+    }
+
+    /// Descarta las tareas de limpieza que nadie recogió en `CLEANUP_TASK_TTL` (terminadas o aún en curso).
+    ///
+    /// Sin esto, un cliente que se va sin repetir la petición dejaría ocupado el cupo para siempre.
+    /// Un hilo todavía en curso no se interrumpe: termina solo y su resultado se descarta.
+    ///
+    /// @param now instante de referencia.
+    fn expire_cleanup_tasks(&mut self, now: std::time::Instant) {
+        self.cleanup_tasks.retain(|_, (started, _)| now.saturating_duration_since(*started) < CLEANUP_TASK_TTL);
+    }
 
     /// Catálogo de modelos de un agente, el mismo que usan F7 y el selector de misiones de la TUI:
     /// el que anuncian sus sesiones activas y, si no hay ninguna, los de la configuración.
@@ -1243,6 +1326,7 @@ impl Sessions {
                 dirty = true;
             }
         }
+        dirty |= self.advance_relays()?;
         if let Some(limit) = self.usage_refresh.poll() {
             let (_, notice) = self.usage.update(BackendKind::Claude, limit, crate::store::now_secs());
             self.usage_dirty = true;
@@ -1311,8 +1395,9 @@ impl Sessions {
             Command::Interrupt { session } | Command::Restart { session } |
             Command::Finish { session } | Command::Resolve { session, .. } |
             Command::SetModel { session, .. } | Command::SetPermissionMode { session, .. } |
-            Command::SetCollaborationMode { session, .. } | Command::Compact { session } |
-            Command::LoadPlan { session, .. } | Command::ImplementPlan { session, .. } => session.clone(),
+            Command::SetCollaborationMode { session, .. } | Command::Compact { session, .. } |
+            Command::LoadPlan { session, .. } | Command::ImplementPlan { session, .. } |
+            Command::Relay { session } | Command::RelayCancel { session } => session.clone(),
             Command::PauseQueue { session } | Command::ResumeQueue { session } |
             Command::DiscardQueued { session, .. } | Command::EditQueued { session, .. } |
             Command::MoveQueued { session, .. } | Command::Delete { session, .. } => session.clone(),
@@ -1358,6 +1443,8 @@ impl Sessions {
             Command::Resolve { interaction_id, expected_revision, reply, .. } => {
                 self.resolve(&id, &interaction_id, expected_revision, reply)?;
             }
+            Command::Relay { .. } => self.relay_now(&id)?,
+            Command::RelayCancel { .. } => self.relay_cancel(&id)?,
             other => self.control(&id, other)?,
         }
         if self.live.contains_key(&id) { self.refresh(&id)?; }
@@ -1414,7 +1501,7 @@ impl Sessions {
         let summary = SessionSummary {
             id: id.clone(), label: agent.label().into(), project: Path::new(&cwd).file_name().unwrap_or_default().to_string_lossy().into_owned(),
             cwd, agent, status: SessionStatus::Starting, active_agents: 0, revision: 0,
-            end_reason: None, end_detail: None, silent_since: None,
+            end_reason: None, end_detail: None, silent_since: None, relay: None,
             capabilities: AgentCapabilities {
                 compact: agent.can_compact(), permissions: true, questions: true,
                 images: true, model_selection: true, collaboration_mode: agent == BackendKind::Codex,
@@ -1428,7 +1515,7 @@ impl Sessions {
                 permission_mode: live.state.permission_mode.clone(),
                 collaboration_mode: live.state.collaboration_mode.clone(),
                 streaming: String::new(), thinking: String::new(), panels: json!({}),
-            }, config, resume, options, visible_after: 0, queue: Default::default(), resume_on_start: false, resume_turn_cut: false, resume_attempts: 0, transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
+            }, config, resume, options, visible_after: 0, queue: Default::default(), resume_on_start: false, resume_turn_cut: false, resume_attempts: 0, relayed_from: None, relayed_to: None, relay_chain: 0, transcript: vec![], dirty_history: Default::default(), archive_ready: false, view: None, revs: Default::default(), panels_rev: Default::default(),
         });
         self.live.insert(id.clone(), live);
         self.refresh(&id)?;
@@ -1574,9 +1661,14 @@ impl Sessions {
                 host.set_collaboration_mode(&mode).map_err(invalid)?;
                 live.state.collaboration_mode = mode;
             }
-            Command::Compact { .. } => match &mut live.host {
-                Backend::Codex(host) => host.compact().map_err(uncertain)?,
-                Backend::Claude(host) => host.send_user("/compact").map_err(uncertain)?,
+            Command::Compact { instructions, .. } => match &mut live.host {
+                Backend::Codex(host) => {
+                    host.compact().map_err(uncertain)?;
+                    if agent_team_protocol::sanitize_compact_instructions(instructions.as_deref()).is_some() {
+                        live.state.chat.push(crate::model::ChatItem::Note("Codex compacta sin instrucciones: se ignoraron las indicaciones".into()));
+                    }
+                }
+                Backend::Claude(host) => host.send_user(&agent_team_protocol::compact_prompt(instructions.as_deref())).map_err(uncertain)?,
                 Backend::Cursor(_) => return Err(unsupported("Cursor gestiona su contexto automáticamente")),
             },
             _ => return Err(invalid("comando no aplicable")),
@@ -1713,6 +1805,7 @@ impl Sessions {
         let saved = self.saved.get_mut(id).ok_or_else(not_found)?;
         capture_history(saved, live);
         saved.view = Some(view);
+        let links = relay::Links::of(saved);
         let snapshot = &mut saved.snapshot;
         snapshot.summary.revision += 1;
         let previous_status = snapshot.summary.status.clone();
@@ -1722,6 +1815,7 @@ impl Sessions {
         if snapshot.summary.status != previous_status { self.persist_now = true; }
         snapshot.summary.end_reason = None;
         snapshot.summary.end_detail = None;
+        snapshot.summary.relay = relay::info(self.relays.get(id), links, Some(live.relay_at));
         snapshot.summary.silent_since = live.silent_since.filter(|_| snapshot.summary.status == SessionStatus::Busy);
         snapshot.summary.active_agents = u32::try_from(live.state.working_agents()).unwrap_or(u32::MAX);
         let previous = std::mem::take(&mut snapshot.interactions);
@@ -1882,6 +1976,7 @@ fn launch(session: &SessionId, agent: BackendKind, cwd: &str, config: Option<&st
     let mut settings = options.unwrap_or_default().or(cfg.agent(agent));
     settings.permission_mode = crate::config::start_mode(&settings.permission_mode, &settings.mode_cycle);
     let permission_modes = settings.mode_cycle.clone();
+    let (relay_at, relay_max_chain) = (settings.relay_at(), settings.relay_chain_max());
     let mut state = State::new(cwd);
     state.model.clone_from(&settings.model);
     state.permission_mode.clone_from(&settings.permission_mode);
@@ -1909,6 +2004,8 @@ fn launch(session: &SessionId, agent: BackendKind, cwd: &str, config: Option<&st
         last_signal: std::time::Instant::now(), silent_since: None, last_stderr: None, exit_seen: None, interrupted_at: None,
         hibernate_after: std::time::Duration::from_secs(cfg.sessions.hibernate_after_mins.saturating_mul(60)),
         idle_since: None,
+        relay_at, relay_max_chain, relay_grace: std::time::Duration::from_secs(cfg.sessions.relay_grace_secs),
+        relay_template: cfg.sessions.relay_template.clone(),
     })
 }
 
@@ -2158,7 +2255,7 @@ fn needs_live_agent(command: &Command) -> bool {
     matches!(
         command,
         Command::Send { .. } | Command::SetModel { .. } | Command::SetPermissionMode { .. } | Command::SetCollaborationMode { .. }
-            | Command::Compact { .. } | Command::LoadPlan { .. } | Command::ImplementPlan { .. }
+            | Command::Compact { .. } | Command::LoadPlan { .. } | Command::ImplementPlan { .. } | Command::Relay { .. }
     )
 }
 
@@ -2405,6 +2502,29 @@ fn read_panel(cwd: &str, session: &str, panel: &str) -> PanelRead {
     }
 }
 
+/// Valida los parámetros de `apply`: el token de la simulación y las rutas a retirar.
+///
+/// @throws `invalid_request` si falta el token, no hay rutas, hay demasiadas o alguna es inválida.
+fn cleanup_apply_args(params: &Value) -> Result<(String, Vec<String>)> {
+    let token = params["token"].as_str().filter(|t| !t.is_empty() && t.len() <= 128).ok_or_else(|| invalid("apply exige el token de dry_run"))?;
+    let raw = params["paths"].as_array().filter(|p| !p.is_empty() && p.len() <= crate::worktrees::CLEANUP_MAX_PATHS).ok_or_else(|| invalid("paths debe tener entre 1 y 64 rutas"))?;
+    let paths = raw.iter().map(|p| p.as_str().filter(|p| !p.is_empty() && p.len() <= 4096 && !p.contains('\0')).map(str::to_owned).ok_or_else(|| invalid("ruta inválida")))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((token.to_owned(), paths))
+}
+
+/// Ejecuta la limpieza en el hilo de la tarea.
+///
+/// @param apply `None` simula; `Some((token, paths))` retira.
+fn run_cleanup(cwd: &str, open: &[String], apply: Option<(String, Vec<String>)>) -> Result<Value> {
+    let done = match apply {
+        None => crate::worktrees::plan(cwd, open).map(|(cleanup, token)| panel_items::cleanup_plan(&cleanup, &token)),
+        Some((token, paths)) => crate::worktrees::apply(cwd, open, &paths, &token).map(|out| panel_items::cleanup_results(&out)),
+    };
+    done.map(|mut reply| { reply["ready"] = json!(true); reply })
+        .map_err(|e| if e == crate::worktrees::STALE_TOKEN { conflict(e) } else { unavailable(e) })
+}
+
 /// Panel de worktrees: texto legible y un objeto por worktree.
 fn read_worktrees(cwd: &str) -> PanelRead {
     match crate::worktrees::snapshot(cwd) {
@@ -2457,6 +2577,7 @@ fn invalid(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(Erro
 fn unavailable(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unavailable, e.to_string()) }
 fn uncertain(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::OutcomeUnknown, e.to_string()) }
 fn conflict(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Conflict, e.to_string()) }
+fn busy(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Busy, e.to_string()).with_retry_after(CLEANUP_RETRY_MS) }
 fn unsupported(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unsupported, e.to_string()) }
 fn not_found() -> ProtocolError { ProtocolError::new(ErrorCode::NotFound, "sesión desconocida") }
 
@@ -2468,14 +2589,16 @@ mod tests {
 
     struct Fixture { dir: PathBuf, config: String }
     impl Fixture {
-        fn new() -> Self {
+        fn new() -> Self { Self::with("", "") }
+        /// Como `new`, con líneas extra en `[cursor]` y en `[sessions]`.
+        fn with(cursor: &str, sessions: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("shared-sessions-{}", crate::missions::id().unwrap()));
             std::fs::create_dir(&dir).unwrap();
             let fake = dir.join("agent");
             std::fs::write(&fake, include_str!("../tests/fixtures/mission-agent.py")).unwrap();
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
             let config = dir.join("config.toml");
-            std::fs::write(&config, format!("[claude]\nbin={fake:?}\n[codex]\nbin={fake:?}\n[cursor]\nbin={fake:?}\n")).unwrap();
+            std::fs::write(&config, format!("[claude]\nbin={fake:?}\n[codex]\nbin={fake:?}\n[cursor]\nbin={fake:?}\n{cursor}\n[sessions]\n{sessions}\n")).unwrap();
             Self { dir, config: config.to_string_lossy().into_owned() }
         }
         fn create(&self, sessions: &mut Sessions, agent: BackendKind) -> SessionId {
@@ -2501,6 +2624,108 @@ mod tests {
             sessions.tick().unwrap();
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn relay_state(sessions: &Sessions, id: &SessionId) -> Option<agent_team_protocol::RelayState> {
+        sessions.saved[id].snapshot.summary.relay.as_ref().map(|relay| relay.state)
+    }
+    /// Envía un mensaje; Cursor tarda un instante en cerrar el proceso del turno anterior, así que reintenta.
+    fn send(sessions: &mut Sessions, id: &SessionId, text: &str) {
+        for _ in 0..200 {
+            let request_id = format!("send-{}", crate::missions::id().unwrap());
+            if command(sessions, &request_id, Command::Send { session: id.clone(), text: text.into(), attachments: vec![] }).is_ok() {
+                return;
+            }
+            sessions.tick().unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("el agente no aceptó el mensaje");
+    }
+
+    #[test]
+    fn relay_hands_the_work_over_to_a_new_session_and_links_both() {
+        use agent_team_protocol::RelayState::{Done, Idle};
+        let f = Fixture::with("relay_at_tokens = 5\nrelay_max_chain = 1", "relay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        let to = sessions.saved[&id].relayed_to.clone().unwrap();
+        assert_eq!((sessions.saved[&to].relayed_from.as_ref(), sessions.saved[&to].relay_chain), (Some(&id), 1));
+        assert_eq!(sessions.saved[&to].snapshot.summary.label, sessions.saved[&id].snapshot.summary.label);
+        let handoff = std::fs::read_to_string(f.dir.join("relevos").join(format!("{}.md", id.0))).unwrap();
+        assert!(handoff.contains("Plan:"), "el traspaso guardado es la respuesta del agente");
+        until(&mut sessions, |s| s.live.get(&to).is_some_and(|l| l.state.turns >= 1));
+        assert!(sessions.live[&to].state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::User(text) if text.contains("Plan:"))), "la sesión nueva recibe el traspaso");
+        assert_eq!((relay_state(&sessions, &id), relay_state(&sessions, &to)), (Some(Done), Some(Idle)));
+        for _ in 0..20 { sessions.tick().unwrap(); }
+        assert_eq!(sessions.saved.len(), 2, "con la cadena al tope no hay más relevos");
+        sessions.persist().unwrap();
+        drop(sessions);
+        let reopened = Sessions::open(&f.dir).unwrap();
+        assert_eq!(reopened.saved[&id].relayed_to.as_ref(), Some(&to));
+        assert_eq!(reopened.saved[&to].relayed_from.as_ref(), Some(&id));
+        assert_eq!((relay_state(&reopened, &id), reopened.saved[&to].relay_chain), (Some(Done), 1));
+    }
+
+    #[test]
+    fn a_failed_handoff_leaves_the_session_intact_and_does_not_loop() {
+        use agent_team_protocol::RelayState::Failed;
+        let f = Fixture::with("relay_at_tokens = 5", "relay_grace_secs = 0\nrelay_template = \"/no/existe/plantilla.md\"");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Failed));
+        for _ in 0..30 { sessions.tick().unwrap(); }
+        assert_eq!((sessions.saved.len(), sessions.saved[&id].relayed_to.clone()), (1, None));
+        assert_eq!(relay_state(&sessions, &id), Some(Failed));
+        let reason = sessions.saved[&id].snapshot.summary.relay.as_ref().unwrap().reason.clone().unwrap();
+        assert!(reason.contains("plantilla"), "{reason}");
+        assert!(sessions.live[&id].state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::Error(text) if text.contains("Relevo fallido"))));
+        send(&mut sessions, &id, "sigue funcionando");
+        until(&mut sessions, |s| s.live[&id].state.turns >= 2 && !Sessions::is_active(&s.live[&id]));
+        assert_eq!(sessions.saved.len(), 1, "el relevo apagado no se rearma en la misma sesión");
+    }
+
+    #[test]
+    fn cancelling_an_armed_relay_keeps_the_session_and_does_not_rearm() {
+        use agent_team_protocol::RelayState::{Armed, Idle};
+        let f = Fixture::with("relay_at_tokens = 5", "relay_grace_secs = 600");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        assert!(command(&mut sessions, "cancel-none", Command::RelayCancel { session: id.clone() }).is_err());
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Armed));
+        assert!(sessions.saved[&id].snapshot.summary.relay.as_ref().unwrap().deadline.is_some());
+        command(&mut sessions, "cancel", Command::RelayCancel { session: id.clone() }).unwrap();
+        for _ in 0..30 { sessions.tick().unwrap(); }
+        assert_eq!((relay_state(&sessions, &id), sessions.saved.len()), (Some(Idle), 1));
+    }
+
+    #[test]
+    fn typing_during_the_grace_postpones_the_relay() {
+        use agent_team_protocol::RelayState::{Armed, Idle};
+        let f = Fixture::with("relay_at_tokens = 5", "relay_grace_secs = 600");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Armed));
+        send(&mut sessions, &id, "una cosa más");
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Idle));
+        assert!(sessions.live[&id].state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::Note(text) if text.contains("Relevo pospuesto"))));
+    }
+
+    #[test]
+    fn a_manual_relay_skips_the_threshold_and_the_grace() {
+        use agent_team_protocol::RelayState::Done;
+        let f = Fixture::with("relay_at_tokens = 0", "");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| s.live[&id].state.turns >= 1 && !Sessions::is_active(&s.live[&id]));
+        command(&mut sessions, "relay", Command::Relay { session: id.clone() }).unwrap();
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Done));
+        assert_eq!(sessions.saved.len(), 2);
     }
 
     #[test]
@@ -3365,6 +3590,124 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(docs.get("items").is_none(), "los paneles de texto no cambian");
+    }
+
+    #[test]
+    fn compact_en_claude_acepta_con_y_sin_instrucciones() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let claude = fixture.create(&mut sessions, BackendKind::Claude);
+        for (request, instructions) in [("plain", None), ("guided", Some("conserva\nlos tests".to_string()))] {
+            command(&mut sessions, request, Command::Compact { session: claude.clone(), instructions }).unwrap();
+        }
+    }
+
+    #[test]
+    fn compact_en_cursor_esta_deshabilitado() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let cursor = fixture.create(&mut sessions, BackendKind::Cursor);
+        assert!(!sessions.saved[&cursor].snapshot.summary.capabilities.compact);
+        for (request, instructions) in [("plain", None), ("guided", Some("x".to_string()))] {
+            let err = command(&mut sessions, request, Command::Compact { session: cursor.clone(), instructions }).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Unsupported);
+        }
+    }
+
+    /// Compacta una sesión Codex nueva con `instructions` y cuenta los avisos de que las ignora.
+    fn compact_codex_notes(instructions: Option<&str>) -> usize {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let codex = fixture.create(&mut sessions, BackendKind::Codex);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut attempt = 0;
+        while command(&mut sessions, &format!("codex-{attempt}"), Command::Compact { session: codex.clone(), instructions: instructions.map(str::to_string) }).is_err() {
+            attempt += 1;
+            assert!(Instant::now() < deadline, "Codex no quedó listo");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        sessions.live[&codex].state.chat.iter().filter(|item| matches!(item, crate::model::ChatItem::Note(text) if text.contains("sin instrucciones"))).count()
+    }
+
+    #[test]
+    fn compact_en_codex_avisa_solo_si_hay_instrucciones_que_ignora() {
+        assert_eq!(compact_codex_notes(None), 0);
+        assert_eq!(compact_codex_notes(Some(" \n")), 0, "instrucciones vacías cuentan como ninguna");
+        assert_eq!(compact_codex_notes(Some("céntrate en la API")), 1);
+    }
+
+    /// Repite una petición hasta que responde `ready`.
+    fn dispatch_ready(sessions: &mut Sessions, method: &str, params: &Value) -> Result<Value> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let reply = sessions.dispatch(method, params)?;
+            if reply["ready"] == true { return Ok(reply); }
+            assert!(Instant::now() < deadline, "{method} no terminó");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn worktrees_cleanup_simula_con_token_y_solo_retira_lo_removible() {
+        let fixture = Fixture::new();
+        let git = |dir: &Path, args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args)
+            .current_dir(dir).output().unwrap().status.success(), "git {args:?}");
+        git(&fixture.dir, &["init", "-q", "-b", "main"]);
+        git(&fixture.dir, &["commit", "-q", "--allow-empty", "-m", "inicio"]);
+        let side = fixture.dir.with_file_name(format!("{}-wt", fixture.dir.file_name().unwrap().to_string_lossy()));
+        std::fs::create_dir(&side).unwrap();
+        let (clean, dirty) = (side.join("limpio"), side.join("sucio"));
+        for (name, path) in [("limpio", &clean), ("sucio", &dirty)] {
+            git(&fixture.dir, &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()]);
+        }
+        git(&clean, &["commit", "-q", "--allow-empty", "-m", "trabajo"]);
+        git(&fixture.dir, &["merge", "-q", "--no-ff", "-m", "integra", "limpio"]);
+        std::fs::write(dirty.join("nota.txt"), "no perder").unwrap();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let plan = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"dry_run"})).unwrap();
+        let find = |name: &str| plan["items"].as_array().unwrap().iter().find(|i| i["branch"] == name).unwrap().clone();
+        assert_eq!((find("limpio")["removable"].clone(), find("limpio")["merged"].clone()), (json!(true), json!(true)));
+        assert_eq!(find("sucio")["removable"], json!(false));
+        assert!(find("sucio")["reason"].as_str().unwrap().contains("sin seguimiento"));
+        assert_eq!(plan["items"][0]["removable"], json!(false), "el principal y la sesión abierta no se retiran");
+        let token = plan["token"].as_str().unwrap().to_owned();
+        let paths = json!([clean.to_str().unwrap(), dirty.to_str().unwrap()]);
+        for bad in [json!({"session":id,"mode":"apply","paths":paths}), json!({"session":id,"mode":"apply","token":token,"paths":[]}), json!({"session":id,"mode":"borrar"})] {
+            assert_eq!(sessions.dispatch("worktrees_cleanup", &bad).unwrap_err().code, ErrorCode::InvalidRequest, "{bad}");
+        }
+        assert_eq!(sessions.dispatch("worktrees_cleanup", &json!({"session":"nadie","mode":"dry_run"})).unwrap_err().code, ErrorCode::NotFound);
+        let err = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"apply","paths":paths,"token":"falso"})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert!(clean.is_dir());
+        let applied = dispatch_ready(&mut sessions, "worktrees_cleanup", &json!({"session":id,"mode":"apply","paths":paths,"token":token,"force":true})).unwrap();
+        let results = applied["results"].as_array().unwrap();
+        assert_eq!((results[0]["ok"].clone(), results[0]["branch_deleted"].clone()), (json!(true), json!(true)));
+        assert_eq!(results[1]["ok"], json!(false), "el untracked se rechaza aunque se fuerce");
+        assert!(!clean.exists() && dirty.join("nota.txt").exists());
+        let _ = std::fs::remove_dir_all(&side);
+    }
+
+    #[test]
+    fn la_limpieza_llena_responde_busy_y_las_tareas_viejas_expiran() {
+        let fixture = Fixture::new();
+        let mut sessions = Sessions::open(&fixture.dir).unwrap();
+        let id = fixture.create(&mut sessions, BackendKind::Claude);
+        let (hold, _senders): (Vec<_>, Vec<_>) = (0..CLEANUP_TASKS_MAX).map(|n| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            ((( id.clone(), format!("huérfana-{n}")), (Instant::now(), crate::task::Task::from_receiver(rx))), tx)
+        }).unzip();
+        sessions.cleanup_tasks.extend(hold);
+        let request = json!({"session":id,"mode":"dry_run"});
+        let err = sessions.dispatch("worktrees_cleanup", &request).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Busy, "el cupo lleno no es un conflicto de estado");
+        assert_eq!(err.retry_after_ms, Some(CLEANUP_RETRY_MS));
+        let key = (id.clone(), "huérfana-0".to_string());
+        let old = Instant::now().checked_sub(CLEANUP_TASK_TTL + Duration::from_secs(1)).expect("instante pasado");
+        sessions.cleanup_tasks.get_mut(&key).unwrap().0 = old;
+        assert_eq!(sessions.dispatch("worktrees_cleanup", &request).unwrap(), json!({"ready":false}), "la expirada libera cupo");
+        assert!(!sessions.cleanup_tasks.contains_key(&key));
+        assert_eq!(sessions.cleanup_tasks.len(), CLEANUP_TASKS_MAX);
     }
 
     #[test]

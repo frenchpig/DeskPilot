@@ -16,8 +16,8 @@ export type DiffOp = 'Same' | 'Add' | 'Del';
 /** Clases de acción en el orden en que las muestra el panel. */
 export const KINDS: readonly ActionKind[] = ['Edit', 'Shell', 'Search', 'Spawn', 'Web', 'Other'];
 
-/** Marca sobre una barra de medidor: posición 0..1 y clase (`pace` = ritmo parejo, `threshold` = umbral de aviso). */
-export interface GaugeMark { at: number; kind: 'pace' | 'threshold'; label?: string }
+/** Marca sobre una barra de medidor: posición 0..1 y clase (`pace` = ritmo parejo, `threshold` = umbral de aviso, `relay` = umbral del relevo de sesión). */
+export interface GaugeMark { at: number; kind: 'pace' | 'threshold' | 'relay'; label?: string }
 
 export interface PlanItem { title: string; status: StepStatus }
 export interface PhaseAgent { label: string; model: string; done: boolean; said: string }

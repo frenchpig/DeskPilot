@@ -1,4 +1,5 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { startChoreo } from './choreo.ts';
 
 /** Cuadros largos (> LONG_FRAME_MS) dentro de WINDOW_MS que activan la bandera low-gpu. */
 export const LONG_FRAME_MS = 50;
@@ -34,15 +35,22 @@ export function tooManyLongFrames(stamps: readonly number[], now: number): boole
  * Ruido de 64 px sobre el degradado (da cuerpo al «vidrio» y evita bandas) y vigilancia de GPU.
  * El ruido es una capa fija sin pointer-events. Si la ventana acumula cuadros largos (Long Animation
  * Frames) o la URL pide `?lowgpu=1`, marca `data-low-gpu` en la raíz y el CSS apaga el desenfoque y el ruido.
+ * Además arranca la coreografía (`choreo.ts`, anime.js bajo demanda) y monta el velo fijo que destella al pasar a error.
  *
  * @param ctx contexto del motor de temas.
- * @returns función que quita la capa, el observador y la bandera que puso este efecto.
+ * @returns función que quita las capas, la coreografía, el observador y la bandera que puso este efecto.
  */
 export function mount(ctx: EffectContext): () => void {
   const noise = document.createElement('div');
   noise.className = 'fx-glass-noise';
   noise.setAttribute('aria-hidden', 'true');
-  document.body.append(noise);
+  const veil = document.createElement('div');
+  veil.className = 'fx-glass-veil';
+  veil.setAttribute('aria-hidden', 'true');
+  document.body.append(noise, veil);
+
+  const choreo = typeof matchMedia === 'function' ? startChoreo(ctx, veil) : null;
+  const unsubscribe = ctx.subscribe(() => choreo?.refresh());
 
   let ownFlag = false;
   const setLowGpu = (): void => {
@@ -74,7 +82,10 @@ export function mount(ctx: EffectContext): () => void {
 
   return () => {
     observer?.disconnect();
+    unsubscribe();
+    choreo?.stop();
     noise.remove();
+    veil.remove();
     if (ownFlag) delete ctx.root.dataset.lowGpu;
   };
 }

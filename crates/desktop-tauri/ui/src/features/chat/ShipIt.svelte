@@ -59,7 +59,7 @@
   }
 </script>
 
-<div class="ship">
+<div class="ship" data-role="ship">
   <button class="btn" type="button" disabled={unavailable && !run} aria-expanded={shown === session} title="Pedir al agente que despliegue este proyecto" onclick={() => run ? shown = shown === session ? null : session : void launch()}>
     <RocketLaunch size={16} aria-hidden="true" />{pending ? 'Lanzamiento en curso' : 'Ship it'}
   </button>

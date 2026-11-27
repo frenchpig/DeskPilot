@@ -5,6 +5,9 @@
  */
 @layer skin {
   .mn { display: block; flex: none; overflow: visible; image-rendering: pixelated; shape-rendering: crispEdges; }
+  /* Canvas 2D (`toy-canvas.ts`): 2 px por celda; el grande mide 88 px de alto y se asienta al fondo de los 96 del SVG. */
+  .mn-cv { display: block; flex: none; image-rendering: pixelated; }
+  .mn-cv[data-size='md'] { margin-top: 8px; }
   .mn-i { fill: var(--ink); }
   .mn-p { fill: var(--paper); }
 

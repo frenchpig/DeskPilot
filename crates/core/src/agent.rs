@@ -78,9 +78,29 @@ pub struct AgentCfg {
     pub reasoning_effort: String,
     pub plan_prompt: bool,
     pub extra_args: Vec<String>,
+    /// Tokens de contexto a partir de los cuales se releva la sesión sola; `Some(0)` lo desactiva y
+    /// `None` hereda el valor de base.
+    pub relay_at_tokens: Option<u64>,
+    /// Relevos encadenados máximos desde la sesión original; `None` usa `DEFAULT_RELAY_MAX_CHAIN`.
+    pub relay_max_chain: Option<u32>,
 }
 
+/// Umbral de relevo de Codex y Cursor, que no compactan solos.
+pub const DEFAULT_RELAY_AT_TOKENS: u64 = 200_000;
+/// Relevos encadenados que se permiten por defecto.
+pub const DEFAULT_RELAY_MAX_CHAIN: u32 = 3;
+
 impl AgentCfg {
+    /// Umbral de relevo en tokens de contexto; 0 = desactivado.
+    pub fn relay_at(&self) -> u64 {
+        self.relay_at_tokens.unwrap_or(0)
+    }
+
+    /// Relevos encadenados máximos.
+    pub fn relay_chain_max(&self) -> u32 {
+        self.relay_max_chain.unwrap_or(DEFAULT_RELAY_MAX_CHAIN)
+    }
+
     /// Completa campos vacíos con los valores de base, sin modificar ninguno.
     pub fn or(&self, base: Self) -> Self {
         let s = |own: &String, def: String| if own.is_empty() { def } else { own.clone() };
@@ -96,6 +116,8 @@ impl AgentCfg {
             reasoning_effort: s(&self.reasoning_effort, base.reasoning_effort),
             plan_prompt: self.plan_prompt || base.plan_prompt,
             extra_args: v(&self.extra_args, base.extra_args),
+            relay_at_tokens: self.relay_at_tokens.or(base.relay_at_tokens),
+            relay_max_chain: self.relay_max_chain.or(base.relay_max_chain),
         }
     }
 
@@ -106,6 +128,8 @@ impl AgentCfg {
             mode_cycle: ["untrusted", "on-request", "never"].map(String::from).to_vec(),
             sandbox: "workspace-write".into(),
             collaboration_mode: "default".into(),
+            relay_at_tokens: Some(DEFAULT_RELAY_AT_TOKENS),
+            relay_max_chain: Some(DEFAULT_RELAY_MAX_CHAIN),
             ..Self::default()
         }
     }
@@ -117,6 +141,8 @@ impl AgentCfg {
             mode_cycle: ["ask", "plan", "default", "force"].map(String::from).to_vec(),
             model_cycle: ["auto", "composer-2.5"].map(String::from).to_vec(),
             plan_prompt: true,
+            relay_at_tokens: Some(DEFAULT_RELAY_AT_TOKENS),
+            relay_max_chain: Some(DEFAULT_RELAY_MAX_CHAIN),
             ..Self::default()
         }
     }
@@ -124,7 +150,7 @@ impl AgentCfg {
 
 #[cfg(test)]
 mod tests {
-    use super::BackendKind;
+    use super::{AgentCfg, BackendKind, DEFAULT_RELAY_AT_TOKENS, DEFAULT_RELAY_MAX_CHAIN};
     use std::collections::HashSet;
 
     #[test]
@@ -136,5 +162,19 @@ mod tests {
         assert_eq!(BackendKind::Claude.glyph(), "✶");
         assert_eq!(BackendKind::Codex.glyph(), "⌘");
         assert_eq!(BackendKind::Cursor.glyph(), "▲");
+    }
+
+    #[test]
+    fn el_relevo_viene_activo_en_codex_y_cursor_y_el_cero_explicito_lo_apaga() {
+        assert_eq!(AgentCfg::codex().relay_at(), DEFAULT_RELAY_AT_TOKENS);
+        assert_eq!(AgentCfg::cursor().relay_at(), DEFAULT_RELAY_AT_TOKENS);
+        assert_eq!(AgentCfg::default().relay_at(), 0, "sin valor propio ni de base el relevo está apagado");
+        assert_eq!(AgentCfg::default().relay_chain_max(), DEFAULT_RELAY_MAX_CHAIN);
+        let off = AgentCfg { relay_at_tokens: Some(0), ..AgentCfg::default() }.or(AgentCfg::codex());
+        assert_eq!(off.relay_at(), 0, "el 0 del usuario gana al valor de base");
+        let own = AgentCfg { relay_at_tokens: Some(120_000), relay_max_chain: Some(1), ..AgentCfg::default() }.or(AgentCfg::cursor());
+        assert_eq!((own.relay_at(), own.relay_chain_max()), (120_000, 1));
+        let inherited = AgentCfg::default().or(AgentCfg::codex());
+        assert_eq!(inherited.relay_at(), DEFAULT_RELAY_AT_TOKENS);
     }
 }

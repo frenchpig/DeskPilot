@@ -44,7 +44,7 @@
 </script>
 
 <div class="list">
-  <label class="list__search">
+  <label class="list__search" data-role="search">
     <MagnifyingGlass size={14} aria-hidden="true" />
     <input class="field list__input" type="search" value={query} placeholder={searchLabel} aria-label={searchLabel} autocomplete="off" spellcheck="false" oninput={(e) => onquery(e.currentTarget.value)} />
   </label>
@@ -65,7 +65,7 @@
                 <button class="item hv" type="button" aria-current={current === row.path ? 'true' : undefined} onclick={() => onopen(row.path)}>
                   <span class="item__head">
                     <span class="item__title">{row.title}</span>
-                    {#if row.chip}<span class="chip" data-tone={row.chipTone}>{row.chip}</span>{/if}
+                    {#if row.chip}<span class="chip" data-role="chip" data-tone={row.chipTone}>{row.chip}</span>{/if}
                   </span>
                   {#if row.note}<span class="item__note">{row.note}</span>{/if}
                 </button>

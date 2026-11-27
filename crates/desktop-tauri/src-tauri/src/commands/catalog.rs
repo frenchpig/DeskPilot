@@ -38,7 +38,8 @@ pub const COMMANDS: &[Sig] = &[
     plain("session_tool_detail", "{ session: string; tool_id: string }", "ToolDetail"),
     plain("session_command", "{ command: Command; request_id?: string | null }", "unknown"),
     plain("session_panel", "{ session: string; panel: 'worktrees' | 'flows' | 'file_index' | 'documentation' }", "PanelReply"),
-    plain("models_list", "{ agent: 'claude' | 'codex' | 'cursor'; config?: string | null }", "ModelsList"),
+    plain("worktrees_cleanup", "{ session: string; mode: 'dry_run' | 'apply'; paths?: string[] | null; token?: string | null }", "WorktreesCleanup"),
+    plain("models_list","{ agent: 'claude' | 'codex' | 'cursor'; config?: string | null }", "ModelsList"),
     plain("attachment_add_path", "{ path: string }", "Attachment"),
     Sig { name: "attachment_add_bytes", args: "", ret: "Attachment", kind: Kind::RawBytes },
     plain("attachment_remove", "{ id: string }", "void"),
@@ -128,7 +129,7 @@ pub const COMMANDS: &[Sig] = &[
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
     "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "RestartOutcome", "SessionSummary", "SettingsDoc", "SnapshotDelta",
-    "ShellResult", "SyncMsg", "ToolDetail", "UsageSnapshot", "WindowEffect", "WslConfig", "WslPathResult",
+    "ShellResult", "SyncMsg", "ToolDetail", "UsageSnapshot", "WindowEffect", "WorktreesCleanup", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

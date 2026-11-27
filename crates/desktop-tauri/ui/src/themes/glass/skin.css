@@ -206,6 +206,54 @@
     :root[data-skin='glass'] .opt:hover { transform: none; }
   }
 
+  /* ---------- Revamp: la lengua de la maqueta (paneles flotantes, cápsulas, tarjetas crema) sobre el DOM real ---------- */
+  :root[data-skin='glass'] {
+    --g-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --g-card: linear-gradient(180deg, rgba(255, 255, 252, 0.98), rgba(251, 251, 234, 0.94));
+    --g-card-on: linear-gradient(180deg, rgba(236, 236, 255, 0.95), rgba(244, 244, 255, 0.92));
+  }
+  :root[data-skin='glass'] .pane { box-shadow: var(--elev-1); }
+
+  :root[data-skin='glass'] .rail__btn { border-radius: var(--r-2); transition: transform var(--wiwo-motion-fast) var(--g-ease); }
+  :root[data-skin='glass'] .rail__btn:hover { transform: translateY(-1px); }
+  :root[data-skin='glass'] .rail__btn[aria-current='page'] { background: #fffffc; }
+
+  :root[data-skin='glass'] .tree__brand-name { font-size: var(--fs-4, 15px); font-weight: 800; }
+  :root[data-skin='glass'] .tree__sec { text-transform: none; letter-spacing: 0; font-weight: 700; font-size: var(--fs-2); color: var(--fg); }
+  :root[data-skin='glass'] .tree__sec .num { border-radius: 999px; padding: 1px 9px; background: var(--surface-3); border: 1px solid var(--line); font-weight: 600; }
+  :root[data-skin='glass'] .sess { border-radius: var(--r-2); border: 1px solid transparent; transition: transform var(--wiwo-motion-fast) var(--g-ease); }
+  :root[data-skin='glass'] .sess:hover { background: var(--g-card); border-color: var(--line); }
+  :root[data-skin='glass'] .sess[aria-current='true'] { background: var(--g-card-on); border-color: rgba(66, 66, 255, 0.28); }
+
+  :root[data-skin='glass'] .sess-item[data-pending='true'] > .sess:not([aria-current='true']) { background: linear-gradient(180deg, rgba(240, 255, 232, 0.95), rgba(251, 251, 234, 0.9)); border-color: rgba(59, 255, 0, 0.5); }
+  :root[data-skin='glass'] .tab { border: 1px solid var(--line); background: var(--g-card); border-radius: 999px; transition: transform var(--wiwo-motion-fast) var(--g-ease); }
+  :root[data-skin='glass'] .tab[data-active='true'] { background: #fffffc; border-color: rgba(66, 66, 255, 0.4); box-shadow: 0 0 0 3px rgba(66, 66, 255, 0.1), var(--hl-strong); }
+  :root[data-skin='glass'] .tab[data-pending='true']:not([data-active='true']) { border-color: rgba(59, 255, 0, 0.55); }
+
+  :root[data-skin='glass'] .abar { border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 255, 252, 0.7), rgba(248, 250, 215, 0.35)); }
+  :root[data-skin='glass'] .abar__id { font-weight: 800; }
+  :root[data-skin='glass'] .btn { border-radius: 999px; font-weight: 600; }
+  :root[data-skin='glass'] .btn--icon { border-radius: 999px; }
+  :root[data-skin='glass'] .btn--primary { font-weight: 800; }
+  :root[data-skin='glass'] .msg--assistant .msg__who::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: var(--g-orb); box-shadow: 0 0 0 2px rgba(66, 66, 255, 0.14); }
+  :root[data-skin='glass'] .msg--user { background: var(--g-card); border-radius: var(--r-3) var(--r-3) 6px var(--r-3); }
+
+  :root[data-skin='glass'] .card[data-role='perm'] { position: relative; border-radius: var(--r-3); border-color: rgba(66, 66, 255, 0.3); background: var(--g-card); }
+  :root[data-skin='glass'] .card[data-role='perm']::before { content: ''; position: absolute; inset: 0 24px auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--g-sig); pointer-events: none; }
+
+  :root[data-skin='glass'] .composer__box { background: #fffffc; border: 1px solid var(--line-strong); border-radius: var(--r-3); }
+  :root[data-skin='glass'] .composer__box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(66, 66, 255, 0.14), var(--hl); }
+
+  :root[data-skin='glass'] .sbar { border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 252, 0.8); }
+  :root[data-skin='glass'] .sbar__item { font-weight: 600; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-skin='glass'] :is(.rail__btn, .sess, .tab, .composer__box) { transition: none; }
+    :root[data-skin='glass'] .rail__btn:hover { transform: none; }
+  }
+  :root[data-skin='glass'][data-motion='none'] :is(.rail__btn, .sess, .tab, .composer__box) { transition: none; }
+  :root[data-skin='glass'][data-motion='none'] .rail__btn:hover { transform: none; }
+
   @keyframes enter-glass { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
   @keyframes vt-glass-in { from { opacity: 0; transform: translateY(14px) scale(0.992); } }
   @keyframes vt-glass-out { to { opacity: 0; transform: translateY(-6px) scale(0.99); } }

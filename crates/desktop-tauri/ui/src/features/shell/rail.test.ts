@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { railMascotSize, splitRailViews } from './rail.ts';
+import { splitRailViews } from './rail.ts';
 import type { ViewDef } from './registry.ts';
 
 const view = (id: string): ViewDef => ({ id, title: id });
@@ -13,14 +13,5 @@ describe('splitRailViews', () => {
 
   it('sin vistas devuelve dos listas vacías', () => {
     expect(splitRailViews([])).toEqual({ main: [], foot: [] });
-  });
-});
-
-describe('railMascotSize', () => {
-  it('cede altura a los botones en ventanas bajas', () => {
-    expect(railMascotSize(900)).toBe('sm');
-    expect(railMascotSize(860)).toBe('sm');
-    expect(railMascotSize(700)).toBe('xs');
-    expect(railMascotSize(639)).toBe('none');
   });
 });

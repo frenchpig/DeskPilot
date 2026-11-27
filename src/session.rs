@@ -23,7 +23,6 @@ use crate::ui::{ChatMode, SessionUi, TabInfo, TabStatus};
 use crate::workflows::{WORKFLOWS_SUBDIR, WorkflowRun, WorkflowWatcher, session_dir};
 
 const WORKFLOW_POLL: Duration = Duration::from_secs(2);
-const COMPACT_TEXT: &str = "/compact";
 const STDERR_TAIL: usize = 12;
 /// Una sesión abierta en una pestaña.
 pub struct Session {
@@ -679,7 +678,7 @@ impl Session {
             match text.trim() {
                 "/plan" => { self.set_collaboration_mode("plan"); return; }
                 "/normal" => { self.set_collaboration_mode("default"); return; }
-                "/compact" => { self.compact(); return; }
+                "/compact" => { self.compact(None); return; }
                 _ => {}
             }
         }
@@ -866,19 +865,23 @@ impl Session {
     }
 
     /// Pide compactar el contexto al backend de la pestaña.
-    pub fn compact(&mut self) {
+    ///
+    /// @param instructions indicaciones para el resumen: Claude las recibe en `/compact`; Codex las ignora.
+    pub fn compact(&mut self, instructions: Option<&str>) {
         if let Some(remote) = &self.remote {
-            if let Err(error) = remote.command(agent_team_protocol::Command::Compact { session: remote.id.clone() }) {
+            let command = agent_team_protocol::Command::Compact { session: remote.id.clone(), instructions: instructions.map(str::to_string) };
+            if let Err(error) = remote.command(command) {
                 self.state.chat.push(ChatItem::Error(error.to_string()));
             }
             return;
         }
         if let Some(Backend::Codex(host)) = self.host.as_mut() {
+            let ignored = agent_team_protocol::sanitize_compact_instructions(instructions).is_some();
             let note = match host.compact() {
                 Ok(()) => {
                     self.state.busy = true;
                     self.state.turn_started = Some(Instant::now());
-                    "compactación solicitada a Codex".into()
+                    if ignored { "compactación solicitada a Codex (ignora las instrucciones)".into() } else { "compactación solicitada a Codex".into() }
                 }
                 Err(e) => format!("no se pudo compactar: {e}"),
             };
@@ -889,7 +892,7 @@ impl Session {
             self.state.chat.push(ChatItem::Note(format!("compactar está disponible en Claude y Codex; {} gestiona su contexto solo", self.backend.label())));
             return;
         }
-        self.send(COMPACT_TEXT);
+        self.send(&agent_team_protocol::compact_prompt(instructions));
     }
 
     /// Interrumpe el turno en curso.

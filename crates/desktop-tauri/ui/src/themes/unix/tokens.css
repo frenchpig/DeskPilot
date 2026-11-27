@@ -66,8 +66,10 @@
     --pane-radius: 0;
     --pane-shadow: var(--bevel-out);
     --gap: 10px;
-    --shell-pad: 10px;
-    --label-transform: none;
+    /* Arriba queda libre la franja del Toolchest (capa fija de `chrome.ts`). */
+    --ux-chest-h: 28px;
+    --shell-pad: calc(var(--ux-chest-h) + 10px) 10px 10px;
+    --rail-w: 80px;    --label-transform: none;
     --label-tracking: 0;
     --title-border: 1px solid var(--irix-frame);
     --status-radius: 0;

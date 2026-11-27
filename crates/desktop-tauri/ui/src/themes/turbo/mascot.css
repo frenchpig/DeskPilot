@@ -1,149 +1,113 @@
 /*
- * Mascotas de Turbo Azul (Bicho, Diálogo, Cursor). Todo se anima por `[data-state]` de la raíz de la figura y solo con
- * `[data-run='true']` (movimiento completo, ventana activa, uso reciente). Los estilos base de cada estado son el fotograma
- * estático: con `data-run='false'`, con movimiento reducido o en `killed` la figura sigue siendo legible.
- * Solo transform y opacity; el DOS no interpola, así que todo va a saltos (`steps`). Ningún parpadeo pasa de 1,2 Hz.
- * `--k` (escala de ritmo según subagentes) lo define `skin.css`; sin él vale 1.
+ * Mascotas de Turbo Azul (Bicho, Diálogo, Cursor): sprites de 16 bits (`mascot/sprites.ts`) con la paleta VGA. Qué partes se ven
+ * lo decide `data-state` de la raíz de la figura; el movimiento solo corre con `data-run='true'` (movimiento completo, ventana
+ * activa, uso reciente). Los estilos base de cada estado son el fotograma estático: con `data-run='false'`, con movimiento
+ * reducido o en `killed` la figura sigue siendo legible. Solo transform y opacity; el DOS no interpola, así que todo va a saltos
+ * (`steps`) y ningún parpadeo pasa de 1,2 Hz. `--k` (escala de ritmo según subagentes) lo define `skin.css`; sin él vale 1.
  */
 @layer skin {
   .tbm {
-    --tb-black: oklch(0 0 0);
-    --tb-navy: oklch(0.246 0.171 264.1);
-    --tb-blue: oklch(0.334 0.231 264.1);
-    --tb-azure: oklch(0.385 0.239 267.5);
-    --tb-gray: oklch(0.738 0 0);
-    --tb-cyan-hi: oklch(0.915 0.136 195);
-    --tb-white: oklch(1 0 0);
-    --tb-yellow: oklch(0.971 0.183 109.4);
-    --tb-green: oklch(0.639 0.218 142.5);
-    --tb-green-hi: oklch(0.88 0.252 143.1);
-    --tb-red: oklch(0.463 0.19 29.2);
-    --tb-red-hi: oklch(0.77 0.136 20.7);
-    --tb-ink: oklch(0.1 0.02 264);
-    display: block;
-    flex: none;
-    overflow: visible;
-    user-select: none;
-    color: var(--tb-cyan-hi);
+    --d-step: calc(480ms * var(--k, 1));
+    --d-blink: calc(1000ms * var(--k, 1));
+    --d-bob: calc(1200ms * var(--k, 1));
+    --d-read: calc(1600ms * var(--k, 1));
+    --d-type: calc(1400ms * var(--k, 1));
+    --d-breathe: 2400ms;
+    --d-twitch: 6000ms;
+    --d-rise: 1500ms;
+    display: block; flex: none; overflow: visible; user-select: none; color: var(--tb-cyan-hi);
   }
-  .tbm [data-part] { transform-box: fill-box; transform-origin: center; }
-
-  /* El color de la figura (currentColor) lo pone el estado. */
-  .tbm[data-state='running'] { color: var(--tb-yellow); }
-  .tbm[data-state='waiting'], .tbm[data-state='killed'] { color: var(--tb-gray); }
-  .tbm[data-state='ok'] { color: var(--tb-green-hi); }
+  .tbm * { transform-box: fill-box; transform-origin: center; }
+  .tbm[data-state='running'], .tbm[data-state='ok'] { color: var(--tb-green-hi); }
+  .tbm[data-state='waiting'] { color: var(--tb-yellow); }
   .tbm[data-state='error'] { color: var(--tb-red-hi); }
-  .tbm--dialogo { color: var(--tb-azure); }
-  .tbm--dialogo[data-state='running'], .tbm--dialogo[data-state='ok'] { color: var(--tb-green); }
-  .tbm--dialogo[data-state='waiting'] { color: var(--tb-azure); }
-  .tbm--dialogo[data-state='error'] { color: var(--tb-red); }
-  .tbm--dialogo[data-state='killed'] { color: var(--tb-blue); }
+  .tbm[data-state='killed'] { color: var(--tb-gray); }
 
-  /* Partes que solo existen en algún estado o gesto. */
-  .tbm :is([data-part='mark-run'], [data-part='mark-waiting'], [data-part='mark-ok'], [data-part='mark-error'], [data-part='eyes-closed'], [data-part='eye-happy'], [data-part='eye-x'], [data-part='mouth-smile'], [data-part='mouth-error'], [data-part='mouth-focus']) { opacity: 0; }
+  /* Paleta VGA de los sprites: `c` toma el color del ánimo; `s` y `h` son sombra y luz sobre él. */
+  .tbm .p-c { fill: currentColor; } .tbm .p-s { fill: #000; fill-opacity: 0.32; } .tbm .p-h { fill: #fff; fill-opacity: 0.4; }
+  .tbm .p-k { fill: var(--tb-black); } .tbm .p-w { fill: var(--tb-white); } .tbm .p-y { fill: var(--tb-yellow); }
+  .tbm .p-r { fill: var(--tb-red-hi); } .tbm .p-er { fill: var(--tb-red); } .tbm .p-g { fill: var(--tb-green); }
+  .tbm .p-n { fill: var(--tb-navy); } .tbm .p-b { fill: var(--tb-blue); } .tbm .p-a { fill: var(--tb-gray); }
+  .tbm .p-q { fill: var(--tb-cyan-hi); } .tbm .p-sd { fill: #555; } .tbm .p-sel { fill: var(--tb-blue); }
+  .tbm .p-fr { stroke: var(--tb-white); } .tbm .p-line { stroke: currentColor; }
 
+  /* ── qué se ve en cada ánimo ── */
+  .tbm :is([data-part='lid'], [data-part='eye-happy'], [data-part='eye-x'], [data-part^='brow-'], [data-part^='mouth-'], [data-part^='mark-'], [data-part='sweat'], [data-part^='smoke-'], [data-part='spark'], [data-part='crack'], [data-part='detail']) { display: none; }
+  .tbm[data-size='md'] [data-part='detail'] { display: inline; }
+  .tbm[data-state='running'] :is([data-part='brow-run'], [data-part='mouth-run-a'], [data-part='mouth-run-b'], [data-part='mark-run'], [data-part='sweat']) { display: inline; }
+  .tbm[data-fig='dialogo'][data-state='running'] :is([data-part='mouth-run-a'], [data-part='mouth-run-b']) { display: none; }
+  .tbm[data-fig='dialogo'][data-state='running'] [data-part='mouth-prog'] { display: inline; }
+  .tbm[data-state='waiting'] :is([data-part='brow-wait'], [data-part='mouth-wait'], [data-part='mark-waiting']) { display: inline; }
+  .tbm:is([data-state='idle'], [data-state='ok']) :is([data-part='mouth-idle'], [data-part='spark']) { display: inline; }
+  .tbm[data-state='ok'] [data-part='mark-ok'] { display: inline; }
+  .tbm:is([data-state='error'], [data-state='killed']) :is([data-part='eye-x'], [data-part='brow-err'], [data-part='mouth-err'], [data-part='crack']) { display: inline; }
+  .tbm[data-state='error'] :is([data-part='mark-error'], [data-part^='smoke-']) { display: inline; }
+  .tbm:is([data-state='error'], [data-state='killed']) [data-part='eyes'] { display: none; }
+  .tbm[data-blink]:not([data-state='error'], [data-state='killed']) [data-part='eyes'] { display: none; }
+  .tbm[data-blink]:not([data-state='error'], [data-state='killed'], [data-poke]) [data-part='lid'] { display: inline; }
+  .tbm[data-poke]:not([data-state='error'], [data-state='killed']) [data-part='eyes'] { display: none; }
+  .tbm[data-poke]:not([data-state='error'], [data-state='killed']) [data-part='eye-happy'] { display: inline; }
+  .tbm[data-poke='click']:not([data-state='error'], [data-state='killed']) [data-part='spark'] { display: inline; }
+
+  /* Fotogramas estáticos de los estados que se «inclinan» o se encogen aunque no corra el movimiento. */
+  .tbm[data-state='waiting'] [data-part='gaze'] { translate: 0 -4px; }
+  .tbm[data-state='waiting'][data-fig='bicho'] [data-part='antennae'] { transform: translateY(-4px); }
+  .tbm[data-state='error'][data-fig='bicho'] :is([data-part='leg-a'], [data-part='leg-b']) { transform: translateY(-4px); }
+  .tbm:is([data-state='error'], [data-state='killed'])[data-fig='bicho'] [data-part='antennae'] { transform: translateY(8px); }
+
+  /* La herramienta en curso (parche gris con marco blanco) cae en la esquina inferior derecha. */
   .tbm__tool { color: var(--tb-black); }
-  .tbm__tool [data-part='tool-face'] { fill: var(--tb-gray); }
-  .tbm__tool [data-part='tool-shade'] { fill: var(--tb-black); }
 
-  /* Detalle que se pierde a 30 px. */
-  .tbm[data-size='xs'] :is([data-part='dither'], [data-part='title-marks'], [data-part='mark-run'], [data-part='shadow']) { display: none; }
+  /* ── movimiento: el DOS no interpola ── */
+  @media (prefers-reduced-motion: no-preference) {
+    .tbm[data-run='true'] :is([data-part='rig'], [data-part='figure']) { transform-origin: 50% 100%; }
+    .tbm[data-run='true'] :is([data-part='run-fill'], [data-part='line']) { transform-origin: 0 50%; }
+    .tbm[data-run='true'][data-state='running'] [data-part='figure'] { animation: tbm-bob var(--d-step) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'] [data-part='pupils'] { animation: tbm-read var(--d-read) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'] [data-part='mouth-run-b'] { animation: tbm-flip calc(var(--d-step) * 2) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'] [data-part='sweat'] { animation: tbm-drip var(--d-bob) steps(4) infinite; }
+    .tbm[data-run='true'][data-state='running'] [data-part='run-fill'] { animation: tbm-fill var(--d-type) steps(12) infinite; }
+    .tbm[data-run='true'][data-state='running'][data-fig='bicho'] [data-part='leg-a'] { animation: tbm-leg var(--d-step) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'][data-fig='bicho'] [data-part='leg-b'] { animation: tbm-leg var(--d-step) steps(1) infinite reverse; }
+    .tbm[data-run='true'][data-state='running'][data-fig='bicho'] [data-part='antennae'] { animation: tbm-ant var(--d-step) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'][data-fig='cursor'] [data-part='block'] { animation: tbm-caret var(--d-blink) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='running'][data-fig='cursor'] [data-part='line'] { animation: tbm-type var(--d-type) steps(8) infinite; }
+    .tbm[data-run='true'][data-state='running'] [data-part='line'][data-i='1'] { animation-delay: calc(var(--d-type) * -0.25); }
+    .tbm[data-run='true'][data-state='running'] [data-part='line'][data-i='2'] { animation-delay: calc(var(--d-type) * -0.5); }
+    .tbm[data-run='true'][data-state='running'] [data-part='line'][data-i='3'] { animation-delay: calc(var(--d-type) * -0.75); }
 
-  /* Apagado (detenida): sin movimiento, desteñida y con los ojos cerrados. */
-  .tbm[data-state='killed'] { filter: grayscale(0.85) brightness(0.8); opacity: 0.75; }
-  .tbm[data-state='killed'] :is([data-part='eyes'], [data-part='pupils']) { opacity: 0; }
-  .tbm[data-state='killed'] [data-part='eyes-closed'] { opacity: 1; }
+    .tbm[data-run='true'][data-state='waiting'] [data-part='figure'] { animation: tbm-tilt var(--d-bob) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='waiting'] :is([data-part='brow-wait'], [data-part='mark-waiting']) { animation: tbm-bob var(--d-bob) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='waiting'][data-fig='bicho'] [data-part='leg-a'] { animation: tbm-leg var(--d-bob) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='waiting'][data-fig='cursor'] [data-part='block'] { animation: tbm-caret var(--d-blink) steps(1) infinite; }
 
-  /* Gestos comunes de la cara: contento y error sustituyen a los ojos y la boca. */
-  .tbm[data-state='ok'] :is([data-part='eyes'], [data-part='pupils'], [data-part='mouth']) { opacity: 0; }
-  .tbm[data-state='ok'] :is([data-part='eye-happy'], [data-part='mouth-smile'], [data-part='mark-ok']) { opacity: 1; }
-  .tbm[data-state='error'] :is([data-part='eyes'], [data-part='pupils'], [data-part='mouth']) { opacity: 0; }
-  .tbm[data-state='error'] :is([data-part='eye-x'], [data-part='mouth-error'], [data-part='mark-error']) { opacity: 1; }
-  .tbm[data-state='waiting'] [data-part='mark-waiting'] { opacity: 1; }
-  .tbm[data-state='running'] [data-part='mark-run'] { opacity: 1; }
-  .tbm[data-state='running'] [data-part='mark-run-fill'] { transform: scaleX(0.6); }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok']) [data-part='figure'] { animation: tbm-breathe var(--d-breathe) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='ok'] [data-part='mark-ok'] { animation: tbm-bob var(--d-bob) steps(1) infinite; }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok']) [data-part='spark'] > g { animation: tbm-twinkle var(--d-bob) steps(1) infinite; }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok']) [data-part='spark-b'] { animation-delay: calc(var(--d-bob) * -0.33); }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok']) [data-part='spark-c'] { animation-delay: calc(var(--d-bob) * -0.66); }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok'])[data-fig='bicho'] [data-part='ant-l'] { transform-origin: 80% 100%; animation: tbm-twitch var(--d-twitch) steps(1) infinite; }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok'])[data-fig='bicho'] [data-part='ant-r'] { transform-origin: 20% 100%; animation: tbm-twitch var(--d-twitch) steps(1) infinite reverse; }
+    .tbm[data-run='true']:is([data-state='idle'], [data-state='ok'])[data-fig='cursor'] [data-part='block'] { animation: tbm-caret var(--d-blink) steps(1) infinite; }
 
-  /* =====================================================================
-     Bicho: el insecto de píxeles del depurador.
-     ===================================================================== */
-  .tbm--bicho [data-part] { transform-box: view-box; }
-  .tbm--bicho[data-state='running'] [data-part='leg-a'] { transform: translateX(-2px); }
-  .tbm--bicho[data-state='running'] [data-part='leg-b'] { transform: translateX(2px); }
-  .tbm--bicho[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(2px); }
-  .tbm--bicho[data-state='running'] [data-part='mark-run-fill'] { transform-origin: 30px 85px; }
-  .tbm--bicho[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(4px, -3px); }
-  .tbm--bicho[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); }
-  .tbm--bicho[data-state='error'] [data-part='figure'] { transform: translateY(10px); }
-  .tbm--bicho[data-state='error'] [data-part='antennae'] { transform: translate(0, 2px) rotate(-8deg); transform-origin: 50px 20px; }
-  .tbm--bicho[data-state='killed'] [data-part='antennae'] { transform: translate(0, 3px) rotate(-6deg); transform-origin: 50px 20px; }
+    .tbm[data-run='true'][data-state='error'] [data-part='figure'] { animation: tbm-shake calc(var(--d-step) * 0.875) steps(1) infinite; }
+    .tbm[data-run='true'][data-state='error'] [data-part='smoke-a'] { animation: tbm-rise var(--d-rise) steps(5) infinite; }
+    .tbm[data-run='true'][data-state='error'] [data-part='smoke-b'] { animation: tbm-rise var(--d-rise) steps(5) infinite; animation-delay: calc(var(--d-rise) * -0.5); }
+  }
 
-  /* =====================================================================
-     Diálogo: la ventana de Turbo Vision con cara.
-     ===================================================================== */
-  .tbm--dialogo [data-part='shadow'] { transform-box: view-box; }
-  .tbm--dialogo[data-state='running'] [data-part='mouth'] { opacity: 0; }
-  .tbm--dialogo[data-state='running'] [data-part='mark-run-fill'] { transform-origin: 27px 65px; transform-box: view-box; }
-  .tbm--dialogo[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(2px); }
-  .tbm--dialogo[data-state='waiting'] [data-part='mouth-focus'] { opacity: 1; }
-  .tbm--dialogo[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(3px, -2px); }
-  .tbm--dialogo[data-state='ok'] [data-part='mouth'], .tbm--dialogo[data-state='error'] [data-part='mouth'] { opacity: 0; }
-  .tbm--dialogo[data-state='ok'] [data-part='figure'] { transform: translateY(-3px); }
-  .tbm--dialogo[data-state='error'] [data-part='figure'] { transform: translateY(2px); }
-
-  /* =====================================================================
-     Cursor: el bloque del editor, con el texto que escribe a su paso.
-     ===================================================================== */
-  .tbm--cursor [data-part='block'] { transform-box: view-box; transform-origin: 34px 82px; }
-  .tbm--cursor [data-part='text'] [data-part='line'] { transform-box: view-box; opacity: 0.55; }
-  .tbm--cursor[data-state='running'] [data-part='text'] [data-part='line'] { opacity: 1; }
-  .tbm--cursor[data-state='error'] [data-part='text'] { opacity: 0; }
-  .tbm--cursor[data-state='running'] :is([data-part='eyes'], [data-part='pupils']) { transform: translateX(-2px); }
-  .tbm--cursor[data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { transform: translate(2px, -3px); }
-  .tbm--cursor[data-state='ok'] [data-part='block'] { transform: translateY(-3px); }
-  .tbm--cursor[data-state='error'] [data-part='block'] { transform: rotate(80deg); }
-  .tbm--cursor[data-state='killed'] [data-part='block'] { transform: rotate(8deg); }
-
-  /* =====================================================================
-     Movimiento (solo transform y opacity, solo con data-run).
-     ===================================================================== */
-  .tbm--bicho[data-run='true'][data-state='idle'] [data-part='body'] { animation: tbm-cursor 1.2s steps(1, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='running'] [data-part='leg-a'] { animation: tbm-gait-a calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='running'] [data-part='leg-b'] { animation: tbm-gait-b calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='running'] [data-part='body'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='running'] [data-part='mark-run-fill'] { animation: tbm-progress calc(2.4s * var(--k, 1)) steps(10, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { animation: tbm-look 3s steps(1, end) infinite; }
-  .tbm--bicho[data-run='true'][data-state='ok'] [data-part='figure'] { animation: tbm-hop 0.8s steps(1, end) 1; }
-  .tbm--bicho[data-run='true'][data-state='error'] [data-part='figure'] { animation: tbm-shake 0.8s steps(1, end) infinite; }
-
-  .tbm--dialogo[data-run='true'][data-state='idle'] [data-part='figure'] { animation: tbm-bob 3s steps(1, end) infinite; }
-  .tbm--dialogo[data-run='true'][data-state='running'] [data-part='mark-run-fill'] { animation: tbm-progress calc(2.4s * var(--k, 1)) steps(10, end) infinite; }
-  .tbm--dialogo[data-run='true'][data-state='running'] [data-part='figure'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
-  .tbm--dialogo[data-run='true'][data-state='waiting'] [data-part='mouth-focus'] { animation: tbm-blink 1.2s steps(1, end) infinite; }
-  .tbm--dialogo[data-run='true'][data-state='waiting'] :is([data-part='eyes'], [data-part='pupils']) { animation: tbm-look 3s steps(1, end) infinite; }
-  .tbm--dialogo[data-run='true'][data-state='ok'] [data-part='figure'] { animation: tbm-hop 0.8s steps(1, end) 1; }
-  .tbm--dialogo[data-run='true'][data-state='error'] [data-part='figure'] { animation: tbm-shake-small 0.8s steps(1, end) infinite; }
-
-  .tbm--cursor[data-run='true'][data-state='idle'] [data-part='block'] { animation: tbm-cursor 1.2s steps(1, end) infinite; }
-  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line'] { animation: tbm-type calc(1.8s * var(--k, 1)) steps(6, end) infinite; transform-origin: 6px 0; }
-  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line']:nth-child(2) { animation-delay: 0.3s; }
-  .tbm--cursor[data-run='true'][data-state='running'] [data-part='text'] [data-part='line']:nth-child(3) { animation-delay: 0.6s; }
-  .tbm--cursor[data-run='true'][data-state='running'] [data-part='block'] { animation: tbm-bob calc(0.8s * var(--k, 1)) steps(1, end) infinite; }
-  .tbm--cursor[data-run='true'][data-state='waiting'] [data-part='block'] { animation: tbm-cursor 2s steps(1, end) infinite; }
-  .tbm--cursor[data-run='true'][data-state='ok'] [data-part='block'] { animation: tbm-hop 0.8s steps(1, end) 1; }
-  .tbm--cursor[data-run='true'][data-state='error'] [data-part='block'] { animation: tbm-fall 0.8s steps(1, end) infinite; }
-
-  .tbm[data-run='true'][data-state='waiting'] [data-part='mark-waiting'] { animation: tbm-blink 1.6s steps(1, end) infinite; }
-
-  @keyframes tbm-cursor { 50% { opacity: 0.35; } }
-  @keyframes tbm-blink { 50% { opacity: 0.4; } }
-  @keyframes tbm-gait-a { 0% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
-  @keyframes tbm-gait-b { 0% { transform: translateX(2px); } 50% { transform: translateX(-2px); } }
-  @keyframes tbm-bob { 50% { transform: translateY(-2px); } }
-  @keyframes tbm-progress { from { transform: scaleX(0.05); } to { transform: scaleX(1); } }
-  @keyframes tbm-look { 0% { transform: translate(-2px, 0); } 40% { transform: translate(4px, -3px); } 70% { transform: translate(2px, 2px); } }
-  @keyframes tbm-hop { 40% { transform: translateY(-9px); } }
-  @keyframes tbm-shake { 0% { transform: translate(-2px, 10px); } 50% { transform: translate(2px, 10px); } }
-  @keyframes tbm-shake-small { 0% { transform: translate(-2px, 2px); } 50% { transform: translate(2px, 2px); } }
+  @keyframes tbm-caret { 50% { opacity: 0.55; } }
+  @keyframes tbm-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   @keyframes tbm-type { from { transform: scaleX(0.1); } to { transform: scaleX(1); } }
-  @keyframes tbm-fall { 0% { transform: rotate(80deg); } 50% { transform: rotate(77deg); } }
+  @keyframes tbm-leg { 50% { transform: translateY(4px); } }
+  @keyframes tbm-ant { 50% { transform: translateY(-4px); } }
+  @keyframes tbm-bob { 50% { transform: translateY(-4px); } }
+  @keyframes tbm-tilt { 50% { transform: rotate(-3deg); } }
+  @keyframes tbm-breathe { 50% { transform: translateY(2px) scaleY(0.97); } }
+  @keyframes tbm-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+  @keyframes tbm-read { 0% { transform: translate(-4px, 4px); } 25% { transform: translate(0, 4px); } 50% { transform: translate(4px, 4px); } 75% { transform: translate(0, 4px); } }
+  @keyframes tbm-flip { 50% { opacity: 0; } }
+  @keyframes tbm-drip { from { transform: translateY(0); opacity: 1; } to { transform: translateY(12px); opacity: 0; } }
+  @keyframes tbm-twinkle { 0%, 60% { opacity: 1; } 70%, 90% { opacity: 0.1; } }
+  @keyframes tbm-twitch { 0%, 90% { transform: rotate(0); } 93% { transform: rotate(12deg); } 96% { transform: rotate(-12deg); } }
+  @keyframes tbm-rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-20px); opacity: 0; } }
 }

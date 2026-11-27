@@ -17,6 +17,7 @@ const manivela: ThemeManifest = {
     { kind: 'manivela-robot', name: 'Robot de cuerda', load: figure },
   ],
   swatch: ['#f0e4ab', '#15140e', '#f0e4ab'],
+  effects: () => import('./effects.ts'),
 };
 
 export default manivela;

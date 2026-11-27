@@ -60,7 +60,7 @@
   }
 </script>
 
-<section class="lanes pane" aria-label="Carriles">
+<section class="lanes pane" data-role="lanes" aria-label="Carriles">
   <header class="pane__title">
     <span class="pane__label">Carriles</span>
     <span class="num lanes__meta">{done}/{total} · desde {since(now, span[0])}</span>
@@ -70,7 +70,7 @@
     {#each lanes as lane (lane.id)}
       {@const counts = countsOf(lane, mission)}
       {@const cost = laneCost(lane)}
-      <div class="lane" data-lane={lane.id}>
+      <div class="lane" data-role="lane" data-lane={lane.id}>
         <div class="lane__head">
           <h3 class="lane__name">{lane.title}</h3>
           <span class="lane__agent">{lane.agent}</span>

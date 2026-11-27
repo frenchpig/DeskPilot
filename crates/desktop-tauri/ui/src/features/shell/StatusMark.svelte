@@ -36,7 +36,7 @@
   const hint = $derived(view.title && compact ? `${text}: ${view.title}` : (view.title ?? (compact ? text : undefined)));
 </script>
 
-<span class="status" data-s={view.s} data-tone={view.tone ?? undefined} data-compact={compact} title={hint}>
+<span class="status" data-role="st" data-s={view.s} data-tone={view.tone ?? undefined} data-compact={compact} title={hint}>
   {#if busy && compact}
     <span class="status__dots" aria-hidden="true"><i></i><i></i><i></i></span>
   {:else}

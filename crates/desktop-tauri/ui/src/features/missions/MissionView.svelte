@@ -99,8 +99,8 @@
 {#if !mission}
   <div class="mview mview--loading"><Skeleton lines={6} label="Cargando la misión del servicio" /></div>
 {:else}
-  <div class="mview">
-    <header class="mhead">
+  <div class="mview" data-sub="detail">
+    <header class="mhead" data-role="viewhead">
       <button class="btn" id={BACK_ID} type="button" onclick={() => void ctl.summary()}><CaretLeft size={14} weight="bold" aria-hidden="true" />Resumen</button>
       <div class="mhead__title">
         <h2 class="mhead__objective">{mission.objective}</h2>
@@ -152,12 +152,12 @@
       </form>
     {/if}
 
-    <div class="mseg" role="group" aria-label="Mostrar">
+    <div class="mseg" data-role="seg" role="group" aria-label="Mostrar">
       <button class="btn" type="button" aria-pressed={narrowPane === 'lanes'} onclick={() => (narrowPane = 'lanes')}>Carriles</button>
       <button class="btn" type="button" aria-pressed={narrowPane === 'side'} onclick={() => (narrowPane = 'side')}>Panel{ctl.pending.length > 0 ? ` (${ctl.pending.length})` : ''}</button>
     </div>
 
-    <div class="mbody" data-pane={narrowPane}>
+    <div class="mbody" data-role="split" data-slot="mis-split" data-pane={narrowPane}>
       <div class="mbody__lanes"><Lanes {mission} selected={ctl.taskId} active={ctl.active} {now} onselect={(id) => ctl.selectTask(id)} /></div>
       <div class="mbody__side"><MissionSide {ctl} {mission} {now} /></div>
     </div>

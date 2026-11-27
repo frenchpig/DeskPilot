@@ -47,6 +47,7 @@ export function describeCreateError(agent: AgentKind, message: string): CreateEr
 const EMPTY_CFG: AgentCfg = {
   bin: '', model: '', permission_mode: '', mode_cycle: [], model_cycle: [], sandbox: '',
   collaboration_mode: '', reasoning_effort: '', plan_prompt: false, extra_args: [],
+  relay_at_tokens: null, relay_max_chain: null,
 };
 
 /**

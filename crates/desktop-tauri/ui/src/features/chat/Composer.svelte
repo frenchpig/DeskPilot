@@ -2,28 +2,34 @@
   import Microphone from 'phosphor-svelte/lib/Microphone';
   import PaperPlaneRight from 'phosphor-svelte/lib/PaperPlaneRight';
   import Paperclip from 'phosphor-svelte/lib/Paperclip';
-  import TerminalWindow from 'phosphor-svelte/lib/TerminalWindow';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { onFlush } from '../../lib/persist/flush.ts';
-  import { chat, connection, palette, rt, settings } from '../../lib/stores/index.ts';
+  import { chat, connection, palette, rt, sessions, settings } from '../../lib/stores/index.ts';
   import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { itemKind } from '../../lib/types.ts';
-  import { sendMessage } from './actions.ts';
+  import { compactSession, sendMessage } from './actions.ts';
   import { attachFiles } from './attach-input.ts';
   import { attachments, EXTENSIONS } from './attachments.svelte.ts';
+  import { composerFill } from './composer-fill.svelte.ts';
   import AttachmentStrip from './AttachmentStrip.svelte';
   import ShipIt from './ShipIt.svelte';
-  import { applySuggestion, localCommand, suggest } from './completion.ts';
+  import { applySuggestion, compactCommand, localCommand, suggest } from './completion.ts';
   import { extras } from './extras.svelte.ts';
   import { fileIndex } from './file-index.ts';
   import { drafts, histories } from './history.ts';
+  import { COMPOSER_MIN_ROWS, composerSize } from './composer-size.ts';
   import { runLocalCommand } from './local-commands.ts';
-  import { terminal } from './terminal.svelte.ts';
 
-  interface Props { session: string; cwd: string; busy: boolean; acceptsWhileBusy: boolean }
-  let { session, cwd, busy, acceptsWhileBusy }: Props = $props();
+  interface Props {
+    session: string;
+    cwd: string;
+    busy: boolean;
+    acceptsWhileBusy: boolean;
+    /** Hay una acción pendiente: el compositor se queda en una línea y una sola fila para dejar sitio a la tarjeta. */
+    compact?: boolean;
+  }
+  let { session, cwd, busy, acceptsWhileBusy, compact = false }: Props = $props();
 
-  const MAX_ROWS_PX = 180;
   const DRAFT_SAVE_MS = 400;
   const ACCEPT = [...EXTENSIONS.map((e) => `.${e}`), 'image/*', 'application/pdf'].join(',');
 
@@ -66,8 +72,30 @@
       const history = histories.of(id);
       if (history.size === 0) history.seed(userMessages(id));
       void tick().then(grow);
+      if (composerFill.take(id)) focusEnd();
     });
   });
+
+  /** Una macro rellenó el borrador de la sesión visible: se relee y el campo recibe el foco, sin enviar nada. */
+  $effect(() => {
+    void composerFill.seq;
+    untrack(() => {
+      if (!composerFill.take(session)) return;
+      clearTimeout(saveTimer);
+      text = drafts.get(session);
+      cursor = text.length;
+      focusEnd();
+    });
+  });
+
+  /** Ajusta el alto, enfoca el campo y deja el cursor al final del texto. */
+  function focusEnd(): void {
+    void tick().then(() => {
+      grow();
+      area?.focus();
+      area?.setSelectionRange(text.length, text.length);
+    });
+  }
 
   /** El `@` pide el índice de archivos del proyecto la primera vez que se escribe. */
   $effect(() => {
@@ -99,11 +127,22 @@
     return before.slice(lineStart).split(/[ \t]/).pop() ?? '';
   }
 
+  /** Ajusta el alto del campo a su contenido, entre 2 (1 si es compacto) y 6 líneas; pasado el tope hace scroll. */
   function grow(): void {
     if (!area) return;
+    const style = getComputedStyle(area);
+    const line = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.6;
     area.style.height = 'auto';
-    area.style.height = `${Math.min(area.scrollHeight, MAX_ROWS_PX)}px`;
+    const size = composerSize(area.scrollHeight, line, compact ? 1 : COMPOSER_MIN_ROWS);
+    area.style.height = `${size.height}px`;
+    area.style.overflowY = size.scrolls ? 'auto' : 'hidden';
   }
+
+  /** Al entrar o salir del modo compacto el campo recalcula su alto mínimo. */
+  $effect(() => {
+    void compact;
+    void tick().then(grow);
+  });
 
   function sync(): void {
     cursor = area?.selectionStart ?? text.length;
@@ -205,6 +244,14 @@
     const value = text;
     if (!canSend) return;
     const local = pending.length === 0 ? localCommand(value) : null;
+    const compactAsk = pending.length === 0 && sessions.active?.capabilities.compact ? compactCommand(value) : null;
+    if (compactAsk) {
+      histories.of(session).push(value);
+      setText('');
+      drafts.set(session, '');
+      void compactSession(compactAsk.instructions);
+      return;
+    }
     if (local) {
       histories.of(session).push(value);
       setText('');
@@ -240,12 +287,12 @@
   }
 </script>
 
-<form class="composer" onsubmit={(e) => { e.preventDefault(); void submit(); }}>
+<form class="composer" data-role="composer" data-compact={compact} onsubmit={(e) => { e.preventDefault(); void submit(); }}>
   <AttachmentStrip {session} />
   <label class="sr-only" for="composer-input">Mensaje para el agente</label>
   <div class="composer__box">
     {#if listOpen && popup}
-      <ul class="suggest pop" id="composer-suggest" role="listbox" aria-label={popup.kind === 'command' ? 'Comandos' : 'Archivos'}>
+      <ul class="suggest pop" data-role="completion" id="composer-suggest" role="listbox" aria-label={popup.kind === 'command' ? 'Comandos' : 'Archivos'}>
         {#each popup.items as item, i (item.insert)}
           <!-- El teclado lo gestiona el compositor (flechas, Tab, Enter); la opción atiende al puntero. -->
           <li id="sug-{i}" class="suggest__row hv" role="option" tabindex="-1" aria-selected={i === active} data-active={i === active} onmousedown={(e) => e.preventDefault()} onclick={() => accept(i)} onkeydown={(e) => { if (e.key === 'Enter') accept(i); }} onpointermove={() => (active = i)}>
@@ -260,7 +307,8 @@
     <textarea
       id="composer-input"
       class="composer__input"
-      rows="1"
+      data-role="input"
+      rows={compact ? 1 : COMPOSER_MIN_ROWS}
       placeholder="Escribe una orden · / comandos · @ archivos"
       aria-autocomplete="list"
       aria-controls={listOpen ? 'composer-suggest' : undefined}
@@ -276,12 +324,11 @@
       onfocus={sync}
     ></textarea>
   </div>
-  <div class="composer__bar">
+  <div class="composer__bar" data-role="toolbar">
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
     <button class="btn btn--icon" type="button" aria-label="Dictar mensaje" aria-keyshortcuts="Alt+H" title="Dictar con la voz de Windows (Alt+H)" onmousedown={(e) => e.preventDefault()} onclick={() => void dictate()}><Microphone size={16} aria-hidden="true" /></button>
-    <button class="btn btn--icon" type="button" aria-label={terminal.open ? 'Cerrar la terminal' : 'Abrir la terminal'} aria-pressed={terminal.open} title="Terminal: corre comandos con tus permisos, no con los del agente" onclick={() => terminal.toggle()}><TerminalWindow size={16} aria-hidden="true" /></button>
-    <span class="composer__hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
+    <span class="composer__hint" data-role="hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
     <ShipIt {session} {busy} />
     <button class="btn btn--primary" type="submit" disabled={!canSend} aria-busy={sending} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{sending ? 'Enviando…' : busy ? 'Encolar' : 'Enviar'}</button>
   </div>
@@ -295,10 +342,16 @@
     .composer__box { position: relative; display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); background: var(--field-bg); border: var(--field-border); border-radius: var(--pane-radius); }
     .composer__box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
     .composer__prompt { flex: none; color: var(--accent-text); font-family: var(--font-mono); font-size: var(--fs-2); line-height: 1.6; white-space: pre; }
-    .composer__input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; line-height: 1.6; max-height: 180px; resize: none; }
+    .composer__input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; line-height: 1.6; resize: none; }
     /* El texto de ayuda va en una sola línea (con elipsis si el campo es estrecho), también en la TUI monoespaciada. */
     .composer__input::placeholder { color: var(--fg-subtle); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .composer__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    /* Con una acción pendiente: campo y acciones en una sola fila, sin la ayuda de teclas, para que la tarjeta tenga sitio. */
+    .composer[data-compact='true'] { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding-block: var(--space-1); }
+    .composer[data-compact='true'] > :global(*) { grid-column: 1 / -1; }
+    .composer[data-compact='true'] > .composer__box { grid-column: 1; }
+    .composer[data-compact='true'] > .composer__bar { grid-column: 2; flex-wrap: nowrap; }
+    .composer[data-compact='true'] .composer__hint { display: none; }
     .composer__note { font-size: var(--fs-1); color: var(--fg-muted); }
     .composer__note[data-tone='warn'] { color: var(--warn); }
     .composer__note[data-tone='danger'] { color: var(--danger); }

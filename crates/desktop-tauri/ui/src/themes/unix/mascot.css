@@ -131,3 +131,257 @@
   @keyframes uxm-twinkle { 0% { transform: scale(0.4); } 50% { transform: scale(1.1); } 100% { transform: scale(0.7); } }
   @keyframes uxm-glow { 50% { opacity: 0.35; transform: scale(1.04); } }
 }
+
+/*
+ * Figuras ricas (`.uxr`, tamaños md y sm; `mascot/art.ts`): plástico SGI sombreado con cara. Capas `m-hop` (reacciones de
+ * `mascot/life.ts`: hover, clic y gestos) > `m-pose` (postura por estado, transición con rebote) > `m-body` (bucles).
+ * Los estilos base de cada estado son el fotograma estático; los bucles solo corren con `[data-run='true']` y se pausan
+ * fuera de vista (`data-vis='0'`). Solo transform y opacity (más un filtro estático en error y detenida).
+ * Estados: running, waiting, idle, ok (reposo contento) y error; killed (detenida) = error sin humo y con los ojos cerrados.
+ */
+@layer skin {
+  .uxr {
+    --u-line: #0c1424;
+    --t-fast: 90ms; --t-base: 160ms; --t-slow: 260ms; --t-fade: 260ms; --t-pose: 520ms;
+    --t-blink: 1050ms; --t-pulse: 1800ms; --t-bob: calc(620ms * var(--k, 1) * var(--sub, 1)); --t-breathe: calc(3800ms * var(--sub, 1));
+    --t-tilt: calc(1700ms * var(--sub, 1));
+    --t-buzz: 110ms; --t-fan: calc(700ms * var(--k, 1)); --t-float: 1500ms; --t-zzz: 3000ms; --t-smoke: 2400ms;
+    --t-sway: 2400ms; --t-jog: calc(460ms * var(--k, 1)); --t-wag: 900ms; --t-orbit: 1900ms; --t-sweep: 1300ms;
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    display: block;
+    flex: none;
+    overflow: visible;
+    user-select: none;
+  }
+  .uxr__tool { color: var(--u-line); }
+  .uxr__tool circle { fill: #fff; stroke: var(--u-line); stroke-width: 1.6; }
+  .uxr .xl { display: none; }
+  .uxr[data-size='md'] .xl { display: inline; }
+  .uxr[data-vis='0'] * { animation-play-state: paused !important; }
+
+  /* Capas: hop (reacciones) > pose (postura por estado) > body (bucles). */
+  .uxr :is(.m-hop, .m-pose, .m-body) { transform-origin: 60px 114px; }
+  .uxr .m-hop { transition: transform 380ms var(--spring); }
+  .uxr .m-pose { transition: transform var(--t-pose) var(--spring); }
+  .uxr .m-shadow { transform-box: fill-box; transform-origin: center; transition: transform var(--t-pose) ease; }
+  .uxr:is([data-state='error'], [data-state='killed']) .m-shadow { transform: scaleX(1.14); }
+  .uxr[data-state='waiting'] .m-pose { transform: rotate(-4deg); }
+  .uxr[data-state='ok'] .m-pose { transform: translateY(-3px); }
+  .uxr:is([data-state='error'], [data-state='killed']) .m-pose { transform: rotate(14deg) translateY(3px); }
+  .uxr--torre:is([data-state='error'], [data-state='killed']) .m-pose { transform: rotate(-10deg) translateY(2px); }
+  .uxr--demonio:is([data-state='error'], [data-state='killed']) .m-pose { transform: rotate(17deg) translate(3px, 4px); }
+  .uxr[data-state='error'] .m-body { filter: saturate(0.55) brightness(0.93); }
+  .uxr[data-state='killed'] .m-body { filter: grayscale(0.85) brightness(0.8); }
+  .uxr[data-state='killed'] { opacity: 0.8; }
+
+  /* Superposiciones por estado: fundido de opacidad. Lo que no se ve en el estado queda a 0. */
+  .uxr :is(.o-run, .o-wait, .o-idle, .o-err, .eye-n, .mo-happy, .mo-yawn) { transition: opacity var(--t-fade) ease; }
+  .uxr :is(.o-run, .o-wait, .o-idle, .o-err, .mo-happy, .mo-yawn) { opacity: 0; }
+  .uxr[data-state='running'] .o-run, .uxr[data-state='waiting'] .o-wait, .uxr[data-state='idle'] .o-idle, .uxr[data-state='error'] .o-err { opacity: 1; }
+  .uxr[data-state='ok'] .mo-happy { opacity: 1; }
+  .uxr[data-state='killed'] .mouths .o-idle { opacity: 1; }
+  .uxr[data-state='error'] .eye-n { opacity: 0; }
+  .uxr[data-poke='click'] .mo-happy, .uxr[data-act='yawn'] .mo-yawn { opacity: 1; }
+  .uxr[data-poke='click'] .mouths :is(.o-run, .o-wait, .o-idle, .o-err), .uxr[data-act='yawn'] .mouths .o-idle { opacity: 0; }
+  .uxr[data-poke='click'][data-state='error'] .mo-happy { opacity: 0; }
+  .uxr[data-poke='click'][data-state='error'] .mouths .o-err { opacity: 1; }
+
+  /* Ojos: párpado de estado, apertura, cejas y mirada. */
+  .uxr :is(.eye-s, .lid-m, .lid-b, .brow) { transform-box: fill-box; }
+  .uxr .eye-s { transform-origin: center; transition: transform var(--t-base) ease; }
+  .uxr :is(.lid-m, .lid-b) { transform-origin: 50% 0; transform: scaleY(0); }
+  .uxr .lid-m { transition: transform var(--t-slow) ease; }
+  .uxr .lid-b { transition: transform 60ms ease; }
+  .uxr[data-blink] .lid-b { transform: scaleY(1); }
+  .uxr[data-state='running'] .lid-m { transform: scaleY(0.24); }
+  .uxr[data-state='idle'] .lid-m { transform: scaleY(0.52); }
+  .uxr[data-state='killed'] .lid-m { transform: scaleY(1); }
+  .uxr:is([data-state='waiting'], [data-hover]) .eye-s { transform: scale(1.14); }
+  .uxr[data-hover] .lid-m { transform: scaleY(0); }
+  .uxr .gz { transition: transform var(--t-fast) ease-out; }
+  .uxr .brow { transform-origin: center; transition: transform var(--t-slow) var(--spring); }
+  .uxr[data-state='running'] .b0 { transform: translateY(1.4px) rotate(11deg); }
+  .uxr[data-state='running'] .b1 { transform: translateY(1.4px) rotate(-11deg); }
+  .uxr[data-state='waiting'] .b0 { transform: translateY(-3.4px) rotate(-7deg); }
+  .uxr[data-state='waiting'] .b1 { transform: translateY(0.4px) rotate(5deg); }
+  .uxr:is([data-state='idle'], [data-state='killed']) :is(.b0, .b1) { transform: translateY(2px); }
+  .uxr[data-state='error'] .b0 { transform: translateY(-1px) rotate(-15deg); }
+  .uxr[data-state='error'] .b1 { transform: translateY(-1px) rotate(15deg); }
+  .uxr[data-hover] :is(.b0, .b1) { transform: translateY(-2px); }
+
+  /* LED y brillo de ventilas (color estático por estado; el parpadeo, abajo). */
+  .uxr .led { fill: #7be89a; }
+  .uxr[data-state='waiting'] .led { fill: #ffc65c; }
+  .uxr:is([data-state='error'], [data-state='killed']) .led { fill: #ff5a6b; }
+  .uxr .vent-glow { opacity: 0; transition: opacity var(--t-fade); }
+  .uxr[data-state='running'] .vent-glow { opacity: 0.85; }
+
+  /* Señales: fotograma estático legible (con data-run='true' las anima el bloque de movimiento). */
+  .uxr :is(.pk, .z, .sm, .sp, .stx, .tick, .sw) { opacity: 0; }
+  .uxr[data-state='running'] :is(.pk, .tick, .sw) { opacity: 0.9; }
+  .uxr[data-state='idle'] .z { opacity: 0.9; }
+  .uxr[data-state='error'] :is(.sm, .sp, .stx) { opacity: 0.8; }
+  .uxr :is(.enter, .sm, .z) { transform-box: fill-box; }
+  .uxr .enter { transform-origin: 0 100%; }
+  .uxr .sway { transform-box: fill-box; transform-origin: 20% 100%; }
+  .uxr .z { transform-origin: 0 100%; }
+  .uxr .sm { transform-origin: center; }
+  .uxr .xl-ring { transform-box: fill-box; transform-origin: center; opacity: 0; }
+  .uxr .s1 { transform: translate(60px, 11px); }
+  .uxr .s2 { transform: translate(46px, 16px); }
+  .uxr .s3 { transform: translate(74px, 16px); }
+
+  /* Cubo: IndyCam y cable. */
+  .uxr :is(.cam, .cam-s) { transform-origin: 60px 36px; }
+  .uxr .cam-s { transition: transform var(--t-pose) var(--spring); }
+  .uxr[data-state='waiting'] .cam-s { transform: translateY(-6px); }
+  .uxr:is([data-state='idle'], [data-state='ok']) .cam-s { transform: translateY(2px) rotate(-9deg); }
+  .uxr:is([data-state='error'], [data-state='killed']) .cam-s { transform: rotate(42deg) translateY(2px); }
+  .uxr--cubo .cable-s { transform-origin: 98px 90px; }
+  .uxr--torre .cable-s { transform-origin: 33px 100px; }
+
+  /* Torre: pantalla, bandeja, ventilador y bahías. */
+  .uxr .dim { opacity: 0; transition: opacity var(--t-slow); }
+  .uxr:is([data-state='idle'], [data-state='killed']) .dim { opacity: 0.42; }
+  .uxr .tray { transform-origin: 55px 58px; transition: transform var(--t-pose) cubic-bezier(0.3, 1.4, 0.5, 1); }
+  .uxr[data-state='waiting'] .tray { transform: translateY(7px) scale(1.1); }
+  .uxr .tray-j { transition: transform 200ms ease; }
+  .uxr .disk { opacity: 0; transition: opacity var(--t-slow); }
+  .uxr[data-state='waiting'] .disk { opacity: 1; }
+  .uxr .fan { transform-origin: 55px 98px; }
+  .uxr:is([data-state='error'], [data-state='killed']) .bl { fill: #ff5a6b; }
+
+  /* Demonio: tridente, cola, brazo, piernas y cuernos. */
+  .uxr :is(.fork, .fork-s) { transform-origin: 22px 80px; }
+  .uxr .fork-s { transition: transform var(--t-pose) var(--spring); }
+  .uxr:is([data-state='idle'], [data-state='ok']) .fork-s { transform: rotate(5deg); }
+  .uxr[data-state='waiting'] .fork-s { transform: rotate(-5deg); }
+  .uxr:is([data-state='error'], [data-state='killed']) .fork-s { transform: rotate(-26deg) translateY(6px); }
+  .uxr :is(.tail, .tail-s) { transform-origin: 82px 94px; }
+  .uxr .tail2 { transform-origin: 104px 82px; }
+  .uxr .tail-s { transition: transform var(--t-pose) var(--spring); }
+  .uxr[data-state='waiting'] .tail-s { transform: rotate(-16deg); }
+  .uxr:is([data-state='error'], [data-state='killed']) .tail-s { transform: rotate(26deg); }
+  .uxr :is(.arm-r, .arm-r-s) { transform-origin: 80px 74px; }
+  .uxr .arm-r { transition: transform var(--t-pose) var(--spring); }
+  .uxr[data-state='waiting'] .arm-r { transform: rotate(-104deg); }
+  .uxr:is([data-state='error'], [data-state='killed']) .arm-r { transform: rotate(28deg); }
+  .uxr .leg-a { transform-origin: 49px 104px; }
+  .uxr .leg-b { transform-origin: 71px 104px; }
+  .uxr .horn-a { transform-origin: 46px 28px; }
+  .uxr .horn-b { transform-origin: 74px 28px; }
+  .uxr :is(.horn-a, .horn-b) { transition: transform var(--t-pose) var(--spring); }
+  .uxr:is([data-state='error'], [data-state='killed']) .horn-a { transform: rotate(-26deg); }
+  .uxr:is([data-state='error'], [data-state='killed']) .horn-b { transform: rotate(26deg); }
+  .uxr[data-state='waiting'] .horn-a { transform: rotate(-7deg); }
+
+  /* Reacciones de life.ts: pasar el ratón levanta la figura; el clic salta con la gracia de cada una. */
+  .uxr[data-hover] .m-hop { transform: translateY(-5px) scaleY(1.04); }
+  .uxr[data-act='hop'] .m-hop { animation: uxr-hop 320ms ease-out 1; }
+  .uxr[data-act='wiggle'] .m-hop { animation: uxr-wiggle 560ms ease-in-out 1; }
+  .uxr[data-act='yawn'] .m-hop { animation: uxr-yawn 1500ms ease-in-out 1; }
+  .uxr[data-poke='click'] .m-hop { animation: uxr-jump 900ms ease-out 1; }
+  .uxr[data-poke='click'][data-state='error'] .m-hop { animation: uxr-shake 380ms ease-in-out 1; }
+  .uxr--cubo[data-poke='click'] .cam { animation: uxr-wink 700ms ease-in-out 1; }
+  .uxr--torre[data-poke='click'] .tray-j { transform: translateY(8px); }
+  .uxr--torre[data-poke='click'] .bls { animation: uxr-flicker 320ms steps(2, jump-none) 2; }
+  .uxr--demonio[data-poke='click'] .fork { animation: uxr-jab 700ms ease-out 1; }
+  .uxr--demonio[data-poke='click'] .tail { animation: uxr-whip 700ms ease-in-out 1; }
+
+  /* Movimiento: solo con data-run='true'. */
+  .uxr[data-run='true'] {
+    &[data-state='running'] .m-body { animation: uxr-bob var(--t-bob) ease-in-out infinite; }
+    &[data-state='waiting'] .m-body { animation: uxr-tilt var(--t-tilt) ease-in-out infinite; }
+    &:is([data-state='idle'], [data-state='ok']) .m-body { animation: uxr-breathe var(--t-breathe) ease-in-out infinite; }
+    &.uxr--torre[data-state='running'] .m-body { animation: uxr-buzz var(--t-buzz) steps(2, jump-none) infinite; }
+    &[data-state='running'] .scan { animation: uxr-scan 1400ms ease-in-out infinite alternate; }
+
+    &[data-state='running'] .led { animation: uxr-blink var(--t-blink) steps(2, jump-none) infinite; }
+    &[data-state='waiting'] .led { animation: uxr-pulse var(--t-pulse) ease-in-out infinite; }
+    &[data-state='idle'] .led { animation: uxr-pulse 3600ms ease-in-out infinite; }
+    &[data-state='running'] .vent-glow { animation: uxr-pulse 700ms ease-in-out infinite; }
+    &[data-state='running'] .xl-ring { animation: uxr-ring 1600ms ease-out infinite; }
+
+    &[data-state='running'] .pk { animation: uxr-float var(--t-float) ease-out infinite; }
+    &[data-state='running'] .pk2 { animation-delay: -0.5s; }
+    &[data-state='running'] .pk3 { animation-delay: -1s; }
+    &[data-state='waiting'] .sway { animation: uxr-sway var(--t-sway) ease-in-out infinite; }
+    &[data-state='idle'] .z { animation: uxr-zzz var(--t-zzz) ease-out infinite; }
+    &[data-state='idle'] .z2 { animation-delay: -1s; }
+    &[data-state='idle'] .z3 { animation-delay: -2s; }
+    &[data-state='error'] .sm { animation: uxr-smoke var(--t-smoke) ease-out infinite; }
+    &[data-state='error'] .sm2 { animation-delay: -0.8s; }
+    &[data-state='error'] .sm3 { animation-delay: -1.6s; }
+    &[data-state='error'] .sp { animation: uxr-blink 900ms steps(2, jump-none) infinite; }
+
+    &[data-state='running'] .cam { animation: uxr-camscan 2600ms ease-in-out infinite alternate; }
+    &[data-state='running'] .cable-s { animation: uxr-cable 600ms ease-in-out infinite alternate; }
+    &:is([data-state='idle'], [data-state='waiting']) .cable-s { animation: uxr-cable var(--t-sway) ease-in-out infinite alternate; }
+
+    &[data-state='running'] .sweep { animation: uxr-sweep var(--t-sweep) linear infinite; }
+    &[data-state='error'] .gl { animation: uxr-glitch 420ms steps(3, jump-none) infinite; }
+    &[data-state='error'] .gl2 { animation-duration: 610ms; animation-direction: reverse; }
+    &[data-state='error'] .gl3 { animation-duration: 880ms; }
+    &[data-state='running'] .fan { animation: uxr-spin var(--t-fan) linear infinite; }
+    &[data-state='waiting'] .fan { animation: uxr-spin 1800ms linear infinite; }
+    &[data-state='idle'] .fan { animation: uxr-spin 4200ms linear infinite; }
+    &[data-state='running'] .bl { animation: uxr-flicker 380ms steps(2, jump-none) infinite; }
+    &[data-state='running'] .bl1 { animation-delay: -0.12s; }
+    &[data-state='running'] .bl2 { animation-delay: -0.26s; }
+
+    &[data-state='running'] .fork-s { animation: uxr-jab-loop 620ms ease-in-out infinite; }
+    &[data-state='running'] .tail-s { animation: uxr-wag 420ms ease-in-out infinite alternate; }
+    &[data-state='running'] .tail2 { animation: uxr-wag 420ms ease-in-out -0.12s infinite alternate; }
+    &[data-state='idle'] .tail-s { animation: uxr-wag var(--t-wag) ease-in-out infinite alternate; }
+    &[data-state='idle'] .tail2 { animation: uxr-wag var(--t-wag) ease-in-out -0.25s infinite alternate; }
+    &[data-state='waiting'] .arm-r-s { animation: uxr-wave 700ms ease-in-out infinite alternate; }
+    &[data-state='running'] .arm-r-s { animation: uxr-pump 420ms ease-in-out infinite alternate; }
+    &[data-state='running'] .leg-a { animation: uxr-jog var(--t-jog) ease-in-out infinite alternate; }
+    &[data-state='running'] .leg-b { animation: uxr-jog var(--t-jog) ease-in-out -0.23s infinite alternate; }
+    &[data-state='waiting'] .leg-b { animation: uxr-tap 520ms ease-in-out infinite; }
+    &[data-state='running'] .tick { animation: uxr-tick 520ms linear infinite; }
+    &[data-state='running'] .sw { animation: uxr-drop 1100ms ease-in infinite; }
+    &[data-state='error'] .stx { animation: uxr-orbit var(--t-orbit) linear infinite; }
+    &[data-state='error'] .s2 { animation-delay: -0.63s; }
+    &[data-state='error'] .s3 { animation-delay: -1.26s; }
+  }
+  :root[data-motion='subtle'] .uxr { --sub: 2.2; }
+  :root[data-motion='none'] .uxr, :root[data-motion='none'] .uxr * { transition: none !important; }
+  @media (prefers-reduced-motion: reduce) { .uxr, .uxr * { transition: none !important; } }
+
+  @keyframes uxr-bob { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-3.5px) scale(0.99, 1.015); } }
+  @keyframes uxr-buzz { 0% { transform: translateX(-0.5px); } 100% { transform: translateX(0.5px); } }
+  @keyframes uxr-tilt { 0%, 100% { transform: rotate(-1.8deg); } 50% { transform: rotate(1.8deg); } }
+  @keyframes uxr-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.018, 1.03); } }
+  @keyframes uxr-scan { from { transform: translateX(-1.3px); } to { transform: translateX(1.3px); } }
+  @keyframes uxr-blink { 0% { opacity: 1; } 50% { opacity: 0.25; } }
+  @keyframes uxr-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+  @keyframes uxr-float { 0% { transform: translateY(6px) scale(0.6); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-28px) scale(1); opacity: 0; } }
+  @keyframes uxr-sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+  @keyframes uxr-zzz { 0% { transform: translate(0, 0) scale(0.5); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(5px, -9px) scale(1.05); opacity: 0; } }
+  @keyframes uxr-smoke { 0% { transform: translateY(0) scale(0.5); opacity: 0.8; } 100% { transform: translateY(-26px) scale(1.7); opacity: 0; } }
+  @keyframes uxr-ring { 0% { transform: scale(0.7); opacity: 0.9; } 100% { transform: scale(1.1); opacity: 0; } }
+  @keyframes uxr-camscan { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+  @keyframes uxr-cable { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+  @keyframes uxr-sweep { from { transform: translateY(0); } to { transform: translateY(29px); } }
+  @keyframes uxr-glitch { 0% { transform: translateX(0); } 33% { transform: translateX(-4px); } 66% { transform: translateX(5px); } 100% { transform: translateX(-1px); } }
+  @keyframes uxr-spin { to { transform: rotate(360deg); } }
+  @keyframes uxr-flicker { 0% { opacity: 1; } 50% { opacity: 0.15; } }
+  @keyframes uxr-jab-loop { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-5px) rotate(3deg); } }
+  @keyframes uxr-wag { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+  @keyframes uxr-wave { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+  @keyframes uxr-pump { from { transform: rotate(-18deg); } to { transform: rotate(26deg); } }
+  @keyframes uxr-jog { from { transform: translateY(0) rotate(-6deg); } to { transform: translateY(-5px) rotate(6deg); } }
+  @keyframes uxr-tap { 0%, 55%, 100% { transform: rotate(0); } 25% { transform: rotate(-10deg) translateY(-1px); } }
+  @keyframes uxr-tick { 0% { transform: translateX(8px); opacity: 0; } 30% { opacity: 0.9; } 100% { transform: translateX(-6px); opacity: 0; } }
+  @keyframes uxr-drop { 0% { transform: translateY(-3px); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(14px); opacity: 0; } }
+  @keyframes uxr-orbit { 0% { transform: translate(44px, 14px) scale(0.7); opacity: 0.4; } 25% { transform: translate(60px, 11px) scale(1.05); opacity: 1; } 50% { transform: translate(76px, 14px) scale(0.7); opacity: 0.4; } 75% { transform: translate(60px, 17px) scale(0.5); opacity: 0.15; } 100% { transform: translate(44px, 14px) scale(0.7); opacity: 0.4; } }
+  @keyframes uxr-hop { 40% { transform: translateY(-4px); } }
+  @keyframes uxr-wiggle { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-3.5deg); } 45% { transform: rotate(3.5deg); } 70% { transform: rotate(-2deg); } }
+  @keyframes uxr-yawn { 0%, 100% { transform: translateY(0) scaleY(1); } 40% { transform: translateY(-1.5px) scaleY(1.06); } }
+  @keyframes uxr-jump { 0% { transform: translateY(0); } 15% { transform: translateY(-13px) rotate(4deg); } 45% { transform: translateY(0) rotate(-3deg); } 70% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
+  @keyframes uxr-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } 75% { transform: rotate(-3deg); } }
+  @keyframes uxr-wink { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-14deg); } 60% { transform: rotate(8deg); } }
+  @keyframes uxr-jab { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-9px) rotate(-9deg); } 60% { transform: translateY(2px) rotate(3deg); } }
+  @keyframes uxr-whip { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-26deg); } 50% { transform: rotate(18deg); } }
+}

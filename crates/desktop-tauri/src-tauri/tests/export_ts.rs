@@ -11,7 +11,7 @@ use agent_team_desktop::commands::catalog;
 use agent_team_desktop::commands::library::{CloneJob, DirListing, GithubRepos, LibraryEntry, ProjectCatalog, UsageSnapshot};
 use agent_team_desktop::commands::shell::ShellResult;
 use agent_team_desktop::commands::system::WslPathResult;
-use agent_team_desktop::commands::sessions::{ModelsList, PanelReply, PreviousSession};
+use agent_team_desktop::commands::sessions::{CleanupItem, CleanupResult, ModelsList, PanelReply, PreviousSession, WorktreesCleanup};
 use agent_team_desktop::commands::settings::{PermissionScope, PermissionsDoc, SettingsDoc};
 use agent_team_desktop::config::LocalConfig;
 use agent_team_desktop::error::CallError;
@@ -44,6 +44,7 @@ fn export_all(cfg: &Config) {
         CallError, LinkInfo, LinkState, SyncMsg, Attachment, PreviousSession, PerfDump, LatencyStats,
         LocalConfig, WslConfig, WindowEffect, MarkdownDoc, SnapshotDelta, LibraryEntry, UsageSnapshot, SettingsDoc,
         DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, PanelReply, ModelsList, ShellResult,
+        CleanupItem, CleanupResult, WorktreesCleanup,
         PermissionScope, PermissionsDoc, RestartMode, RestartOutcome, ServiceHealth,
     );
 }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::ask::AskForm;
 use crate::event::{Event, ToolUse};
-use crate::insights::{DiffPreview, PlanItem, PlanStatus, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
+use crate::insights::{DiffPreview, PlanItem, PlanStatus, alert_percent, classify_notification, context_alert, diff_preview, parse_plan, strip_plan_block};
 use crate::robots::{Pose, RobotStatus};
 use crate::tool_detail::{ToolDetails, keep_end};
 
@@ -359,6 +359,12 @@ pub struct State {
     #[serde(skip)]
     pub ship_armed: Option<Instant>,
     pub ctx_alerted: bool,
+    /// Límite efectivo de contexto en tokens para el aviso (0 = la ventana del modelo).
+    #[serde(default)]
+    pub alert_limit: u64,
+    /// No avisar de contexto: la sesión compacta sola (Claude) o tiene relevo automático activo.
+    #[serde(default)]
+    pub alert_muted: bool,
     pub long_alerted: bool,
     last_text: String,
     /// Motivo del turno fallido que está por cerrar.
@@ -426,6 +432,8 @@ impl Default for State {
             notice: None,
             ship_armed: None,
             ctx_alerted: false,
+            alert_limit: 0,
+            alert_muted: false,
             long_alerted: false,
             last_text: String::new(),
             turn_error: None,
@@ -1057,7 +1065,7 @@ impl State {
                 let mode = std::mem::take(&mut self.permission_mode);
                 let commands = std::mem::take(&mut self.slash_commands);
                 let ask_note = self.ask_illegible_as_note;
-                *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, ask_illegible_as_note: ask_note, ..State::new(&self.cwd) };
+                *self = State { permission_mode: mode, slash_commands: commands, context_window: self.context_window, alert_limit: self.alert_limit, alert_muted: self.alert_muted, ask_illegible_as_note: ask_note, ..State::new(&self.cwd) };
                 self.chat.push(ChatItem::Note("conversación nueva (/clear)".into()));
             }
             Event::ControlError { message, .. } => self.chat.push(ChatItem::Error(format!("El agente rechazó la orden: {message}"))),
@@ -1142,10 +1150,13 @@ impl State {
         {
             self.ship_armed = None;
         }
-        let (fire, alerted) = context_alert(self.context_percent(), self.ctx_alerted);
-        self.ctx_alerted = alerted;
-        if fire {
-            self.notice = Some((format!("⚠ contexto al {:.0} %: considera compactar", self.context_percent()), now));
+        if !self.alert_muted {
+            let percent = alert_percent(self.context_tokens, self.context_window, self.alert_limit);
+            let (fire, alerted) = context_alert(percent, self.ctx_alerted);
+            self.ctx_alerted = alerted;
+            if fire {
+                self.notice = Some((format!("⚠ contexto al {percent:.0} %: considera compactar"), now));
+            }
         }
         if self.busy && !self.long_alerted && self.turn_started.is_some_and(|s| now.duration_since(s) > LONG_TURN) {
             self.long_alerted = true;
@@ -1161,6 +1172,16 @@ impl State {
         }
         self.ship_armed = Some(now + SHIP_CONFIRM);
         false
+    }
+
+    /// Ajusta el aviso de contexto según cómo se mantiene el contexto de esta sesión.
+    ///
+    /// @param compacts_itself el agente compacta solo (Claude con `autoCompactWindow`): no se avisa.
+    /// @param relay_at umbral de relevo configurado en tokens (0 = desactivado).
+    /// @param relay_active el servicio ejecuta relevos para esta sesión: avisa el relevo, no el contexto.
+    pub fn configure_alerts(&mut self, compacts_itself: bool, relay_at: u64, relay_active: bool) {
+        self.alert_muted = compacts_itself || (relay_active && relay_at > 0);
+        self.alert_limit = if relay_at > 0 { relay_at } else { crate::agent::DEFAULT_RELAY_AT_TOKENS };
     }
 
     /// Porcentaje de contexto usado, 0-100.
@@ -1506,6 +1527,33 @@ mod tests {
         assert_eq!(s.context_tokens, 120_010);
         s.apply(Event::TurnResult { cost_usd: 0.0, is_error: false, stop_reason: String::new(), duration_ms: 0, context_window: 200_000, usage: Usage { input: 5, cache_read: 80_000, ..Usage::default() } });
         assert_eq!(s.context_tokens, 80_005, "sin uso por llamada, el resultado sirve de respaldo");
+    }
+
+    #[test]
+    fn el_aviso_de_contexto_se_calla_con_relevo_o_compactado_nativo_y_usa_el_limite_efectivo() {
+        let now = Instant::now();
+        let mut muted = State { context_tokens: 190_000, context_window: 200_000, alert_muted: true, ..State::default() };
+        muted.tick(now);
+        assert!(muted.notice.is_none(), "con relevo activo o Claude no avisa");
+        let mut limited = State { context_tokens: 180_000, context_window: 1_000_000, alert_limit: 200_000, ..State::default() };
+        limited.tick(now);
+        assert!(limited.notice.is_some(), "avisa al 85 % del límite efectivo aunque la ventana sea de 1M");
+        let mut wide = State { context_tokens: 180_000, context_window: 1_000_000, ..State::default() };
+        wide.tick(now);
+        assert!(wide.notice.is_none(), "sin límite efectivo manda la ventana");
+    }
+
+    #[test]
+    fn configure_alerts_deja_el_limite_efectivo_y_calla_claude_o_el_relevo_activo() {
+        let mut s = State::default();
+        s.configure_alerts(true, 0, false);
+        assert!(s.alert_muted, "Claude compacta solo");
+        s.configure_alerts(false, 150_000, false);
+        assert_eq!((s.alert_muted, s.alert_limit), (false, 150_000), "relevo configurado pero sin motor: avisa");
+        s.configure_alerts(false, 150_000, true);
+        assert!(s.alert_muted, "relevo activo: avisa el relevo, no el contexto");
+        s.configure_alerts(false, 0, true);
+        assert_eq!((s.alert_muted, s.alert_limit), (false, crate::agent::DEFAULT_RELAY_AT_TOKENS), "relevo desactivado: límite efectivo por defecto");
     }
 
     #[test]

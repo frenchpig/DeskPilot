@@ -12,6 +12,21 @@ async function moreAction(page: Page, name: string | RegExp): Promise<void> {
   await page.getByRole('menu', { name: 'Más acciones' }).getByRole('menuitem', { name }).click();
 }
 
+/**
+ * Abre el panel «Cola» de la bandeja. Con una acción pendiente los chips están deshabilitados, así que antes se
+ * resuelven el permiso y la pregunta que trae la maqueta.
+ */
+async function openQueue(page: Page): Promise<void> {
+  const dock = page.locator('.chat__dock');
+  if (await dock.count() > 0) {
+    await dock.getByRole('button', { name: /^Permitir/ }).first().click();
+    await dock.getByRole('button', { name: /^Descartar/ }).click();
+    await expect(dock).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: /^Cola \(/ }).click();
+  await expect(page.getByRole('region', { name: 'Cola de mensajes' })).toBeVisible();
+}
+
 test.beforeEach(async ({ page }) => {
   await openApp(page, { stream: 'off', motion: 'none' });
 });
@@ -119,7 +134,10 @@ test.describe('proyectos y sesiones (P01-P03)', () => {
     await expect(launcher.getByRole('list', { name: 'Sesiones anteriores' }).getByRole('listitem')).toHaveCount(1);
     await launcher.getByRole('button', { name: /Revisar markdown_render/ }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
-    await expect(page.getByRole('contentinfo')).toContainText('Cursor');
+    // La barra de estado ya no nombra al agente: la sesión creada con resume es la activa en la barra del agente.
+    await expect(page.locator('.abar__title')).toContainText('sesión nueva');
+    await expect(page.locator('.abar').getByRole('button', { name: /^Modelo:/ })).toBeVisible();
+    await expect(page.getByRole('contentinfo')).not.toContainText('Cursor');
   });
 
   test('Ctrl+R renombra; cerrar distingue ocultar la pestaña de finalizar la sesión', async ({ page }) => {
@@ -402,6 +420,14 @@ test.describe('agente y cola (A01-A05)', () => {
     await expect(page.getByRole('button', { name: 'Colaboración: Plan' })).toBeVisible();
   });
 
+  test('/compact con texto compacta con esas instrucciones y vacía el compositor', async ({ page }) => {
+    const box = composer(page);
+    await box.fill('/compact conserva los tests');
+    await box.press('Enter');
+    await expect(box).toHaveValue('');
+    await expect(page.locator('.vlist').getByText('Contexto compactado. Indicaciones: conserva los tests')).toBeVisible();
+  });
+
   test('compactar y reiniciar añaden su nota; reiniciar solo aparece si terminó', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Reiniciar', exact: true })).toHaveCount(0);
     await moreAction(page, 'Compactar el contexto');
@@ -414,6 +440,7 @@ test.describe('agente y cola (A01-A05)', () => {
 
   test('la cola se pausa, se reanuda y se descarta; una entrega dudosa bloquea reanudar', async ({ page }) => {
     await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[]) => void } }).__chatMock.queue('s1', ['primero en cola', 'segundo en cola']));
+    await openQueue(page);
     const queue = page.getByRole('region', { name: 'Cola de mensajes' });
     await expect(queue).toContainText('primero en cola');
     await queue.getByRole('button', { name: 'Pausar' }).click();
@@ -507,7 +534,7 @@ test.describe('cuatro pieles con diálogos, menús y listas abiertas', () => {
     ['cerrar pestaña', async (page) => { await page.keyboard.press('Control+w'); }],
     ['menú del modelo', async (page) => { await page.getByRole('button', { name: /^Modelo:/ }).click(); }],
     ['sugerencias de comandos', async (page) => { await composer(page).fill('/co'); }],
-    ['cola de mensajes', async (page) => { await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[], p: boolean) => void } }).__chatMock.queue('s1', ['uno', 'dos'], true)); await expect(page.getByRole('region', { name: 'Cola de mensajes' })).toBeVisible(); }],
+    ['cola de mensajes', async (page) => { await page.evaluate(() => (window as unknown as { __chatMock: { queue: (s: string, t: string[], p: boolean) => void } }).__chatMock.queue('s1', ['uno', 'dos'], true)); await openQueue(page); }],
     ['búsqueda', async (page) => { await page.keyboard.press('Control+f'); await page.getByLabel('Texto a buscar').fill('supervisor'); await expect(page.getByRole('search').getByRole('status')).toContainText(/de/); }],
     ['denegar con motivo', async (page) => { await page.keyboard.press('d'); }],
     ['exportar', async (page) => { await moreAction(page, /Exportar/); }],

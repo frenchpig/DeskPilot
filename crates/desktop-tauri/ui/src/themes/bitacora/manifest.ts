@@ -17,6 +17,7 @@ const bitacora: ThemeManifest = {
     { kind: 'bitacora-fogata', name: 'Fogata', load: figure },
   ],
   swatch: ['#080717', '#ff9d36', '#faca4b'],
+  effects: () => import('./effects.ts'),
 };
 
 export default bitacora;

@@ -5,7 +5,7 @@ const detail: ThemeDetail = {
   fonts: ['Courier Prime', 'Space Mono', 'Caveat'],
   ramBudgetMiB: 140,
   voice: {
-    brand: 'Bitácora del campamento',
+    brand: 'Campamento',
     prompt: '▸ ',
     assistant: 'Explorador',
     user: '»',

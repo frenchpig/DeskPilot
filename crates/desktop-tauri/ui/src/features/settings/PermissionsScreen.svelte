@@ -61,8 +61,8 @@
   }
 </script>
 
-<section class="perms" aria-labelledby="perms-title">
-  <header class="perms__head">
+<section class="perms" data-view="permisos" aria-labelledby="perms-title">
+  <header class="perms__head" data-role="viewhead">
     <h3 id="perms-title" class="perms__title">Permisos</h3>
     <p class="perms__lead">Qué puede hacer cada agente sin preguntarte. Gana <strong>Denegar</strong> sobre <strong>Preguntar</strong> y este sobre <strong>Permitir</strong>; lo local del proyecto pesa más que lo compartido y que lo del usuario. Los cambios valen para las sesiones nuevas o reanudadas.</p>
     <p class="perms__lead">Codex no usa listas de reglas: su política se ajusta con el modo de aprobación y el sandbox.</p>
@@ -78,11 +78,11 @@
     <Skeleton lines={6} label="Cargando los permisos" />
   {:else}
     {#if target}
-      <form class="confirm add" aria-labelledby="add-title" onsubmit={(e) => { e.preventDefault(); void add(); }}>
+      <form class="confirm add" data-role="form" aria-labelledby="add-title" onsubmit={(e) => { e.preventDefault(); void add(); }}>
         <h4 id="add-title" class="confirm__title">Nueva regla</h4>
         <div class="add__grid">
-          <label class="add__field">
-            <span class="add__label">Dónde</span>
+          <label class="add__field" data-role="field">
+            <span class="add__label" data-role="label">Dónde</span>
             <select class="field" bind:value={scopeId}>
               {#each editable as scope (scope.id)}<option value={scope.id}>{scope.label}</option>{/each}
             </select>

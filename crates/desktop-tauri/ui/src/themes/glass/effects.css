@@ -5,4 +5,10 @@
     opacity: 0.035;
   }
   :root[data-low-gpu='true'] .fx-glass-noise { display: none; }
+  /* Velo de error: capa fija, invisible en reposo; el destello anima solo su opacity (nunca se mueve `.shell`). */
+  .fx-glass-veil {
+    position: fixed; inset: 0; pointer-events: none; z-index: var(--z-fx);
+    background: radial-gradient(ellipse at 50% 40%, transparent 35%, rgb(224 85 74 / 0.9) 100%);
+    opacity: 0;
+  }
 }

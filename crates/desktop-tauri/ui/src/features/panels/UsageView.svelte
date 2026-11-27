@@ -41,18 +41,18 @@
     ].filter((r) => r !== null);
 </script>
 
-<div class="usage">
-  <h2 class="usage__title">Uso de la cuenta</h2>
+<div class="usage" data-view="uso">
+  <header class="usage__head" data-role="viewhead"><h2 class="usage__title">Uso de la cuenta</h2></header>
   {#if library.usage.status === 'error' && !library.usage.data}
     <p class="usage__error" role="alert">No se pudo leer el uso. {library.usage.error}</p>
   {:else if !library.usage.data}
     <Skeleton lines={5} label="Cargando el uso" />
   {:else}
     {#if library.usage.status === 'error'}<p class="usage__error" role="alert">No se pudo actualizar: {library.usage.error}. Se muestra la última lectura.</p>{/if}
-    <div class="usage__grid">
+    <div class="usage__grid" data-role="grid">
       {#each library.usage.data.agents as a (a.id)}
         {@const rows = windows(a)}
-        <section class="agent" aria-labelledby="u-{a.id}">
+        <section class="agent" data-role="card" aria-labelledby="u-{a.id}">
           <h3 id="u-{a.id}" class="agent__name">{a.name}</h3>
           {#each rows as { w, key, raw } (key)}
             {#if w}

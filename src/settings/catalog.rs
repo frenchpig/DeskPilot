@@ -145,6 +145,9 @@ impl OptionMeta {
     }
 }
 
+const RELAY_AT_HELP: &str = "tokens de contexto desde los que el servicio releva la sesión sola: traspaso a una sesión nueva al cerrar un turno (0 = desactivado)";
+const RELAY_CHAIN_HELP: &str = "relevos encadenados máximos desde la sesión original (0 = ninguno)";
+
 const MODES_HELP: &str = "modos disponibles: el atajo de modo rota solo entre ellos y solo con ellos se arranca o se aprueba un plan · Enter para elegir";
 
 /// Todas las opciones editables.
@@ -152,6 +155,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("sessions", "orchestrator", "activa la skill orquestador en sesiones normales de Claude, Codex y Cursor; Misiones conserva team-coordinator").new_sessions(),
     opt("sessions", "silent_after_secs", "segundos sin señales de un agente ocupado para avisar «sin respuesta» (0 = sin aviso); solo informa, no cierra la sesión").new_sessions().check(Check::Range(0, 86_400)),
     opt("sessions", "hibernate_after_mins", "minutos ociosa (sin turno, subagentes, preguntas ni cola) tras los que una sesión se duerme: el servicio cierra el proceso del agente y lo reanuda al escribirle (0 = nunca)").new_sessions().check(Check::Range(0, 10_080)),
+    opt("sessions", "relay_grace_secs", "segundos entre el aviso de relevo automático y el traspaso, para cancelarlo (0 = sin gracia)").new_sessions().check(Check::Range(0, 3_600)),
+    opt("sessions", "relay_template", "archivo con el texto que pide el traspaso al relevar una sesión; vacío = la plantilla incluida").new_sessions(),
     // Comunes a los tres agentes.
     opt(AGENT, "bin", "programa del agente que se lanza: nombre en el PATH o ruta").new_sessions().check(Check::Command),
     opt(AGENT, "model_cycle", "modelos por los que rota el atajo de modelo, en orden, separados por comas"),
@@ -175,6 +180,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("codex", "collaboration_mode", "default ejecuta · plan investiga y propone; independiente de los permisos; /plan y /normal cambian la sesión").new_sessions().choices(&["default", "plan"]),
     opt("codex", "reasoning_effort", "esfuerzo de razonamiento admitido por tu modelo; vacío conserva el de Codex").new_sessions(),
     opt("codex", "plan_prompt", "pide publicar el plan por fases en un bloque ```plan``` (developer_instructions)").new_sessions(),
+    opt("codex", "relay_at_tokens", RELAY_AT_HELP).check(Check::Range(0, 100_000_000)),
+    opt("codex", "relay_max_chain", RELAY_CHAIN_HELP).check(Check::Range(0, 20)),
     opt("cursor", "collaboration_mode", "").hidden(),
     opt("cursor", "reasoning_effort", "").hidden(),
     // Cursor.
@@ -183,6 +190,8 @@ const OPTIONS: &[OptionMeta] = &[
     opt("cursor", "mode_cycle", MODES_HELP).set(CURSOR_MODES),
     opt("cursor", "plan_prompt", "pide un bloque ```plan``` si CreatePlan no se usa; se aplica en todos los modos").new_sessions(),
     opt("cursor", "sandbox", "").hidden(),
+    opt("cursor", "relay_at_tokens", RELAY_AT_HELP).check(Check::Range(0, 100_000_000)),
+    opt("cursor", "relay_max_chain", RELAY_CHAIN_HELP).check(Check::Range(0, 20)),
     // Interfaz.
     opt("ui", "busy_tick_ms", "milisegundos entre cuadros mientras se trabaja (50-1000)").check(Check::Range(50, 1000)),
     opt("ui", "motion", "animaciones (robot, escritura); --no-motion las apaga en esta ejecución"),

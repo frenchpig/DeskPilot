@@ -60,7 +60,7 @@
   }
 </script>
 
-<Dialog title="Proyectos" onclose={() => dialogs.close()} focus=".pp__input">
+<Dialog name="projects" title="Proyectos" onclose={() => dialogs.close()} focus=".pp__input">
   <div class="pp__search">
     <MagnifyingGlass size={16} aria-hidden="true" />
     <input

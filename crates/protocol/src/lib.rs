@@ -73,6 +73,51 @@ pub struct SessionSummary {
     /// Epoch en ms desde el que una sesión `Busy` no da señales; `None` si responde.
     #[serde(default)]
     pub silent_since: Option<u64>,
+    /// Relevo automático de sesión; `None` si el agente no lo usa (p. ej. Claude, que compacta solo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub relay: Option<RelayInfo>,
+}
+
+/// Fase del relevo automático de una sesión.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum RelayState {
+    /// Vigilando el contexto; todavía no se alcanzó el umbral.
+    Idle,
+    /// Umbral alcanzado: en gracia hasta `deadline`, cancelable.
+    Armed,
+    /// El agente redacta el traspaso o arranca la sesión nueva.
+    Handoff,
+    /// El relevo se completó: la sesión nueva está en `to`.
+    Done,
+    /// El relevo falló; la sesión sigue intacta y sin relevo automático.
+    Failed,
+}
+
+/// Estado del relevo de una sesión y su enlace con las sesiones que la preceden o suceden.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct RelayInfo {
+    pub state: RelayState,
+    /// Umbral configurado en tokens de contexto.
+    pub at_tokens: u64,
+    /// Epoch en ms en que acaba la gracia y empieza el traspaso; solo con `Armed`.
+    #[serde(default)]
+    pub deadline: Option<u64>,
+    /// Relevos encadenados hasta esta sesión (0 = sesión original).
+    #[serde(default)]
+    pub chain: u32,
+    /// Sesión de la que viene esta.
+    #[serde(default)]
+    pub from: Option<SessionId>,
+    /// Sesión que la sucedió.
+    #[serde(default)]
+    pub to: Option<SessionId>,
+    /// Motivo legible del fallo; solo con `Failed`.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Causa del fin del proceso del agente. Solo `AgentCrash` y `ResumeFailed` son fallos reales.
@@ -220,7 +265,17 @@ pub enum Command {
     SetModel { session: SessionId, model: String },
     SetPermissionMode { session: SessionId, mode: String },
     SetCollaborationMode { session: SessionId, mode: String },
-    Compact { session: SessionId },
+    /// Compacta el contexto. `instructions` orienta el resumen (Claude las pasa a `/compact`; Codex las ignora).
+    Compact {
+        session: SessionId,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        instructions: Option<String>,
+    },
+    /// Releva la sesión ahora, sin esperar al umbral: traspaso a una sesión nueva con el mismo agente.
+    Relay { session: SessionId },
+    /// Cancela el relevo armado (en gracia) de la sesión.
+    RelayCancel { session: SessionId },
     LoadPlan { session: SessionId, path: String },
     ImplementPlan { session: SessionId, expected_revision: u64 },
     PauseQueue { session: SessionId },
@@ -252,6 +307,8 @@ pub enum ErrorCode {
     OutcomeUnknown,
     /// La respuesta serializada supera el tope del servicio; no es reintentable.
     TooLarge,
+    /// Hay demasiado trabajo en curso de este tipo; reintentar más tarde (no es un conflicto de estado).
+    Busy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,9 +414,16 @@ impl Command {
                 session.validate()?;
                 required(mode, "mode", 128)?;
             }
+            Self::Compact { session, instructions } => {
+                session.validate()?;
+                if instructions.as_deref().is_some_and(|text| text.len() > MAX_COMPACT_INSTRUCTIONS_BYTES || text.contains('\0')) {
+                    return Err(invalid("instructions demasiado largas o inválidas"));
+                }
+            }
             Self::Interrupt { session } | Self::Restart { session } |
-            Self::Finish { session } | Self::Compact { session } |
+            Self::Finish { session } |
             Self::PauseQueue { session } | Self::ResumeQueue { session } |
+            Self::Relay { session } | Self::RelayCancel { session } |
             Self::ImplementPlan { session, .. } => session.validate()?,
         }
         Ok(())
@@ -374,6 +438,37 @@ impl SessionId {
 
 fn invalid(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(ErrorCode::InvalidRequest, message)
+}
+
+/// Bytes máximos de las instrucciones de `Compact` que acepta el protocolo.
+pub const MAX_COMPACT_INSTRUCTIONS_BYTES: usize = 2000;
+/// Caracteres máximos de las instrucciones tras sanearlas.
+pub const COMPACT_INSTRUCTIONS_CHARS: usize = 500;
+
+/// Sanea las instrucciones de compactación para incrustarlas en `/compact`.
+///
+/// Los caracteres de control (saltos de línea incluidos) y los espacios repetidos pasan a un solo
+/// espacio, se recorta a `COMPACT_INSTRUCTIONS_CHARS` caracteres y lo vacío da `None`.
+///
+/// @param raw instrucciones tal como llegan.
+/// @returns el texto en una línea, o `None` si no queda nada.
+pub fn sanitize_compact_instructions(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()
+        .split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = cleaned.chars().take(COMPACT_INSTRUCTIONS_CHARS).collect();
+    let text = text.trim_end().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Mensaje que pide a Claude compactar el contexto, con las instrucciones saneadas si las hay.
+///
+/// @param raw instrucciones tal como llegan.
+/// @returns `/compact` o `/compact <instrucciones en una línea>`.
+pub fn compact_prompt(raw: Option<&str>) -> String {
+    match sanitize_compact_instructions(raw) {
+        Some(text) => format!("/compact {text}"),
+        None => "/compact".into(),
+    }
 }
 
 fn required(value: &str, field: &str, limit: usize) -> Result<(), ProtocolError> {
@@ -409,6 +504,56 @@ mod tests {
         r.version = VERSION;
         r.request_id.clear();
         assert_eq!(Request::decode(&serde_json::to_vec(&r).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn compact_acepta_instrucciones_opcionales_y_las_valida() {
+        let session = SessionId("session".into());
+        let old = br#"{"version":1,"request_id":"unique-request","command":{"type":"compact","data":{"session":"session"}}}"#;
+        let decoded = Request::decode(old).unwrap();
+        assert_eq!(decoded.command, Command::Compact { session: session.clone(), instructions: None }, "un cliente anterior no las envía");
+        let with = request(Command::Compact { session: session.clone(), instructions: Some("centrate en los tests".into()) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&with).unwrap()).unwrap(), with);
+        let long = request(Command::Compact { session, instructions: Some("x".repeat(MAX_COMPACT_INSTRUCTIONS_BYTES + 1)) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&long).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn relay_y_relay_cancel_se_codifican_y_validan_la_sesion() {
+        let session = SessionId("session".into());
+        for command in [Command::Relay { session: session.clone() }, Command::RelayCancel { session: session.clone() }] {
+            let req = request(command);
+            assert_eq!(Request::decode(&serde_json::to_vec(&req).unwrap()).unwrap(), req);
+        }
+        let wire = br#"{"version":1,"request_id":"unique-request","command":{"type":"relay_cancel","data":{"session":"session"}}}"#;
+        assert_eq!(Request::decode(wire).unwrap().command, Command::RelayCancel { session });
+        let empty = request(Command::Relay { session: SessionId(" ".into()) });
+        assert_eq!(Request::decode(&serde_json::to_vec(&empty).unwrap()).unwrap_err().code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn el_resumen_sin_relevo_se_lee_y_no_lo_serializa() {
+        let old = r#"{"id":"s","label":"l","project":"p","cwd":"/","agent":"codex","status":"idle","revision":1,
+            "capabilities":{"compact":false,"permissions":false,"questions":false,"images":false,"model_selection":false,"collaboration_mode":false,"accepts_while_busy":false}}"#;
+        let summary: SessionSummary = serde_json::from_str(old).unwrap();
+        assert_eq!(summary.relay, None);
+        assert!(!serde_json::to_string(&summary).unwrap().contains("relay"));
+        let with = SessionSummary { relay: Some(RelayInfo { state: RelayState::Armed, at_tokens: 200_000, deadline: Some(5), chain: 1, from: None, to: Some(SessionId("n".into())), reason: None }), ..summary };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""state":"armed""#));
+        assert_eq!(serde_json::from_str::<SessionSummary>(&json).unwrap(), with);
+    }
+
+    #[test]
+    fn sanea_las_instrucciones_de_compactacion() {
+        assert_eq!(sanitize_compact_instructions(None), None);
+        assert_eq!(sanitize_compact_instructions(Some(" \n\t ")), None);
+        assert_eq!(sanitize_compact_instructions(Some("conserva\nlos\r\ntests\u{7}  clave\0")).as_deref(), Some("conserva los tests clave"));
+        let cut = sanitize_compact_instructions(Some(&"ñ".repeat(COMPACT_INSTRUCTIONS_CHARS + 50))).unwrap();
+        assert_eq!(cut.chars().count(), COMPACT_INSTRUCTIONS_CHARS);
+        assert_eq!(compact_prompt(None), "/compact");
+        assert_eq!(compact_prompt(Some("  ")), "/compact");
+        assert_eq!(compact_prompt(Some("solo\nlo esencial")), "/compact solo lo esencial");
     }
 
     #[test]

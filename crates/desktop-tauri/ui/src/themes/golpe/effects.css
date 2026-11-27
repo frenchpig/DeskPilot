@@ -1,0 +1,31 @@
+@layer effects {
+  /*
+   * Sello del estado de la sesión visible al inicio de la barra de estado: losa con el corte del rótulo. `data-st` lo publica
+   * la raíz (`root-state`) y no lo emite ningún componente, por eso vive aquí y no en `skin.css` (el contrato de pieles solo
+   * admite lo que una plantilla emite).
+   */
+  :root[data-skin='golpe'] {
+    &[data-st='trabajando'] { --gp-st: 'TRABAJANDO'; --gp-st-bg: var(--g-red); --gp-st-fg: var(--g-paper); }
+    &[data-st='permiso'] { --gp-st: 'PERMISO'; --gp-st-bg: var(--g-yellow); --gp-st-fg: var(--g-ink-0); }
+    &[data-st='plan'] { --gp-st: 'PLAN'; --gp-st-bg: var(--g-paper); --gp-st-fg: var(--g-ink-0); }
+    &[data-st='pregunta'] { --gp-st: 'PREGUNTA'; --gp-st-bg: var(--g-yellow); --gp-st-fg: var(--g-ink-0); }
+    &[data-st='vacio'] { --gp-st: 'EN CALMA'; --gp-st-bg: var(--g-ink-3); --gp-st-fg: var(--g-paper); }
+    &[data-st='error'] { --gp-st: 'ERROR'; --gp-st-bg: var(--g-red-deep); --gp-st-fg: var(--g-paper); }
+    &[data-st='terminada'] { --gp-st: 'TERMINADA'; --gp-st-bg: var(--g-paper); --gp-st-fg: var(--g-ink-0); }
+    &[data-st='desconectado'] { --gp-st: 'DESCONECTADA'; --gp-st-bg: var(--g-ink-3); --gp-st-fg: var(--g-red-hot); }
+    .sbar::before {
+      content: var(--gp-st) / ''; order: -1; flex: none; align-self: stretch; display: flex; align-items: center;
+      margin: 0 -4px 0 -18px; padding: 0 26px 0 18px; font-family: var(--font-display); font-size: 15px; letter-spacing: 0.08em;
+      color: var(--gp-st-fg); background: var(--gp-st-bg); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+    }
+  }
+
+  /* Golpe de error: capa fija sobre la región central con tiras en diagonal (anime.js las mueve solo con transform/opacity). */
+  .fx-golpe-shatter { position: fixed; z-index: var(--z-fx); overflow: hidden; pointer-events: none; }
+  .fx-golpe-strip {
+    position: absolute; top: 0; bottom: 0; left: calc(var(--i) * 100% / var(--n)); width: calc(100% / var(--n) + 24px);
+    background: var(--g-red); clip-path: polygon(24px 0, 100% 0, calc(100% - 24px) 100%, 0 100%); opacity: 0;
+  }
+  .fx-golpe-strip:nth-child(3n + 2) { background: var(--g-paper); }
+  .fx-golpe-strip:nth-child(3n) { background: var(--g-ink-0); }
+}

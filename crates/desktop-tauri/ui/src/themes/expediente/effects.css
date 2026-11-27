@@ -1,0 +1,41 @@
+@layer effects {
+  /* ═══════ Mesa de dados del permiso: la inyecta `table.ts` en la tarjeta (ningún componente la emite) ═══════ */
+  :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 8px 16px; align-items: start; }
+  :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) > :is(.card__head, .card__actions) { grid-column: 1 / -1; }
+  :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) > .perm-dice { grid-column: 1; grid-row: 2 / span 3; }
+  :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) > :is(.card__desc, .card__cmd, .card__rules) { grid-column: 2; }
+  :root[data-skin='expediente'] .perm-dice { position: relative; align-self: start; }
+  :root[data-skin='expediente'] .perm-dice canvas { display: block; width: 232px; height: 120px; border-radius: 3px; border: 2px solid var(--ex-ink); background: var(--ex-night-1); }
+  :root[data-skin='expediente'] .perm-dice canvas[data-nogl] { visibility: hidden; }
+  :root[data-skin='expediente'] .perm-dice .verdict { position: absolute; inset: auto 2px 2px; margin: 0; padding: 14px 8px 4px; font: italic 700 13px/1.2 var(--font-display); color: var(--ex-parch); text-align: center; background: linear-gradient(transparent, rgba(8, 19, 28, 0.85)); border-radius: 0 0 2px 2px; }
+  @container chat (max-width: 620px) {
+    :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) { grid-template-columns: 1fr; }
+    :root[data-skin='expediente'] [data-role='perm']:has(> .perm-dice) > :is(.perm-dice, .card__desc, .card__cmd, .card__rules) { grid-column: 1; grid-row: auto; }
+  }
+
+  /* ═══════ Ship it: la mesa de dados sustituye al cohete SVG del panel mientras la piel está activa ═══════ */
+  :root[data-skin='expediente'] .ship__scene[data-dice] > svg { display: none; }
+  :root[data-skin='expediente'] .ship__scene[data-dice] { height: auto; border: 2px solid var(--ex-ochre-deep); border-radius: 3px; }
+  :root[data-skin='expediente'] .ex-ship-cv { display: block; width: 100%; height: 150px; }
+  :root[data-skin='expediente'] .ship__scene[data-dice] > canvas[data-nogl] { display: none; }
+  :root[data-skin='expediente'] .ship__scene[data-dice]:has(> canvas[data-nogl]) > svg { display: block; }
+
+  /* ═══════ Fracaso crítico: viñeta roja y dado que se rompe, en capas fijas aparte (nunca transform sobre `.shell`) ═══════ */
+  .fx-ex-vig { position: fixed; inset: 0; z-index: var(--z-fx); pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(120, 20, 20, 0) 40%, rgba(199, 75, 67, 0.5) 100%); }
+  :root[data-st='error'] .fx-ex-vig { opacity: 1; }
+  :root[data-motion='full'] .fx-ex-vig { transition: opacity 1.4s ease-out; }
+  :root[data-motion='full'][data-st='error'] .fx-ex-vig { transition-duration: 0.18s; }
+
+  .fx-ex-panic { position: fixed; right: 18px; bottom: 44px; z-index: var(--z-fx); width: 276px; padding: 6px; border: 1px solid var(--ex-red); border-radius: 3px; background: var(--ex-night-2); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); pointer-events: none; }
+  .fx-ex-panic canvas { display: block; width: 100%; height: auto; aspect-ratio: 368 / 286; border-radius: 2px; border: 2px solid var(--ex-wine); background: var(--ex-night-1); }
+  .fx-ex-panic canvas[data-nogl] { visibility: hidden; }
+  .fx-ex-seal { position: absolute; right: 16px; bottom: 22px; opacity: 0; padding: 4px 10px; font: italic 800 17px/1 var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: var(--ex-red); background: rgba(8, 19, 28, 0.6); border: 3px double currentColor; border-radius: 4px; transform: rotate(-8deg); }
+  .fx-ex-panic[data-hit] .fx-ex-seal { opacity: 1; }
+  :root[data-motion='full'] .fx-ex-panic[data-hit] .fx-ex-seal { animation: ex-stamp 0.42s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+  :root[data-motion='full'] .fx-ex-panic { animation: ex-panic-in 0.32s ease-out both; }
+  @keyframes ex-stamp { from { opacity: 0; transform: rotate(-17deg) scale(1.9); } to { opacity: 1; transform: rotate(-8deg) scale(1); } }
+  @keyframes ex-panic-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .fx-ex-vig, .fx-ex-panic, .fx-ex-seal { animation: none !important; transition: none !important; }
+  }
+}

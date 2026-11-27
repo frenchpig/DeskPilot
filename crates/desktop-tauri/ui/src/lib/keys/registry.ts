@@ -11,10 +11,25 @@ export interface Command {
   run: () => void | boolean | Promise<void>;
 }
 
-export type CommandModule = { commands?: () => Command[] };
+/**
+ * Una feature exporta `commands()` (síncrono, entra en el JS inicial) y/o `lazyCommands()` para los comandos que
+ * solo necesita la paleta: cargan sus dependencias bajo demanda y no llevan atajo (`key`).
+ */
+export type CommandModule = { commands?: () => Command[]; lazyCommands?: () => Promise<Command[]> };
 
 /** Cada `features/<carpeta>/commands.ts` exporta `commands()`; la paleta los reúne todos. */
 const modules = import.meta.glob<CommandModule>('/src/features/*/commands.ts', { eager: true });
+
+/**
+ * Reúne los comandos diferidos (`lazyCommands`) de todas las features; los que la paleta añade al abrirse.
+ *
+ * @param source módulos a recorrer (por defecto, los descubiertos con `import.meta.glob`).
+ * @returns comandos en el orden de las rutas; vacío si ninguna feature los declara.
+ */
+export async function collectLazyCommands(source: Record<string, CommandModule> = modules): Promise<Command[]> {
+  const lists = await Promise.all(Object.keys(source).sort().map((path) => source[path].lazyCommands?.() ?? []));
+  return lists.flat();
+}
 
 /**
  * Reúne los comandos de todas las features.

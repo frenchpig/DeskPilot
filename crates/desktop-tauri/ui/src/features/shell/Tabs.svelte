@@ -4,6 +4,7 @@
   import X from 'phosphor-svelte/lib/X';
   import { flip } from '../../lib/motion/flip.ts';
   import { prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { relayLabel, relayRole } from '../chat/relay.ts';
   import AgentMark from './AgentMark.svelte';
   import { dialogs } from './dialogs.svelte.ts';
   import PendingBadge from './PendingBadge.svelte';
@@ -30,14 +31,15 @@
   }
 </script>
 
-<div class="tabs">
+<div class="tabs" data-role="tabs">
   <ul class="tabs__list" aria-label="Sesiones abiertas" bind:this={list} use:flip={sessions.openTabs.join()}>
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
       {@const ready = pending === 0 && unseen.has(s.id)}
-      <li class="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready}>
+      <li class="tab" data-role="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready} data-relay={relayRole(s.relay)}>
         <button
           class="tab__main hv"
+          data-role="tab-main"
           type="button"
           aria-current={sessions.activeId === s.id && inChat ? 'true' : undefined}
           title="{s.label} · {s.project}{ready ? ' · Listo' : ''}. Doble clic para renombrar"
@@ -46,7 +48,7 @@
         >
           <StatusMark status={shownPhase(s.id, s.status)} agents={s.active_agents} end={s} compact />
           <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
-          <span class="tab__label" title={s.label}>{s.label}</span>
+          <span class="tab__label" title={s.label}>{relayLabel(s.label, s.relay)}</span>
           {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
           <PendingBadge count={pending} />
         </button>
@@ -59,7 +61,7 @@
   <button class="btn btn--icon" type="button" aria-label="Nueva sesión" title="Nueva sesión" onclick={newTab}>
     <Plus size={16} aria-hidden="true" />
   </button>
-  <button class="btn btn--icon tabs__side" type="button" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
+  <button class="btn btn--icon tabs__side" type="button" data-drawer-toggle="side" aria-label="Mostrar u ocultar el panel lateral" aria-pressed={prefs.interfaceMode === 'world' ? prefs.worldPanelOpen : settings.sideShown} onclick={() => prefs.interfaceMode === 'world' ? prefs.worldPanelOpen = !prefs.worldPanelOpen : settings.toggleSide()}>
     <SidebarSimple size={16} aria-hidden="true" />
   </button>
 </div>

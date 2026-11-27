@@ -1,6 +1,6 @@
 /**
- * Paneles contra el servidor simulado con fixtures de `panel_data`: las 13 cajas, el uso, los diálogos de swarm y
- * worktrees y el desplazamiento con Alt+PgUp/PgDn, en las 4 pieles, con axe y capturas.
+ * Paneles contra el servidor simulado con fixtures de `panel_data`: las cajas por sección y el historial con sus cinco
+ * filtros, el uso, los diálogos de swarm y worktrees y el desplazamiento con Alt+PgUp/PgDn, en las 4 pieles, con axe y capturas.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
@@ -66,6 +66,13 @@ async function revealSide(page: Page): Promise<void> {
   await toggle.click();
 }
 
+/** En ventana estrecha (< 1100 px) el árbol es un cajón: lo abre si no está a la vista (y cierra el lateral). */
+async function revealTree(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? Infinity) >= 1100) return;
+  const toggle = page.getByRole('button', { name: 'Panel de sesiones' });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 async function openPanels(page: Page, scenario: Scenario, skin: Skin, extra: Record<string, string> = {}): Promise<void> {
   await seed(page, scenario);
   await openApp(page, { skin, motion: 'none', ...extra });
@@ -82,18 +89,29 @@ async function serious(page: Page, include?: string) {
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}\n${v.nodes[0]?.failureSummary ?? ''}`);
 }
 
-/** Orden en el DOM: la cabecera del agente y luego las pestañas «Ahora», «Trabajo» y «Registro». */
-const BOXES_FULL = ['header', 'said', 'plan', 'origin', 'asked', 'swarm', 'worktrees', 'diff', 'code', 'flows', 'activity', 'recap', 'log'];
+/** Orden en el DOM: las secciones «Ahora», «Cambios» e «Historial» (esta con su filtro «Dicho» abierto); no hay caja del agente. */
+const BOXES_FULL = ['swarm', 'plan', 'activity', 'flows', 'diff', 'worktrees', 'code', 'said'];
 
-/** Abre una pestaña del panel lateral por su nombre. */
-async function openTab(page: Page, name: 'Ahora' | 'Trabajo' | 'Registro'): Promise<void> {
+/** Filtros del historial y la caja que cada uno monta. */
+const HISTORY = [['Origen', 'origin'], ['Preguntado', 'asked'], ['Dicho', 'said'], ['Resumen', 'recap'], ['Log', 'log']] as const;
+
+/** Abre una sección del panel lateral por su nombre. */
+async function openTab(page: Page, name: 'Ahora' | 'Cambios' | 'Historial'): Promise<void> {
   const tab = page.locator('.side').getByRole('tab', { name, exact: false });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
+/** Abre el historial y elige uno de sus filtros por su rótulo. */
+async function openHistory(page: Page, label: (typeof HISTORY)[number][0]): Promise<void> {
+  await openTab(page, 'Historial');
+  const chip = page.locator('.side .hist__chip', { hasText: label });
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+}
+
 /**
- * Lo que desborda en el panel lateral: elementos de la cabecera y de las pestañas que se salen de su caja o recortan
+ * Lo que desborda en el panel lateral: elementos de las pestañas y de los filtros que se salen de su caja o recortan
  * su contenido sin «…», y el panel o la pestaña visible con más alto que el disponible.
  */
 async function sideOverflow(page: Page) {
@@ -101,12 +119,12 @@ async function sideOverflow(page: Page) {
     const edge = side.getBoundingClientRect();
     const out: string[] = [];
     const name = (el: Element) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`;
-    for (const el of side.querySelectorAll<HTMLElement>('[data-box="header"] .head > *, [data-box="header"] .gauge, .side__tab, .box__toggle')) {
+    for (const el of side.querySelectorAll<HTMLElement>('.side__tab, .hist__chip, .box__toggle')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0) continue;
       if (r.right > edge.right + 1 || r.left < edge.left - 1) out.push(`${name(el)} sale del panel (${Math.round(r.left)}–${Math.round(r.right)})`);
     }
-    for (const el of side.querySelectorAll<HTMLElement>('[data-box="header"] .head, .side__tabs, .side__tab, .box__toggle')) {
+    for (const el of side.querySelectorAll<HTMLElement>('.side__tabs, .side__tab, .hist__chip, .box__toggle')) {
       const clipsWithEllipsis = getComputedStyle(el).textOverflow === 'ellipsis';
       if (!clipsWithEllipsis && el.scrollWidth > el.clientWidth + 1) out.push(`${name(el)} recorta ${el.scrollWidth - el.clientWidth}px`);
     }
@@ -124,11 +142,18 @@ for (const skin of SKINS) {
   test.describe(`piel ${skin}`, () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('las 13 cajas, axe y captura del panel completo', async ({ page }) => {
+    test('las cajas por sección, el historial con sus cinco filtros, axe y captura del panel completo', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 2900 });
       await openPanels(page, 'full', skin);
-      await expect(page.locator('.side [data-box]')).toHaveCount(13);
+      await expect(page.locator('.side [data-box]')).toHaveCount(BOXES_FULL.length);
       expect(await page.locator('.side [data-box]').evaluateAll((els) => els.map((e) => e.getAttribute('data-box')))).toEqual(BOXES_FULL);
+      await expect(page.locator('.side [data-box="header"]')).toHaveCount(0);
+      for (const [label, box] of HISTORY) {
+        await openHistory(page, label);
+        await expect(page.locator('.side .hist [data-box]')).toHaveAttribute('data-box', box);
+      }
+      await openHistory(page, 'Dicho');
+      await openTab(page, 'Ahora');
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-full.png` });
     });
@@ -136,7 +161,7 @@ for (const skin of SKINS) {
     test('sesión vacía', async ({ page }) => {
       await openPanels(page, 'empty', skin, { stream: 'off' });
       // Sin paneles sigue la última respuesta del historial del simulado (como en `boxes.test.ts`).
-      await expect(page.locator('.side [data-box]')).toHaveCount(6);
+      await expect(page.locator('.side [data-box]')).toHaveCount(3);
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-empty.png` });
     });
@@ -144,6 +169,7 @@ for (const skin of SKINS) {
     test('campos extendidos: franja temporal, tokens y costo', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 2900 });
       await openPanels(page, 'extended', skin);
+      await openHistory(page, 'Resumen');
       await expect(page.locator('.side [data-box="recap"] .trend')).toHaveCount(4);
       expect(await serious(page, '.side')).toEqual([]);
       await page.locator('.side').screenshot({ path: `${SHOTS}/panels-${skin}-extended.png` });
@@ -162,7 +188,6 @@ for (const skin of SKINS) {
 
     test('diálogo del swarm: rondas, Gantt, axe y cierre con Esc', async ({ page }) => {
       await openPanels(page, 'full', skin);
-      await openTab(page, 'Trabajo');
       await page.locator('.side [data-box="swarm"] .swarm__history').click();
       const dialog = page.getByRole('dialog', { name: 'Historial del swarm' });
       await expect(dialog).toBeVisible();
@@ -201,7 +226,7 @@ for (const skin of SKINS) {
 
     test('diálogo de worktrees: tabla, axe y la tecla r relee', async ({ page }) => {
       await openPanels(page, 'full', skin);
-      await openTab(page, 'Trabajo');
+      await openTab(page, 'Cambios');
       await page.locator('.side [data-box="worktrees"] .wt__open').click();
       const dialog = page.getByRole('dialog', { name: 'Worktrees del proyecto' });
       await expect(dialog).toBeVisible();
@@ -226,18 +251,18 @@ test.describe('comportamiento', () => {
     const selected = () => page.locator('.side [role="tab"][aria-selected="true"]').getAttribute('id');
     expect(await selected()).toBe('side-tab-now');
     await page.keyboard.press('Alt+PageDown');
-    await expect.poll(selected).toBe('side-tab-work');
-    await expect(page.locator('#side-pane-work')).toBeVisible();
+    await expect.poll(selected).toBe('side-tab-changes');
+    await expect(page.locator('#side-pane-changes')).toBeVisible();
     await expect(page.locator('#side-pane-now')).toBeHidden();
     await page.keyboard.press('Alt+PageUp');
     await page.keyboard.press('Alt+PageUp');
-    await expect.poll(selected).toBe('side-tab-log');
-    await page.locator('#side-tab-log').focus();
+    await expect.poll(selected).toBe('side-tab-history');
+    await page.locator('#side-tab-history').focus();
     await page.keyboard.press('ArrowRight');
     await expect.poll(selected).toBe('side-tab-now');
     await expect(page.locator('#side-tab-now')).toBeFocused();
     await page.keyboard.press('End');
-    await expect.poll(selected).toBe('side-tab-log');
+    await expect.poll(selected).toBe('side-tab-history');
   });
 
   test('F12 abre el historial del swarm y Alt+W los worktrees', async ({ page }) => {    await openPanels(page, 'full', 'tui');
@@ -270,20 +295,22 @@ test.describe('comportamiento', () => {
     await expect(dock.locator('.slive__toggle')).toBeDisabled();
     await expect(dock.locator('.slive__count')).toContainText('2');
     await expect(page.locator('[data-box="swarm"] .sa[data-live="true"]')).toHaveCount(2);
+    await expect(page.locator('.side [data-box]').first()).toHaveAttribute('data-box', 'swarm');
+    await expect(page.locator('#side-pane-now [data-box]').first()).toHaveAttribute('data-box', 'swarm');
+    await expect(page.locator('#side-tab-now .side__live')).toBeVisible();
+    await openHistory(page, 'Dicho');
     await expect(page.locator('[data-box="said"] .box__name')).toContainText('Última respuesta');
     await expect(page.locator('[data-box="said"]')).toHaveAttribute('data-tone', 'plain');
-    await expect(page.locator('.side [data-box]').first()).toHaveAttribute('data-box', 'header');
-    await expect(page.locator('.side [data-box]').nth(1)).toHaveAttribute('data-box', 'said');
-    await expect(page.locator('#side-pane-work [data-box]').first()).toHaveAttribute('data-box', 'swarm');
-    await expect(page.locator('#side-tab-work .side__live')).toBeVisible();
   });
 
-  test('los medidores del encabezado informan valor, umbrales y ritmo', async ({ page }) => {
+  test('los medidores del menú de contexto informan valor, umbrales y ritmo', async ({ page }) => {
     await openPanels(page, 'full', 'aero');
-    const header = page.locator('.side [data-box="header"]');
-    await expect(header.getByRole('meter', { name: 'Contexto' })).toHaveAttribute('aria-valuenow', '69');
-    await expect(header.getByRole('meter', { name: 'Contexto' }).locator('.mark[data-kind="threshold"]')).toHaveCount(2);
-    const week = header.getByRole('meter', { name: 'Semana' });
+    await expect(page.locator('.side').getByRole('meter')).toHaveCount(0);
+    await page.locator('.ctxmeter__btn').click();
+    const pop = page.locator('.ctxmeter__pop');
+    await expect(pop.getByRole('meter', { name: 'Contexto' })).toHaveAttribute('aria-valuenow', '69');
+    await expect(pop.getByRole('meter', { name: 'Contexto' }).locator('.mark[data-kind="threshold"]')).toHaveCount(2);
+    const week = pop.getByRole('meter', { name: 'Semana' });
     await expect(week).toHaveAttribute('aria-valuenow', '81');
     await expect(week).toHaveAttribute('aria-valuetext', /sobre ritmo/);
     await expect(week.locator('.mark[data-kind="pace"]')).toHaveCount(1);
@@ -303,17 +330,19 @@ test.describe('comportamiento', () => {
         const page = await context.newPage();
         await seed(page, 'full', 'bypassPermissions');
         await openApp(page, { skin, motion: 'none' });
-        await revealSide(page);
+        await revealTree(page);
         const rows = page.locator('.tree .sess');
         const count = await rows.count();
         expect(count, 'el simulado trae sesiones en varios estados').toBeGreaterThan(3);
         const problems: string[] = [];
         for (let i = 0; i < count; i++) {
+          await revealTree(page);
           const row = rows.nth(i);
           const label = (await row.locator('.sess__label').textContent())?.trim() ?? `#${i}`;
           await row.click();
-          await expect(page.locator('.side [data-box="header"]')).toBeVisible();
-          for (const tab of ['Ahora', 'Trabajo', 'Registro'] as const) {
+          await revealSide(page);
+          await expect(page.locator('.side .side__tabs')).toBeVisible();
+          for (const tab of ['Ahora', 'Cambios', 'Historial'] as const) {
             await openTab(page, tab);
             for (const p of await sideOverflow(page)) problems.push(`${label} · ${tab}: ${p}`);
             // En la ventana mínima al 200 % se tolera que la pestaña se desplace; en el resto, las cajas reparten el alto.
@@ -332,8 +361,9 @@ test.describe('comportamiento', () => {
     test(`movimiento ${motion}: el panel se pinta y la barra anima solo transform`, async ({ page }) => {
       await seed(page, 'full');
       await openApp(page, { skin: 'glass', motion });
-      await expect(page.locator('.side [data-box]')).toHaveCount(13);
-      const props = await page.locator('.side .gauge__fill').first().evaluate((el) => getComputedStyle(el).transitionProperty);
+      await expect(page.locator('.side [data-box]')).toHaveCount(8);
+      await page.locator('.ctxmeter__btn').click();
+      const props = await page.locator('.ctxmeter__pop .gauge__fill').first().evaluate((el) => getComputedStyle(el).transitionProperty);
       expect(props).toBe('transform');
     });
   }

@@ -21,7 +21,7 @@
   const open = $derived(stateKey ? (toolDetails.openState(stateKey) ?? false) : undefined);
 </script>
 
-<details class="think" data-done={done} {open} ontoggle={(e) => stateKey && toolDetails.setOpen(stateKey, e.currentTarget.open)}>
+<details class="think" data-role="thinking" data-done={done} {open} ontoggle={(e) => stateKey && toolDetails.setOpen(stateKey, e.currentTarget.open)}>
   <summary class="think__sum">
     <Brain size={14} aria-hidden="true" />
     {#if done}

@@ -349,6 +349,7 @@ impl App {
             _ => crate::usage::AccountUsage::default_fallback(kind, self.cfg.claude.context_window),
         };
         session.state.context_window = self.usage.initial_window(kind, fallback);
+        session.state.configure_alerts(kind == BackendKind::Claude, self.cfg.agent(kind).relay_at(), false);
         let at = crate::grouping::group_slot(&self.cwds(), cwd);
         self.sessions.insert(at, session);
         self.active = at;
@@ -897,7 +898,7 @@ impl App {
                 s.set_collaboration_mode(mode);
             }
             (Action::CycleModel, Some(s)) => s.cycle_model(&cycles.1),
-            (Action::Compact, Some(s)) => s.compact(),
+            (Action::Compact, Some(s)) => s.compact(None),
             (Action::Ship, Some(s)) => {
                 if s.state.press_ship(Instant::now()) {
                     s.send(&ship_text);

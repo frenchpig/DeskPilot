@@ -370,6 +370,10 @@ pub struct Task {
     /// Cierre manual por una persona, si lo hubo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
+    /// Relevo de sesión: el contexto de esta tarea superó el umbral del agente, así que la siguiente tarea
+    /// del miembro empieza una sesión nueva en vez de retomar la de esta.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relayed: bool,
 }
 
 impl Task {
@@ -403,6 +407,7 @@ impl Task {
             block: None,
             blocked_at: None,
             resolution: None,
+            relayed: false,
         })
     }
 

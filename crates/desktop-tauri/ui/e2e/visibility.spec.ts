@@ -112,6 +112,7 @@ test.describe('actividad en vivo', () => {
 
   test('el panel Última respuesta conserva el Assistant persistido mientras hay stream', async ({ page }) => {
     await openApp(page, { stream: 'frozen', motion: 'none' });
+    await page.locator('.side').getByRole('tab', { name: 'Historial' }).click();
     const said = page.locator('[data-box="said"]');
     await expect(said.locator('.box__name')).toContainText('Última respuesta');
     await expect(said).toContainText('esqueleto del transporte');
@@ -212,7 +213,82 @@ test.describe('barra del agente', () => {
     await expect(menu).toBeHidden();
     await expect(more).toBeFocused();
   });
+
+  test('modelo, permisos y contexto viven en un único nodo y la caja del agente no los repite', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page, { stream: 'off', motion: 'none' });
+    const bar = page.locator('.abar');
+    await expect(bar.getByRole('button', { name: /^Modelo:/ })).toHaveCount(1);
+    await expect(bar.getByRole('button', { name: /^Modo de permisos:/ })).toHaveCount(1);
+    await expect(bar.locator('.ctxmeter')).toHaveCount(1);
+    await expect(page.locator('.ctxmeter')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Modelo:/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Modo de permisos:/ })).toHaveCount(1);
+    await expect(page.locator('[data-box="header"]')).toHaveCount(0);
+    await expect(page.locator('.side').getByRole('meter')).toHaveCount(0);
+  });
+
+  test('el menú del medidor lista contexto, semana y ventana de 5 h; Escape lo cierra', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await seedWeek(page, 0.82);
+    await openApp(page, { stream: 'off', motion: 'none' });
+    const meter = page.locator('.ctxmeter__btn');
+    await meter.click();
+    const pop = page.locator('.ctxmeter__pop');
+    await expect(pop.getByRole('meter', { name: 'Contexto' })).toBeVisible();
+    await expect(pop.getByRole('meter', { name: 'Semana' })).toHaveAttribute('aria-valuenow', '82');
+    await expect(pop.getByRole('meter', { name: 'Ventana de 5 horas' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(pop).toBeHidden();
+    await expect(meter).toBeFocused();
+  });
 });
+
+test.describe('barra de estado', () => {
+  test('avisa «Semana N %» cuando la semana pasa del 80 %', async ({ page }) => {
+    await seedWeek(page, 0.82);
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.locator('.sbar__week')).toHaveText(/Semana\s*82 %/);
+  });
+
+  test('con la semana al 50 % no avisa; sin cwd, agente, contexto, piel ni movimiento', async ({ page }) => {
+    await seedWeek(page, 0.5);
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.locator('.sbar__week')).toHaveCount(0);
+    await expect(page.locator('.sbar__cwd, .sbar__agent, .sbar__theme, .sbar__motion, .sbar__look')).toHaveCount(0);
+    await expect(page.locator('.sbar')).not.toContainText('Contexto');
+  });
+
+  test('el estado de la conexión es un enlace que reintenta cuando se pierde el enlace', async ({ page }) => {
+    await openApp(page, { stream: 'off', motion: 'none' });
+    await expect(page.locator('.sbar__retry')).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { __mockIpc: { simulateOutage(ms: number): void } }).__mockIpc.simulateOutage(60_000));
+    const link = page.locator('.sbar__retry');
+    await expect(link).toHaveText('Reconectando');
+    await link.click();
+    await expect(page.locator('.sbar__retry')).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('.sbar__link')).toContainText('Conectado');
+  });
+});
+
+/** Paneles y uso del servicio simulado con la semana a `week` (0..1) y reinicios relativos al reloj real (los del simulado caducan). */
+async function seedWeek(page: Page, week: number): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const limit = { five_hour: { utilization: 0.3, resets_at: now + 9000 }, seven_day: { utilization: week, resets_at: now + 259_200 }, updated_at: now };
+  await page.addInitScript(({ rate, usage }) => {
+    let mock: unknown;
+    Object.defineProperty(window, '__mockIpc', {
+      configurable: true,
+      get: () => mock,
+      set: (m: { data: Map<string, { panels: Record<string, unknown> }>; dispatch: (cmd: string, args: Record<string, unknown>) => unknown }) => {
+        mock = m;
+        for (const d of m.data.values()) d.panels = { ...d.panels, rate_limit: rate, context_tokens: 100_000, context_window: 200_000 };
+        const original = m.dispatch.bind(m);
+        m.dispatch = (cmd, args) => (cmd === 'usage_get' ? usage : original(cmd, args));
+      },
+    });
+  }, { rate: limit, usage: { now, agents: [{ id: 'claude', name: 'Claude Code', five_hour: limit.five_hour, seven_day: limit.seven_day }] } });
+}
 
 test.describe('ventana estrecha', () => {
   test('a 900 px el panel lateral parte oculto y se abre con su botón', async ({ page }) => {

@@ -1,0 +1,81 @@
+@layer effects {
+  /* Barra de menú y de teclas F que `deskbar.ts` añade (no las emite ningún componente, por eso viven aquí y no en
+     `skin.css`). Mientras no se montan, el rótulo estático de `skin.css` (`::before`/`::after`) hace de respaldo; al montarse
+     se apaga con `data-fx-menu` / `data-fx-fkeys`. */
+  :root[data-skin='turbo'] .shell[data-fx-menu]::before,
+  :root[data-skin='turbo'] .shell[data-fx-menu]::after,
+  :root[data-skin='turbo'] .sbar[data-fx-fkeys]::before,
+  :root[data-skin='turbo'] .sbar[data-fx-fkeys]::after { display: none; }
+
+  :root[data-skin='turbo'] .fx-tb-menu {
+    /* z-index 12: por encima del velo punteado de `waiting` (z 10) y de las ventanas que `skin.css` sube a 11. */
+    grid-area: menu; position: relative; z-index: 12; display: flex; align-items: stretch;
+    margin: 0 calc(-1 * var(--shell-pad)); padding: 0 var(--shell-pad);
+    color: var(--tb-black); background: var(--tb-gray); font: 400 var(--fs-2) / 1 var(--font-ui); white-space: pre;
+  }
+  :root[data-skin='turbo'] .shell[data-world='true'] .fx-tb-menu { display: none; }
+  :root[data-skin='turbo'] .fx-tb-mb,
+  :root[data-skin='turbo'] .fx-tb-fk,
+  :root[data-skin='turbo'] .fx-tb-mi {
+    appearance: none; margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  }
+  :root[data-skin='turbo'] .fx-tb-mb { padding: 0 1ch; white-space: pre; }
+  :root[data-skin='turbo'] .fx-tb-mb:first-child { padding: 0 1ch 0 2ch; }
+  :root[data-skin='turbo'] .fx-tb-hot { color: var(--tb-hot); }
+  :root[data-skin='turbo'] .fx-tb-clock { display: flex; align-items: center; margin-left: auto; font-variant-numeric: tabular-nums; }
+  @container sbar (max-width: 1000px) { :root[data-skin='turbo'] .fx-tb-clock { display: none; } }
+
+  /* Selección del menú: barra verde de texto negro, como el menú de Turbo Pascal. */
+  :root[data-skin='turbo'] :is(.fx-tb-mb, .fx-tb-fk, .fx-tb-mi):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--tb-black); background: var(--tb-green); }
+  :root[data-skin='turbo'] :is(.fx-tb-mb, .fx-tb-fk, .fx-tb-mi):is(:hover, :focus-visible, [aria-expanded='true']) :is(.fx-tb-hot, .fx-tb-fk__k) { color: var(--tb-black); }
+  :root[data-skin='turbo'] :is(.fx-tb-mb, .fx-tb-fk, .fx-tb-mi):focus-visible { outline: 2px solid var(--tb-black); outline-offset: -2px; }
+
+  :root[data-skin='turbo'] .fx-tb-drop {
+    position: absolute; top: 100%; z-index: 9; min-width: 38ch; padding: 1px 0;
+    color: var(--tb-black); background: var(--tb-gray); border: 3px double var(--tb-black); box-shadow: 1ch 1ch 0 0 var(--tb-black);
+  }
+  :root[data-skin='turbo'] .fx-tb-drop[hidden] { display: none; }
+  :root[data-skin='turbo'] .fx-tb-mi { display: flex; align-items: center; justify-content: space-between; gap: 3ch; inline-size: 100%; padding: 4px 1ch; text-align: start; line-height: 1.2; }
+  :root[data-skin='turbo'] .fx-tb-mi__k { color: var(--tb-hot); font: inherit; }
+  :root[data-skin='turbo'] .fx-tb-mi:is(:hover, :focus-visible) .fx-tb-mi__k { color: var(--tb-black); }
+
+  /* Barra de teclas F: botones grises con la tecla en rojo; el chip del estado y el sismógrafo cierran la fila. */
+  :root[data-skin='turbo'] .fx-tb-fkeys { position: relative; z-index: 1; display: flex; align-items: stretch; align-self: stretch; flex: none; white-space: pre; }
+  :root[data-skin='turbo'] .fx-tb-fk { display: flex; align-items: center; gap: 1ch; padding: 0 1ch; }
+  :root[data-skin='turbo'] .fx-tb-fk__k { color: var(--tb-hot); font-weight: 400; }
+  :root[data-skin='turbo'] .fx-tb-chip {
+    display: flex; align-items: center; align-self: center; margin: 0 1ch; padding: 3px 1ch;
+    color: var(--tb-white); background: var(--tb-black); font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  :root[data-skin='turbo'] .fx-tb-chip[data-mood='waiting'] { color: var(--tb-black); background: var(--tb-yellow); }
+  :root[data-skin='turbo'] .fx-tb-chip[data-mood='ok'] { color: var(--tb-black); background: var(--tb-green-hi); }
+  :root[data-skin='turbo'] .fx-tb-chip:is([data-mood='error'], [data-mood='killed']) { color: var(--tb-white); background: var(--tb-red); }
+  :root[data-skin='turbo'] .fx-tb-spark { display: flex; align-items: flex-end; gap: 2px; align-self: center; block-size: 14px; margin-right: 1ch; }
+  :root[data-skin='turbo'] .fx-tb-spark__b {
+    display: block; inline-size: 3px; block-size: 100%; background: var(--tb-black); transform-origin: bottom;
+    transform: scaleY(calc(0.55 + 0.4 * sin(var(--i) * 1.7rad)));
+  }
+  @container sbar (max-width: 1560px) {
+    :root[data-skin='turbo'] :is(.fx-tb-fk[data-fk='F3'], .fx-tb-fk[data-fk='F4'], .fx-tb-fk[data-fk='F7'], .fx-tb-fk[data-fk='F9'], .fx-tb-spark) { display: none; }
+  }
+  @container sbar (max-width: 960px) {
+    :root[data-skin='turbo'] :is(.fx-tb-fk[data-fk='F5'], .fx-tb-fk[data-fk='F6'], .fx-tb-fk[data-fk='F8'], .fx-tb-chip) { display: none; }
+  }
+
+  /* Aviso de error: marco doble rojo que parpadea sobre todo, en una capa fija aparte (nunca un `transform` en `.shell`). */
+  .fx-tb-flash {
+    position: fixed; inset: 0; z-index: var(--z-fx); pointer-events: none; opacity: 0;
+    border: 4px double var(--tb-red-hi, #ff8f8f);
+  }
+  @media (forced-colors: active) { .fx-tb-flash { display: none; } }
+
+  /* Movimiento: todo a saltos (el DOS no interpola) y solo con movimiento completo. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-skin='turbo'][data-motion='full'] .fx-tb-drop:not([hidden]) { animation: tb-drop-in 140ms steps(3, end) both; }
+    :root[data-skin='turbo'][data-motion='full'][data-mood='running'] .fx-tb-spark__b {
+      animation: tb-spark 1.2s steps(4, end) infinite; animation-delay: calc(var(--i) * -97ms); will-change: transform;
+    }
+  }
+  @keyframes tb-drop-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes tb-spark { 0% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } 100% { transform: scaleY(0.4); } }
+}

@@ -11,7 +11,7 @@ import { agentKey, type SwarmAgent } from './model.ts';
 function showChatWithPanel(): void {
   settings.view = 'chat';
   settings.sideOpen = true;
-  settings.sideOpenNarrow = true;
+  settings.openSide();
 }
 
 /** Abre el historial del swarm (F12) de la sesión activa. */

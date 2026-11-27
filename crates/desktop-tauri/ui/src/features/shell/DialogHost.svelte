@@ -18,6 +18,9 @@
     {:else if top.id === 'rename'}{#await import('./RenameDialog.svelte') then m}<m.default session={top.props.session as string} />{/await}
     {:else if top.id === 'close'}{#await import('./CloseDialog.svelte') then m}<m.default session={top.props.session as string} />{/await}
     {:else if top.id === 'quit'}{#await import('./QuitDialog.svelte') then m}<m.default />{/await}
+    {:else if top.id === 'macro-preview'}{#await import('../macros/MacroPreview.svelte') then m}<m.default id={top.props.id as string} />{/await}
+    {:else if top.id === 'macro-confirm'}{#await import('../macros/MacroConfirm.svelte') then m}<m.default />{/await}
+    {:else if top.id === 'macro-editor'}{#await import('../macros/MacroEditor.svelte') then m}<m.default />{/await}
     {/if}
   {/key}
 {/if}

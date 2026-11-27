@@ -41,16 +41,16 @@
   }
 </script>
 
-<div class="row" data-dirty={dirty} data-field={field.id}>
+<div class="row" data-role="setting" data-dirty={dirty} data-field={field.id}>
   <div class="row__text">
     <label class="row__name" for={inputId}>
       {#if showSection}<span class="row__section">{field.section}.</span>{/if}{field.key}
     </label>
     <p class="row__help" id={helpId}>{field.help || 'Sin descripción.'}</p>
-    <p class="row__chips">
-      {#if field.modified}<span class="chip" data-tone="accent">Modificada</span>{/if}
-      {#if dirty}<span class="chip" data-tone="warn">Sin guardar</span>{/if}
-      <span class="chip" data-tone={field.apply === 'live' ? 'ok' : 'info'}>{applyLabel(field.apply)}</span>
+    <p class="row__chips" data-role="chips">
+      {#if field.modified}<span class="chip" data-role="chip" data-tone="accent">Modificada</span>{/if}
+      {#if dirty}<span class="chip" data-role="chip" data-tone="warn">Sin guardar</span>{/if}
+      <span class="chip" data-role="chip" data-tone={field.apply === 'live' ? 'ok' : 'info'}>{applyLabel(field.apply)}</span>
     </p>
   </div>
   <div class="row__edit">

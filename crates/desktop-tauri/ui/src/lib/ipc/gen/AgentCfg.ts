@@ -3,4 +3,4 @@
 /**
  * Espejo de `agent_team_core::agent::AgentCfg`.
  */
-export type AgentCfg = { bin: string, model: string, permission_mode: string, mode_cycle: Array<string>, model_cycle: Array<string>, sandbox: string, collaboration_mode: string, reasoning_effort: string, plan_prompt: boolean, extra_args: Array<string>, };
+export type AgentCfg = { bin: string, model: string, permission_mode: string, mode_cycle: Array<string>, model_cycle: Array<string>, sandbox: string, collaboration_mode: string, reasoning_effort: string, plan_prompt: boolean, extra_args: Array<string>, relay_at_tokens: number | null, relay_max_chain: number | null, };

@@ -2,7 +2,7 @@ import type { ThemeDetail } from '../../lib/theme/types.ts';
 
 const detail: ThemeDetail = {
   motionProfile: 'phosphor',
-  fonts: ['IBM Plex Mono'],
+  fonts: ['IBM Plex Mono', 'VT323'],
   ramBudgetMiB: 130,
   voice: {
     brand: '[ AGENT-TEAM ]',
@@ -12,6 +12,8 @@ const detail: ThemeDetail = {
     live: '[ACTIVO]',
     idle: '[LIBRE]',
     waiting: '[ESPERA]',
+    moodLabels: { running: 'Trabajando', waiting: 'Te espera', idle: 'Libre', ok: 'Hecho', error: 'Falló', killed: 'Interrumpida' },
+    ticker: { running: 'agente trabajando', waiting: 'el agente espera tu decisión', idle: 'terminal en calma', ok: 'tarea terminada', error: 'fallo en la última orden', killed: 'sesión interrumpida' },
   },
   mascotTexts: {
     terminal: 'Pantalla ámbar que teclea comandos.',

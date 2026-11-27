@@ -10,6 +10,7 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
 import { activeVoice } from '../../lib/theme/detail.svelte.ts';
 import { watchSwarm, type SwarmEntry } from '../../lib/theme/swarm-state.svelte.ts';
+import { mountChrome } from './chrome.ts';
 import { FLAT_H, FLAT_W, flatMarkup } from './flat.ts';
 import { buildLayout, shorten } from './layout.ts';
 import { readModel, signatureOf, type FsnModel } from './model.ts';
@@ -429,6 +430,7 @@ function createInstance(ctx: EffectContext): Instance {
   pollTimer = window.setInterval(() => {
     if (!document.hidden) refresh();
   }, POLL_MS);
+  const unchrome = mountChrome(ctx);
   refresh(true);
 
   /** Limpieza completa e idempotente. */
@@ -439,6 +441,7 @@ function createInstance(ctx: EffectContext): Instance {
     window.clearTimeout(settleTimer);
     window.clearInterval(pollTimer);
     stopSwarm();
+    unchrome();
     unsubscribe();
     document.removeEventListener('visibilitychange', onEnvironment);
     window.removeEventListener('pagehide', teardown);

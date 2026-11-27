@@ -9,10 +9,10 @@
   ] as const;
 </script>
 
-<div class="library">
-  <header class="library__head">
+<div class="library" data-view="bib">
+  <header class="library__head" data-role="viewhead">
     <h2 class="library__title">Biblioteca</h2>
-    <div class="library__kinds" role="group" aria-label="Tipo de archivo">
+    <div class="library__kinds" data-role="seg" role="group" aria-label="Tipo de archivo">
       {#each KINDS as k}
         <button class="btn" type="button" aria-pressed={library.openKind === k.id} onclick={() => { library.openKind = k.id; library.openPath = null; }}>{k.label}</button>
       {/each}

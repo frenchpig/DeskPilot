@@ -7,10 +7,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-// 102 KB (antes 100): con 12 pieles el JS inicial mide 99.4 KB; cada manifiesto eager añade ~0.5 KB, y 102 deja margen
-// para cuatro pieles más. El peso en disco de una piel no cuenta: su CSS, tipografías y detalle son chunks lazy y en
+// 1024 KB (1 MB, decisión del usuario 2026-11-26; antes 102): con el revamp integrado el JS inicial mide ~108 KB gzip.
+// El peso en disco de una piel no cuenta: su CSS, tipografías y detalle son chunks lazy y en
 // memoria solo vive la piel activa (ver `themes/index.ts`).
-const JS_BUDGET_KB = Number(process.env.JS_BUDGET_KB ?? 102);
+const JS_BUDGET_KB = Number(process.env.JS_BUDGET_KB ?? 1024);
 const CSS_BUDGET_KB = Number(process.env.CSS_BUDGET_KB ?? 40);
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
