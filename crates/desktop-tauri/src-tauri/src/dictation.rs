@@ -2,7 +2,12 @@
 //! así que la UI enfoca el compositor y pide aquí que se abra el dictado del sistema: el texto
 //! llega al campo enfocado como si se tecleara. En otras plataformas no está disponible.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+
+use crate::commands::{CmdResult, CoreState};
 use crate::error::CallError;
+use crate::speech;
 
 /// Tecla virtual de la `H` (Win+H abre el dictado de Windows).
 #[cfg(windows)]
@@ -52,6 +57,31 @@ fn send_keys(keys: &[(u16, u32)]) -> Result<(), CallError> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn dictation_open() -> Result<(), CallError> {
     open()
+}
+
+/// Estado del motor local: `unsupported`, `missing` (hay que descargarlo) o `ready`.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn dictation_status(core: CoreState<'_>) -> CmdResult<String> {
+    Ok(speech::status(&core.config_dir).to_owned())
+}
+
+/// Descarga el binario y el modelo de Whisper al directorio de la aplicación (una sola vez).
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn dictation_install(core: CoreState<'_>) -> CmdResult<()> {
+    speech::install(&core.config_dir).await
+}
+
+/// Transcribe un WAV (PCM 16 bits, mono, 16 kHz, en base64) con el motor local y devuelve el texto.
+#[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
+pub async fn dictation_transcribe(core: CoreState<'_>, wav_b64: String) -> CmdResult<String> {
+    let max_b64 = (speech::MAX_SECONDS * 16_000 * 2 + 64).div_ceil(3) * 4;
+    if wav_b64.len() > max_b64 {
+        return Err(CallError::invalid("audio no válido: supera la duración máxima"));
+    }
+    let wav = BASE64
+        .decode(wav_b64.as_bytes())
+        .map_err(|_| CallError::invalid("audio no válido: base64 incorrecto"))?;
+    speech::transcribe(&core.config_dir, &wav).await
 }
 
 #[cfg(all(test, not(windows)))]

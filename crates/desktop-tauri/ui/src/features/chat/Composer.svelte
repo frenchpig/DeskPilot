@@ -19,6 +19,8 @@
   import { drafts, histories } from './history.ts';
   import { COMPOSER_MIN_ROWS, composerSize } from './composer-size.ts';
   import { runLocalCommand } from './local-commands.ts';
+  import { dictation } from './dictation/dictation.svelte.ts';
+  import { insertSpoken as insertAt } from './dictation/wav.ts';
 
   interface Props {
     session: string;
@@ -32,6 +34,14 @@
 
   const DRAFT_SAVE_MS = 400;
   const ACCEPT = [...EXTENSIONS.map((e) => `.${e}`), 'image/*', 'application/pdf'].join(',');
+
+  const DICTATION_LABELS = {
+    idle: 'Dictar mensaje',
+    installing: 'Descargando el motor de dictado…',
+    recording: 'Terminar dictado',
+    transcribing: 'Transcribiendo…',
+  } as const;
+  const dictationLabel = $derived(DICTATION_LABELS[dictation.state]);
 
   let text = $state('');
   let cursor = $state(0);
@@ -114,6 +124,7 @@
 
   onDestroy(() => {
     clearTimeout(saveTimer);
+    dictation.cancel();
     if (shown) drafts.set(shown, text);
   });
 
@@ -224,14 +235,18 @@
     }
   }
 
-  /** Enfoca el compositor y abre el dictado de Windows (Win+H): el texto dictado entra como tecleado. */
+  /** Enfoca el compositor e inicia o termina el dictado local: el texto transcrito entra en el cursor. */
   async function dictate(): Promise<void> {
     area?.focus();
-    try {
-      await rt().ipc.call('dictation_open');
-    } catch (e) {
-      palette.say(e instanceof Error ? e.message : 'No se pudo abrir el dictado de Windows.');
-    }
+    await dictation.toggle(insertSpoken);
+  }
+
+  function insertSpoken(spoken: string): void {
+    const start = area?.selectionStart ?? text.length;
+    const end = area?.selectionEnd ?? start;
+    const next = insertAt(text, start, end, spoken);
+    setText(next.text, next.caret);
+    area?.focus();
   }
 
   function insertNewline(): void {
@@ -327,7 +342,7 @@
   <div class="composer__bar" data-role="toolbar">
     <input class="sr-only" type="file" multiple accept={ACCEPT} bind:this={picker} onchange={() => void onPicked()} tabindex="-1" aria-label="Elegir archivos para adjuntar" />
     <button class="btn btn--icon" type="button" aria-label="Adjuntar archivo" title="Adjuntar imagen o PDF ({settings.keymap.label('paste_image')} pega la del portapapeles)" onclick={() => picker?.click()}><Paperclip size={16} aria-hidden="true" /></button>
-    <button class="btn btn--icon" type="button" aria-label="Dictar mensaje" aria-keyshortcuts="Alt+H" title="Dictar con la voz de Windows (Alt+H)" onmousedown={(e) => e.preventDefault()} onclick={() => void dictate()}><Microphone size={16} aria-hidden="true" /></button>
+    <button class="btn btn--icon" type="button" aria-label={dictationLabel} aria-pressed={dictation.state === 'recording'} aria-busy={dictation.state === 'installing' || dictation.state === 'transcribing'} aria-keyshortcuts="Alt+H" title="{dictationLabel} (Alt+H)" disabled={dictation.state === 'installing' || dictation.state === 'transcribing'} onmousedown={(e) => e.preventDefault()} onclick={() => void dictate()}><Microphone size={16} weight={dictation.state === 'recording' ? 'fill' : 'regular'} aria-hidden="true" /></button>
     <span class="composer__hint" data-role="hint"><span class="kbd">Enter</span> {verb} <span class="kbd">Shift</span>+<span class="kbd">Enter</span> salto</span>
     <ShipIt {session} {busy} />
     <button class="btn btn--primary" type="submit" disabled={!canSend} aria-busy={sending} aria-describedby={offline ? 'composer-offline' : undefined}><PaperPlaneRight size={14} weight="fill" aria-hidden="true" />{sending ? 'Enviando…' : busy ? 'Encolar' : 'Enviar'}</button>
