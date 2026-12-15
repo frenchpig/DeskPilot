@@ -15,6 +15,10 @@ export class SessionsStore {
   /** Ya llegó la primera lista no vacía: las pestañas y la sesión activa son las definitivas (y se pueden guardar). */
   hydrated = $state(false);
   private restored: { tabs: string[]; active: string | null } | null = null;
+  /** Relevos terminados cuya sesión nueva aún no figura en la lista: nueva -> vieja. */
+  private awaiting = new Map<string, string>();
+  /** Se llama (con los ids de la vieja y la nueva) cuando un relevo terminado cambió la pestaña de la vieja por la nueva. */
+  onRelayed: ((from: string, to: string) => void) | null = null;
 
   active = $derived(this.list.find((s) => s.id === this.activeId) ?? null);
   /** Pestañas abiertas con su resumen, en el orden de apertura. */
@@ -41,6 +45,7 @@ export class SessionsStore {
   set(list: SessionSummary[]): void {
     const closed = new Set(list.filter((s) => s.status === 'ended' && this.list.some((old) => old.id === s.id && old.status !== 'ended')).map((s) => s.id));
     for (const id of closed) this.close(id);
+    const before = this.list;
     this.list = list;
     const ids = new Set(list.map((s) => s.id));
     if (!this.hydrated && list.length > 0) {
@@ -52,6 +57,39 @@ export class SessionsStore {
       this.openTabs = this.openTabs.filter((id) => ids.has(id));
     }
     if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list.find((s) => s.status !== 'ended')?.id ?? null;
+    for (const next of list) this.followRelay(before.find((s) => s.id === next.id), next);
+    this.settleAwaiting();
+  }
+
+  /**
+   * Si el relevo de `next` acaba de terminar (antes no estaba `done`), la sesión nueva toma el sitio de la vieja.
+   * No actúa con listas recién hidratadas: un relevo que ya estaba terminado no mueve nada.
+   */
+  private followRelay(previous: SessionSummary | undefined, next: SessionSummary): void {
+    const to = next.relay?.to;
+    if (!previous || !to || next.relay?.state !== 'done' || previous.relay?.state === 'done') return;
+    if (this.list.some((s) => s.id === to)) this.swapTab(next.id, to);
+    else this.awaiting.set(to, next.id);
+  }
+
+  /** Completa los cambios de pestaña que esperaban a que llegara su sesión nueva. */
+  private settleAwaiting(): void {
+    for (const [to, from] of this.awaiting) {
+      if (!this.list.some((s) => s.id === to)) continue;
+      this.awaiting.delete(to);
+      this.swapTab(from, to);
+    }
+  }
+
+  /**
+   * Pone la pestaña de `to` en el hueco de la de `from` y la activa si `from` era la visible. Sin pestaña de `from`
+   * no hace nada: quien la cerró no quiere verla.
+   */
+  private swapTab(from: string, to: string): void {
+    if (!this.openTabs.includes(from)) return;
+    this.openTabs = this.openTabs.filter((id) => id !== to).map((id) => (id === from ? to : id));
+    if (this.activeId === from) this.activeId = to;
+    this.onRelayed?.(from, to);
   }
 
   /** Pestañas de la primera lista: las recordadas que siguen existiendo; sin ninguna (o sin nada recordado), las vivas. */
@@ -70,6 +108,8 @@ export class SessionsStore {
       this.close(summary.id);
       if (this.activeId === summary.id) this.activeId = this.openTabs[0] ?? null;
     }
+    this.followRelay(previous, summary);
+    this.settleAwaiting();
   }
 
   setMeta(id: string, meta: SessionMeta): void {
