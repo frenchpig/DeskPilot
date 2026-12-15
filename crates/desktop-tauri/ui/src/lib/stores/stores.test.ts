@@ -315,6 +315,97 @@ describe('SessionsStore', () => {
     new SessionsStore().cycleProject(1);
   });
 
+  describe('relevo de sesión', () => {
+    const relay = (state: 'armed' | 'handoff' | 'failed' | 'done', over: Partial<NonNullable<SessionSummary['relay']>> = {}): SessionSummary['relay'] =>
+      ({ state, at_tokens: 0, deadline: null, chain: 0, from: null, to: null, reason: null, ...over });
+    const done = (id: string, to: string): SessionSummary => summary(id, { relay: relay('done', { to }) });
+
+    it('al terminar el relevo la nueva ocupa el hueco de la vieja y toma el foco si la vieja era la activa', () => {
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      const seen = vi.fn();
+      s.onRelayed = seen;
+      s.upsert(done('a', 'n'));
+      expect(s.openTabs).toEqual(['n', 'b', 'd']);
+      expect(s.activeId).toBe('n');
+      expect(seen).toHaveBeenCalledWith('a', 'n');
+    });
+
+    it('si la vieja no era la activa, la nueva ocupa su hueco sin quitar el foco', () => {
+      s.open('b');
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      expect(s.openTabs).toEqual(['n', 'b', 'd']);
+      expect(s.activeId).toBe('b');
+    });
+
+    it('no salta mientras el relevo está en curso ni si falla', () => {
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(summary('a', { relay: relay('failed', { reason: 'sin espacio' }) }));
+      expect(s.openTabs).toEqual(['a', 'b', 'd']);
+      expect(s.activeId).toBe('a');
+    });
+
+    it('un relevo ya terminado en la lista inicial o repetido no vuelve a mover las pestañas', () => {
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      s.upsert(done('a', 'n'));
+      s.open('a');
+      s.upsert(done('a', 'n'));
+      expect(s.activeId).toBe('a');
+      const fresh = new SessionsStore();
+      fresh.set([done('a', 'n'), summary('n')]);
+      expect(fresh.activeId).toBe('a');
+      expect(fresh.openTabs).toEqual(['a', 'n']);
+    });
+
+    it('si la nueva aún no figura en la lista, el cambio espera a que llegue', () => {
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      expect(s.activeId).toBe('a');
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      expect(s.activeId).toBe('n');
+      expect(s.openTabs).toEqual(['n', 'b', 'd']);
+    });
+
+    it('sin pestaña abierta de la vieja no hay nada que cambiar', () => {
+      s.close('a');
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      expect(s.openTabs).toEqual(['b', 'd']);
+    });
+
+    it('un cambio en espera se descarta si la vieja pierde su pestaña antes de que llegue la nueva', () => {
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      s.close('a');
+      s.upsert(summary('b'));
+      s.open('a');
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      expect(s.activeId).toBe('a');
+      expect(s.openTabs).toEqual(['b', 'd', 'a']);
+    });
+
+    it('un cambio en espera se descarta si la vieja desaparece de la lista', () => {
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      s.set([summary('b'), summary('d')]);
+      s.set([summary('a'), summary('b'), summary('d')]);
+      s.open('a');
+      s.set([summary('a'), summary('b'), summary('d'), summary('n')]);
+      expect(s.activeId).toBe('a');
+      expect(s.openTabs).toEqual(['b', 'd', 'a']);
+    });
+
+    it('la lista completa también aplica el cambio', () => {
+      s.set([summary('a', { relay: relay('handoff') }), summary('n', { relay: relay('handoff', { from: 'a' }) }), summary('b'), summary('d')]);
+      s.set([done('a', 'n'), summary('n', { relay: relay('handoff', { from: 'a' }) }), summary('b'), summary('d')]);
+      expect(s.activeId).toBe('n');
+    });
+  });
+
   it('meta solo cambia si hay diferencias', () => {
     s.setMeta('a', { model: 'm', permissionMode: 'plan', collaborationMode: 'default' });
     const first = s.meta;

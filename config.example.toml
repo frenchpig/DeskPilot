@@ -9,6 +9,10 @@ silent_after_secs = 300     # segundos sin señales de un agente ocupado para av
 hibernate_after_mins = 20   # minutos ociosa (sin turno, subagentes, preguntas ni cola) tras los que se duerme la sesión: se cierra su proceso y se reanuda al escribirle; 0 = nunca
 relay_grace_secs = 10       # segundos entre el aviso de relevo automático (Codex y Cursor) y el traspaso, para cancelarlo; 0 = sin gracia
 relay_template = ""         # archivo con el texto que pide el traspaso; vacío = la plantilla incluida
+relay_close_old = true      # al terminar un relevo, duerme la sesión vieja (reversible: escribirle la despierta); false = la deja viva e inactiva
+relay_handoff_timeout_secs = 600  # segundos máximos para que el agente redacte el traspaso
+relay_boot_timeout_secs = 30      # segundos máximos para que la sesión nueva quede lista para recibir el traspaso
+relay_send_retry_secs = 30        # segundos máximos reintentando pedir el traspaso a un agente que aún no acepta mensajes
 
 [claude]
 bin = "claude"

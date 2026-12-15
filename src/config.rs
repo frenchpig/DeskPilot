@@ -294,10 +294,27 @@ pub struct SessionsCfg {
     pub relay_grace_secs: u64,
     /// Archivo con el texto que pide el traspaso al relevar una sesión; vacío = la plantilla incluida.
     pub relay_template: String,
+    /// Al terminar un relevo, la sesión vieja se duerme (reversible) en vez de quedar viva e inactiva.
+    pub relay_close_old: bool,
+    /// Segundos máximos para que el agente redacte el traspaso.
+    pub relay_handoff_timeout_secs: u64,
+    /// Segundos máximos para que la sesión nueva quede lista para recibir el traspaso.
+    pub relay_boot_timeout_secs: u64,
+    /// Segundos máximos reintentando pedir el traspaso a un agente que aún no acepta mensajes.
+    pub relay_send_retry_secs: u64,
 }
 
 /// Gracia del relevo automático antes de pedir el traspaso, por defecto.
 pub const DEFAULT_RELAY_GRACE_SECS: u64 = 10;
+
+/// Tiempo por defecto para que el agente redacte el traspaso.
+pub const DEFAULT_RELAY_HANDOFF_TIMEOUT_SECS: u64 = 600;
+
+/// Tiempo por defecto para que la sesión nueva quede lista para recibir el traspaso.
+pub const DEFAULT_RELAY_BOOT_TIMEOUT_SECS: u64 = 30;
+
+/// Tiempo por defecto reintentando pedir el traspaso a un agente que aún no acepta mensajes.
+pub const DEFAULT_RELAY_SEND_RETRY_SECS: u64 = 30;
 
 /// Silencio tras el que se avisa de un agente que no da señales, por defecto (holgado: hay herramientas largas).
 pub const DEFAULT_SILENT_AFTER_SECS: u64 = 300;
@@ -313,6 +330,10 @@ impl Default for SessionsCfg {
             hibernate_after_mins: DEFAULT_HIBERNATE_AFTER_MINS,
             relay_grace_secs: DEFAULT_RELAY_GRACE_SECS,
             relay_template: String::new(),
+            relay_close_old: true,
+            relay_handoff_timeout_secs: DEFAULT_RELAY_HANDOFF_TIMEOUT_SECS,
+            relay_boot_timeout_secs: DEFAULT_RELAY_BOOT_TIMEOUT_SECS,
+            relay_send_retry_secs: DEFAULT_RELAY_SEND_RETRY_SECS,
         }
     }
 }
