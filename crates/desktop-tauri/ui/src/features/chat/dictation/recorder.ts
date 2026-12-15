@@ -25,12 +25,19 @@ export async function startRecording(): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS).catch((e: unknown) => {
     throw new Error(micMessage(e));
   });
-  const recorder = new MediaRecorder(stream);
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-  const closed = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
-  recorder.start();
   const release = (): void => stream.getTracks().forEach((track) => track.stop());
+  let recorder: MediaRecorder;
+  const chunks: Blob[] = [];
+  let closed: Promise<void>;
+  try {
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    closed = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); recorder.onerror = () => resolve(); });
+    recorder.start();
+  } catch {
+    release();
+    throw new Error('No se pudo iniciar la grabación.');
+  }
   return {
     async stop() {
       if (recorder.state !== 'inactive') recorder.stop();

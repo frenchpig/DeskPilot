@@ -14,8 +14,13 @@ use crate::error::CallError;
 
 /// Binario de whisper.cpp para CPU (etiqueta fija; no cambia con las versiones nuevas).
 pub const BIN_URL: &str = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip";
-/// Modelo `small` cuantizado a 5 bits (unos 190 MB): buen español en CPU.
-pub const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
+/// SHA-256 del zip del binario: se comprueba antes de extraerlo y ejecutarlo.
+pub const BIN_SHA256: &str = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b";
+/// Modelo `small` cuantizado a 5 bits (unos 190 MB): buen español en CPU. Fijado a un commit del repositorio.
+pub const MODEL_URL: &str =
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin";
+/// SHA-256 del modelo: se comprueba antes de darlo por instalado.
+pub const MODEL_SHA256: &str = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
 /// Idioma que se fuerza al transcribir (evita que Whisper adivine mal con frases cortas).
 pub const LANGUAGE: &str = "es";
 /// Duración máxima de un dictado.
@@ -126,10 +131,19 @@ pub async fn install(config_dir: &Path) -> Result<(), CallError> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return Err(CallError::unavailable("ya hay una descarga del motor de dictado en curso"));
     }
+    let _guard = InstallGuard;
     let dir = engine_dir(config_dir);
     let result = tokio::time::timeout(DOWNLOAD_TIMEOUT, fetch_missing(&dir)).await;
-    INSTALLING.store(false, Ordering::SeqCst);
     result.unwrap_or_else(|_| Err(CallError::unavailable("la descarga del motor de dictado tardó demasiado")))
+}
+
+/// Libera `INSTALLING` al terminar, también si la tarea se cancela a mitad de la descarga.
+struct InstallGuard;
+
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::SeqCst);
+    }
 }
 
 async fn fetch_missing(dir: &Path) -> Result<(), CallError> {
@@ -137,7 +151,7 @@ async fn fetch_missing(dir: &Path) -> Result<(), CallError> {
     tokio::fs::create_dir_all(dir).await.map_err(io)?;
     if !cli_path(dir).is_file() {
         let zip = dir.join("whisper-bin.zip");
-        download(BIN_URL, &zip).await?;
+        download(BIN_URL, &zip, BIN_SHA256).await?;
         run_tool("tar.exe", &[OsString::from("-xf"), zip.clone().into(), OsString::from("-C"), dir.into()]).await?;
         let _ = tokio::fs::remove_file(&zip).await;
         if !cli_path(dir).is_file() {
@@ -145,22 +159,47 @@ async fn fetch_missing(dir: &Path) -> Result<(), CallError> {
         }
     }
     if !model_path(dir).is_file() {
-        download(MODEL_URL, &model_path(dir)).await?;
+        download(MODEL_URL, &model_path(dir), MODEL_SHA256).await?;
     }
     Ok(())
 }
 
-/// Descarga a un `.part` y lo renombra al terminar, para no dejar un archivo truncado como válido.
-async fn download(url: &str, target: &Path) -> Result<(), CallError> {
+/// Descarga a un `.part`, verifica su SHA-256 y lo renombra al terminar: nunca queda un archivo
+/// truncado o alterado como válido.
+async fn download(url: &str, target: &Path, sha256: &str) -> Result<(), CallError> {
     let part = target.with_extension("part");
     let args = ["-L", "--fail", "--silent", "--show-error", "-o"].map(OsString::from);
     let mut all: Vec<OsString> = args.to_vec();
     all.extend([part.clone().into(), OsString::from(url)]);
-    if let Err(e) = run_tool("curl.exe", &all).await {
+    let fetched = match run_tool("curl.exe", &all).await {
+        Ok(_) => verify_sha256(&part, sha256).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = fetched {
         let _ = tokio::fs::remove_file(&part).await;
         return Err(e);
     }
     tokio::fs::rename(&part, target).await.map_err(|e| CallError::unavailable(format!("no se pudo guardar la descarga: {e}")))
+}
+
+/// Comprueba el SHA-256 de un archivo con `certutil` (incluido en Windows).
+///
+/// @throws `Unavailable` si no se puede calcular o no coincide con el esperado.
+async fn verify_sha256(path: &Path, expected: &str) -> Result<(), CallError> {
+    let args = [OsString::from("-hashfile"), path.into(), OsString::from("SHA256")];
+    let out = run_tool("certutil.exe", &args).await?;
+    match parse_certutil_hash(&out) {
+        Some(hash) if hash.eq_ignore_ascii_case(expected) => Ok(()),
+        _ => Err(CallError::unavailable("la descarga no coincide con la huella esperada; se descartó")),
+    }
+}
+
+/// Extrae el hash de la salida de `certutil -hashfile` (una línea de 64 hexadecimales, a veces con espacios).
+fn parse_certutil_hash(output: &str) -> Option<String> {
+    output
+        .lines()
+        .map(|line| line.split_whitespace().collect::<String>())
+        .find(|line| line.len() == 64 && line.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// Ejecuta una herramienta del sistema sin shell y devuelve su salida estándar.
@@ -263,6 +302,16 @@ mod tests {
         let args = cli_args(Path::new("m.bin"), Path::new("a.wav"), 4);
         let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(text, ["-m", "m.bin", "-f", "a.wav", "-l", "es", "-nt", "-np", "-t", "4"]);
+    }
+
+    #[test]
+    fn extrae_el_hash_de_certutil_con_o_sin_espacios() {
+        let hash = "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b";
+        let plain = format!("SHA256 hash of w.zip:\r\n{hash}\r\nCertUtil: -hashfile command completed successfully.");
+        assert_eq!(parse_certutil_hash(&plain).as_deref(), Some(hash));
+        let spaced = format!("SHA256 hash of w.zip:\n{}\nCertUtil: ok", hash.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" "));
+        assert_eq!(parse_certutil_hash(&spaced).as_deref(), Some(hash));
+        assert_eq!(parse_certutil_hash("sin hash"), None);
     }
 
     #[test]

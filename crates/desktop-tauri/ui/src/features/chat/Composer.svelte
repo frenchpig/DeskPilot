@@ -37,6 +37,7 @@
 
   const DICTATION_LABELS = {
     idle: 'Dictar mensaje',
+    starting: 'Abriendo el micrófono…',
     installing: 'Descargando el motor de dictado…',
     recording: 'Terminar dictado',
     transcribing: 'Transcribiendo…',
@@ -73,6 +74,7 @@
       if (shown && shown !== id) {
         clearTimeout(saveTimer);
         drafts.set(shown, text);
+        dictation.cancel();
       }
       shown = id;
       text = drafts.get(id);

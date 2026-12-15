@@ -340,7 +340,9 @@ impl Sessions {
 
     /// La sesión nueva recibió el traspaso: enlaza ambas y deja la vieja ociosa.
     fn relay_finish(&mut self, id: &SessionId, to: &SessionId) -> Result<bool> {
-        let label = self.saved[id].snapshot.summary.label.clone();
+        let Some(label) = self.saved.get(id).map(|record| record.snapshot.summary.label.clone()) else {
+            return self.relay_fail(id, "la sesión original se eliminó durante el relevo");
+        };
         if let Some(record) = self.saved.get_mut(to) {
             record.snapshot.summary.label.clone_from(&label);
         }
