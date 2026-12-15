@@ -1,5 +1,7 @@
 import type { ProjectNode, SessionSummary } from '../types.ts';
 
+const MAX_ORDER = 512;
+
 export interface SessionMeta {
   model: string;
   permissionMode: string;
@@ -19,7 +21,21 @@ export class SessionsStore {
   active = $derived(this.list.find((s) => s.id === this.activeId) ?? null);
   /** Pestañas abiertas con su resumen, en el orden de apertura. */
   tabs = $derived(this.openTabs.flatMap((id) => this.list.filter((s) => s.id === id)));
-  projects = $derived(groupProjects(this.list.filter((s) => s.status !== 'ended')));
+  /** Orden recordado de las sesiones (ids) y de los proyectos (nombres): el árbol no depende del orden del servicio. */
+  order = $state.raw<string[]>([]);
+  projectOrder = $state.raw<string[]>([]);
+  projects = $derived(groupProjects(this.list.filter((s) => s.status !== 'ended'), this.order, this.projectOrder));
+
+  /**
+   * Recupera el orden guardado de la ejecución anterior. Debe llamarse antes de la primera lista.
+   *
+   * @param order ids de sesión en su orden.
+   * @param projectOrder nombres de proyecto en su orden.
+   */
+  restoreOrder(order: string[], projectOrder: string[]): void {
+    this.order = order;
+    this.projectOrder = projectOrder;
+  }
 
   /**
    * Recuerda las pestañas y la sesión activa de la ejecución anterior; se aplican con la primera lista, descartando
@@ -42,6 +58,7 @@ export class SessionsStore {
     const closed = new Set(list.filter((s) => s.status === 'ended' && this.list.some((old) => old.id === s.id && old.status !== 'ended')).map((s) => s.id));
     for (const id of closed) this.close(id);
     this.list = list;
+    this.rememberOrder(list);
     const ids = new Set(list.map((s) => s.id));
     if (!this.hydrated && list.length > 0) {
       this.hydrated = true;
@@ -52,6 +69,15 @@ export class SessionsStore {
       this.openTabs = this.openTabs.filter((id) => ids.has(id));
     }
     if (!this.activeId || !ids.has(this.activeId)) this.activeId = this.openTabs[0] ?? list.find((s) => s.status !== 'ended')?.id ?? null;
+  }
+
+  /** Añade al final del orden recordado lo que aún no tenía; lo ya conocido conserva su sitio aunque desaparezca un rato. */
+  private rememberOrder(list: SessionSummary[]): void {
+    const live = list.filter((s) => s.status !== 'ended');
+    const ids = live.map((s) => s.id).filter((id) => !this.order.includes(id));
+    if (ids.length > 0) this.order = [...this.order, ...ids].slice(-MAX_ORDER);
+    const names = [...new Set(live.map((s) => s.project))].filter((n) => !this.projectOrder.includes(n));
+    if (names.length > 0) this.projectOrder = [...this.projectOrder, ...names].slice(-MAX_ORDER);
   }
 
   /** Pestañas de la primera lista: las recordadas que siguen existiendo; sin ninguna (o sin nada recordado), las vivas. */
@@ -118,17 +144,24 @@ export class SessionsStore {
 }
 
 /**
- * Agrupa las sesiones por proyecto, conservando el orden de aparición.
+ * Agrupa las sesiones por proyecto. Con orden recordado, sesiones y proyectos siguen ese orden (lo desconocido va al
+ * final, en orden de aparición); sin él, el de aparición.
  *
  * @param list sesiones.
+ * @param order ids de sesión en el orden recordado.
+ * @param projectOrder nombres de proyecto en el orden recordado.
  * @returns un nodo por proyecto con su ruta (la `cwd` de su primera sesión).
  */
-export function groupProjects(list: readonly SessionSummary[]): ProjectNode[] {
+export function groupProjects(list: readonly SessionSummary[], order: readonly string[] = [], projectOrder: readonly string[] = []): ProjectNode[] {
+  const rank = (items: readonly string[], key: string): number => {
+    const at = items.indexOf(key);
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
   const nodes = new Map<string, ProjectNode>();
-  for (const s of list) {
+  for (const s of [...list].sort((a, b) => rank(order, a.id) - rank(order, b.id))) {
     const node = nodes.get(s.project) ?? { name: s.project, path: s.cwd, sessions: [] };
     node.sessions.push(s);
     nodes.set(s.project, node);
   }
-  return [...nodes.values()];
+  return [...nodes.values()].sort((a, b) => rank(projectOrder, a.name) - rank(projectOrder, b.name));
 }
