@@ -9,7 +9,7 @@ use crate::config::{APPROVE_MODES, MODULES};
 use crate::keys::KeySpec;
 
 /// Secciones en el orden en que se muestran, con su nombre visible.
-pub const SECTIONS: [(&str, &str); 8] = [
+pub const SECTIONS: [(&str, &str); 9] = [
     ("sessions", "Sesiones"),
     ("claude", "Claude"),
     ("codex", "Codex"),
@@ -18,6 +18,7 @@ pub const SECTIONS: [(&str, &str); 8] = [
     ("layout", "Panel"),
     ("theme", "Colores"),
     ("keys", "Atajos"),
+    ("obsidian", "Obsidian"),
 ];
 
 /// Sección comodín: la entrada vale para `claude`, `codex` y `cursor` si no hay una propia.
@@ -91,6 +92,10 @@ pub enum Check {
     Command,
     /// Carpetas: avisa de las que no existen.
     Dirs,
+    /// Carpeta de una vault de Obsidian: vacía = sin vault; si no, debe existir; avisa si no es una vault.
+    Vault,
+    /// Nombre de una carpeta dentro de la vault: sin rutas, sin `..`.
+    Folder,
     /// Combinación de teclas.
     Key,
     /// Modificador de ir-a-pestaña.
@@ -262,6 +267,9 @@ const OPTIONS: &[OptionMeta] = &[
     opt("keys", "team_send", "envía el mensaje a todas las pestañas del equipo activo").check(Check::Key),
     opt("keys", "rename_session", "renombra la pestaña activa").check(Check::Key),
     opt("keys", "goto_tab_modifier", "modificador que con un dígito 1-9 salta a esa pestaña: alt, ctrl o ctrl+alt").check(Check::KeyModifier),
+    // Obsidian.
+    opt("obsidian", "vault", "ruta absoluta de tu vault de Obsidian, donde la skill obsidian-docs documenta tus sistemas y tu operación; vacío = sin vault").check(Check::Vault),
+    opt("obsidian", "carpeta", "subcarpeta de la vault que gestiona la skill; el resto de la vault no se toca").check(Check::Folder),
 ];
 
 /// Metadatos de `section.key`: la entrada propia o, para un agente, la común.
@@ -344,6 +352,8 @@ pub fn check_value(meta: &OptionMeta, value: &Value) -> Result<Vec<String>, Stri
         Check::Pct => check_pct(value).map(|()| Vec::new()),
         Check::Command => check_command(value),
         Check::Dirs => Ok(missing_dirs(value)),
+        Check::Vault => check_vault(value),
+        Check::Folder => check_folder(value).map(|()| Vec::new()),
         Check::Key => KeySpec::parse(value.as_str().unwrap_or_default()).map(|_| Vec::new()),
         Check::KeyModifier => KeySpec::parse(&format!("{}+1", value.as_str().unwrap_or_default())).map(|_| Vec::new()).map_err(|_| "usa alt, ctrl o ctrl+alt".to_string()),
     }
@@ -396,6 +406,36 @@ fn command_exists(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file()))
 }
 
+/// Valida la ruta de la vault: vacía vale (sin vault); si no, absoluta y existente.
+///
+/// @param value ruta escrita por el usuario.
+/// @returns avisos (p. ej. la carpeta no tiene `.obsidian`), que no impiden guardar.
+/// @throws el motivo legible si la ruta no es absoluta o no es una carpeta.
+fn check_vault(value: &Value) -> Result<Vec<String>, String> {
+    let text = value.as_str().unwrap_or_default().trim();
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let path = Path::new(text);
+    if !path.is_absolute() {
+        return Err("usa una ruta absoluta, p. ej. /home/tu-usuario/vault".into());
+    }
+    if !path.is_dir() {
+        return Err(format!("la carpeta {text} no existe"));
+    }
+    Ok(if path.join(".obsidian").is_dir() { Vec::new() } else { vec![format!("aviso: {text} no tiene .obsidian; ábrela una vez en Obsidian para que sea una vault")] })
+}
+
+/// Valida el nombre de la carpeta gestionada dentro de la vault.
+///
+/// @param value nombre escrito por el usuario.
+/// @throws el motivo legible si está vacío, trae separadores o es `.`/`..`.
+fn check_folder(value: &Value) -> Result<(), String> {
+    let text = value.as_str().unwrap_or_default().trim();
+    let invalid = text.is_empty() || text == "." || text == ".." || text.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']);
+    if invalid { Err("usa un nombre de carpeta simple, sin rutas ni caracteres como / \\ : * ? \" < > |".into()) } else { Ok(()) }
+}
+
 fn missing_dirs(value: &Value) -> Vec<String> {
     strings(value).into_iter().filter(|d| !Path::new(d).is_dir()).map(|d| format!("aviso: la carpeta {d} no existe")).collect()
 }
@@ -418,6 +458,27 @@ mod tests {
         assert_eq!(meta("cursor", "extra_args").map(|m| m.apply), Some(Apply::NewSessions), "común a los agentes");
         assert!(meta("claude", "mode_cycle").is_some_and(|m| m.multi));
         assert!(meta("ui", "extra_args").is_none(), "la entrada común no vale fuera de los agentes");
+    }
+
+    #[test]
+    fn valida_la_vault_de_obsidian_y_su_carpeta() {
+        let m = |k: &str| *meta("obsidian", k).expect("meta");
+        let dir = std::env::temp_dir().join(format!("vault-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".obsidian")).unwrap();
+        let plain = std::env::temp_dir().join(format!("vault-plain-{}", std::process::id()));
+        std::fs::create_dir_all(&plain).unwrap();
+        let path = |p: &std::path::Path| s(p.to_str().unwrap());
+        assert!(check_value(&m("vault"), &s("")).unwrap().is_empty(), "vacío = sin vault");
+        assert!(check_value(&m("vault"), &path(&dir)).unwrap().is_empty());
+        assert_eq!(check_value(&m("vault"), &path(&plain)).unwrap().len(), 1, "sin .obsidian solo avisa");
+        assert!(check_value(&m("vault"), &s("relativa/vault")).is_err());
+        assert!(check_value(&m("vault"), &s("/ruta/que/no/existe-xyz")).is_err());
+        assert!(check_value(&m("carpeta"), &s("Agent Team")).is_ok());
+        for bad in ["", "..", "a/b", "../x", "a|b"] {
+            assert!(check_value(&m("carpeta"), &s(bad)).is_err(), "{bad:?} no vale");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(plain).unwrap();
     }
 
     #[test]

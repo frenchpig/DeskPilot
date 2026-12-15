@@ -415,6 +415,20 @@ describe('SessionsStore', () => {
     expect(s.meta.a.model).toBe('otro');
   });
 
+  it('el orden recordado no cambia al cerrar sesiones ni al llegar la lista en otro orden', () => {
+    const s = new SessionsStore();
+    s.set([summary('x', { project: 'z' }), summary('y', { project: 'a' }), summary('w', { project: 'z' })]);
+    expect(s.projects.map((p) => [p.name, p.sessions.map((e) => e.id)])).toEqual([['z', ['x', 'w']], ['a', ['y']]]);
+    s.set([summary('y', { project: 'a' }), summary('w', { project: 'z' }), summary('x', { status: 'ended', project: 'z' })]);
+    expect(s.projects.map((p) => p.name)).toEqual(['z', 'a']);
+    s.set([summary('y', { project: 'a' }), summary('w', { project: 'z' }), summary('n', { project: 'z' })]);
+    expect(s.projects[0].sessions.map((e) => e.id)).toEqual(['w', 'n']);
+    const fresh = new SessionsStore();
+    fresh.restoreOrder(s.order, s.projectOrder);
+    fresh.set([summary('y', { project: 'a' }), summary('w', { project: 'z' })]);
+    expect(fresh.projects.map((p) => p.name)).toEqual(['z', 'a']);
+  });
+
   it('groupProjects conserva el orden de aparición', () => {
     expect(groupProjects([summary('x', { project: 'z' }), summary('y', { project: 'a' })]).map((p) => p.name)).toEqual(['z', 'a']);
   });

@@ -35,6 +35,7 @@ export function hydrateUi(search: string, opts: PersistOptions = {}): StoredUiSt
   if (stored.view && !new URLSearchParams(search).has('view')) settings.view = opts.parseView ? opts.parseView(stored.view) : stored.view;
   if (stored.sideOpen !== undefined) settings.sideOpen = stored.sideOpen;
   if (stored.treeOpen !== undefined) settings.treeOpen = stored.treeOpen;
+  sessions.restoreOrder(stored.order ?? [], stored.projectOrder ?? []);
   if (stored.openTabs) sessions.restore(stored.openTabs, stored.activeId ?? null);
   for (const [id, anchor] of Object.entries(stored.scroll ?? {})) anchors.set(id, anchor);
   return stored;
@@ -50,5 +51,7 @@ export function currentState(): StoredUiState {
     openTabs: known ? [...sessions.openTabs] : base.openTabs,
     activeId: known ? sessions.activeId : base.activeId,
     scroll: Object.fromEntries(anchors),
+    order: [...sessions.order],
+    projectOrder: [...sessions.projectOrder],
   };
 }

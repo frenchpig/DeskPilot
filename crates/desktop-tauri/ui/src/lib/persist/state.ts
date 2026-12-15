@@ -14,6 +14,7 @@ export const UI_STATE_VERSION = 1;
 /** Máximo de pestañas y de anclas que se conservan (acota el tamaño guardado). */
 export const MAX_TABS = 64;
 export const MAX_ANCHORS = 32;
+export const MAX_ORDER = 512;
 const MAX_ID_CHARS = 256;
 
 /** Posición de lectura de una conversación: pegada al final, o anclada a un mensaje con un desplazamiento. */
@@ -33,6 +34,10 @@ export interface UiState {
   openTabs: string[];
   activeId: string | null;
   scroll: Record<string, ScrollAnchor>;
+  /** Orden de las sesiones en el árbol (ids); sobrevive a cerrar sesiones y a reiniciar. */
+  order?: string[];
+  /** Orden de los proyectos en el árbol (nombres). */
+  projectOrder?: string[];
 }
 
 /** Lo que se recupera de `localStorage`: cada campo ausente o inválido simplemente no viene. */
@@ -83,6 +88,8 @@ export function parseUiState(raw: unknown): StoredUiState | null {
   if (typeof d.treeOpen === 'boolean') state.treeOpen = d.treeOpen;
   if (Array.isArray(d.openTabs)) state.openTabs = [...new Set(d.openTabs.filter(isId))].slice(0, MAX_TABS);
   if (d.activeId === null || isId(d.activeId)) state.activeId = d.activeId;
+  if (Array.isArray(d.order)) state.order = [...new Set(d.order.filter(isId))].slice(-MAX_ORDER);
+  if (Array.isArray(d.projectOrder)) state.projectOrder = [...new Set(d.projectOrder.filter(isId))].slice(-MAX_ORDER);
   const scroll = parseScroll(d.scroll);
   if (scroll) state.scroll = scroll;
   return state;

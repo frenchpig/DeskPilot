@@ -164,3 +164,8 @@ skills = []                           # vacío = desactivado; quitar una la reti
 haiku = "gpt-6-luna"
 sonnet = "gpt-6-sol"
 opus = "gpt-6-astra"
+
+# Vault de Obsidian donde la skill obsidian-docs documenta tus sistemas y tu operación.
+[obsidian]
+vault = ""                            # ruta absoluta de la vault; vacío = sin vault (también se fija en el panel CONFIG)
+carpeta = "Agent Team"                # subcarpeta de la vault que gestiona la skill; el resto no se toca

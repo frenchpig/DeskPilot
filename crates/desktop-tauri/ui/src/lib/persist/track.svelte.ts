@@ -68,7 +68,7 @@ export function startPersist(opts: PersistOptions = {}): () => void {
 
   const stopEffects = $effect.root(() => {
     $effect(() => {
-      void [settings.view, settings.sideOpen, settings.treeOpen, sessions.openTabs, sessions.activeId, sessions.hydrated];
+      void [settings.view, settings.sideOpen, settings.treeOpen, sessions.openTabs, sessions.activeId, sessions.hydrated, sessions.order, sessions.projectOrder];
       schedule();
     });
     $effect(() => {
