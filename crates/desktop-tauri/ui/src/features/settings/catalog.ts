@@ -54,6 +54,7 @@ export const SECTIONS: readonly (readonly [string, string])[] = [
   ['layout', 'Panel'],
   ['theme', 'Colores'],
   ['keys', 'Atajos'],
+  ['obsidian', 'Obsidian'],
 ];
 
 const KINDS: readonly FieldKind[] = ['bool', 'choice', 'set', 'integer', 'float', 'text', 'list'];

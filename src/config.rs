@@ -274,6 +274,7 @@ pub struct Config {
     pub keys: KeysCfg,
     pub teams: TeamsCfg,
     pub sync: SyncCfg,
+    pub obsidian: ObsidianCfg,
     /// Avisos de la carga (valores que se corrigieron o ignoraron); no se guardan.
     #[serde(skip)]
     pub warnings: Vec<String>,
@@ -296,6 +297,22 @@ pub struct SessionsCfg {
     pub relay_template: String,
 }
 
+/// Carpeta de la vault que gestiona la skill `obsidian-docs`, por defecto.
+pub const DEFAULT_OBSIDIAN_FOLDER: &str = "Agent Team";
+/// Vault de Obsidian donde la skill `obsidian-docs` documenta los sistemas y la operación.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ObsidianCfg {
+    /// Ruta absoluta de la vault; vacío = sin vault configurada.
+    pub vault: String,
+    /// Subcarpeta de la vault donde se escribe; el resto de la vault no se toca.
+    pub carpeta: String,
+}
+impl Default for ObsidianCfg {
+    fn default() -> Self {
+        Self { vault: String::new(), carpeta: DEFAULT_OBSIDIAN_FOLDER.into() }
+    }
+}
 /// Gracia del relevo automático antes de pedir el traspaso, por defecto.
 pub const DEFAULT_RELAY_GRACE_SECS: u64 = 10;
 
