@@ -1406,6 +1406,7 @@ impl Sessions {
             Command::Create { .. } => unreachable!(),
         };
         if !self.saved.contains_key(&id) { return Err(not_found()); }
+        if matches!(command, Command::Send { .. } | Command::Restart { .. }) { self.relay_keep_open(&id); }
         if needs_live_agent(&command) { self.wake(&id)?; }
         match command {
             Command::Rename { label, .. } => self.saved.get_mut(&id).expect("sesión").snapshot.summary.label = label,
@@ -2814,7 +2815,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_sent_during_the_handoff_is_queued_and_the_close_waits_for_it() {
+    fn a_message_sent_during_the_handoff_moves_to_the_new_session_when_the_relay_ends() {
         use agent_team_protocol::RelayState::Done;
         let f = Fixture::with("", "relay_grace_secs = 0");
         let mut sessions = Sessions::open(&f.dir).unwrap();
@@ -2825,10 +2826,78 @@ mod tests {
         until(&mut sessions, |s| relay_state(s, &id) == Some(Done));
         let handoff = std::fs::read_to_string(f.dir.join("relevos").join(format!("{}.md", id.0))).unwrap();
         assert!(handoff.contains("Plan:") && !handoff.contains("mientras tanto"), "el traspaso es la respuesta a la petición, no al mensaje intermedio");
-        assert!(sessions.live.contains_key(&id), "con mensajes en cola la vieja no se cierra todavía");
-        until(&mut sessions, |s| !s.live.contains_key(&id));
-        assert!(sessions.saved[&id].queue.items.is_empty());
+        let to = sessions.saved[&id].relayed_to.clone().unwrap();
+        assert!(sessions.saved[&id].queue.items.is_empty(), "la vieja no conserva cola: el trabajo sigue en la nueva");
+        assert_eq!(sessions.saved[&id].snapshot.panels["queue"]["items"].as_array().map(Vec::len), Some(0));
+        assert!(!sessions.live.contains_key(&id), "sin cola pendiente la vieja se hiberna al terminar");
         assert_eq!(sessions.saved[&id].snapshot.summary.end_reason, Some(EndReason::Hibernated));
+        until(&mut sessions, |s| s.live.get(&to).is_some_and(|live| live.state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::User(text) if text.contains("mientras tanto")))));
+    }
+
+    #[test]
+    fn a_message_to_the_old_session_after_the_relay_cancels_its_pending_close() {
+        let f = Fixture::with("", "relay_close_old = false\nrelay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.relay_spawn_for_test(&id).unwrap();
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        sessions.relay_defer_close_for_test(&id);
+        send(&mut sessions, &id, "sigo aquí");
+        assert!(!sessions.relay_close_pending(&id), "escribir en la vieja cancela el cierre aplazado");
+        until(&mut sessions, |s| s.live[&id].state.turns >= 2 && !Sessions::is_active(&s.live[&id]));
+        for _ in 0..20 { sessions.tick().unwrap(); }
+        assert!(sessions.live.contains_key(&id), "la vieja no se hiberna tras el mensaje");
+    }
+
+    #[test]
+    fn recovering_the_old_session_after_the_relay_cancels_its_pending_close() {
+        let f = Fixture::with("", "relay_close_old = false\nrelay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.relay_spawn_for_test(&id).unwrap();
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        sessions.relay_defer_close_for_test(&id);
+        sessions.hibernate(&id);
+        command(&mut sessions, "restart", Command::Restart { session: id.clone() }).unwrap();
+        for _ in 0..20 { sessions.tick().unwrap(); }
+        assert!(sessions.live.contains_key(&id), "recuperarla no la vuelve a hibernar");
+    }
+
+    #[test]
+    fn dismissing_a_failed_relay_works_when_the_session_is_not_live() {
+        use agent_team_protocol::RelayState::{Failed, Idle};
+        let f = Fixture::with("relay_at_tokens = 5", "relay_grace_secs = 0\nrelay_template = \"/no/existe/plantilla.md\"");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = f.create(&mut sessions, BackendKind::Cursor);
+        send(&mut sessions, &id, "hola");
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Failed));
+        sessions.hibernate(&id);
+        command(&mut sessions, "dismiss", Command::RelayCancel { session: id.clone() }).unwrap();
+        assert_eq!(relay_state(&sessions, &id), Some(Idle));
+    }
+
+    #[test]
+    fn a_manual_relay_with_grace_runs_when_the_grace_ends() {
+        use agent_team_protocol::RelayState::{Armed, Done};
+        let f = Fixture::with("relay_at_tokens = 0", "relay_grace_secs = 1");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        command(&mut sessions, "relay", Command::Relay { session: id.clone() }).unwrap();
+        assert_eq!(relay_state(&sessions, &id), Some(Armed));
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Done));
+        assert_eq!(sessions.saved.len(), 2);
+    }
+
+    #[test]
+    fn asking_to_relay_again_during_the_grace_starts_at_once() {
+        use agent_team_protocol::RelayState::{Armed, Done};
+        let f = Fixture::with("relay_at_tokens = 0", "relay_grace_secs = 600");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        command(&mut sessions, "relay", Command::Relay { session: id.clone() }).unwrap();
+        assert_eq!(relay_state(&sessions, &id), Some(Armed));
+        command(&mut sessions, "relay-now", Command::Relay { session: id.clone() }).unwrap();
+        until(&mut sessions, |s| relay_state(s, &id) == Some(Done));
     }
 
     #[test]

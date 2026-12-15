@@ -65,12 +65,14 @@ pub(super) struct Limits {
 }
 
 impl Limits {
-    /// Toma los límites del relevo de la configuración de sesiones.
+    /// Toma los límites del relevo de la configuración de sesiones; un tiempo de 0 s se eleva a 1 s para que
+    /// el relevo no falle en el primer tick.
     pub(super) fn of(cfg: &SessionsCfg) -> Self {
+        let secs = |value: u64| Duration::from_secs(value.max(1));
         Self {
-            handoff: Duration::from_secs(cfg.relay_handoff_timeout_secs),
-            boot: Duration::from_secs(cfg.relay_boot_timeout_secs),
-            send_retry: Duration::from_secs(cfg.relay_send_retry_secs),
+            handoff: secs(cfg.relay_handoff_timeout_secs),
+            boot: secs(cfg.relay_boot_timeout_secs),
+            send_retry: secs(cfg.relay_send_retry_secs),
             close_old: cfg.relay_close_old,
         }
     }
@@ -255,6 +257,33 @@ impl Sessions {
         true
     }
 
+    /// La persona volvió a usar la sesión vieja (mensaje o recuperación): se cancela el cierre aplazado para
+    /// que no se hiberne en cuanto quede quieta. El aplazamiento no se persiste: tras reiniciar el servicio
+    /// ninguna sesión sigue viva, así que no hay nada que reevaluar al arrancar.
+    pub(super) fn relay_keep_open(&mut self, id: &SessionId) {
+        if let Some(run) = self.relays.get_mut(id) {
+            run.close_pending = false;
+        }
+    }
+
+    /// Pasa a la sesión nueva los mensajes que la persona dejó en cola en la vieja durante el traspaso: el
+    /// trabajo sigue allí y la vieja se cierra o queda de archivo, así que su cola no debe quedarse varada.
+    /// Si la sesión nueva no existe, la cola se conserva.
+    fn relay_move_queue(&mut self, id: &SessionId, to: &SessionId) {
+        if !self.saved.contains_key(to) {
+            return;
+        }
+        let Some(old) = self.saved.get_mut(id) else { return };
+        let (items, paused) = (std::mem::take(&mut old.queue.items), old.queue.paused);
+        if items.is_empty() {
+            return;
+        }
+        if let Some(new) = self.saved.get_mut(to) {
+            new.queue.items.extend(items);
+            new.queue.paused |= paused;
+        }
+    }
+
     /// La sesión está viva, sin trabajo en curso y sin mensajes en cola.
     fn relay_quiet(&self, id: &SessionId) -> bool {
         match (self.live.get(id), self.saved.get(id)) {
@@ -435,6 +464,7 @@ impl Sessions {
             record.relayed_to = Some(to.clone());
         }
         let close_old = self.live.get(id).is_some_and(|live| live.relay_limits.close_old);
+        self.relay_move_queue(id, to);
         self.relays.entry(id.clone()).or_default().phase = RelayPhase::Done;
         if let Some(live) = self.live.get_mut(id) {
             live.state.provider_note(format!("↻ Sesión relevada: el trabajo continúa en la sesión nueva «{label}»."));
@@ -475,6 +505,18 @@ impl Sessions {
         self.relay_spawn(id, "## Objetivo\nprueba")
     }
 
+    /// Solo para pruebas: deja aplazado el cierre de la sesión vieja, como si no hubiera estado quieta.
+    #[cfg(test)]
+    pub(super) fn relay_defer_close_for_test(&mut self, id: &SessionId) {
+        self.relays.entry(id.clone()).or_default().close_pending = true;
+    }
+
+    /// Solo para pruebas: el cierre de la sesión vieja sigue aplazado.
+    #[cfg(test)]
+    pub(super) fn relay_close_pending(&self, id: &SessionId) -> bool {
+        self.relays.get(id).is_some_and(|run| run.close_pending)
+    }
+
     /// Publica el resumen de una sesión: por `refresh` si está viva, o recalculando su estado de relevo si no.
     fn publish(&mut self, id: &SessionId) -> Result<()> {
         if self.live.contains_key(id) {
@@ -482,12 +524,15 @@ impl Sessions {
         }
         let Some(record) = self.saved.get_mut(id) else { return Ok(()) };
         record.snapshot.summary.relay = info(self.relays.get(id), Links::of(record), None);
+        record.snapshot.panels["queue"] = record.queue.view();
+        record.invalidate_panels_rev();
         record.snapshot.summary.revision += 1;
         self.journal.push(SessionEvent::Upsert(record.snapshot.summary.clone()));
         Ok(())
     }
 
-    /// Relevo manual («relevar ahora»): pide el traspaso sin esperar al umbral ni a la gracia.
+    /// Relevo manual («relevar ahora»): con gracia configurada la abre para poder cancelar; si la gracia ya
+    /// corre, o no está configurada, pide el traspaso de inmediato sin esperar al umbral ni al vencimiento.
     ///
     /// Si el agente aún no acepta mensajes, el traspaso se pide en los ticks siguientes.
     ///
@@ -508,8 +553,9 @@ impl Sessions {
         if !self.relay_quiet(id) {
             return Err(conflict("espera a que termine el turno antes de relevar"));
         }
+        let armed = matches!(self.relays.get(id).map(|run| &run.phase), Some(RelayPhase::Armed { .. }));
         let grace = self.live.get(id).map(|live| live.relay_grace).ok_or_else(not_found)?;
-        if !grace.is_zero() {
+        if !armed && !grace.is_zero() {
             self.relay_arm(id, "Relevo pedido")?;
             return Ok(());
         }
@@ -533,7 +579,7 @@ impl Sessions {
             Some(RelayPhase::Failed(_)) => {
                 let run = self.relays.entry(id.clone()).or_default();
                 (run.phase, run.latched) = (RelayPhase::Idle, true);
-                self.refresh(id)?;
+                self.publish(id)?;
             }
             _ => return Err(conflict("no hay un relevo armado ni fallido que cancelar")),
         }
@@ -598,5 +644,13 @@ mod tests {
         let done = info(None, links(Some("a"), Some("b")), None).unwrap();
         assert_eq!((done.state, done.chain), (RelayState::Done, 1));
         assert_eq!(info(None, links(Some("a"), None), None).unwrap().state, RelayState::Idle, "la sesión nueva sigue vigilando");
+    }
+
+    #[test]
+    fn los_tiempos_del_relevo_valen_al_menos_un_segundo() {
+        let cfg = SessionsCfg { relay_handoff_timeout_secs: 0, relay_boot_timeout_secs: 0, relay_send_retry_secs: 0, ..SessionsCfg::default() };
+        let limits = Limits::of(&cfg);
+        let one = Duration::from_secs(1);
+        assert!(limits.handoff >= one && limits.boot >= one && limits.send_retry >= one);
     }
 }
