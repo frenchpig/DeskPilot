@@ -10,7 +10,7 @@
   import { themeById } from '../../lib/theme/registry.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
-  import { relayLabel, relayRole } from '../chat/relay.ts';
+  import { relayChip, relayContinuesTitle, relayLabel, relayRole } from '../chat/relay.ts';
   import { liveActivity } from '../chat/live-activity.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
@@ -78,13 +78,16 @@
   {@const pending = sessionPending(s.id, s.status)}
   {@const phase = shownPhase(s.id, s.status)}
   {@const ready = pending === 0 && unseen.has(s.id)}
+  {@const chip = relayChip(s.relay)}
+  {@const continues = relayContinuesTitle(s.relay, sessions.list)}
+  {@const head = continues ? `${s.label} · ${s.project} · ${continues}` : `${s.label} · ${s.project}`}
   <li class="sess-item" data-role="row" data-unseen={ready} data-pending={pending > 0} data-relay={relayRole(s.relay)}>
     <button
       class="sess hv"
       data-role="row-main"
       type="button"
       aria-current={sessions.activeId === s.id && settings.view === 'chat' ? 'true' : undefined}
-      title={line ? `${s.label} · ${s.project}\n${line}` : `${s.label} · ${s.project}`}
+      title={line ? `${head}\n${line}` : head}
       onclick={() => open(s.id)}
     >
       <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
@@ -92,6 +95,7 @@
         <span class="sess__label" data-role="t">{relayLabel(s.label, s.relay)}{#if phaseTag(phase, ready, s.silent_since != null).word} · {phaseTag(phase, ready, s.silent_since != null).word}{/if}</span>
         {#if line}<span class="sess__act" data-role="m" data-status={phase}>{line}</span>{/if}
       </span>
+      {#if chip}<span class="chip" data-tone={chip.tone} data-role="relay-chip">{chip.text}</span>{/if}
       {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
       <PendingBadge count={pending} />
       <StatusMark status={phase} agents={s.active_agents} end={s} compact />
@@ -208,6 +212,9 @@
     .sess :global(.status) { flex: 0 1 auto; min-width: 0; max-width: 50%; }
     .sess :global(.status__text) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sess__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* La que continúa a otra se subraya con punteado de acento; la relevada se atenúa. Solo líneas y opacidad, sin sombras. */
+    .sess-item[data-relay='to'] .sess__label { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
+    .sess-item[data-relay='from'] .sess__label { opacity: 0.7; }
     .sess__act { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-muted); }
     .sess__act[data-status='waiting'] { color: var(--warn); }
     .sess-item[data-unseen='true'] .sess__act { color: var(--ok); }

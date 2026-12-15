@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { startRelayFollow } from './features/chat/relay-follow.ts';
   import ConnectionBanner from './features/shell/ConnectionBanner.svelte';
   import { installCloseGuard } from './features/shell/close-guard.ts';
   import DialogHost from './features/shell/DialogHost.svelte';
@@ -125,7 +126,9 @@
     window.addEventListener('keydown', unlock, { once: true });
     const stopRootState = startRootState(document.documentElement, () => ({ world, tree: !world && settings.treeOpen, side: sidePref, drawer }));
     const closeGuard = installCloseGuard();
+    const stopRelayFollow = startRelayFollow({ sessions, palette, restart: (session) => rt().actions.run({ type: 'restart', data: { session } }) });
     return () => {
+      stopRelayFollow();
       void closeGuard.then((stop) => stop());
       stopRootState();
       stopKeyboard?.();
