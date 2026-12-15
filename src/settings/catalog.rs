@@ -157,6 +157,10 @@ const OPTIONS: &[OptionMeta] = &[
     opt("sessions", "hibernate_after_mins", "minutos ociosa (sin turno, subagentes, preguntas ni cola) tras los que una sesión se duerme: el servicio cierra el proceso del agente y lo reanuda al escribirle (0 = nunca)").new_sessions().check(Check::Range(0, 10_080)),
     opt("sessions", "relay_grace_secs", "segundos entre el aviso de relevo automático y el traspaso, para cancelarlo (0 = sin gracia)").new_sessions().check(Check::Range(0, 3_600)),
     opt("sessions", "relay_template", "archivo con el texto que pide el traspaso al relevar una sesión; vacío = la plantilla incluida").new_sessions(),
+    opt("sessions", "relay_close_old", "al terminar un relevo, duerme la sesión vieja (reversible: escribirle la despierta); desactivado la deja viva e inactiva").new_sessions(),
+    opt("sessions", "relay_handoff_timeout_secs", "segundos máximos para que el agente redacte el traspaso antes de dar el relevo por fallido").new_sessions().check(Check::Range(1, 86_400)),
+    opt("sessions", "relay_boot_timeout_secs", "segundos máximos para que la sesión nueva quede lista para recibir el traspaso").new_sessions().check(Check::Range(1, 3_600)),
+    opt("sessions", "relay_send_retry_secs", "segundos máximos reintentando pedir el traspaso a un agente que aún no acepta mensajes").new_sessions().check(Check::Range(1, 3_600)),
     // Comunes a los tres agentes.
     opt(AGENT, "bin", "programa del agente que se lanza: nombre en el PATH o ruta").new_sessions().check(Check::Command),
     opt(AGENT, "model_cycle", "modelos por los que rota el atajo de modelo, en orden, separados por comas"),
