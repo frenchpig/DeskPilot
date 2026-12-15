@@ -42,12 +42,19 @@ describe('startRelayFollow', () => {
     expect(sessions.openTabs).toContain('n');
   });
 
-  it('deshacer con la vieja aún viva solo vuelve a ella, sin recuperarla', async () => {
+  it('deshacer con la vieja aún viva también pide recuperarla, para cancelar su cierre aplazado', async () => {
     const { sessions, palette, restart } = relayed({ status: 'idle', end_reason: null });
     palette.toast?.action?.run();
     await vi.waitFor(() => expect(sessions.activeId).toBe('a'));
-    expect(restart).not.toHaveBeenCalled();
+    expect(restart).toHaveBeenCalledWith('a');
     expect(sessions.openTabs).toContain('n');
+  });
+
+  it('deshacer recupera la vieja aunque no terminara hibernada, por ejemplo caída', async () => {
+    const { sessions, palette, restart } = relayed({ status: 'interrupted', end_reason: 'agent_crash' });
+    palette.toast?.action?.run();
+    await vi.waitFor(() => expect(sessions.activeId).toBe('a'));
+    expect(restart).toHaveBeenCalledWith('a');
   });
 
   it('si despertar la vieja falla, no cambia de pestaña y lo dice', async () => {

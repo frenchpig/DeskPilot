@@ -268,19 +268,36 @@ impl Sessions {
 
     /// Pasa a la sesión nueva los mensajes que la persona dejó en cola en la vieja durante el traspaso: el
     /// trabajo sigue allí y la vieja se cierra o queda de archivo, así que su cola no debe quedarse varada.
-    /// Si la sesión nueva no existe, la cola se conserva.
-    fn relay_move_queue(&mut self, id: &SessionId, to: &SessionId) {
-        if !self.saved.contains_key(to) {
-            return;
-        }
+    ///
+    /// Los de la vieja van antes de los que la nueva ya tuviera (son más antiguos), pero después de los `lead`
+    /// primeros (el traspaso, que debe llegar antes que cualquier mensaje). Solo pasan los que caben en el máximo
+    /// de la cola: el resto se queda en la vieja, en orden, y se registra. Una entrega incierta conserva su marca
+    /// (no se repite sola: hay que resolverla en la cola nueva) y se avisa en el chat.
+    /// Si la sesión nueva no existe, la cola se conserva. El total de bytes retenido no cambia al moverla.
+    ///
+    /// @param lead cantidad de ítems al frente de la cola nueva que deben seguir primero.
+    fn relay_move_queue(&mut self, id: &SessionId, to: &SessionId, lead: usize) {
+        let Some(room) = self.saved.get(to).map(|new| crate::session_queue::MAX_ITEMS.saturating_sub(new.queue.items.len())) else { return };
         let Some(old) = self.saved.get_mut(id) else { return };
-        let (items, paused) = (std::mem::take(&mut old.queue.items), old.queue.paused);
-        if items.is_empty() {
+        let count = room.min(old.queue.items.len());
+        let moved: Vec<_> = old.queue.items.drain(..count).collect();
+        let (left, paused) = (old.queue.items.len(), old.queue.paused);
+        if left > 0 {
+            crate::lifecycle::log(Some(&id.0), "relay_queue_left", format_args!("to={} left={left}", to.0));
+        }
+        if moved.is_empty() {
             return;
         }
-        if let Some(new) = self.saved.get_mut(to) {
-            new.queue.items.extend(items);
-            new.queue.paused |= paused;
+        let (count, uncertain) = (moved.len(), moved.iter().any(|item| item.uncertain));
+        let Some(new) = self.saved.get_mut(to) else { return };
+        let at = lead.min(new.queue.items.len());
+        for item in moved.into_iter().rev() {
+            new.queue.items.insert(at, item);
+        }
+        new.queue.paused |= paused;
+        let warning = if uncertain { " Una tiene la entrega incierta: revísala en la cola antes de continuar." } else { "" };
+        if let Some(live) = self.live.get_mut(to) {
+            live.state.provider_note(format!("↻ {count} mensaje(s) en cola de la sesión anterior pasaron a esta cola.{warning}"));
         }
     }
 
@@ -435,12 +452,28 @@ impl Sessions {
         if !self.live.contains_key(to) {
             return self.relay_fail(id, "la sesión nueva se cerró antes de recibir el traspaso");
         }
+        let queued_before = self.saved.get(to).map_or(0, |record| record.queue.items.len());
         let sent = self.control(to, Command::Send { session: to.clone(), text: handoff.to_string(), attachments: Vec::new() });
         if sent.is_err() {
             let boot_timeout = self.live.get(id).map_or_else(|| Limits::default().boot, |live| live.relay_limits.boot);
             return if since.elapsed() > boot_timeout { self.relay_fail(id, "la sesión nueva no quedó lista para recibir el traspaso") } else { Ok(false) };
         }
-        self.relay_finish(id, to)
+        let lead = self.relay_handoff_first(to, queued_before);
+        self.relay_finish(id, to, lead)
+    }
+
+    /// Si el traspaso quedó encolado al final de la cola de la sesión nueva (en vez de entregarse), lo pasa al
+    /// frente para que llegue antes que los mensajes que ya había.
+    ///
+    /// @param queued_before largo de la cola nueva antes de enviar el traspaso.
+    /// @returns cuántos ítems deben seguir al frente (1 si el traspaso está encolado, 0 si se entregó directo).
+    fn relay_handoff_first(&mut self, to: &SessionId, queued_before: usize) -> usize {
+        let Some(record) = self.saved.get_mut(to) else { return 0 };
+        if record.queue.items.len() <= queued_before {
+            return 0;
+        }
+        record.queue.items.rotate_right(1);
+        1
     }
 
     /// Copia a la sesión nueva la etiqueta que tiene ahora la vieja (puede haberse renombrado durante el relevo).
@@ -456,7 +489,7 @@ impl Sessions {
 
     /// La sesión nueva recibió el traspaso: enlaza ambas, avisa en la vieja y la cierra si procede; el resumen
     /// se publica después del cierre para que los clientes vean `Done` y la vieja ya dormida.
-    fn relay_finish(&mut self, id: &SessionId, to: &SessionId) -> Result<bool> {
+    fn relay_finish(&mut self, id: &SessionId, to: &SessionId, lead: usize) -> Result<bool> {
         let Some(label) = self.relay_copy_label(id, to) else {
             return self.relay_fail(id, "la sesión vieja ya no está registrada");
         };
@@ -464,7 +497,7 @@ impl Sessions {
             record.relayed_to = Some(to.clone());
         }
         let close_old = self.live.get(id).is_some_and(|live| live.relay_limits.close_old);
-        self.relay_move_queue(id, to);
+        self.relay_move_queue(id, to, lead);
         self.relays.entry(id.clone()).or_default().phase = RelayPhase::Done;
         if let Some(live) = self.live.get_mut(id) {
             live.state.provider_note(format!("↻ Sesión relevada: el trabajo continúa en la sesión nueva «{label}»."));

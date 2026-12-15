@@ -1406,7 +1406,7 @@ impl Sessions {
             Command::Create { .. } => unreachable!(),
         };
         if !self.saved.contains_key(&id) { return Err(not_found()); }
-        if matches!(command, Command::Send { .. } | Command::Restart { .. }) { self.relay_keep_open(&id); }
+        let reopens = needs_live_agent(&command) || matches!(command, Command::Restart { .. });
         if needs_live_agent(&command) { self.wake(&id)?; }
         match command {
             Command::Rename { label, .. } => self.saved.get_mut(&id).expect("sesión").snapshot.summary.label = label,
@@ -1442,6 +1442,9 @@ impl Sessions {
                 saved.snapshot.summary.end_detail = None;
                 crate::lifecycle::log(Some(&id.0), "user_closed", "");
             }
+            // Recuperar una sesión relevada que sigue viva («Deshacer» el relevo) no relanza nada: solo
+            // cancela su cierre aplazado, lo que se hace tras el éxito del comando.
+            Command::Restart { .. } if self.live.contains_key(&id) && self.saved[&id].relayed_to.is_some() => {}
             Command::Restart { .. } => self.restart(&id)?,
             Command::Resolve { interaction_id, expected_revision, reply, .. } => {
                 self.resolve(&id, &interaction_id, expected_revision, reply)?;
@@ -1450,6 +1453,7 @@ impl Sessions {
             Command::RelayCancel { .. } => self.relay_cancel(&id)?,
             other => self.control(&id, other)?,
         }
+        if reopens { self.relay_keep_open(&id); }
         if self.live.contains_key(&id) { self.refresh(&id)?; }
         else {
             let saved = self.saved.get_mut(&id).expect("sesión");
@@ -2844,7 +2848,8 @@ mod tests {
         sessions.relay_defer_close_for_test(&id);
         send(&mut sessions, &id, "sigo aquí");
         assert!(!sessions.relay_close_pending(&id), "escribir en la vieja cancela el cierre aplazado");
-        until(&mut sessions, |s| s.live[&id].state.turns >= 2 && !Sessions::is_active(&s.live[&id]));
+        let said = |s: &Sessions| s.live.get(&id).is_some_and(|live| live.state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::User(text) if text.contains("sigo aquí"))) && !Sessions::is_active(live));
+        until(&mut sessions, said);
         for _ in 0..20 { sessions.tick().unwrap(); }
         assert!(sessions.live.contains_key(&id), "la vieja no se hiberna tras el mensaje");
     }
@@ -2861,6 +2866,79 @@ mod tests {
         command(&mut sessions, "restart", Command::Restart { session: id.clone() }).unwrap();
         for _ in 0..20 { sessions.tick().unwrap(); }
         assert!(sessions.live.contains_key(&id), "recuperarla no la vuelve a hibernar");
+    }
+
+    #[test]
+    fn restarting_a_live_relayed_session_only_cancels_its_pending_close() {
+        let f = Fixture::with("", "relay_close_old = false\nrelay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.relay_spawn_for_test(&id).unwrap();
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        sessions.relay_defer_close_for_test(&id);
+        command(&mut sessions, "undo", Command::Restart { session: id.clone() }).unwrap();
+        assert!(!sessions.relay_close_pending(&id));
+        for _ in 0..20 { sessions.tick().unwrap(); }
+        assert!(sessions.live.contains_key(&id), "sigue viva y no se hiberna");
+        let to = sessions.saved[&id].relayed_to.clone().unwrap();
+        assert!(command(&mut sessions, "live-restart", Command::Restart { session: to }).is_err(), "una sesión viva sin relevo sigue sin poder recuperarse");
+    }
+
+    #[test]
+    fn a_rejected_command_does_not_cancel_the_pending_close() {
+        let f = Fixture::with("", "relay_close_old = false\nrelay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.relay_spawn_for_test(&id).unwrap();
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        sessions.relay_defer_close_for_test(&id);
+        let rejected = command(&mut sessions, "bad", Command::Send { session: id.clone(), text: "x".into(), attachments: vec!["inexistente".into()] });
+        assert!(rejected.is_err());
+        assert!(sessions.relay_close_pending(&id), "un comando que falla no cuenta como volver a usar la sesión");
+    }
+
+    /// Una entrada de cola de prueba.
+    fn queued(id: &str, uncertain: bool) -> crate::session_queue::Item {
+        crate::session_queue::Item { id: id.into(), text: id.into(), files: vec![], uncertain }
+    }
+
+    #[test]
+    fn the_old_queue_goes_ahead_of_what_the_new_session_already_has() {
+        let f = Fixture::with("", "relay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.saved.get_mut(&id).unwrap().queue.items.extend([queued("o1", false), queued("o2", true)]);
+        sessions.relay_spawn_for_test(&id).unwrap();
+        let to = sessions.saved.iter().find(|(_, saved)| saved.relayed_from.as_ref() == Some(&id)).map(|(to, _)| to.clone()).unwrap();
+        sessions.saved.get_mut(&to).unwrap().queue.paused = true;
+        sessions.saved.get_mut(&to).unwrap().queue.items.push_back(queued("n1", false));
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        let ids: Vec<_> = sessions.saved[&to].queue.items.iter().map(|item| (handoff_or_id(item), item.uncertain)).collect();
+        assert_eq!(ids, [("traspaso".into(), false), ("o1".into(), false), ("o2".into(), true), ("n1".into(), false)],
+            "el traspaso sigue primero, la vieja va antes que lo ya encolado y la marca incierta se conserva");
+        assert!(sessions.live[&to].state.chat.iter().any(|item| matches!(item, crate::model::ChatItem::Note(text) if text.contains("incierta"))), "se avisa de la entrega incierta");
+    }
+
+    #[test]
+    fn the_queue_move_respects_the_limit_and_keeps_the_rest_in_the_old_session() {
+        let f = Fixture::with("", "relay_grace_secs = 0");
+        let mut sessions = Sessions::open(&f.dir).unwrap();
+        let id = quiet_session(&f, &mut sessions, BackendKind::Cursor);
+        sessions.saved.get_mut(&id).unwrap().queue.items.extend((1..=5).map(|n| queued(&format!("o{n}"), false)));
+        sessions.relay_spawn_for_test(&id).unwrap();
+        let to = sessions.saved.iter().find(|(_, saved)| saved.relayed_from.as_ref() == Some(&id)).map(|(to, _)| to.clone()).unwrap();
+        sessions.saved.get_mut(&to).unwrap().queue.paused = true;
+        sessions.saved.get_mut(&to).unwrap().queue.items.extend((1..=30).map(|n| queued(&format!("n{n}"), false)));
+        until(&mut sessions, |s| s.saved[&id].relayed_to.is_some());
+        let head: Vec<_> = sessions.saved[&to].queue.items.iter().map(handoff_or_id).take(3).collect();
+        assert_eq!((sessions.saved[&to].queue.items.len(), head), (crate::session_queue::MAX_ITEMS, vec!["traspaso".to_string(), "o1".into(), "n1".into()]));
+        let left: Vec<_> = sessions.saved[&id].queue.items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(left, ["o2", "o3", "o4", "o5"], "lo que no cabe se queda en la vieja, en orden");
+    }
+
+    /// Nombre corto de una entrada de cola: «traspaso» para el mensaje de continuación, su id para el resto.
+    fn handoff_or_id(item: &crate::session_queue::Item) -> String {
+        if item.text.contains("prueba") { "traspaso".into() } else { item.id.clone() }
     }
 
     #[test]

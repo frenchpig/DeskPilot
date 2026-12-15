@@ -11,15 +11,14 @@ export interface RelayFollowDeps {
 }
 
 /**
- * Deshace el cambio y vuelve a la sesión vieja; la nueva sigue abierta. Solo la despierta si está hibernada: una
- * viva (el cierre se aplazó o está desactivado) no admite recuperarla y basta con abrirla.
+ * Deshace el cambio y vuelve a la sesión vieja; la nueva sigue abierta. Siempre pide recuperarla: si está dormida
+ * (hibernada o caída) la despierta, y si sigue viva el servicio solo cancela su cierre aplazado.
  *
- * @param deps stores y acción de despertar.
+ * @param deps stores y acción de recuperar.
  * @param from sesión relevada.
  */
 async function undoRelay({ sessions, palette, restart }: RelayFollowDeps, from: string): Promise<void> {
-  const hibernated = sessions.list.find((s) => s.id === from)?.end_reason === 'hibernated';
-  if (!hibernated || (await restart(from))) sessions.open(from);
+  if (await restart(from)) sessions.open(from);
   else palette.say('No se pudo deshacer el relevo: la sesión anterior no despertó.');
 }
 
