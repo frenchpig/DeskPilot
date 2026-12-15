@@ -123,6 +123,7 @@ pub const COMMANDS: &[Sig] = &[
     // terminal de la persona (no pasa por el agente)
     plain("shell_run", "{ cwd: string; command: string; job?: string | null }", "ShellResult"),
     plain("shell_cancel", "{ job: string }", "boolean"),
+    plain("prompt_generate", "{ kind: 'code' | 'text' | 'image' | 'analysis'; idea: string }", "string"),
 ];
 
 /// Tipos generados por ts-rs que usa `commands.ts`.

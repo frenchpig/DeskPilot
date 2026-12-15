@@ -112,6 +112,7 @@ pub fn run() {
             dictation::dictation_open,
             commands::shell::shell_run,
             commands::shell::shell_cancel,
+            commands::prompt::prompt_generate,
         ])
         .build(context)
         .expect("no se pudo construir la aplicación de Tauri");
