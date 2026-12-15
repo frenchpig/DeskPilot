@@ -107,6 +107,7 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     window_effect_set: (args: { effect: WindowEffect }) => invoke<boolean>('window_effect_set', args),
     shell_run: (args: { cwd: string; command: string; job?: string | null }) => invoke<ShellResult>('shell_run', args),
     shell_cancel: (args: { job: string }) => invoke<boolean>('shell_cancel', args),
+    prompt_generate: (args: { kind: 'code' | 'text' | 'image' | 'analysis'; idea: string }) => invoke<string>('prompt_generate', args),
   };
 }
 

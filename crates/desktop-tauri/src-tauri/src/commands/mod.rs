@@ -7,6 +7,8 @@
 pub mod catalog;
 pub mod library;
 pub mod missions;
+pub mod prompt;
+pub mod prompt_spec;
 pub mod sessions;
 pub mod settings;
 pub mod shell;

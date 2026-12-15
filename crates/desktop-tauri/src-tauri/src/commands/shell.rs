@@ -238,7 +238,7 @@ impl ShellResult {
 }
 
 /// Lee hasta `limit` bytes y sigue drenando el resto para no bloquear al hijo.
-async fn read_capped(mut reader: impl AsyncRead + Unpin, limit: usize) -> (String, bool) {
+pub(crate) async fn read_capped(mut reader: impl AsyncRead + Unpin, limit: usize) -> (String, bool) {
     let mut kept = Vec::new();
     let mut buf = [0u8; 8192];
     let mut truncated = false;
