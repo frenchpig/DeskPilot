@@ -7,6 +7,7 @@
   import { relayLabel, relayRole } from '../chat/relay.ts';
   import AgentMark from './AgentMark.svelte';
   import { dialogs } from './dialogs.svelte.ts';
+  import { liveLabel, tabSuffix } from './live-label.ts';
   import PendingBadge from './PendingBadge.svelte';
   import { sessionPending, shownPhase } from './phase.ts';
   import { navigate } from './registry.ts';
@@ -36,6 +37,7 @@
     {#each sessions.tabs as s (s.id)}
       {@const pending = sessionPending(s.id, s.status)}
       {@const ready = pending === 0 && unseen.has(s.id)}
+      {@const suffix = tabSuffix(s, shownPhase(s.id, s.status), ready)}
       <li class="tab" data-role="tab" data-flip={s.id} data-active={sessions.activeId === s.id && inChat} data-dim={sessions.activeId === s.id && !inChat} data-pending={pending > 0} data-unseen={ready} data-relay={relayRole(s.relay)}>
         <button
           class="tab__main hv"
@@ -48,7 +50,8 @@
         >
           <StatusMark status={shownPhase(s.id, s.status)} agents={s.active_agents} end={s} compact />
           <span class="agent-badge agent-badge--tab" title={s.agent}><AgentMark agent={s.agent} size={11} /></span>
-          <span class="tab__label" title={s.label}>{relayLabel(s.label, s.relay)}</span>
+          <span class="tab__label" title={liveLabel(s.label, shownPhase(s.id, s.status), ready, s.silent_since != null)}>{relayLabel(s.label, s.relay)}</span>
+          {#if suffix}<span class="tab__state" data-phase={shownPhase(s.id, s.status)}>· {suffix}</span>{/if}
           {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}
           <PendingBadge count={pending} />
         </button>
@@ -83,6 +86,7 @@
     /* Subrayado de la pestaña de la sesión cuando se mira otra vista; una línea, no una sombra (la TUI no tiene sombras). */
     .tab[data-dim='true']::after { content: ''; position: absolute; inset: auto 0 0 0; height: 2px; background: var(--line-strong, var(--line)); pointer-events: none; }
     .tab__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab__state { flex: none; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; font-size: 0.9em; }
     .tab__close { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; border-radius: var(--chip-radius); color: inherit; opacity: 0.75; }
     .tab__close:hover { opacity: 1; }
   }

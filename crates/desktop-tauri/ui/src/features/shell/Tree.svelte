@@ -5,18 +5,18 @@
   import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
   import Plus from 'phosphor-svelte/lib/Plus';
   import X from 'phosphor-svelte/lib/X';
-  import { chat, connection, interactions, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
+  import { connection, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
   import { activeVoice } from '../../lib/theme/detail.svelte.ts';
   import { themeById } from '../../lib/theme/registry.ts';
   import ThemedTitle from '../../lib/theme/ThemedTitle.svelte';
   import type { SessionSummary } from '../../lib/types.ts';
-  import { sessionLine } from '../chat/activity.ts';
   import { relayLabel, relayRole } from '../chat/relay.ts';
   import { liveActivity } from '../chat/live-activity.ts';
   import AgentMark from './AgentMark.svelte';
   import { agentLabel } from './agents.ts';
   import { dialogs } from './dialogs.svelte.ts';
   import { footMascotSize } from './foot-mascot.ts';
+  import { phaseTag, sessionDetail } from './live-label.ts';
   import Mascot from './Mascot.svelte';
   import { mascotChoice } from './mascot-choice.svelte.ts';
   import { mascotKind, narratesTool } from './mascot-choice.ts';
@@ -71,19 +71,10 @@
     else dialogs.open('projects');
   }
 
-  /** Acción actual de una sesión (también las que no están a la vista), con lo que se conozca de su conversación. */
-  function lineOf(s: SessionSummary): string {
-    const slice = chat.has(s.id) ? chat.slice(s.id) : null;
-    return sessionLine({
-      entries: slice?.entries ?? [], streaming: (slice?.streaming.length ?? 0) > 0, thinking: (slice?.thinking.length ?? 0) > 0,
-      status: s.status, head: interactions.head(s.id), agents: s.active_agents, unseen: unseen.has(s.id), end: s,
-    });
-  }
-
 </script>
 
 {#snippet sessionRow(s: SessionSummary)}
-  {@const line = lineOf(s)}
+  {@const line = sessionDetail(s)}
   {@const pending = sessionPending(s.id, s.status)}
   {@const phase = shownPhase(s.id, s.status)}
   {@const ready = pending === 0 && unseen.has(s.id)}
@@ -98,7 +89,7 @@
     >
       <span class="agent-badge" title={agentLabel(s.agent)}><AgentMark agent={s.agent} /></span>
       <span class="sess__text">
-        <span class="sess__label" data-role="t">{relayLabel(s.label, s.relay)}</span>
+        <span class="sess__label" data-role="t">{relayLabel(s.label, s.relay)}{#if phaseTag(phase, ready, s.silent_since != null).word} · {phaseTag(phase, ready, s.silent_since != null).word}{/if}</span>
         {#if line}<span class="sess__act" data-role="m" data-status={phase}>{line}</span>{/if}
       </span>
       {#if ready}<span class="chip" data-tone="ok" aria-label="Listo para ver">Listo</span>{/if}

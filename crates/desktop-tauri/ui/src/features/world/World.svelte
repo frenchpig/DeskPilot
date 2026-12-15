@@ -7,7 +7,7 @@
   import Terminal from 'phosphor-svelte/lib/Terminal';
   import X from 'phosphor-svelte/lib/X';
   import { entriesOf } from '../../lib/theme/swarm-state.svelte.ts';
-  import { panels, palette, prefs, sessions, settings } from '../../lib/stores/index.ts';
+  import { panels, palette, prefs, sessions, settings, unseen } from '../../lib/stores/index.ts';
   import ActivityPill from '../chat/ActivityPill.svelte';
   import { liveActivity } from '../chat/live-activity.ts';
   import { shipRuns } from '../chat/ship-runs.svelte.ts';
@@ -16,6 +16,7 @@
   import { agentKey } from '../panels/model.ts';
   import SwarmAgent from '../panels/SwarmAgent.svelte';
   import { dialogs } from '../shell/dialogs.svelte.ts';
+  import { liveLabel } from '../shell/live-label.ts';
   import { sessionPhase, sessionPending } from '../shell/phase.ts';
   import { allViews, navigate } from '../shell/registry.ts';
   import type { FsnSession } from '../../themes/unix/layout.ts';
@@ -456,7 +457,7 @@
       {#each ownSessions as session (session.id)}
         <div class="world__session" data-active={session.id === sessions.activeId} data-phase={sessionPhase(session.id, session.status)}>
           <button class="world__session-open" data-role="tower" type="button" aria-label="Abrir chat {session.label}" aria-current={session.id === sessions.activeId && settings.view === 'chat' ? 'true' : undefined} onclick={() => selectSession(session.id)}>
-            <span class="world__session-led" aria-hidden="true"></span><span class="world__session-label">{session.label}</span>
+            <span class="world__session-led" aria-hidden="true"></span><span class="world__session-label">{liveLabel(session.label, sessionPhase(session.id, session.status), unseen.has(session.id), session.silent_since != null)}</span>
             {#if sessionPending(session.id, session.status) > 0}<span class="world__session-pending" aria-label="requiere atención">!</span>{/if}
           </button>
           <button class="world__session-action" type="button" aria-label="Renombrar sesión {session.label}" title="Renombrar" onclick={() => dialogs.open('rename', { session: session.id })}><PencilSimple size={14} aria-hidden="true" /></button>
