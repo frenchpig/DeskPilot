@@ -68,8 +68,8 @@ export function relayNotice(relay: RelayInfo | null | undefined, nowMs: number):
   if (!relay) return null;
   if (relay.state === 'armed') {
     const secs = relay.deadline === null ? 0 : graceSecs(relay.deadline, nowMs);
-    const announce = 'El contexto está casi lleno. Pasaré a una sesión nueva y cerraré esta; puedes quedarte aquí.';
-    return { ...NO_ACTIONS, text: `Paso a una sesión nueva en ${secs} s y cierro esta.`, announce, tone: 'info', cancelable: true };
+    const announce = 'Pasaré a una sesión nueva con un traspaso del trabajo; puedes quedarte aquí.';
+    return { ...NO_ACTIONS, text: `Paso a una sesión nueva en ${secs} s.`, announce, tone: 'info', cancelable: true };
   }
   if (relay.state === 'handoff') {
     const text = 'Preparando el traspaso a una sesión nueva…';

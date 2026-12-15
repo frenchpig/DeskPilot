@@ -72,9 +72,16 @@ export class SessionsStore {
     else this.awaiting.set(to, next.id);
   }
 
-  /** Completa los cambios de pestaña que esperaban a que llegara su sesión nueva. */
+  /**
+   * Completa los cambios de pestaña que esperaban a que llegara su sesión nueva; descarta los de una vieja que ya
+   * no está en la lista o perdió su pestaña, para que no se apliquen más tarde sobre otra pestaña.
+   */
   private settleAwaiting(): void {
     for (const [to, from] of this.awaiting) {
+      if (!this.list.some((s) => s.id === from) || !this.openTabs.includes(from)) {
+        this.awaiting.delete(to);
+        continue;
+      }
       if (!this.list.some((s) => s.id === to)) continue;
       this.awaiting.delete(to);
       this.swapTab(from, to);

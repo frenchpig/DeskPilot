@@ -28,7 +28,7 @@ describe('relevo de sesión', () => {
   it('la gracia dice qué pasará y es cancelable; el traspaso no se cancela; el fallo se reintenta o se descarta', () => {
     const armed = relayNotice({ ...BASE, state: 'armed', deadline: 18_000 }, 10_000);
     expect(armed).toMatchObject({ cancelable: true, tone: 'info', busy: false });
-    expect(armed?.text).toBe('Paso a una sesión nueva en 8 s y cierro esta.');
+    expect(armed?.text).toBe('Paso a una sesión nueva en 8 s.');
     const handoff = relayNotice({ ...BASE, state: 'handoff' }, 0);
     expect(handoff).toMatchObject({ cancelable: false, tone: 'info', busy: true });
     const failed = relayNotice({ ...BASE, state: 'failed', reason: 'la plantilla está vacía' }, 0);

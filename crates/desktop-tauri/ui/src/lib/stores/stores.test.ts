@@ -377,6 +377,28 @@ describe('SessionsStore', () => {
       expect(s.openTabs).toEqual(['b', 'd']);
     });
 
+    it('un cambio en espera se descarta si la vieja pierde su pestaña antes de que llegue la nueva', () => {
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      s.close('a');
+      s.upsert(summary('b'));
+      s.open('a');
+      s.upsert(summary('n', { relay: relay('handoff', { from: 'a' }) }));
+      expect(s.activeId).toBe('a');
+      expect(s.openTabs).toEqual(['b', 'd', 'a']);
+    });
+
+    it('un cambio en espera se descarta si la vieja desaparece de la lista', () => {
+      s.upsert(summary('a', { relay: relay('handoff') }));
+      s.upsert(done('a', 'n'));
+      s.set([summary('b'), summary('d')]);
+      s.set([summary('a'), summary('b'), summary('d')]);
+      s.open('a');
+      s.set([summary('a'), summary('b'), summary('d'), summary('n')]);
+      expect(s.activeId).toBe('a');
+      expect(s.openTabs).toEqual(['b', 'd', 'a']);
+    });
+
     it('la lista completa también aplica el cambio', () => {
       s.set([summary('a', { relay: relay('handoff') }), summary('n', { relay: relay('handoff', { from: 'a' }) }), summary('b'), summary('d')]);
       s.set([done('a', 'n'), summary('n', { relay: relay('handoff', { from: 'a' }) }), summary('b'), summary('d')]);

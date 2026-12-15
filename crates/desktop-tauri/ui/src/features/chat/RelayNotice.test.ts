@@ -40,7 +40,7 @@ describe('RelayNotice', () => {
   it('en la gracia la cuenta atrás se oculta a los lectores y el texto fijo los avisa; ofrece quedarse', () => {
     const host = render({ ...IDLE, state: 'armed', deadline: Date.now() + 9_000 });
     const toast = host.querySelector('[data-role="toast"]');
-    expect(toast?.querySelector('[aria-hidden="true"]')?.textContent).toMatch(/Paso a una sesión nueva en \d+ s y cierro esta\./);
+    expect(toast?.querySelector('[aria-hidden="true"]')?.textContent).toMatch(/Paso a una sesión nueva en \d+ s\./);
     expect(live(host)?.querySelector('.sr-only')?.textContent).not.toMatch(/\d/);
     expect(buttons(host)).toEqual(['Quedarme aquí']);
   });

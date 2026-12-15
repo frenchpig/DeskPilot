@@ -15,14 +15,14 @@ const summary = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
 const relay = (state: 'handoff' | 'done', over: Partial<NonNullable<SessionSummary['relay']>> = {}): SessionSummary['relay'] =>
   ({ state, at_tokens: 0, deadline: null, chain: 0, from: null, to: null, reason: null, ...over });
 
-/** Deja `a` relevada a `n` y devuelve las piezas. */
-function relayed(): { sessions: SessionsStore; palette: PaletteStore; restart: ReturnType<typeof vi.fn> } {
+/** Deja `a` relevada a `n` (con `a` hibernada o viva) y devuelve las piezas. */
+function relayed(old: Partial<SessionSummary> = { status: 'interrupted', end_reason: 'hibernated' }): { sessions: SessionsStore; palette: PaletteStore; restart: ReturnType<typeof vi.fn> } {
   const sessions = new SessionsStore();
   const palette = new PaletteStore();
   const restart = vi.fn(async () => true);
   sessions.set([summary('a', { relay: relay('handoff') }), summary('n', { label: 'api nueva', relay: relay('handoff', { from: 'a' }) })]);
   startRelayFollow({ sessions, palette, restart });
-  sessions.upsert(summary('a', { relay: relay('done', { to: 'n' }) }));
+  sessions.upsert(summary('a', { relay: relay('done', { to: 'n' }), ...old }));
   return { sessions, palette, restart };
 }
 
@@ -39,6 +39,14 @@ describe('startRelayFollow', () => {
     palette.toast?.action?.run();
     await vi.waitFor(() => expect(sessions.activeId).toBe('a'));
     expect(restart).toHaveBeenCalledWith('a');
+    expect(sessions.openTabs).toContain('n');
+  });
+
+  it('deshacer con la vieja aún viva solo vuelve a ella, sin recuperarla', async () => {
+    const { sessions, palette, restart } = relayed({ status: 'idle', end_reason: null });
+    palette.toast?.action?.run();
+    await vi.waitFor(() => expect(sessions.activeId).toBe('a'));
+    expect(restart).not.toHaveBeenCalled();
     expect(sessions.openTabs).toContain('n');
   });
 
