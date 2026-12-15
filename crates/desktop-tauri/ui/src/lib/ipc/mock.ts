@@ -300,6 +300,8 @@ export class MockIpc implements IpcClient {
       case 'window_effect_set': return this.opts.nativeFx && args.effect !== 'opaque';
       case 'shell_run': return this.shellRun(args);
       case 'shell_cancel': return true;
+      case 'dictation_status': return 'unsupported';
+      case 'dictation_open': return undefined;
       default: throw new IpcError('unsupported', `el servidor simulado no implementa ${cmd}`);
     }
   }
