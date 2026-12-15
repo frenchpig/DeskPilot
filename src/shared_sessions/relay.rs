@@ -273,16 +273,23 @@ impl Sessions {
         let run = self.relays.entry(id.clone()).or_default();
         let (fire, armed) = relay_decision(context, at, chain, max, run.latched);
         run.latched = armed;
-        if fire { self.relay_arm(id) } else { Ok(false) }
+        if fire {
+            let cause = format!("Contexto en {} tokens", context);
+            self.relay_arm(id, &cause)
+        } else {
+            Ok(false)
+        }
     }
 
     /// Avisa del relevo y abre la gracia en la que se puede cancelar.
-    fn relay_arm(&mut self, id: &SessionId) -> Result<bool> {
+    ///
+    /// @param cause motivo que abre el aviso («Contexto en N tokens», «Relevo pedido»).
+    fn relay_arm(&mut self, id: &SessionId, cause: &str) -> Result<bool> {
         let Some(live) = self.live.get_mut(id) else { return Ok(false) };
         let grace = live.relay_grace;
         live.state.provider_note(format!(
-            "↻ Contexto en {} tokens: la sesión se releva en {} s con un traspaso a una sesión nueva. Cancela el relevo si prefieres seguir aquí.",
-            live.state.context_tokens, grace.as_secs(),
+            "↻ {cause}: la sesión se releva en {} s con un traspaso a una sesión nueva. Cancela el relevo si prefieres seguir aquí.",
+            grace.as_secs(),
         ));
         let deadline_ms = epoch_ms().saturating_add(u64::try_from(grace.as_millis()).unwrap_or(u64::MAX));
         self.relays.entry(id.clone()).or_default().phase = RelayPhase::Armed { deadline: Instant::now() + grace, deadline_ms };
@@ -501,6 +508,11 @@ impl Sessions {
         if !self.relay_quiet(id) {
             return Err(conflict("espera a que termine el turno antes de relevar"));
         }
+        let grace = self.live.get(id).map(|live| live.relay_grace).ok_or_else(not_found)?;
+        if !grace.is_zero() {
+            self.relay_arm(id, "Relevo pedido")?;
+            return Ok(());
+        }
         let now = Instant::now();
         self.relays.entry(id.clone()).or_default().phase = RelayPhase::Armed { deadline: now, deadline_ms: epoch_ms() };
         self.relay_begin(id, now)?;
@@ -510,14 +522,21 @@ impl Sessions {
         }
     }
 
-    /// Cancela el relevo armado: no vuelve a armarse hasta que el contexto baje.
+    /// Cancela el relevo armado, o descarta el aviso de uno fallido: no vuelve a armarse hasta que el contexto baje.
     ///
-    /// @throws si no hay un relevo en gracia.
+    /// @throws si no hay un relevo en gracia ni fallido.
     pub(super) fn relay_cancel(&mut self, id: &SessionId) -> Result<()> {
-        if !matches!(self.relays.get(id).map(|run| &run.phase), Some(RelayPhase::Armed { .. })) {
-            return Err(conflict("no hay un relevo armado que cancelar"));
+        match self.relays.get(id).map(|run| &run.phase) {
+            Some(RelayPhase::Armed { .. }) => {
+                self.relay_reset(id, true, "↻ Relevo cancelado: la sesión sigue aquí.")?;
+            }
+            Some(RelayPhase::Failed(_)) => {
+                let run = self.relays.entry(id.clone()).or_default();
+                (run.phase, run.latched) = (RelayPhase::Idle, true);
+                self.refresh(id)?;
+            }
+            _ => return Err(conflict("no hay un relevo armado ni fallido que cancelar")),
         }
-        self.relay_reset(id, true, "↻ Relevo cancelado: la sesión sigue aquí.")?;
         Ok(())
     }
 }
