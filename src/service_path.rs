@@ -2,27 +2,38 @@
 //!
 //! Un puente arrancado desde `wsl.exe` hereda un PATH pobre (sin `~/.local/bin` ni fnm), y el
 //! servicio lo propaga a `claude`, `codex` y `cursor-agent`. Aquí se reconstruye el PATH de login.
+#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// Plazo máximo para que el shell de login imprima su PATH.
+#[cfg(unix)]
 const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(3);
 /// Intervalo de sondeo mientras se espera al shell de login.
+#[cfg(unix)]
 const LOGIN_PATH_POLL: Duration = Duration::from_millis(20);
 /// Shell de respaldo cuando `$SHELL` falta o no imprime un PATH.
+#[cfg(unix)]
 const FALLBACK_SHELL: &str = "/bin/bash";
 /// Fragmento que identifica los PATH temporales de fnm (`.../fnm_multishells/<pid>/bin`).
 const FNM_MULTISHELL: &str = "fnm_multishells";
 /// Directorios bajo `$HOME` que se añaden si existen y faltan en el PATH.
+#[cfg(unix)]
 const HOME_EXTRAS: &[&str] = &[".local/bin", ".local/share/fnm/aliases/default/bin"];
+/// Directorios bajo el perfil del usuario que se añaden si existen y faltan en el PATH (CLIs instalados con npm o a mano).
+#[cfg(windows)]
+const HOME_EXTRAS: &[&str] = &[".local/bin", "AppData/Roaming/npm"];
 
 /// Imprime el PATH de un shell de login (`-lc`, sin `-i`) con plazo máximo.
 ///
 /// @param shell ejecutable del shell.
 /// @param timeout plazo tras el cual se mata al proceso.
 /// @returns el PATH, o `None` si el shell no arranca, vence el plazo, falla o devuelve vacío.
+#[cfg(unix)]
 fn shell_login_path(shell: &str, timeout: Duration) -> Option<String> {
     let mut child = Command::new(shell)
         .args(["-lc", r#"printf %s "$PATH""#])
@@ -52,6 +63,7 @@ fn shell_login_path(shell: &str, timeout: Duration) -> Option<String> {
 ///
 /// @param shell valor de `$SHELL`, si existe.
 /// @returns el primer PATH obtenido, o `None` si ninguno responde a tiempo.
+#[cfg(unix)]
 fn login_path(shell: Option<&str>) -> Option<String> {
     shell
         .filter(|s| Path::new(s).is_absolute())
@@ -66,32 +78,37 @@ fn login_path(shell: Option<&str>) -> Option<String> {
 /// @param base PATH de partida (de login o heredado).
 /// @param home directorio personal.
 /// @param exists predicado de existencia de un directorio.
-/// @returns el PATH resultante, separado por `:`.
+/// @returns el PATH resultante, con el separador de la plataforma (`:` o `;`); vacío si una entrada lo contiene.
 fn compose_path(base: &str, home: &Path, exists: impl Fn(&Path) -> bool) -> String {
     let extras = HOME_EXTRAS.iter().map(|e| home.join(e)).filter(|p| exists(p));
     let mut seen: Vec<PathBuf> = Vec::new();
-    let entries = base.split(':').map(PathBuf::from).chain(extras);
+    let entries = std::env::split_paths(base).chain(extras);
     for entry in entries {
         let temporary = entry.to_string_lossy().contains(FNM_MULTISHELL);
         if !entry.as_os_str().is_empty() && !temporary && !seen.contains(&entry) {
             seen.push(entry);
         }
     }
-    seen.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(":")
+    std::env::join_paths(&seen).map(|joined| joined.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// PATH con el que lanzar el servicio: el de login si responde; si no, el heredado.
+/// PATH con el que lanzar el servicio: en Unix el de login si responde y, si no, el heredado; en
+/// Windows el heredado más el del registro (así aparecen los CLIs instalados con la app ya abierta) y
+/// los directorios habituales de los CLIs.
 ///
 /// @param home directorio personal.
 /// @returns el PATH compuesto; el heredado puede ser vacío si el entorno no define PATH.
 pub fn service_path(home: &Path) -> String {
-    let base = login_path(std::env::var("SHELL").ok().as_deref())
-        .or_else(|| std::env::var("PATH").ok())
-        .unwrap_or_default();
+    #[cfg(unix)]
+    let login = login_path(std::env::var("SHELL").ok().as_deref());
+    #[cfg(windows)]
+    let login = agent_team_platform::winenv::registry_path()
+        .map(|registry| format!("{};{registry}", std::env::var("PATH").unwrap_or_default()));
+    let base = login.or_else(|| std::env::var("PATH").ok()).unwrap_or_default();
     compose_path(&base, home, |p| p.is_dir())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
@@ -129,6 +146,7 @@ mod tests {
         assert_eq!(path, "/h/.local/bin:/usr/bin");
     }
 
+    #[cfg(unix)]
     fn fake_shell(body: &str) -> String {
         let dir = std::env::temp_dir().join(format!("service-path-{}-{}", std::process::id(), body.len()));
         std::fs::create_dir_all(&dir).unwrap();

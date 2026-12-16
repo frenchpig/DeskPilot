@@ -170,7 +170,7 @@ fn next_in(cycle: &[String], current: &str) -> Option<String> {
 }
 
 impl Session {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn spawn(cfg: &Config, kind: BackendKind, name: &str, project: &str, cwd: &str, resume: Option<String>) -> Result<Session, String> {
         Self::spawn_with_profile(cfg, kind, name, project, cwd, resume, None)
     }
@@ -1191,6 +1191,7 @@ mod tests {
     }
 
     /// Lanza `claude` falso que escribe en stderr y termina con error.
+    #[cfg(unix)]
     fn failing_session() -> (Session, Config) {
         use std::os::unix::fs::PermissionsExt;
         let path = std::env::temp_dir().join(format!("atc-failing-claude-{}.sh", std::process::id()));
@@ -1202,6 +1203,8 @@ mod tests {
         (session, cfg)
     }
 
+    #[cfg(unix)]
+
     fn wait_exit(s: &mut Session) {
         let start = Instant::now();
         while !s.exited && start.elapsed() < Duration::from_secs(5) {
@@ -1210,6 +1213,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn con_cursor_ocupado_el_mensaje_se_encola_y_sale_al_terminar() {
         use std::os::unix::fs::PermissionsExt;
@@ -1228,6 +1232,7 @@ mod tests {
         assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::User(t) if t == "segundo mensaje")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn si_el_agente_cae_la_cola_vuelve_a_la_entrada() {
         let (mut s, _) = failing_session();
@@ -1241,6 +1246,7 @@ mod tests {
         assert!(s.state.chat.iter().any(|c| matches!(c, ChatItem::Note(n) if n.contains("volvieron a la entrada"))));
     }
 
+    #[cfg(unix)]
     #[test]
     fn si_claude_retira_el_permiso_mientras_se_escribe_el_motivo_el_borrador_vuelve() {
         let (mut s, _) = failing_session();
@@ -1258,6 +1264,7 @@ mod tests {
         assert_eq!(s.editor.text(), "lo que escribía");
     }
 
+    #[cfg(unix)]
     #[test]
     fn is_factory_name_y_sync_desde_origin() {
         assert!(is_factory_name("sesión 3", BackendKind::Claude));
@@ -1275,6 +1282,7 @@ mod tests {
         drop(cfg);
     }
 
+    #[cfg(unix)]
     #[test]
     fn si_claude_cae_se_ve_el_motivo_y_se_puede_reiniciar() {
         let (mut s, cfg) = failing_session();

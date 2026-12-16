@@ -22,6 +22,7 @@ use agent_team_desktop::service_notice::ServiceHealth;
 use agent_team_desktop::sync::{SnapshotDelta, SyncMsg};
 use agent_team_desktop::transport::wsl::WslConfig;
 use agent_team_desktop::transport::{LinkInfo, LinkState};
+use agent_team_desktop::updater::UpdateInfo;
 use agent_team_desktop::window_fx::WindowEffect;
 use agent_team_protocol as protocol;
 use agent_team_protocol::ts_mirror;
@@ -43,7 +44,7 @@ fn export_all(cfg: &Config) {
         ts_mirror::ChatItem, ts_mirror::ToolDetail, ts_mirror::Kind, ts_mirror::ToolStatus, ts_mirror::AgentKind, ts_mirror::AgentCfg,
         CallError, LinkInfo, LinkState, SyncMsg, Attachment, PreviousSession, PerfDump, LatencyStats,
         LocalConfig, WslConfig, WindowEffect, MarkdownDoc, SnapshotDelta, LibraryEntry, UsageSnapshot, SettingsDoc,
-        DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, PanelReply, ModelsList, ShellResult,
+        DirListing, GithubRepos, CloneJob, ProjectCatalog, WslPathResult, UpdateInfo, PanelReply, ModelsList, ShellResult,
         CleanupItem, CleanupResult, WorktreesCleanup,
         PermissionScope, PermissionsDoc, RestartMode, RestartOutcome, ServiceHealth,
     );

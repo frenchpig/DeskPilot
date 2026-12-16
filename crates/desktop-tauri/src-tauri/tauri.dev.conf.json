@@ -22,5 +22,8 @@
     "security": {
       "freezePrototype": false
     }
+  },
+  "plugins": {
+    "updater": { "pubkey": "" }
   }
 }

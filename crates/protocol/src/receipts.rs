@@ -7,7 +7,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -103,17 +102,35 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map_err(std::io::Error::other)?.as_nanos();
     let temp = path.with_extension(format!("{}.{nonce}.pending", std::process::id()));
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp)?;
     let result = (|| {
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&temp, path)?;
-        fs::File::open(parent)?.sync_all()
+        sync_directory(parent)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// Sincroniza el directorio para fijar el `rename`; Windows no permite abrir carpetas como archivo.
+fn sync_directory(parent: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return fs::File::open(parent)?.sync_all();
+    #[cfg(not(unix))]
+    {
+        let _ = parent;
+        Ok(())
+    }
 }
 
 fn storage_error(error: impl std::fmt::Display) -> ProtocolError {

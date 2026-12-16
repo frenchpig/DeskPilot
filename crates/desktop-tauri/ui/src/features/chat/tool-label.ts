@@ -84,6 +84,6 @@ export function splitPath(name: string, label: string): { dir: string; base: str
   const verbed = VERB_LABEL.exec(label.trim());
   if (verbed) return { dir: `${verbed[1]} `, base: verbed[2] };
   if (/\s/.test(label.trim())) return null;
-  const slash = label.lastIndexOf('/');
+  const slash = Math.max(label.lastIndexOf('/'), label.lastIndexOf('\\'));
   return slash < 0 ? { dir: '', base: label } : { dir: label.slice(0, slash + 1), base: label.slice(slash + 1) };
 }

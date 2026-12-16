@@ -141,6 +141,7 @@ mod tests {
         assert_eq!(plan.notes.len(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn retira_lo_que_sale_de_la_lista_y_respeta_lo_ajeno() {
         let p = home("ecc-retira");

@@ -3,10 +3,10 @@
   import FolderOpen from 'phosphor-svelte/lib/FolderOpen';
   import { onDestroy, onMount } from 'svelte';
   import { toIpcError } from '../../lib/ipc/client.ts';
-  import { rt } from '../../lib/stores/index.ts';
+  import { connection, rt } from '../../lib/stores/index.ts';
   import Dialog from './Dialog.svelte';
   import { dialogs } from './dialogs.svelte.ts';
-  import { looksWindows, matchDirs, parentPath, splitInput, type DirListing } from './path-pick.ts';
+  import { looksWindows, matchDirs, parentPath, separatorOf, splitInput, type DirListing } from './path-pick.ts';
   import { projects } from './projects.svelte.ts';
 
   const LIST_DELAY_MS = 120;
@@ -63,7 +63,7 @@
   }
 
   function enter(name: string): void {
-    setText(`${parts.base}${name}/`);
+    setText(`${parts.base}${name}${separatorOf(parts.base)}`);
   }
 
   function up(): void {
@@ -73,7 +73,8 @@
 
   /** Convierte una ruta de Windows a la del servicio con `wslpath`. */
   async function toService(path: string): Promise<string> {
-    if (!looksWindows(path)) return path;
+    // El servicio nativo de Windows ya habla en rutas de Windows: no hay nada que convertir.
+    if (connection.status.transport === 'native' || !looksWindows(path)) return path;
     const { path: converted } = await rt().ipc.call('bridge_wslpath', { path, to: 'linux' });
     if (!converted) throw new Error('no se pudo convertir la ruta de Windows');
     return converted;
@@ -126,7 +127,7 @@
   onDestroy(() => clearTimeout(timer));
 </script>
 
-<Dialog name="path" title="Añadir carpeta" subtitle="Elige una carpeta del lado del servicio (WSL)" onclose={() => dialogs.pop()} focus=".pk__input">
+<Dialog name="path" title="Añadir carpeta" subtitle={connection.status.transport === 'native' ? 'Elige una carpeta de este equipo' : 'Elige una carpeta del lado del servicio (WSL)'} onclose={() => dialogs.pop()} focus=".pk__input">
   <div class="pk__box">
     <Folder size={16} aria-hidden="true" />
     <input

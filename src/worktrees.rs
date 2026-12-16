@@ -301,7 +301,7 @@ fn name_paths(paths: &[String]) -> String {
 
 /// Canoniza una ruta; si no existe, la deja como está.
 fn canon(path: &str) -> std::path::PathBuf {
-    Path::new(path).canonicalize().unwrap_or_else(|_| std::path::PathBuf::from(path))
+    agent_team_platform::fsx::canonicalize(Path::new(path)).unwrap_or_else(|_| std::path::PathBuf::from(path))
 }
 
 /// Una sesión abierta trabaja dentro de este worktree.
@@ -468,7 +468,7 @@ pub fn plan(dir: &str, open_cwds: &[String]) -> Result<(Cleanup, String), String
 /// @param open_cwds carpetas de las sesiones abiertas.
 /// @throws el motivo del rechazo, o el error de git si no pudo retirarlo.
 pub fn remove(dir: &str, path: &str, open_cwds: &[String]) -> Result<Removal, String> {
-    let requested = Path::new(path).canonicalize().map_err(|e| format!("ruta inválida: {e}"))?;
+    let requested = agent_team_platform::fsx::canonicalize(Path::new(path)).map_err(|e| format!("ruta inválida: {e}"))?;
     let ctx = context(dir, open_cwds)?;
     let target = ctx.list.iter().find(|w| canon(&w.path) == requested).cloned().ok_or("la ruta no es un worktree de este repositorio")?;
     let item = judge(&ctx, target);

@@ -19,6 +19,7 @@ pub mod service_notice;
 pub mod sync;
 pub mod sync_types;
 pub mod transport;
+pub mod updater;
 pub mod window_fx;
 
 #[cfg(feature = "webview")]

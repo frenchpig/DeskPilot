@@ -40,10 +40,14 @@ pub async fn perf_dump(core: CoreState<'_>) -> CmdResult<PerfDump> {
 }
 
 /// Convierte una ruta entre Windows y Linux con `wslpath` (resuelto por el puente, sin shell).
-/// `to` es `linux` (por defecto) o `windows`.
+/// `to` es `linux` (por defecto) o `windows`. Fuera del modo WSL (Linux y Windows nativo) las rutas
+/// ya son las del sistema y se devuelven sin cambios.
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn bridge_wslpath(core: CoreState<'_>, path: String, to: Option<String>) -> CmdResult<WslPathResult> {
     require(&path, "path", 4096)?;
+    if !core.config.lock().unwrap_or_else(|e| e.into_inner()).wsl_mode {
+        return Ok(WslPathResult { path });
+    }
     if !core.has_local_method(METHOD_WSLPATH) {
         return Err(CallError::unavailable("la conexión actual no convierte rutas WSL"));
     }
@@ -140,6 +144,28 @@ pub async fn sync_start(core: CoreState<'_>, channel: tauri::ipc::Channel<crate:
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn app_version() -> CmdResult<String> {
     Ok(env!("CARGO_PKG_VERSION").to_owned())
+}
+
+/// ¿Está activo el registro de diálogos? Lo activa el archivo `debug-dialogs` en el directorio de datos locales.
+#[cfg(feature = "webview")]
+#[tauri::command(rename_all = "snake_case")]
+pub async fn diag_dialogs_enabled(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri::Manager;
+    let dir = app.path().app_local_data_dir().map_err(|e| CallError::unavailable(e.to_string()))?;
+    Ok(crate::diag::dialog_debug_enabled(&dir))
+}
+
+/// Añade a `desktop.log` las líneas de diagnóstico de la interfaz. Sin el marcador no escribe nada.
+///
+/// @throws `Unavailable` si no se resuelven las rutas o falla la escritura.
+#[cfg(feature = "webview")]
+#[tauri::command(rename_all = "snake_case")]
+pub async fn diag_dialogs_log(app: tauri::AppHandle, lines: Vec<String>) -> CmdResult<()> {
+    use tauri::Manager;
+    let paths = app.path();
+    let data = paths.app_local_data_dir().map_err(|e| CallError::unavailable(e.to_string()))?;
+    let log = paths.app_log_dir().map_err(|e| CallError::unavailable(e.to_string()))?.join("desktop.log");
+    crate::diag::append_ui_lines(&data, &log, &lines).map_err(|e| CallError::unavailable(e.to_string()))
 }
 
 /// Arranque de la sincronización con un destino arbitrario (pruebas y puentes distintos de Tauri).

@@ -5,14 +5,12 @@
 use super::{Result, TICK, call_at, directory, ensure_at};
 use crate::host::{ENV_RESTART_CHILD as ENV_CHILD, ENV_SESSION_ID};
 use serde_json::{Value, json};
-use std::ffi::OsString;
+use agent_team_platform::fsx::{self, PrivateOpen};
+use agent_team_platform::proc;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Plazo por defecto que se concede a los turnos en curso antes de cerrar igualmente.
@@ -37,6 +35,7 @@ const LOG_FILE: &str = "restart.log";
 /// Prefijo de las líneas de progreso; la última línea del registro (sin prefijo) es el resultado.
 const PROGRESS: &str = "· ";
 /// Sufijo que Linux añade a `/proc/<pid>/exe` cuando el binario fue borrado o reemplazado.
+#[cfg(unix)]
 const DELETED_SUFFIX: &[u8] = b" (deleted)";
 const USAGE: &str = "uso: service restart --graceful|--force [--timeout SEGUNDOS]";
 
@@ -102,7 +101,7 @@ pub(super) fn drain_caller(params: &Value) -> Option<String> {
 ///
 /// @throws si no se puede escribir el archivo en `dir`.
 pub(super) fn mark_graceful(dir: &Path) -> Result<()> {
-    OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(dir.join(GRACEFUL_MARKER)).map(drop).map_err(|e| e.to_string())
+    OpenOptions::new().create(true).truncate(true).write(true).private().open(dir.join(GRACEFUL_MARKER)).map(drop).map_err(|e| e.to_string())
 }
 
 /// Consume la constancia de `mark_graceful`.
@@ -133,23 +132,67 @@ pub(super) fn service_binary() -> Result<PathBuf> {
 }
 
 /// Quita el sufijo « (deleted)» de una ruta de ejecutable; las demás quedan igual.
+#[cfg(unix)]
 pub(super) fn strip_deleted(path: &Path) -> PathBuf {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
     match path.as_os_str().as_bytes().strip_suffix(DELETED_SUFFIX) {
-        Some(bytes) => PathBuf::from(OsString::from_vec(bytes.to_vec())),
+        Some(bytes) => PathBuf::from(std::ffi::OsString::from_vec(bytes.to_vec())),
         None => path.to_path_buf(),
     }
 }
 
-/// `true` si el binario de este proceso fue borrado o reemplazado desde que arrancó (solo Linux).
-pub(super) fn exe_replaced() -> bool {
-    fs::read_link("/proc/self/exe").is_ok_and(|exe| strip_deleted(&exe) != exe && !exe.exists())
+/// En Windows un ejecutable en uso no se borra ni se renombra a «(deleted)»: la ruta no cambia.
+#[cfg(windows)]
+pub(super) fn strip_deleted(path: &Path) -> PathBuf {
+    path.to_path_buf()
 }
 
-/// Hace que `command` arranque en una sesión propia, sin el terminal ni el árbol del cliente.
-pub(super) fn detach_session(command: &mut Command) {
-    // SAFETY: setsid es una syscall; el hijo no conserva el terminal del cliente.
-    unsafe {
-        command.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+/// `true` si el binario de este proceso fue borrado o reemplazado desde que arrancó (solo Linux).
+///
+/// En Windows siempre es `false`: el instalador detiene el servicio antes de sustituir el binario.
+pub(super) fn exe_replaced() -> bool {
+    #[cfg(unix)]
+    {
+        fs::read_link("/proc/self/exe").is_ok_and(|exe| strip_deleted(&exe) != exe && !exe.exists())
+    }
+    #[cfg(windows)]
+    {
+        false
+    }
+}
+
+/// Banderas de creación de proceso de Windows para un servicio sin consola ni grupo del cliente.
+#[cfg(windows)]
+mod detach_flags {
+    pub const DETACHED_PROCESS: u32 = 0x0000_0008;
+    pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    pub const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+}
+
+/// Lanza `command` desacoplado del cliente: sesión propia en Unix (`setsid`); en Windows, sin consola,
+/// en grupo propio y fuera del job del cliente (si el job no permite separarse, se reintenta dentro de él).
+///
+/// @throws `io::Error` si el proceso no arranca.
+pub(super) fn spawn_detached(command: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid es una syscall; el hijo no conserva el terminal del cliente.
+        unsafe {
+            command.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        }
+        command.spawn()
+    }
+    #[cfg(windows)]
+    {
+        use detach_flags::*;
+        use std::os::windows::process::CommandExt;
+        let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        match command.creation_flags(base | CREATE_BREAKAWAY_FROM_JOB).spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => command.creation_flags(base).spawn(),
+            other => other,
+        }
     }
 }
 
@@ -194,9 +237,9 @@ pub(super) fn restart_cli(args: &[String]) -> Result<Value> {
 /// Lanza el proceso separado y relaya su progreso hasta que termina.
 fn run_detached(dir: &Path, args: &[String]) -> Result<Value> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    fsx::restrict_dir(dir).map_err(|e| e.to_string())?;
     let path = dir.join(LOG_FILE);
-    let log = OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    let log = OpenOptions::new().create(true).truncate(true).write(true).private().open(&path).map_err(|e| e.to_string())?;
     let mut command = Command::new(service_binary()?);
     command
         .args(args)
@@ -205,8 +248,7 @@ fn run_detached(dir: &Path, args: &[String]) -> Result<Value> {
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log);
-    detach_session(&mut command);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut child = spawn_detached(&mut command).map_err(|e| e.to_string())?;
     let mut tail = Tail::open(&path)?;
     let status = loop {
         let exited = child.try_wait().map_err(|e| e.to_string())?;
@@ -325,29 +367,13 @@ fn wait_for_exit(dir: &Path, pid: i64, start: Option<u64>, timeout: Duration) ->
 
 /// `true` si el proceso existe y no es un zombi.
 pub(super) fn pid_alive(pid: i64) -> bool {
-    let Ok(raw) = i32::try_from(pid) else { return false };
-    // SAFETY: señal 0 solo comprueba la existencia del proceso.
-    let exists = unsafe { libc::kill(raw, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-    exists && !is_zombie(pid)
+    u32::try_from(pid).is_ok_and(proc::is_alive)
 }
 
-/// Un proceso terminado que nadie ha recogido sigue en `/proc` con estado `Z`.
-fn is_zombie(pid: i64) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| stat.rsplit_once(')').and_then(|(_, rest)| rest.trim_start().chars().next()))
-        .is_some_and(|state| state == 'Z')
-}
-
-/// Instante de arranque (ticks desde el boot, campo 22 de `/proc/<pid>/stat`); distingue a un proceso de
-/// otro que reutilice su pid. `None` si no se puede leer.
+/// Instante de arranque (unidad opaca del sistema); distingue a un proceso de otro que reutilice su
+/// pid. `None` si no se puede leer.
 pub(super) fn process_start(pid: i64) -> Option<u64> {
-    parse_start(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
-}
-
-/// Campo `starttime` de una línea de `/proc/<pid>/stat` (el nombre del proceso puede llevar espacios y paréntesis).
-fn parse_start(stat: &str) -> Option<u64> {
-    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+    proc::start_time(u32::try_from(pid).ok()?)
 }
 
 /// `true` si `pid` sigue vivo y es el proceso que arrancó en `start` (sin `start` solo se mira el pid).
@@ -431,13 +457,6 @@ mod tests {
         assert!(!same_process_alive(me, Some(start + 1)), "mismo pid con otro arranque: ya no es el original");
         assert!(same_process_alive(me, None), "sin referencia solo se mira el pid");
         assert!(!same_process_alive(i64::from(i32::MAX), Some(start)));
-    }
-
-    #[test]
-    fn starttime_is_read_even_when_the_process_name_has_spaces_and_parentheses() {
-        let stat = "42 (mi (raro) proceso) S 1 42 42 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 987654 1000 100 18446744073709551615";
-        assert_eq!(parse_start(stat), Some(987_654));
-        assert_eq!(parse_start("basura"), None);
     }
 
     #[test]

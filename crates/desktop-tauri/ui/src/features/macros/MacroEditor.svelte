@@ -2,6 +2,7 @@
   import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
   import ArrowUp from 'phosphor-svelte/lib/ArrowUp';
   import Trash from 'phosphor-svelte/lib/Trash';
+  import { connection } from '../../lib/stores/index.ts';
   import Dialog from '../shell/Dialog.svelte';
   import { dialogs } from '../shell/dialogs.svelte.ts';
   import { DEFAULT_MACROS } from './defaults.ts';
@@ -166,7 +167,7 @@
               <div class="me__line">
                 <select class="field" aria-label="Agente del paso {i + 1}" value={step.agent ?? ''} onchange={(e) => { const v = e.currentTarget.value; step.agent = v === '' ? undefined : (v as 'claude' | 'codex' | 'cursor'); }}>
                   <option value="">Agente de la sesión activa</option>
-                  <option value="claude">Claude</option><option value="codex">Codex</option><option value="cursor">Cursor</option>
+                  <option value="claude">Claude</option><option value="codex">Codex</option>{#if connection.cursorAvailable}<option value="cursor">Cursor</option>{/if}
                 </select>
                 <input class="field" aria-label="Esfuerzo del paso {i + 1}" placeholder="esfuerzo (opcional)" bind:value={step.effort} autocomplete="off" />
                 <label class="me__check"><input type="checkbox" bind:checked={step.planPrompt} />Pedir plan antes de actuar</label>

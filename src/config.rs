@@ -688,9 +688,13 @@ impl ThemeCfg {
     }
 }
 
-/// Ruta por defecto: `$XDG_CONFIG_HOME` o `~/.config/agent-team-claude/config.toml`.
+/// Ruta por defecto: `$XDG_CONFIG_HOME` o `~/.config/agent-team-claude/config.toml`; en Windows,
+/// `%APPDATA%\agent-team-claude\config.toml`.
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    #[cfg(unix)]
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| crate::store::home_dir().map(|h| h.join(".config")))?;
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| crate::store::home_dir().map(|h| h.join("AppData").join("Roaming")))?;
     Some(base.join("agent-team-claude").join("config.toml"))
 }
 

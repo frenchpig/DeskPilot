@@ -1,7 +1,8 @@
 <script lang="ts">
   import { actionEffect, actionLabel, TASK_ACTIONS, type Action } from './actions.ts';
   import type { MissionsController } from './controller.svelte.ts';
-  import { BACKENDS, type Task } from './model.ts';
+  import { connection } from '../../lib/stores/index.ts';
+  import { BACKENDS, selectableBackends, type Task } from './model.ts';
 
   interface Props { ctl: MissionsController; task: Task }
   let { ctl, task }: Props = $props();
@@ -63,7 +64,7 @@
       {#if form === 'switch_agent'}
         <div class="acts__row">
           <label class="acts__field"><span>Proveedor</span>
-            <select class="field" bind:value={backend} onchange={() => (model = '')}>{#each BACKENDS as b}<option value={b}>{b}</option>{/each}</select>
+            <select class="field" bind:value={backend} onchange={() => (model = '')}>{#each selectableBackends(connection.cursorAvailable) as b}<option value={b}>{b}</option>{/each}</select>
           </label>
           <label class="acts__field"><span>Modelo</span>
             <input class="field" type="text" list="mission-models" bind:value={model} placeholder="Nombre exacto del modelo" required />

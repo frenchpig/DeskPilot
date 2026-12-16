@@ -3,6 +3,7 @@
 use super::*;
 use std::io::{BufReader, Cursor};
 use std::net::Shutdown;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

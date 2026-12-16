@@ -3,6 +3,14 @@ import type { WslConfig } from "./WslConfig";
 
 export type LocalConfig = { wsl: WslConfig, 
 /**
+ * Windows: usar el servicio dentro de WSL en vez del nativo (que es el modo por defecto).
+ */
+wsl_mode: boolean, 
+/**
  * El asistente de primer arranque ya se completó (lo usa la Fase 11).
  */
-setup_done: boolean, };
+setup_done: boolean, 
+/**
+ * Minutos entre comprobaciones de versión nueva; `0` solo comprueba al arrancar.
+ */
+update_check_minutes: number, };

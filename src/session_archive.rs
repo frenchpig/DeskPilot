@@ -1,6 +1,7 @@
 //! Archivo incremental de mensajes; cada línea confirma un alta o actualización por secuencia.
+use agent_team_platform::fsx::{self, PrivateOpen};
 use agent_team_protocol::{ChatEntry, SessionId};
-use std::{fs, io::{BufRead, BufReader, Read, Write}, os::unix::fs::OpenOptionsExt, path::{Path, PathBuf}};
+use std::{fs, io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf}};
 
 const MAX_RECORD: u64 = 16 * 1024 * 1024;
 
@@ -29,7 +30,7 @@ pub fn remove(directory: &Path, id: &SessionId) -> Result<(), String> {
             Err(e) => return Err(e.to_string()),
         }
     }
-    fs::File::open(directory).and_then(|dir| dir.sync_all()).map_err(|e| e.to_string())
+    fsx::sync_dir(directory).map_err(|e| e.to_string())
 }
 
 fn path(directory: &Path, id: &SessionId) -> Result<PathBuf, String> {
@@ -91,7 +92,7 @@ pub fn quarantine(directory: &Path, id: &SessionId) -> Result<(), String> {
 pub fn append<'a>(directory: &Path, id: &SessionId, entries: impl IntoIterator<Item = &'a ChatEntry>) -> Result<(), String> {
     let path = path(directory, id)?;
     let existed = path.exists();
-    let mut file = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    let mut file = fs::OpenOptions::new().create(true).append(true).private().open(&path).map_err(|e| e.to_string())?;
     let previous = file.metadata().map_err(|e| e.to_string())?.len();
     let result = (|| -> Result<(), String> {
         for entry in entries {
@@ -101,7 +102,7 @@ pub fn append<'a>(directory: &Path, id: &SessionId, entries: impl IntoIterator<I
             file.write_all(&record).map_err(|e| e.to_string())?;
         }
         file.sync_all().map_err(|e| e.to_string())?;
-        if !existed { fs::File::open(directory).and_then(|dir| dir.sync_all()).map_err(|e| e.to_string())?; }
+        if !existed { fsx::sync_dir(directory).map_err(|e| e.to_string())?; }
         Ok(())
     })();
     if let Err(error) = result {
@@ -115,14 +116,14 @@ pub fn append<'a>(directory: &Path, id: &SessionId, entries: impl IntoIterator<I
 pub fn initialize(directory: &Path, id: &SessionId, entries: &[ChatEntry]) -> Result<(), String> {
     let path = path(directory, id)?;
     let temporary = path.with_extension("migration");
-    let mut file = fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&temporary).map_err(|e| e.to_string())?;
+    let mut file = fs::OpenOptions::new().create(true).truncate(true).write(true).private().open(&temporary).map_err(|e| e.to_string())?;
     for entry in entries {
         serde_json::to_writer(&mut file, entry).map_err(|e| e.to_string())?;
         file.write_all(b"\n").map_err(|e| e.to_string())?;
     }
     file.sync_all().map_err(|e| e.to_string())?;
     fs::rename(temporary, path).map_err(|e| e.to_string())?;
-    fs::File::open(directory).and_then(|dir| dir.sync_all()).map_err(|e| e.to_string())
+    fsx::sync_dir(directory).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

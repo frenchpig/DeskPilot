@@ -14,6 +14,7 @@
   import ViewHost from './features/shell/ViewHost.svelte';
   import { startKeyboard } from './lib/stores/keyboard.ts';
   import NoticeHost from './features/shell/NoticeHost.svelte';
+  import UpdateNotice from './features/updates/UpdateNotice.svelte';
   import { flashTaskbar, newlyWaiting, notifyWaiting, titleFor, waitingSessions, workingSessions } from './lib/attention.ts';
   import { startRootState } from './lib/theme/root-state.svelte.ts';
   import { chat, connection, palette, prefs, rt, sessions, settings, unseen } from './lib/stores/index.ts';
@@ -180,6 +181,7 @@
 {/if}
 <DialogHost />
 <NoticeHost />
+<UpdateNotice />
 
 <style>
   @layer components {

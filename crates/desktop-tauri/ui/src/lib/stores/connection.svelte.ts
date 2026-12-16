@@ -86,6 +86,11 @@ export class ConnectionStore {
     this.health = health;
   }
 
+  /** Cursor se ofrece salvo con el servicio nativo de Windows, que no lo soporta. */
+  get cursorAvailable(): boolean {
+    return this.status.transport !== 'native';
+  }
+
   /** Hay algo que avisar de la salud del servicio. */
   get unhealthy(): boolean {
     return this.health.persistent_failure || this.health.degraded || this.health.safe_mode;

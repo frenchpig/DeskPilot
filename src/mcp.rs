@@ -92,15 +92,20 @@ fn depth_from_ancestry() -> u32 {
     depth
 }
 
-/// PID del padre según `/proc/<pid>/stat` (el campo tras el nombre entre paréntesis).
+/// PID del padre de `pid`, si el sistema lo expone.
 fn parent_of(pid: u32) -> Option<u32> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+    agent_team_platform::proc::parent_pid(pid)
 }
 
 /// Si el proceso es este servidor MCP: el ejecutable es `agent-claude`/`agent-team-claude` y su primer argumento `mcp`.
 fn is_mcp_server(pid: u32) -> bool {
-    let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
+    // En Windows no se lee la línea de comandos ajena: cualquier agent-team-claude.exe (servicio, bridge)
+    // contaría como MCP y bloquearía toda recursión; ahí manda `AGENT_TEAM_DEPTH`.
+    !cfg!(windows) && agent_team_platform::proc::is_command(pid, is_mcp_cmdline)
+}
+
+/// Si la línea de comandos (argumentos separados por NUL) es la de `agent-claude mcp`.
+fn is_mcp_cmdline(raw: &[u8]) -> bool {
     let mut args = raw.split(|b| *b == 0).map(String::from_utf8_lossy);
     let exe = args.next().unwrap_or_default();
     let name = Path::new(exe.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -604,6 +609,7 @@ mod tests {
         assert_eq!(claude.permission_mode, "plan");
     }
 
+    #[cfg(unix)]
     #[test]
     fn el_cwd_se_limita_a_las_carpetas_permitidas_y_el_session_id_se_valida() {
         let root = std::env::temp_dir().join(format!("atc-raiz-{}", std::process::id()));

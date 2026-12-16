@@ -1,8 +1,8 @@
 //! Estado persistente de misiones. Un escritor y reemplazo atómico por transacción.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::io::Write;
+use agent_team_platform::fsx::{self, PrivateOpen};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,9 +14,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// Identificador aleatorio persistente; falla si no hay entropía del sistema.
 pub fn id() -> Result<String> {
     let mut bytes = [0u8; 16];
-    File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| e.to_string())?;
+    agent_team_platform::rand::fill(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -736,7 +734,7 @@ impl Store {
     /// Abre el estado del único escritor. Datos inválidos bloquean el arranque sin sobrescribirlos.
     pub fn open(dir: &Path) -> Result<Self> {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        fsx::restrict_dir(dir).map_err(|e| e.to_string())?;
         let path = dir.join("missions.json");
         let data = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice::<Database>(&bytes)
@@ -792,7 +790,7 @@ impl Store {
             .write(true)
             .create(true)
             .truncate(true)
-            .mode(0o600)
+            .private()
             .open(&tmp)
             .map_err(|e| e.to_string())?;
         file.write_all(&bytes)

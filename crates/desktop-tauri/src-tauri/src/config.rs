@@ -16,12 +16,25 @@ pub const FILE_NAME: &str = "desktop.json";
 /// Tamaño máximo que se acepta leer.
 const MAX_BYTES: u64 = 64 * 1024;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Cada cuántos minutos se busca una versión nueva si la persona no lo cambia.
+pub const DEFAULT_UPDATE_CHECK_MINUTES: u32 = 360;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct LocalConfig {
     pub wsl: WslConfig,
+    /// Windows: usar el servicio dentro de WSL en vez del nativo (que es el modo por defecto).
+    pub wsl_mode: bool,
     /// El asistente de primer arranque ya se completó (lo usa la Fase 11).
     pub setup_done: bool,
+    /// Minutos entre comprobaciones de versión nueva; `0` solo comprueba al arrancar.
+    pub update_check_minutes: u32,
+}
+
+impl Default for LocalConfig {
+    fn default() -> Self {
+        Self { wsl: WslConfig::default(), wsl_mode: false, setup_done: false, update_check_minutes: DEFAULT_UPDATE_CHECK_MINUTES }
+    }
 }
 
 impl LocalConfig {
@@ -36,7 +49,14 @@ impl LocalConfig {
         if !small {
             return Self::default();
         }
-        std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        let Some(bytes) = std::fs::read(&path).ok() else { return Self::default() };
+        let Some(mut config) = serde_json::from_slice::<Self>(&bytes).ok() else { return Self::default() };
+        // Un archivo anterior al modo nativo no trae `wsl_mode`: si ya tenía WSL configurado, sigue usándolo.
+        let has_mode = serde_json::from_slice::<serde_json::Value>(&bytes).ok().is_some_and(|v| v.get("wsl_mode").is_some());
+        if !has_mode && (config.wsl.binary.is_some() || config.wsl.distro.is_some()) {
+            config.wsl_mode = true;
+        }
+        config
     }
 
     /// Guarda de forma atómica (archivo temporal + renombrado).
@@ -62,7 +82,9 @@ mod tests {
         assert_eq!(LocalConfig::load(dir.path()), LocalConfig::default());
         let config = LocalConfig {
             wsl: WslConfig { distro: Some("Ubuntu".into()), binary: Some("/usr/local/bin/agent-team-claude".into()) },
+            wsl_mode: true,
             setup_done: true,
+            update_check_minutes: 15,
         };
         config.save(dir.path()).unwrap();
         assert_eq!(LocalConfig::load(dir.path()), config);
@@ -78,5 +100,21 @@ mod tests {
         assert_eq!(LocalConfig::load(dir.path()), LocalConfig::default());
         std::fs::write(LocalConfig::path(dir.path()), br#"{"setup_done":true,"campo_nuevo":1}"#).unwrap();
         assert!(LocalConfig::load(dir.path()).setup_done);
+    }
+
+    #[test]
+    fn un_archivo_previo_con_wsl_sigue_en_modo_wsl() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(LocalConfig::path(dir.path()), br#"{"wsl":{"distro":"Ubuntu","binary":null}}"#).unwrap();
+        assert!(LocalConfig::load(dir.path()).wsl_mode);
+        std::fs::write(LocalConfig::path(dir.path()), br#"{"wsl":{"distro":"Ubuntu"},"wsl_mode":false}"#).unwrap();
+        assert!(!LocalConfig::load(dir.path()).wsl_mode);
+    }
+
+    #[test]
+    fn un_archivo_sin_intervalo_usa_el_de_por_defecto() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(LocalConfig::path(dir.path()), br#"{"setup_done":true}"#).unwrap();
+        assert_eq!(LocalConfig::load(dir.path()).update_check_minutes, DEFAULT_UPDATE_CHECK_MINUTES);
     }
 }

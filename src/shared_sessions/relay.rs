@@ -533,19 +533,19 @@ impl Sessions {
     }
 
     /// Solo para pruebas: guarda un traspaso ficticio y arranca la sesión nueva sin esperar al agente.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn relay_spawn_for_test(&mut self, id: &SessionId) -> Result<bool> {
         self.relay_spawn(id, "## Objetivo\nprueba")
     }
 
     /// Solo para pruebas: deja aplazado el cierre de la sesión vieja, como si no hubiera estado quieta.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn relay_defer_close_for_test(&mut self, id: &SessionId) {
         self.relays.entry(id.clone()).or_default().close_pending = true;
     }
 
     /// Solo para pruebas: el cierre de la sesión vieja sigue aplazado.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn relay_close_pending(&self, id: &SessionId) -> bool {
         self.relays.get(id).is_some_and(|run| run.close_pending)
     }

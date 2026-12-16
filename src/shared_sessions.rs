@@ -515,7 +515,7 @@ enum Upload {
 impl Sessions {
     /// Restaura vistas como interrumpidas, sin lanzar procesos ni repetir permisos.
     /// Falla ante un archivo corrupto para evitar sobrescribirlo.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn open(directory: &Path) -> Result<Self> {
         Self::open_with(directory, false)
     }
@@ -885,7 +885,7 @@ impl Sessions {
             "sessions_previous" => {
                 let path = params["cwd"].as_str().filter(|path| !path.is_empty() && path.len() <= 4096 && !path.contains('\0'))
                     .ok_or_else(|| invalid("carpeta inválida"))?;
-                let cwd = Path::new(path).canonicalize().map_err(invalid)?;
+                let cwd = agent_team_platform::fsx::canonicalize(Path::new(path)).map_err(invalid)?;
                 if !cwd.is_dir() { return Err(invalid("la ruta no es un directorio")); }
                 let key = (SessionId(format!("previous:{}", cwd.display())), "previous".into());
                 if let Some(task) = self.panel_tasks.get(&key) {
@@ -2323,8 +2323,7 @@ struct ExitDetail {
 impl ExitDetail {
     /// A partir del estado de salida que recogió `try_wait`.
     fn from_status(status: std::process::ExitStatus, stderr_tail: Option<String>) -> Self {
-        use std::os::unix::process::ExitStatusExt;
-        Self { code: status.code(), signal: status.signal(), stderr_tail }
+        Self { code: status.code(), signal: crate::backend::exit_signal(status), stderr_tail }
     }
 
     /// Motivo del fin y texto legible (código o señal y la última línea de stderr, corta).
@@ -2359,6 +2358,13 @@ fn blame_suspension(reason: EndReason, just_woke: bool) -> EndReason {
 }
 
 /// Número de señal con su nombre cuando es una de las habituales (`9 (SIGKILL)`).
+#[cfg(not(unix))]
+fn signal_label(signal: i32) -> String {
+    signal.to_string()
+}
+
+/// Número de señal con su nombre cuando es una de las habituales (`9 (SIGKILL)`).
+#[cfg(unix)]
 fn signal_label(signal: i32) -> String {
     let name = match signal {
         libc::SIGHUP => "SIGHUP",
@@ -2590,7 +2596,7 @@ fn busy(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCo
 fn unsupported(e: impl std::fmt::Display) -> ProtocolError { ProtocolError::new(ErrorCode::Unsupported, e.to_string()) }
 fn not_found() -> ProtocolError { ProtocolError::new(ErrorCode::NotFound, "sesión desconocida") }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

@@ -162,24 +162,11 @@ impl Guard {
     }
 }
 
-/// Memoria residente del proceso, en bytes, leída de `/proc/self/statm`.
+/// Memoria residente del proceso, en bytes.
 ///
-/// @returns `None` si no hay `/proc` o su contenido no se entiende.
+/// @returns `None` si el sistema no la expone o no se entiende.
 pub fn rss_bytes() -> Option<u64> {
-    let text = std::fs::read_to_string("/proc/self/statm").ok()?;
-    parse_statm_rss(&text, page_size())
-}
-
-/// Segundos de página del sistema; 4096 si no se puede consultar.
-fn page_size() -> u64 {
-    // SAFETY: `sysconf` no tiene precondiciones.
-    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    u64::try_from(size).ok().filter(|size| *size > 0).unwrap_or(4096)
-}
-
-/// Extrae el RSS (segunda columna, en páginas) de un `statm` y lo pasa a bytes.
-fn parse_statm_rss(text: &str, page: u64) -> Option<u64> {
-    text.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(page)
+    agent_team_platform::proc::resident_bytes()
 }
 
 /// Puerta de reintento con espera exponencial para operaciones que pueden fallar por E/S.
@@ -304,9 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn statm_is_parsed_to_bytes() {
-        assert_eq!(parse_statm_rss("100 25 3 0 0 10 0", 4096), Some(25 * 4096));
-        assert_eq!(parse_statm_rss("", 4096), None);
+    fn the_resident_size_is_reported() {
         assert!(rss_bytes().is_some_and(|bytes| bytes > 0));
     }
 }

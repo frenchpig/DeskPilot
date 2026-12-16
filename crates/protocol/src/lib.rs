@@ -2,8 +2,7 @@
 
 pub mod bridge;
 pub mod journal;
-/// Recibos durables del servicio (permisos Unix 0600): el cliente de escritorio en Windows no los usa.
-#[cfg(unix)]
+/// Recibos durables del servicio (permisos 0600 en Unix).
 pub mod receipts;
 /// Espejos de los tipos de `agent-team-core` solo para generar TypeScript (feature `ts`).
 #[cfg(feature = "ts")]

@@ -5,7 +5,7 @@
   import { toIpcError } from '../../lib/ipc/client.ts';
   import type { AgentCfg } from '../../lib/ipc/gen/AgentCfg.ts';
   import type { PreviousSession } from '../../lib/ipc/types.ts';
-  import { rt } from '../../lib/stores/index.ts';
+  import { connection, rt } from '../../lib/stores/index.ts';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import type { AgentKind } from '../../lib/types.ts';
   import AgentMark from './AgentMark.svelte';
@@ -86,7 +86,7 @@
     {/if}
     <fieldset class="sl__agents">
       <legend class="sl__label">Agente</legend>
-      {#each AGENTS as a (a.id)}
+      {#each AGENTS.filter((a) => a.id !== 'cursor' || connection.cursorAvailable) as a (a.id)}
         <label class="sl__agent hv" data-on={agent === a.id}>
           <input type="radio" name="agent" value={a.id} checked={agent === a.id} onchange={() => (agent = a.id)} />
           <span class="agent-badge" aria-hidden="true"><AgentMark agent={a.id} /></span>

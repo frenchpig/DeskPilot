@@ -110,13 +110,19 @@ impl Backend {
     }
 }
 
+/// Motivo por el que Cursor no se ofrece en Windows nativo (su CLI no tiene versión para Windows).
+const CURSOR_UNSUPPORTED: &str = "Cursor no está disponible en Windows nativo: usa Claude o Codex, o el modo WSL";
+
 /// Lanza el backend pedido.
 ///
 /// @param kind CLI con que hablar.
 /// @param cfg cómo lanzarlo (binario, modelo, modo, carpeta, sesión a retomar).
 /// @returns el backend y el canal por el que llegan sus eventos.
-/// @throws `io::Error` si el ejecutable no existe o no arranca.
+/// @throws `io::Error` si el ejecutable no existe o no arranca, o `Unsupported` si se pide Cursor en Windows.
 pub fn spawn(kind: BackendKind, cfg: &HostConfig) -> io::Result<(Backend, std::sync::mpsc::Receiver<HostMsg>)> {
+    if cfg!(windows) && kind == BackendKind::Cursor {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, CURSOR_UNSUPPORTED));
+    }
     Ok(match kind {
         BackendKind::Claude => {
             let (h, rx) = Host::spawn(cfg)?;
@@ -206,8 +212,20 @@ pub fn exit_reporter(child: &ChildProc, tail: StderrTail, err_done: Receiver<()>
 
 /// Traduce un estado de salida (si lo hay) a `HostMsg::Exited`.
 pub fn exit_info(status: Option<ExitStatus>, tail: &StderrTail) -> HostMsg {
+    HostMsg::Exited { code: status.and_then(|s| s.code()), signal: status.and_then(exit_signal), stderr_tail: tail.last() }
+}
+
+/// Señal que mató al proceso: solo existe en Unix; en Windows siempre `None`.
+#[cfg(unix)]
+pub fn exit_signal(status: ExitStatus) -> Option<i32> {
     use std::os::unix::process::ExitStatusExt;
-    HostMsg::Exited { code: status.and_then(|s| s.code()), signal: status.and_then(|s| s.signal()), stderr_tail: tail.last() }
+    status.signal()
+}
+
+/// Señal que mató al proceso: solo existe en Unix; en Windows siempre `None`.
+#[cfg(not(unix))]
+pub fn exit_signal(_status: ExitStatus) -> Option<i32> {
+    None
 }
 
 /// Acceso compartido al proceso hijo para que el hilo lector pueda conocer cómo terminó.
@@ -235,7 +253,11 @@ impl ChildWatch {
 pub struct ChildProc {
     child: Arc<Mutex<Child>>,
     /// El hijo lidera su propio grupo de procesos y este se mata entero.
+    #[cfg(unix)]
     group: bool,
+    /// Job Object que contiene al hijo y a sus descendientes; al soltarlo mueren todos.
+    #[cfg(windows)]
+    job: Option<agent_team_platform::job::Job>,
     /// Sesión del servicio a la que sirve, solo para el registro de ciclo de vida.
     session: Option<String>,
 }
@@ -264,7 +286,10 @@ impl Drop for ChildProc {
         if self.session.is_some() && child.try_wait().ok().flatten().is_none() {
             crate::lifecycle::log(self.session.as_deref(), "killed_by_drop", format_args!("pid={}", child.id()));
         }
+        #[cfg(unix)]
         if self.group { kill_mission_group(child.id()); }
+        #[cfg(windows)]
+        if let Some(job) = &self.job { job.terminate(); }
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -291,15 +316,52 @@ pub fn spawn_owned(command: &mut Command) -> io::Result<(ChildProc, ChildStdin, 
     if session.is_some() {
         crate::lifecycle::log(session.as_deref(), "spawn", format_args!("pid={} bin={}", child.id(), command.get_program().to_string_lossy()));
     }
-    Ok((ChildProc { child: Arc::new(Mutex::new(child)), group: managed, session }, stdin, stdout, stderr))
+    #[cfg(windows)]
+    let job = managed.then(|| group_job(&child)).flatten();
+    Ok((
+        ChildProc {
+            child: Arc::new(Mutex::new(child)),
+            #[cfg(unix)]
+            group: managed,
+            #[cfg(windows)]
+            job,
+            session,
+        },
+        stdin,
+        stdout,
+        stderr,
+    ))
+}
+
+/// Mete al hijo en un Job Object propio para poder matar su árbol sin tocar las demás sesiones.
+///
+/// @returns el job, o `None` si Windows no deja crearlo o asignarlo (se mata solo al hijo).
+#[cfg(windows)]
+fn group_job(child: &Child) -> Option<agent_team_platform::job::Job> {
+    let job = agent_team_platform::job::Job::new_kill_on_close().ok()?;
+    job.assign(child).ok()?;
+    Some(job)
 }
 
 /// Interrumpe el grupo privado creado para una sesión administrada, incluidos sus comandos hijos.
+#[cfg(unix)]
 pub fn kill_mission_group(pid: u32) {
     if let Ok(pid) = i32::try_from(pid) {
         // SAFETY: solo se invoca con el pid del hijo que creó su propio grupo.
         unsafe { libc::kill(-pid, libc::SIGKILL); }
     }
+}
+
+/// Mata el árbol de procesos de `pid` con `taskkill /T /F` (sin ventana), para los hijos que no viven en un Job.
+#[cfg(windows)]
+pub fn kill_mission_group(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
 }
 
 /// Manda eventos generados por la app (no por el CLI) al canal de la sesión.
@@ -309,11 +371,10 @@ pub fn emit(tx: &Sender<HostMsg>, events: Vec<Event>) {
 
 /// Carpeta privada (0700) de los adjuntos que se pasan por ruta: bajo el estado de la app, o en el temporal si no hay HOME.
 fn attachments_dir() -> io::Result<PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let dir = crate::store::state_dir().unwrap_or_else(std::env::temp_dir).join(ATTACH_DIR);
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    agent_team_platform::fsx::create_private_dir_all(&dir)?;
     // Si ya existía con otros permisos, se cierran.
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    agent_team_platform::fsx::restrict_dir(&dir)?;
     Ok(dir)
 }
 
@@ -342,14 +403,14 @@ pub fn clean_attachments() -> usize {
 /// @throws `io::Error` si no se puede crear la carpeta o escribir un archivo.
 pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
     use std::io::Write;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use agent_team_platform::fsx::PrivateOpen;
     if images.is_empty() {
         return Ok(Vec::new());
     }
     let root = attachments_dir()?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let dir = root.join(format!("{}-{nanos:x}", std::process::id()));
-    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    agent_team_platform::fsx::create_private_dir(&dir)?;
     images
         .iter()
         .enumerate()
@@ -357,7 +418,7 @@ pub fn write_images(images: &[Attachment]) -> io::Result<Vec<PathBuf>> {
             let raw = base64::engine::general_purpose::STANDARD.decode(&img.data).map_err(io::Error::other)?;
             let ext = if img.is_pdf() { "pdf" } else { img.media_type.rsplit('/').next().unwrap_or("png") };
             let path = dir.join(format!("{i}.{ext}"));
-            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?.write_all(&raw)?;
+            fs::OpenOptions::new().write(true).create_new(true).private().open(&path)?.write_all(&raw)?;
             Ok(path)
         })
         .collect()
@@ -536,6 +597,7 @@ mod tests {
         assert_live(&live_turn(BackendKind::Cursor, "cursor-agent", "ask", ""));
     }
 
+    #[cfg(unix)]
     #[test]
     fn las_imagenes_se_escriben_con_su_extension() {
         let png = Attachment::from_bytes("a.png", b"\x89PNG\r\n\x1a\nresto").expect("png");

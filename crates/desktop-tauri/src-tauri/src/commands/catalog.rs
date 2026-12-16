@@ -118,6 +118,10 @@ pub const COMMANDS: &[Sig] = &[
     plain("sync_stop", "", "void"),
     Sig { name: "sync_start", args: "", ret: "void", kind: Kind::Channel },
     plain("app_version", "", "string"),
+    plain("diag_dialogs_enabled", "", "boolean"),
+    plain("diag_dialogs_log", "{ lines: string[] }", "void"),
+    plain("update_check", "", "UpdateInfo | null"),
+    plain("update_install", "", "void"),
     plain("window_effect_set", "{ effect: WindowEffect }", "boolean"),
     plain("dictation_open", "", "void"),
     plain("dictation_status", "", "'unsupported' | 'missing' | 'ready'"),
@@ -133,7 +137,7 @@ pub const COMMANDS: &[Sig] = &[
 pub const TS_IMPORTS: &[&str] = &[
     "Attachment", "CloneJob", "Command", "ConnectionStatus", "DirListing", "GithubRepos", "HistoryPage", "LibraryEntry", "LocalConfig",
     "MarkdownDoc", "MissionBoard", "ModelsList", "PanelReply", "PerfDump", "PermissionScope", "PermissionsDoc", "PreviousSession", "ProjectCatalog", "RestartOutcome", "SessionSummary", "SettingsDoc", "SnapshotDelta",
-    "ShellResult", "SyncMsg", "ToolDetail", "UsageSnapshot", "WindowEffect", "WorktreesCleanup", "WslConfig", "WslPathResult",
+    "ShellResult", "SyncMsg", "ToolDetail", "UpdateInfo", "UsageSnapshot", "WindowEffect", "WorktreesCleanup", "WslConfig", "WslPathResult",
 ];
 
 /// Genera el contenido de `commands.ts`.

@@ -9,8 +9,6 @@ use agent_team_protocol::{ErrorCode, ProtocolError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -246,6 +244,11 @@ fn absolute_path(raw: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Ruta canónica de `path` sin el prefijo `\\?\` de Windows, que es la que ve y guarda el cliente.
+fn canonical_dir(path: &Path) -> std::io::Result<PathBuf> {
+    agent_team_platform::fsx::canonicalize(path)
+}
+
 /// Rechaza cualquier componente `..`.
 fn reject_parent(path: &Path) -> Result<()> {
     if path.components().any(|part| part == Component::ParentDir) {
@@ -256,7 +259,7 @@ fn reject_parent(path: &Path) -> Result<()> {
 
 /// Carpeta existente (canónica) recibida en `key`.
 fn directory_arg(params: &Value, key: &str) -> Result<PathBuf> {
-    let path = absolute_path(string_arg(params, key)?)?.canonicalize().map_err(|e| not_found(format!("carpeta no disponible: {e}")))?;
+    let path = canonical_dir(&absolute_path(string_arg(params, key)?)?).map_err(|e| not_found(format!("carpeta no disponible: {e}")))?;
     if !path.is_dir() {
         return Err(invalid("la ruta no es una carpeta"));
     }
@@ -299,13 +302,9 @@ fn read_within(roots: &[PathBuf], path: &Path, ext: &str, max: u64) -> Result<St
     if !std::fs::symlink_metadata(&real).is_ok_and(|meta| meta.is_file()) {
         return Err(invalid("solo se leen archivos regulares"));
     }
-    // O_NONBLOCK evita que una tubería sustituida tras la comprobación cuelgue la apertura;
-    // O_NOFOLLOW rechaza un enlace puesto en su lugar.
-    let file = std::fs::OpenOptions::new().read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(&real).map_err(unavailable)?;
-    // La ruta abierta debe seguir siendo la validada y estar dentro de las raíces (cierra la carrera
-    // entre canonicalizar y abrir).
-    let opened = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(unavailable)?;
+    // Se abre sin bloquear ni seguir enlaces, y la ruta abierta debe seguir siendo la validada y estar
+    // dentro de las raíces (cierra la carrera entre canonicalizar y abrir).
+    let (file, opened) = agent_team_platform::fsx::open_read_nofollow(&real).map_err(unavailable)?;
     if opened != real || !is_within(roots, &opened) {
         return Err(not_found("el archivo cambió mientras se abría"));
     }
@@ -381,7 +380,7 @@ fn fs_dirs(params: &Value) -> Result<Value> {
         Some(_) => string_arg(params, "path")?,
         None => "~/",
     };
-    let dir = absolute_path(raw)?.canonicalize().map_err(|e| not_found(format!("carpeta no disponible: {e}")))?;
+    let dir = canonical_dir(&absolute_path(raw)?).map_err(|e| not_found(format!("carpeta no disponible: {e}")))?;
     if !dir.is_dir() {
         return Err(invalid("la ruta no es una carpeta"));
     }
@@ -398,6 +397,7 @@ fn github_repos(params: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     struct Temp(PathBuf);
@@ -405,7 +405,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("atc-library-{name}-{}", crate::missions::id().unwrap()));
             std::fs::create_dir_all(&dir).unwrap();
-            Self(dir.canonicalize().unwrap())
+            Self(canonical_dir(&dir).unwrap())
         }
         fn write(&self, rel: &str, text: &str) -> PathBuf {
             let path = self.0.join(rel);
@@ -432,6 +432,7 @@ mod tests {
         Library::default().dispatch(method, &params, &AccountUsage::default())
     }
 
+    #[cfg(unix)]
     #[test]
     fn una_tuberia_o_un_enlace_sustituido_no_cuelga_ni_se_lee() {
         let project = Temp::new("fifo");
@@ -450,6 +451,7 @@ mod tests {
         assert!(listed["docs"].as_array().unwrap().iter().all(|row| row["rel"] != "docs/tuberia.md"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn plans_list_y_read_respetan_las_carpetas_de_planes() {
         let project = Temp::new("plans");
@@ -477,6 +479,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn docs_read_rechaza_traversal_enlaces_tamano_y_extension() {
         let project = Temp::new("docs");
@@ -513,6 +516,7 @@ mod tests {
         assert_eq!(error_code(&call("docs_read", json!({"cwd":"/tmp\0x","rel":"a.md"}))), "invalid_request");
     }
 
+    #[cfg(unix)]
     #[test]
     fn graph_html_lee_el_grafo_del_proyecto_y_rechaza_enlaces() {
         let project = Temp::new("grafo");
@@ -540,6 +544,7 @@ mod tests {
         std::fs::create_dir_all(tree.0.join("A")).unwrap();
         tree.write("archivo.txt", "x");
         let listed = ok(call("fs_dirs", json!({"path":tree.0})));
+        assert_eq!(listed["path"], json!(tree.0));
         assert_eq!(listed["dirs"], json!(["A", "b"]));
         assert_eq!(listed["parent"], json!(tree.0.parent()));
         for path in [json!(format!("{}/b/..", tree.0.display())), json!("relativa"), json!(tree.0.join("archivo.txt")), json!(tree.0.join("falta")), json!(7)] {
