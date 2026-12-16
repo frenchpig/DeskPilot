@@ -3,7 +3,8 @@
   import Rocket from 'phosphor-svelte/lib/RocketLaunch';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import type { MissionsController } from './controller.svelte.ts';
-  import { BACKENDS } from './model.ts';
+  import { connection } from '../../lib/stores/index.ts';
+  import { BACKENDS, selectableBackends } from './model.ts';
 
   interface Props { ctl: MissionsController }
   let { ctl }: Props = $props();
@@ -63,7 +64,7 @@
 
       <div class="nm__row">
         <label class="nm__field" data-role="field"><span data-role="label">Agente coordinador</span>
-          <select class="field" bind:value={backend} onchange={() => (model = '')}>{#each BACKENDS as b}<option value={b}>{b}</option>{/each}</select>
+          <select class="field" bind:value={backend} onchange={() => (model = '')}>{#each selectableBackends(connection.cursorAvailable) as b}<option value={b}>{b}</option>{/each}</select>
         </label>
         <label class="nm__field" data-role="field"><span data-role="label">Modelo del coordinador</span>
           <input class="field" type="text" list="nm-models" bind:value={model} placeholder="Nombre exacto del modelo" required />

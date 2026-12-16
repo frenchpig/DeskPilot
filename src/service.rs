@@ -15,8 +15,8 @@ mod service_restart;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use agent_team_client::ipc::{self, Listener, Stream};
+use agent_team_platform::fsx::{self, PrivateOpen};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -268,19 +268,18 @@ fn ensure_at(dir: &std::path::Path) -> Result<()> {
         return Ok(());
     }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    fsx::restrict_dir(dir).map_err(|e| e.to_string())?;
     rotate_log(&dir.join("service.log"), SERVICE_LOG_MAX_BYTES);
     let log = OpenOptions::new()
         .create(true)
         .append(true)
-        .mode(0o600)
+        .private()
         .open(dir.join("service.log"))
         .map_err(|e| e.to_string())?;
-    let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME no definido")?);
+    let home = crate::store::home_dir().ok_or("directorio del usuario no definido")?;
     let mut command = service_command(service_restart::service_binary()?, dir, &home);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
-    service_restart::detach_session(&mut command);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut child = service_restart::spawn_detached(&mut command).map_err(|e| e.to_string())?;
     for _ in 0..60 {
         if call("status", json!({})).is_ok() {
             std::thread::spawn(move || {
@@ -326,7 +325,7 @@ impl Drop for ConnectionSlot {
 ///
 /// Termina cuando `closing` está activo (el servicio abre una conexión para despertarlo) o si
 /// `accept` falla de forma irrecuperable; el bucle principal detecta el segundo caso.
-fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicBool>) {
+fn accept_loop(listener: Listener, tx: Sender<Request>, closing: Arc<AtomicBool>) {
     let live = Arc::new(AtomicUsize::new(0));
     loop {
         if live.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
@@ -337,7 +336,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicB
             continue;
         }
         let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
+            Ok(stream) => stream,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 eprintln!("accept falló: {e}");
@@ -358,13 +357,10 @@ fn accept_loop(listener: UnixListener, tx: Sender<Request>, closing: Arc<AtomicB
 }
 
 /// Sirve una petición por conexión, con límites de tamaño y tiempo.
-fn receive(mut stream: UnixStream, tx: Sender<Request>) {
+fn receive(mut stream: Stream, tx: Sender<Request>) {
     let mut method_name = String::new();
     let result = (|| -> Result<Value> {
-        stream
-            .set_read_timeout(Some(IO_TIMEOUT))
-            .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
-            .map_err(|e| e.to_string())?;
+        stream.set_timeouts(Some(IO_TIMEOUT)).map_err(|e| e.to_string())?;
         let mut line = String::new();
         BufReader::new((&stream).take(MAX_REQUEST + 1))
             .read_line(&mut line)
@@ -430,20 +426,27 @@ fn decode_request(line: &str) -> Result<(String, Value)> {
     Ok((method, value["params"].clone()))
 }
 
-/// Se activa al recibir SIGTERM o SIGHUP; el bucle principal lo trata como un `stop` ordenado.
+/// Se activa al recibir una parada del sistema (SIGTERM/SIGHUP, o cierre/apagado en Windows); el
+/// bucle principal lo trata como un `stop` ordenado.
 static STOP_SIGNALED: AtomicBool = AtomicBool::new(false);
 
-/// Manejador de señales: solo marca la bandera (async-signal-safe).
-extern "C" fn on_stop_signal(_signal: libc::c_int) {
-    STOP_SIGNALED.store(true, Ordering::SeqCst);
+/// Instala el cierre ordenado ante la parada del sistema para que se guarde lo diferido de `Sessions`.
+fn install_stop_handlers() {
+    agent_team_platform::proc::install_stop_handler(&STOP_SIGNALED);
 }
 
-/// Instala el cierre ordenado ante SIGTERM y SIGHUP para que se guarde lo diferido de `Sessions`.
-fn install_stop_handlers() {
-    let handler = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-    for signal in [libc::SIGTERM, libc::SIGHUP] {
-        // SAFETY: el manejador solo escribe un `AtomicBool`, operación permitida en señales.
-        unsafe { libc::signal(signal, handler) };
+/// Mete el servicio en un Job Object `KILL_ON_JOB_CLOSE`: todos los agentes lo heredan y mueren
+/// con él, como con `PR_SET_PDEATHSIG` en Linux. Si no se puede (p. ej. un job ajeno restrictivo)
+/// el servicio sigue sin esa garantía y lo deja en el registro.
+#[cfg(windows)]
+fn adopt_service_job() {
+    static JOB: std::sync::OnceLock<agent_team_platform::job::Job> = std::sync::OnceLock::new();
+    let adopted = agent_team_platform::job::Job::new_kill_on_close().and_then(|job| job.assign_current_process().map(|()| job));
+    match adopted {
+        Ok(job) => {
+            let _ = JOB.set(job);
+        }
+        Err(error) => eprintln!("no se pudo crear el job del servicio; los agentes pueden sobrevivirle: {error}"),
     }
 }
 
@@ -460,23 +463,19 @@ fn install_stop_handlers() {
 fn serve(safe: bool) -> Result<()> {
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    fsx::restrict_dir(&dir).map_err(|e| e.to_string())?;
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .mode(0o600)
+        .private()
         .open(dir.join("service.lock"))
         .map_err(|e| e.to_string())?;
     lock.try_lock()
         .map_err(|_| "ya existe un servicio activo")?;
     let socket = dir.join("service.sock");
-    if socket.exists() {
-        fs::remove_file(&socket).map_err(|e| e.to_string())?;
-    }
-    let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    let listener = Listener::bind(&socket).map_err(|e| e.to_string())?;
     service_force::write_pidfile(&dir)?;
     let mut store = Store::open(&dir)?;
     import_teams(&mut store)?;
@@ -496,6 +495,8 @@ fn serve(safe: bool) -> Result<()> {
         std::thread::spawn(move || accept_loop(listener, tx, closing))
     };
     install_stop_handlers();
+    #[cfg(windows)]
+    adopt_service_job();
     let mut stop = false;
     let mut drain: Option<service_restart::Drain> = None;
     let mut graceful_exit = false;
@@ -619,9 +620,9 @@ fn serve(safe: bool) -> Result<()> {
     drop(runtime);
     drop(sessions);
     closing.store(true, Ordering::SeqCst);
-    let _ = UnixStream::connect(&socket);
+    let _ = ipc::connect(&socket);
     let _ = acceptor.join();
-    fs::remove_file(socket).map_err(|e| e.to_string())?;
+    Listener::cleanup(&socket).map_err(|e| e.to_string())?;
     service_force::remove_pidfile(&dir);
     drop(lock);
     Ok(())
@@ -1165,10 +1166,11 @@ fn cli(args: &[String]) -> Result<Value> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::config::Config;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn the_service_never_inherits_the_restart_marker_nor_a_session_id() {

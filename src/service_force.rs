@@ -5,14 +5,14 @@
 //! las sesiones de forma ordenada) y, si no sale a tiempo, se mata (SIGKILL). Después se relanza.
 //!
 //! El pid sale del archivo `service.pid` que escribe el servicio al arrancar o, si no existe (servicio
-//! antiguo), de `status`. Nunca se envía una señal a un pid sin comprobar antes `/proc/<pid>/cmdline`.
+//! antiguo), de `status`. Nunca se envía una señal a un pid sin comprobar antes su línea de comandos (`/proc/<pid>/cmdline` en Linux).
 
 use super::service_restart::{pid_alive, process_start, same_process_alive};
 use super::{Result, call_at, ensure_at};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use agent_team_platform::fsx::PrivateOpen;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -31,7 +31,7 @@ const POLL: Duration = Duration::from_millis(100);
 ///
 /// @throws si no se puede escribir el archivo.
 pub(super) fn write_pidfile(dir: &Path) -> Result<()> {
-    let mut file = OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(dir.join(PID_FILE)).map_err(|e| e.to_string())?;
+    let mut file = OpenOptions::new().create(true).truncate(true).write(true).private().open(dir.join(PID_FILE)).map_err(|e| e.to_string())?;
     writeln!(file, "{}", std::process::id()).map_err(|e| e.to_string())
 }
 
@@ -48,7 +48,7 @@ fn is_service_cmdline(cmdline: &[u8]) -> bool {
 
 /// `true` si `pid` es un proceso `service run` vivo.
 fn is_service_process(pid: i64) -> bool {
-    pid_alive(pid) && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmdline| is_service_cmdline(&cmdline))
+    u32::try_from(pid).is_ok_and(|raw| pid_alive(pid) && agent_team_platform::proc::is_command(raw, is_service_cmdline))
 }
 
 /// Pid escrito en `service.pid`, si existe y es legible.
@@ -91,11 +91,10 @@ fn wait_gone(pid: i64, start: Option<u64>, grace: Duration) -> bool {
     true
 }
 
-/// Envía `signal` a `pid`.
-fn send(pid: i64, signal: libc::c_int) {
-    if let Ok(raw) = i32::try_from(pid) {
-        // SAFETY: `pid` se verificó como el servicio justo antes; kill no toca memoria propia.
-        unsafe { libc::kill(raw, signal) };
+/// Pide a `pid` que termine (`force` lo mata sin dejarle limpiar).
+fn send(pid: i64, force: bool) {
+    if let Ok(raw) = u32::try_from(pid) {
+        agent_team_platform::proc::terminate(raw, force);
     }
 }
 
@@ -105,11 +104,11 @@ fn send(pid: i64, signal: libc::c_int) {
 /// @throws si el proceso sigue vivo tras SIGKILL y `kill_grace`.
 fn terminate(pid: i64, term_grace: Duration, kill_grace: Duration) -> Result<bool> {
     let start = process_start(pid);
-    send(pid, libc::SIGTERM);
+    send(pid, false);
     if wait_gone(pid, start, term_grace) {
         return Ok(false);
     }
-    send(pid, libc::SIGKILL);
+    send(pid, true);
     if wait_gone(pid, start, kill_grace) {
         Ok(true)
     } else {

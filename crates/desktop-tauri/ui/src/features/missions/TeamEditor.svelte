@@ -4,7 +4,8 @@
   import Plus from 'phosphor-svelte/lib/Plus';
   import Trash from 'phosphor-svelte/lib/Trash';
   import { blankMember, type MissionsController } from './controller.svelte.ts';
-  import { BACKENDS, type Team } from './model.ts';
+  import { connection } from '../../lib/stores/index.ts';
+  import { selectableBackends, type Team } from './model.ts';
   import { teamProblems } from './team-form.ts';
 
   interface Props { ctl: MissionsController; initial: Team; isNew: boolean }
@@ -62,7 +63,7 @@
         <div class="member__grid">
           <label class="te__field" data-role="field"><span data-role="label">Nombre</span><input class="field" type="text" bind:value={member.label} required /></label>
           <label class="te__field" data-role="field"><span data-role="label">Agente</span>
-            <select class="field" bind:value={member.agent.backend} onchange={() => changeBackend(i)}>{#each BACKENDS as b}<option value={b}>{b}</option>{/each}</select>
+            <select class="field" bind:value={member.agent.backend} onchange={() => changeBackend(i)}>{#each selectableBackends(connection.cursorAvailable) as b}<option value={b}>{b}</option>{/each}</select>
           </label>
           <label class="te__field member__wide" data-role="field"><span data-role="label">Proyecto</span>
             <input class="field" type="text" list="te-projects" bind:value={member.path} onchange={() => pickProject(i)} placeholder="/ruta/absoluta o ~/proyecto" required />

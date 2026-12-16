@@ -43,6 +43,33 @@ pub fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     writeln!(file, "{millis} {}", line.replace('\n', " "))
 }
 
+/// Archivo marcador: si existe en el directorio de datos locales, la interfaz registra los eventos de los diálogos.
+pub const DIALOG_MARKER: &str = "debug-dialogs";
+
+/// Tope de líneas por llamada y de caracteres por línea que acepta `append_ui_lines`.
+const MAX_UI_LINES: usize = 200;
+const MAX_UI_LINE_CHARS: usize = 4000;
+
+/// ¿Está activo el registro de diálogos? (existe el marcador en `data_dir`).
+pub fn dialog_debug_enabled(data_dir: &Path) -> bool {
+    data_dir.join(DIALOG_MARKER).exists()
+}
+
+/// Añade a `log` las líneas que manda la interfaz (con prefijo `ui `), solo si el marcador está activo.
+///
+/// @param data_dir directorio de datos locales donde vive el marcador.
+/// @throws error de E/S si no se puede escribir.
+pub fn append_ui_lines(data_dir: &Path, log: &Path, lines: &[String]) -> std::io::Result<()> {
+    if !dialog_debug_enabled(data_dir) {
+        return Ok(());
+    }
+    for line in lines.iter().take(MAX_UI_LINES) {
+        let short: String = line.chars().take(MAX_UI_LINE_CHARS).collect();
+        append_line(log, &format!("ui {short}"))?;
+    }
+    Ok(())
+}
+
 /// Escribe una línea y avisa por stderr una sola vez por racha de fallos (y al recuperarse), en vez de callar el error.
 ///
 /// @param failing `true` mientras la escritura anterior falló; se actualiza con el resultado de esta.
@@ -100,6 +127,21 @@ mod tests {
         let rotated = rotated_path(&path);
         assert!(rotated.ends_with("desktop.log.1"));
         assert_eq!(std::fs::metadata(rotated).unwrap().len(), MAX_LOG_BYTES + 1, "el contenido anterior se conserva");
+    }
+
+    #[test]
+    fn las_lineas_de_la_interfaz_solo_se_escriben_con_el_marcador() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("logs/desktop.log");
+        let lines = vec!["dialog open".to_owned(), "x".repeat(MAX_UI_LINE_CHARS + 50)];
+        append_ui_lines(dir.path(), &log, &lines).unwrap();
+        assert!(!log.exists(), "sin marcador no se escribe nada");
+        std::fs::write(dir.path().join(DIALOG_MARKER), "").unwrap();
+        append_ui_lines(dir.path(), &log, &lines).unwrap();
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        assert!(text.lines().all(|l| l.split_once(' ').is_some_and(|(_, rest)| rest.starts_with("ui "))));
+        assert!(text.lines().nth(1).unwrap().len() < MAX_UI_LINE_CHARS + 30, "las líneas largas se recortan");
     }
 
     #[test]

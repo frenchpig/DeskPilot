@@ -894,8 +894,7 @@ fn wait_own_child(child: &Mutex<Option<(u64, Child)>>, my_gen: u64) -> Option<st
 
 /// Aviso legible cuando un proceso de Cursor terminó por su cuenta con error o por una señal.
 fn exit_note(status: std::process::ExitStatus) -> Option<String> {
-    use std::os::unix::process::ExitStatusExt;
-    match (status.code(), status.signal()) {
+    match (status.code(), crate::backend::exit_signal(status)) {
         (Some(0), _) => None,
         (Some(code), _) => Some(format!("Cursor terminó con código {code}")),
         (None, Some(signal)) => Some(format!("Cursor terminó por la señal {signal}")),
@@ -1046,6 +1045,7 @@ impl Drop for CursorHost {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn instrucciones_de_sesion_llegan_a_cursor_en_todos_los_modos() {
         use std::os::unix::fs::PermissionsExt;
@@ -1187,6 +1187,7 @@ mod tests {
         assert_eq!(run(1), 1, "si sigue siendo el último, cierra su turno cortado");
     }
 
+    #[cfg(unix)]
     #[test]
     fn el_fin_de_un_proceso_no_cuelga_el_slot_mientras_se_espera() {
         use std::os::unix::fs::PermissionsExt;
@@ -1211,6 +1212,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn un_proceso_que_sale_con_error_deja_una_nota() {
         use std::os::unix::process::ExitStatusExt;
@@ -1272,6 +1274,7 @@ mod tests {
         assert!(plan_draft_from_args(&json!({ "name": "vacío" })).is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn responder_libera_el_hijo_antes_de_reenviar() {
         use std::os::unix::fs::PermissionsExt;

@@ -5,20 +5,32 @@ import { filterBy } from './fuzzy.ts';
 /** Respuesta de `fs_dirs` (tipo generado por el núcleo). */
 export type { DirListing };
 
+/** Raíz de una unidad de Windows (`C:\`, `c:/`). */
+const DRIVE_ROOT = /^[a-zA-Z]:[\\/]$/;
+
 /**
- * Parte la ruta en carpeta base (hasta la última `/`, incluida) y filtro (lo que sigue). `~` solo es `~/`.
+ * Separador que usa la ruta: `\` si solo tiene barras invertidas (Windows nativo), `/` en el resto.
+ *
+ * @param path ruta escrita.
+ */
+export function separatorOf(path: string): '/' | '\\' {
+  return path.includes('\\') && !path.includes('/') ? '\\' : '/';
+}
+
+/**
+ * Parte la ruta en carpeta base (hasta el último separador, incluido) y filtro (lo que sigue). `~` solo es `~/`.
  *
  * @param input ruta escrita.
  */
 export function splitInput(input: string): { base: string; filter: string } {
   if (input === '~') return { base: '~/', filter: '' };
-  const at = input.lastIndexOf('/');
+  const at = Math.max(input.lastIndexOf('/'), input.lastIndexOf('\\'));
   return at < 0 ? { base: '', filter: input } : { base: input.slice(0, at + 1), filter: input.slice(at + 1) };
 }
 
-/** Añade la `/` final si falta. */
+/** Añade el separador final si falta. */
 export function withSlash(path: string): string {
-  return path.endsWith('/') ? path : `${path}/`;
+  return path.endsWith('/') || path.endsWith('\\') ? path : `${path}${separatorOf(path)}`;
 }
 
 /**
@@ -30,9 +42,9 @@ export function withSlash(path: string): string {
  */
 export function parentPath(input: string, parentOfHome: string | null = null): string | null {
   const { base, filter } = splitInput(input);
-  if (filter !== '' || base === '' || base === '/') return null;
+  if (filter !== '' || base === '' || base === '/' || DRIVE_ROOT.test(base)) return null;
   if (base === '~/') return parentOfHome ? withSlash(parentOfHome) : null;
-  return splitInput(base.replace(/\/+$/, '')).base || '/';
+  return splitInput(base.replace(/[\\/]+$/, '')).base || '/';
 }
 
 /**

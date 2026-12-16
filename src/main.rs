@@ -4,6 +4,7 @@ mod backend;
 mod bridge;
 mod bridge_pids;
 use agent_team_platform::clipboard;
+mod cli_resolve;
 mod codex;
 mod cursor;
 mod complete;

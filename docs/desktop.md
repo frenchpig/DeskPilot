@@ -148,6 +148,53 @@ scripts/desktop/dev-windows.sh --cdp      # además abre el depurador remoto de 
 - **Qué no toca.** Nunca para ni reinicia el servicio habitual: lo único que cierra es el proceso del exe dev.
 - **Si `localhost` no llega desde Windows.** Hace falta `localhostForwarding` de WSL2 (el script lo comprueba y falla con ese motivo).
 
+## Auto-actualización (Windows)
+
+La app instalada busca versiones nuevas con `tauri-plugin-updater` en
+`https://github.com/frenchpig/deskpilot-releases/releases/latest/download/latest.json` (repo público solo de lanzamientos).
+Solo actúa en Windows con el servicio nativo: en Linux, modo WSL y el exe dev (`tauri.dev.conf.json` vacía la clave pública)
+`update_check` responde `null` y no se ofrece nada.
+
+- **Cuándo.** Al arrancar y cada `update_check_minutes` (`desktop.json`, 360 por defecto; `0` = solo al arrancar). También
+  «Buscar actualizaciones» en la paleta.
+- **Qué ve la persona.** Un aviso abajo a la derecha: «Hay una versión nueva… · Actualizar y reiniciar · Más tarde». Un
+  fallo de búsqueda o de instalación queda visible hasta cerrarlo.
+- **Qué hace «Actualizar y reiniciar».** `update_install` descarga el instalador NSIS y verifica su firma, ejecuta
+  `agent-team-claude.exe service stop` y lanza el instalador (modo `passive`, `currentUser`); el hook NSIS vuelve a parar el
+  servicio, instala, y la app se reabre sola. Las sesiones vivas se reanudan al volver el servicio.
+- **Dónde está.** `src-tauri/src/updater.rs` (comandos), `ui/src/features/updates/` (aviso, almacén, paleta).
+
+### Subir una versión nueva
+
+1. Sube `version` en `src-tauri/tauri.conf.json` **y** en `src-tauri/Cargo.toml` (el updater compara contra la de la app instalada).
+2. `DESKPILOT_RELEASE_NOTES="qué cambió" scripts/desktop/build-windows.sh` firma el instalador y deja en
+   `target/x86_64-pc-windows-msvc/release/bundle/nsis/` el `*-setup.exe`, su `.sig` y `latest.json`.
+3. `scripts/desktop/publish-release.sh` crea la release `v<versión>` en `frenchpig/deskpilot-releases` (cuenta `gh`
+   `frenchpig`) con los tres archivos. No reescribe una versión ya publicada; en ese caso sube la versión y repite.
+
+Las apps instaladas la recogen en su siguiente comprobación. Una instalación hecha con una clave distinta de la configurada en
+`plugins.updater.pubkey` rechaza la actualización (verificación de firma).
+
+### Clave de firma (respaldo)
+
+- Se generó con `cargo tauri signer generate`: privada en `~/.tauri/deskpilot.key`, contraseña en `~/.tauri/deskpilot.key.pass`
+  (permisos 600, fuera del repo) y pública en `~/.tauri/deskpilot.key.pub` (es la de `tauri.conf.json`).
+- `build-windows.sh` usa `DESKPILOT_SIGNING_KEY` (o `TAURI_SIGNING_PRIVATE_KEY`) y la contraseña de
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; si no está definida, lee `<clave>.pass`. Nunca se imprime ni se commitea.
+- **Respalda `deskpilot.key` y su contraseña** en un gestor de contraseñas o disco cifrado. Si se pierden, las apps ya
+  instaladas no podrán actualizarse solas: habría que distribuir a mano un instalador con una pública nueva.
+- Si la clave se filtra, genera otra, cambia `pubkey` y distribuye un instalador nuevo a mano (las firmas con la clave vieja
+  seguirían siendo válidas para las apps antiguas).
+
+## Diagnóstico de diálogos (opcional)
+
+Con el archivo vacío `%LOCALAPPDATA%\me.wiwo.agent-team-desktop\debug-dialogs` la interfaz anota en `desktop.log`
+(`%LOCALAPPDATA%\me.wiwo.agent-team-desktop\logs\`, líneas `ui dlg t=<ms> …`) cada evento de `<dialog>`
+(`cancel`, `close`, clic/puntero con `trusted` y `pointerType`, Esc), cada `showModal`/`close` y cada cambio de la pila
+de diálogos con su pila de llamadas, además del entorno al arrancar (WebView2, DPI, tamaño, piel). Sin el archivo no
+se engancha nada. Se activa al arrancar la aplicación: crear el archivo y reiniciar. Código en
+`features/shell/dialog-trace.ts` y comandos `diag_dialogs_enabled` / `diag_dialogs_log`.
+
 ## Buscar mejoras o auditar
 
 «Buscar mejoras o auditar…» (paleta Ctrl+K) abre un formulario que lanza una sesión de Claude en el proyecto elegido con `/equipo-mejoras` o `/auditoria-suite` como primer mensaje. Cada tipo y modo trae su explicación. Los campos son: tipo, modo (o qué se audita y si es rápida), enfoque (lentes o frentes), qué se quiere mejorar, alcance y exhaustivo. Una vista previa muestra el comando exacto antes de lanzarlo. Si el envío falla, el comando queda como borrador de la sesión nueva. El catálogo y la sintaxis están en `features/analysis/prompt.ts` y deben coincidir con los `argument-hint` de ambas skills.

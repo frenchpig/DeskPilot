@@ -1,6 +1,7 @@
 //! Adjuntos: el servicio solo acepta rutas del lado donde corre (WSL), así que en Windows el
 //! archivo se sube por el puente (`bridge_put_file`, por trozos) y luego se registra con
-//! `sessions_attach`. Con el socket Unix local se escribe a una carpeta temporal privada.
+//! `sessions_attach`. Con el socket Unix local se escribe a una carpeta temporal privada. En Windows
+//! nativo el puente corre en la misma máquina, así que lo que sube queda en una ruta que el servicio lee.
 
 use std::path::Path;
 use std::time::{Duration, Instant};

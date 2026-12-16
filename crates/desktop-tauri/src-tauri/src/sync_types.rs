@@ -34,9 +34,16 @@ pub struct ConnectionStatus {
     pub message: Option<String>,
 }
 
-/// `unix` para etiquetas `unix:...`; cualquier otro medio es un puente (`wsl`).
+/// `unix` para etiquetas `unix:...`, `native` para el sidecar de Windows (`native:...`); cualquier
+/// otro medio es un puente por WSL (`wsl`).
 pub fn transport_kind(label: &str) -> &'static str {
-    if label.starts_with("unix:") { "unix" } else { "wsl" }
+    if label.starts_with("unix:") {
+        "unix"
+    } else if label.starts_with("native:") {
+        "native"
+    } else {
+        "wsl"
+    }
 }
 
 impl ConnectionStatus {
@@ -253,6 +260,7 @@ mod tests {
         assert!(status.message.unwrap().contains("snapshot_delta_v1"));
         let starting = LinkState::Reconnecting { attempt: 0, retry_in_ms: 0, reason: "iniciando".into() };
         assert_eq!(ConnectionStatus::from_link(&starting, "wsl:x", None).state, ConnState::Connecting);
+        assert_eq!(transport_kind(r"native:C:\DeskPilot\agent-team-claude.exe"), "native");
         let retry = LinkState::Reconnecting { attempt: 2, retry_in_ms: 500, reason: "x".into() };
         assert_eq!(ConnectionStatus::from_link(&retry, "wsl:x", None).attempt, 2);
         assert_eq!(ConnectionStatus::from_link(&LinkState::Down { attempt: 6, reason: "x".into() }, "bridge:x", None).state, ConnState::Offline);

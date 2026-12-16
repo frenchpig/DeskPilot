@@ -67,9 +67,9 @@ export function longElapsed(ms: number): string {
  * @param keep segmentos que se conservan.
  */
 export function shortPath(path: string, keep = 3): string {
-  const home = path.match(/^\/home\/[^/]+|^\/Users\/[^/]+/)?.[0];
+  const home = path.match(/^\/home\/[^/]+|^\/Users\/[^/]+|^[a-zA-Z]:[\\/]Users[\\/][^\\/]+/)?.[0];
   const swapped = home ? `~${path.slice(home.length)}` : path;
-  const parts = swapped.split('/').filter(Boolean);
+  const parts = swapped.split(/[\\/]/).filter(Boolean);
   return parts.length <= keep ? swapped : `…/${parts.slice(-keep).join('/')}`;
 }
 

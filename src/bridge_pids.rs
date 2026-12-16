@@ -36,24 +36,19 @@ pub fn register(service_dir: &Path) -> Option<Registration> {
     Some(Registration { path })
 }
 
-/// El `cmdline` de `/proc/<pid>/cmdline` es el de un puente: `<binario> bridge [opciones]`.
+/// El `cmdline` del proceso es el de un puente: `<binario> bridge [opciones]` (argumentos separados por NUL).
 fn is_bridge_cmdline(raw: &[u8]) -> bool {
     raw.split(|b| *b == 0).nth(1).is_some_and(|arg| arg == b"bridge")
 }
 
 /// El proceso `pid` existe y es un puente (evita matar a otro proceso que reutilizó el pid).
 fn is_bridge(pid: u32) -> bool {
-    std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|raw| is_bridge_cmdline(&raw))
+    agent_team_platform::proc::is_command(pid, is_bridge_cmdline)
 }
 
 /// El proceso `pid` sigue vivo.
 fn alive(pid: u32) -> bool {
-    std::path::Path::new(&format!("/proc/{pid}")).exists()
-}
-
-/// Pid del padre según el contenido de `/proc/<pid>/stat` (el nombre va entre paréntesis y puede tener espacios).
-fn ppid_from_stat(stat: &str) -> Option<u32> {
-    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+    agent_team_platform::proc::is_alive(pid)
 }
 
 /// El cliente del puente ya no existe: su padre murió (el puente pasó a `init`) o no se puede leer.
@@ -68,16 +63,12 @@ fn is_orphaned(ppid: Option<u32>, parent_alive: impl Fn(u32) -> bool) -> bool {
 
 /// El puente `pid` perdió a su cliente.
 fn client_gone(pid: u32) -> bool {
-    let ppid = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| ppid_from_stat(&stat));
-    is_orphaned(ppid, alive)
+    is_orphaned(agent_team_platform::proc::parent_pid(pid), alive)
 }
 
-/// Envía una señal; ignora el resultado (el proceso pudo terminar ya).
-fn signal(pid: u32, signal: libc::c_int) {
-    if let Ok(pid) = libc::pid_t::try_from(pid) {
-        // SAFETY: `kill` no tiene precondiciones de memoria; `pid` es positivo.
-        unsafe { libc::kill(pid, signal) };
-    }
+/// Termina un proceso (`force` lo mata sin dejarle limpiar); ignora el resultado (pudo terminar ya).
+fn signal(pid: u32, force: bool) {
+    agent_team_platform::proc::terminate(pid, force);
 }
 
 /// Termina los puentes huérfanos registrados distintos de `own_pid` y limpia los archivos de los muertos.
@@ -96,7 +87,7 @@ pub fn kill_stale(service_dir: &Path, own_pid: u32) -> usize {
         let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
         if pid != own_pid && is_bridge(pid) {
             if client_gone(pid) {
-                signal(pid, libc::SIGTERM);
+                signal(pid, false);
                 killed.push(pid);
             }
         } else if pid != own_pid {
@@ -108,7 +99,7 @@ pub fn kill_stale(service_dir: &Path, own_pid: u32) -> usize {
     }
     for pid in &killed {
         if alive(*pid) && is_bridge(*pid) {
-            signal(*pid, libc::SIGKILL);
+            signal(*pid, true);
         }
         let _ = std::fs::remove_file(service_dir.join(PIDS_DIR).join(pid.to_string()));
     }
@@ -118,6 +109,7 @@ pub fn kill_stale(service_dir: &Path, own_pid: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::process::{Command, Stdio};
 
     fn temp(name: &str) -> PathBuf {
@@ -147,6 +139,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn kill_stale_terminates_other_bridges_and_spares_everything_else() {
         let dir = temp("kill");
@@ -176,9 +169,6 @@ mod tests {
 
     #[test]
     fn a_bridge_is_stale_only_when_its_client_is_gone() {
-        let stat = "123 (agent claude) S 456 123 123 0 -1 4194560";
-        assert_eq!(ppid_from_stat(stat), Some(456));
-        assert_eq!(ppid_from_stat("sin formato"), None);
         assert!(!is_orphaned(Some(456), |_| true), "padre vivo: el cliente sigue ahí");
         assert!(is_orphaned(Some(456), |_| false), "padre muerto");
         assert!(is_orphaned(Some(1), |_| true), "reasignado a init");

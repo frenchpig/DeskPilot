@@ -272,7 +272,7 @@ fn apply_one(action: &Action, paths: &Paths, backup_dir: &Path, report: &mut Rep
         Action::Link { path, target } => {
             backup(path, paths, backup_dir, report, true)?;
             ensure_parent(path)?;
-            std::os::unix::fs::symlink(target, path).map_err(|e| e.to_string())
+            link_path(target, path).map_err(|e| e.to_string())
         }
         Action::Write { path, contents } => {
             // Si es un enlace (p. ej. dotfiles gestionados), se escribe en su destino y el enlace sigue intacto.
@@ -309,14 +309,56 @@ fn ensure_parent(path: &Path) -> Result<(), String> {
     }
 }
 
-fn file_mode(path: &Path) -> Option<u32> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).ok().map(|m| m.permissions().mode() & 0o777)
+/// Crea el enlace `path` hacia `target`.
+///
+/// En Windows los enlaces simbólicos exigen privilegio o modo desarrollador: si no se pueden crear,
+/// un archivo se copia (la copia no sigue después a su origen).
+///
+/// @throws el error de E/S si no se puede enlazar ni copiar.
+fn link_path(target: &Path, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, path)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        let linked = if target.is_dir() { symlink_dir(target, path) } else { symlink_file(target, path) };
+        match linked {
+            Err(_) if target.is_file() => fs::copy(target, path).map(|_| ()),
+            other => other,
+        }
+    }
 }
 
+/// Permisos Unix del archivo; en Windows no existen y se devuelve `None`.
+fn file_mode(path: &Path) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).ok().map(|m| m.permissions().mode() & 0o777)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Fija los permisos Unix del archivo; en Windows no hace nada.
+///
+/// @throws texto del error de E/S.
 fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
 }
 
 /// Ejecuta un programa sin shell y falla si no termina bien.
@@ -672,6 +714,7 @@ mod tests {
         assert_eq!(std::fs::read_link(p.agents_skills().join("commit")).ok(), Some(p.claude.join("skills/commit")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn si_una_carpeta_destino_es_un_enlace_a_claude_no_se_toca_la_fuente() {
         let p = sample("enlace-a-fuente");
@@ -705,6 +748,7 @@ mod tests {
         assert_eq!(read(&p.codex().join("AGENTS.md")).as_deref(), Some("# mis reglas de Codex, escritas a mano\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn escribir_a_traves_de_un_enlace_de_dotfiles_no_lo_rompe() {
         let p = sample("dotfiles");

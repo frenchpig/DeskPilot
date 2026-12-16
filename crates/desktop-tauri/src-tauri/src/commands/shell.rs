@@ -1,6 +1,7 @@
 //! Terminal de la persona: ejecuta un comando en la carpeta del proyecto, sin pasar por el agente.
 //!
-//! En Linux corre `bash -lc` en `cwd`. En Windows lo lanza dentro de la distro WSL configurada.
+//! En Linux corre `bash -lc` en `cwd`. En Windows nativo usa PowerShell (`pwsh` o `powershell.exe`);
+//! con el modo WSL lo lanza dentro de la distro configurada.
 //! No es un PTY: un disparo, salida acotada, cancelable. Así se puede correr lo que el modo de
 //! permisos del agente no deja pasar.
 
@@ -22,6 +23,12 @@ const OUTPUT_MAX: usize = 512 * 1024;
 const JOB_MAX: usize = 128;
 const PATH_MAX: usize = 4096;
 const RUN_TIMEOUT: Duration = Duration::from_secs(300);
+/// Evita que Windows abra una consola al lanzar un proceso hijo.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Intérpretes de Windows nativo, por orden de preferencia.
+#[cfg(windows)]
+const POWERSHELL_CANDIDATES: [&str; 2] = ["pwsh.exe", "powershell.exe"];
 
 /// Resultado de un disparo (también si se canceló o se agotó el plazo).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -101,10 +108,13 @@ pub async fn shell_run(core: CoreState<'_>, cwd: String, command: String, job: O
         }
         None => core.new_request_id(),
     };
-    let wsl = core.config.lock().unwrap_or_else(|e| e.into_inner()).wsl.clone();
+    let wsl = {
+        let config = core.config.lock().unwrap_or_else(|e| e.into_inner());
+        config.wsl_mode.then(|| config.wsl.clone())
+    };
     let cancel = core.shell.register(job.clone());
     let started = Instant::now();
-    let outcome = run_command(&cwd, &command, &wsl, cancel).await;
+    let outcome = run_command(&cwd, &command, wsl.as_ref(), cancel).await;
     core.shell.finish(&job);
     let duration_ms = started.elapsed().as_millis() as u64;
     match outcome {
@@ -127,7 +137,7 @@ pub async fn shell_cancel(core: CoreState<'_>, job: String) -> CmdResult<bool> {
 }
 
 /// Lanza el proceso y espera salida, cancelación o plazo.
-async fn run_command(cwd: &str, command: &str, wsl: &WslConfig, cancel: oneshot::Receiver<()>) -> CmdResult<ShellResult> {
+async fn run_command(cwd: &str, command: &str, wsl: Option<&WslConfig>, cancel: oneshot::Receiver<()>) -> CmdResult<ShellResult> {
     let mut child = spawn(cwd, command, wsl)?;
     let stdout = child.stdout.take().ok_or_else(|| CallError::unavailable("sin stdout"))?;
     let stderr = child.stderr.take().ok_or_else(|| CallError::unavailable("sin stderr"))?;
@@ -144,24 +154,66 @@ async fn run_command(cwd: &str, command: &str, wsl: &WslConfig, cancel: oneshot:
         Ok(()) = &mut cancel => (true, false),
         _ = tokio::time::sleep(RUN_TIMEOUT) => (false, true),
     };
-    let _ = child.start_kill();
-    let _ = child.wait().await;
+    kill_tree(&mut child).await;
     let (stdout, out_cut) = out_task.await.unwrap_or_else(|_| (String::new(), false));
     let (stderr, err_cut) = err_task.await.unwrap_or_else(|_| (String::new(), false));
     Ok(empty_result().with_output(stdout, stderr, None, canceled, timed_out, out_cut || err_cut))
 }
 
-fn spawn(cwd: &str, command: &str, wsl: &WslConfig) -> Result<tokio::process::Child, CallError> {
+/// Lanza el comando según la plataforma: `bash -lc` en Linux, PowerShell en Windows nativo y la
+/// distro de WSL en Windows con modo WSL (`wsl` es `Some`).
+fn spawn(cwd: &str, command: &str, wsl: Option<&WslConfig>) -> Result<tokio::process::Child, CallError> {
     #[cfg(windows)]
     {
-        let _ = (cwd, command, wsl);
-        spawn_wsl(cwd, command, wsl)
+        match wsl {
+            Some(wsl) => spawn_wsl(cwd, command, wsl),
+            None => spawn_powershell(cwd, command),
+        }
     }
     #[cfg(not(windows))]
     {
         let _ = wsl;
         spawn_local(cwd, command)
     }
+}
+
+/// Termina el proceso; en Windows también a sus descendientes (`taskkill /T`), porque matar solo
+/// a PowerShell dejaría vivo lo que lanzó.
+async fn kill_tree(child: &mut tokio::process::Child) {
+    #[cfg(windows)]
+    if let Some(pid) = child.id() {
+        let mut taskkill = tokio::process::Command::new("taskkill.exe");
+        taskkill.args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+        let _ = taskkill.status().await;
+    }
+    let _ = child.start_kill();
+    let _ = child.wait().await;
+}
+
+/// Windows nativo: `pwsh` si existe y, si no, el PowerShell de Windows.
+#[cfg(windows)]
+fn spawn_powershell(cwd: &str, command: &str) -> Result<tokio::process::Child, CallError> {
+    let path = std::path::Path::new(cwd);
+    if !path.is_dir() {
+        return Err(CallError::invalid(format!("cwd no es una carpeta: {cwd}")));
+    }
+    let mut last_error = None;
+    for shell in POWERSHELL_CANDIDATES {
+        let mut cmd = tokio::process::Command::new(shell);
+        cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command])
+            .current_dir(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .creation_flags(CREATE_NO_WINDOW);
+        match cmd.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => last_error = Some(error),
+            Err(error) => return Err(CallError::unavailable(format!("no se pudo lanzar {shell}: {error}"))),
+        }
+    }
+    Err(CallError::unavailable(format!("no se encontró PowerShell: {}", last_error.map(|e| e.to_string()).unwrap_or_default())))
 }
 
 #[cfg(not(windows))]
@@ -201,7 +253,7 @@ fn spawn_wsl(cwd: &str, command: &str, wsl: &WslConfig) -> Result<tokio::process
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .creation_flags(0x0800_0000);
+        .creation_flags(CREATE_NO_WINDOW);
     cmd.spawn().map_err(|e| CallError::unavailable(format!("no se pudo lanzar wsl.exe: {e}")))
 }
 
@@ -280,41 +332,44 @@ mod tests {
         assert!(!hub.cancel("a"));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn echo_en_carpeta_temporal() {
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().to_str().unwrap().to_owned();
         let (_keep, rx) = oneshot::channel();
-        let result = run_command(&cwd, "printf 'hola\\n'", &WslConfig::default(), rx).await.unwrap();
+        let result = run_command(&cwd, "printf 'hola\\n'", None, rx).await.unwrap();
         assert_eq!(result.stdout, "hola\n");
         assert_eq!(result.exit_code, Some(0));
         assert!(!result.canceled && !result.timed_out && !result.truncated);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn comando_fallido_conserva_codigo_y_stderr() {
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().to_str().unwrap().to_owned();
         let (_keep, rx) = oneshot::channel();
-        let result = run_command(&cwd, "printf 'boom' >&2; exit 7", &WslConfig::default(), rx).await.unwrap();
+        let result = run_command(&cwd, "printf 'boom' >&2; exit 7", None, rx).await.unwrap();
         assert_eq!(result.exit_code, Some(7));
         assert!(result.stderr.contains("boom"), "{}", result.stderr);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn cwd_inexistente_se_rechaza() {
         let (_keep, rx) = oneshot::channel();
-        let err = run_command("/no/existe/esta/carpeta", "true", &WslConfig::default(), rx).await.unwrap_err();
+        let err = run_command("/no/existe/esta/carpeta", "true", None, rx).await.unwrap_err();
         assert!(matches!(err, CallError::InvalidRequest { .. }), "{err}");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn cancelar_mata_el_proceso() {
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().to_str().unwrap().to_owned();
         let (tx, rx) = oneshot::channel();
-        let wsl = WslConfig::default();
-        let run = run_command(&cwd, "sleep 20", &wsl, rx);
+        let run = run_command(&cwd, "sleep 20", None, rx);
         tokio::pin!(run);
         tokio::time::sleep(Duration::from_millis(80)).await;
         let _ = tx.send(());

@@ -11,6 +11,7 @@ use crate::config::LocalConfig;
 use crate::core::{Core, default_transport};
 use crate::dictation;
 use crate::transport::wsl;
+use crate::updater::{self, host::PendingUpdate};
 use crate::window_fx;
 
 /// Arranca la aplicación. No retorna hasta que se cierra la última ventana.
@@ -108,6 +109,10 @@ pub fn run() {
             commands::system::sync_stop,
             commands::system::sync_start,
             commands::system::app_version,
+            commands::system::diag_dialogs_enabled,
+            commands::system::diag_dialogs_log,
+            updater::host::update_check,
+            updater::host::update_install,
             window_fx::window_effect_set,
             dictation::dictation_open,
             dictation::dictation_status,
@@ -146,7 +151,7 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// Crea el núcleo con la configuración local y, en Windows, detecta WSL la primera vez.
+/// Crea el núcleo con la configuración local y, en Windows con modo WSL, detecta WSL la primera vez.
 fn build_core(app: &tauri::App) -> Result<Arc<Core>, Box<dyn std::error::Error>> {
     let config_dir = app.path().app_config_dir()?;
     let config = LocalConfig::load(&config_dir);
@@ -155,7 +160,7 @@ fn build_core(app: &tauri::App) -> Result<Arc<Core>, Box<dyn std::error::Error>>
     if let Ok(log_dir) = app.path().app_log_dir() {
         crate::diag::spawn_link_log(&core.link, log_dir.join("desktop.log"), &core.runtime);
     }
-    if cfg!(windows) && config.wsl.binary.is_none() {
+    if cfg!(windows) && config.wsl_mode && config.wsl.binary.is_none() {
         let core = core.clone();
         tauri::async_runtime::spawn(async move { detect_wsl(core, config).await });
     }
@@ -176,11 +181,14 @@ async fn detect_wsl(core: Arc<Core>, mut config: LocalConfig) {
     }
 }
 
-/// El updater solo se registra cuando `plugins.updater.pubkey` tiene valor (Fase 11).
+/// El updater solo se registra en Windows y cuando `plugins.updater.pubkey` tiene valor. El estado
+/// `PendingUpdate` se gestiona siempre: así `update_check` responde `null` donde el plugin no está.
 fn enable_updater_if_configured(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let pubkey = app.config().plugins.0.get("updater").and_then(|c| c.get("pubkey")).and_then(|v| v.as_str()).unwrap_or("");
-    if !pubkey.trim().is_empty() {
+    let enabled = updater::plugin_enabled(cfg!(windows), pubkey);
+    if enabled {
         app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
     }
+    app.manage(PendingUpdate::new(enabled));
     Ok(())
 }

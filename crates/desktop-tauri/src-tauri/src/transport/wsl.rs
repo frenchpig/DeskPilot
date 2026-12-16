@@ -80,9 +80,9 @@ pub const KILL_STALE_AFTER_DROPS: u32 = 3;
 /// así que además el servicio solo lo aplica si su arranque anterior cayó de verdad.
 pub const SAFE_MODE_AFTER_DROPS: u32 = 6;
 /// Plazo de la limpieza de puentes colgados.
-const KILL_STALE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const KILL_STALE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Texto que se añade a la etiqueta del enlace mientras se usa el modo seguro.
-const SAFE_LABEL_SUFFIX: &str = " · modo seguro";
+pub(super) const SAFE_LABEL_SUFFIX: &str = " · modo seguro";
 
 /// Qué hacer antes de reconectar tras `drops` caídas seguidas: `(limpiar puentes colgados, modo seguro)`.
 pub fn reconnect_plan(drops: u32) -> (bool, bool) {

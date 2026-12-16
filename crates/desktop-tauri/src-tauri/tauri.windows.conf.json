@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/agent-team-claude"],
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

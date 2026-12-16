@@ -11,14 +11,14 @@
   let { project: initial }: { project?: { path: string; name: string } } = $props();
 
   /** Ruta sin barra final, para comparar entradas del catálogo con la de la sesión. */
-  const trim = (path: string): string => path.replace(/\/+$/, '') || path;
+  const trim = (path: string): string => path.replace(/[\\/]+$/, '') || path;
 
   // El diálogo se recrea en cada apertura: el proyecto inicial (o el de la sesión activa) se fija una vez.
   const start = untrack(() => {
     const path = initial?.path ?? sessions.active?.cwd;
     if (!path) return null;
     const clean = trim(path);
-    return { path: clean, name: initial?.name ?? (clean.split('/').pop() || clean) };
+    return { path: clean, name: initial?.name ?? (clean.split(/[\\/]/).pop() || clean) };
   });
   let form = $state(defaultForm());
   let projectPath = $state(start?.path ?? '');

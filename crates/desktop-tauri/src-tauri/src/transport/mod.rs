@@ -1,6 +1,8 @@
-//! Transporte asíncrono hacia el servicio: sockets Unix en Linux y el puente `bridge` por stdio
-//! (a través de `wsl.exe`) en Windows, con un supervisor común que reconecta con backoff.
+//! Transporte asíncrono hacia el servicio: sockets Unix en Linux y el puente `bridge` por stdio en
+//! Windows (el sidecar nativo o, en modo WSL, a través de `wsl.exe`), con un supervisor común que
+//! reconecta con backoff.
 
+pub mod native;
 pub mod stdio;
 pub mod supervisor;
 pub mod wsl;

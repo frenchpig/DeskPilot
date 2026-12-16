@@ -70,20 +70,32 @@ fn io_err(context: impl Into<String>, source: io::Error) -> StoreError {
     StoreError::Io { context: context.into(), source }
 }
 
-/// Directorio del usuario (`$HOME`), si está definido y no está vacío.
+/// Variable con el directorio del usuario: `HOME` en Unix, `USERPROFILE` en Windows.
+#[cfg(unix)]
+const HOME_VAR: &str = "HOME";
+#[cfg(windows)]
+const HOME_VAR: &str = "USERPROFILE";
+
+/// Directorio del usuario (`$HOME`, o `%USERPROFILE%` en Windows), si está definido y no está vacío.
 pub(crate) fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+    std::env::var_os(HOME_VAR).filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
 /// Directorio de estado de la aplicación: `$XDG_STATE_HOME/agent-team-claude` o
-/// `~/.local/state/agent-team-claude`.
+/// `~/.local/state/agent-team-claude`; en Windows, `%LOCALAPPDATA%\agent-team-claude`.
 ///
-/// Retorna `None` si no hay `XDG_STATE_HOME` ni `HOME` utilizables.
+/// Retorna `None` si no hay una base utilizable (`XDG_STATE_HOME`/`HOME`, o `LOCALAPPDATA`).
 pub fn state_dir() -> Option<PathBuf> {
+    #[cfg(unix)]
     let base = std::env::var_os("XDG_STATE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| home_dir().map(|h| h.join(".local").join("state")))?;
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join("AppData").join("Local")))?;
     Some(base.join(STATE_SUBDIR))
 }
 
@@ -177,10 +189,7 @@ fn tmp_owner(file: &str, base: &str) -> Option<u32> {
 
 /// `true` si existe un proceso con ese pid.
 fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = i32::try_from(pid) else { return true };
-    // SAFETY: la señal 0 solo comprueba la existencia del proceso; no envía nada.
-    let found = unsafe { libc::kill(pid, 0) } == 0;
-    found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    i32::try_from(pid).is_err() || agent_team_platform::proc::exists(pid)
 }
 
 /// Serializa `value` a TOML y lo escribe atómicamente en `path`.
@@ -227,14 +236,14 @@ pub(crate) fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T,
     }
 }
 
-/// Expande un `~` inicial (`~` o `~/resto`) usando `home`; otras rutas quedan intactas.
+/// Expande un `~` inicial (`~`, `~/resto` y, en Windows, `~\resto`) usando `home`; otras rutas quedan intactas.
 pub(crate) fn expand_tilde_with(path: &str, home: Option<&Path>) -> PathBuf {
     let Some(home) = home else {
         return PathBuf::from(path);
     };
     if path == "~" {
         home.to_path_buf()
-    } else if let Some(rest) = path.strip_prefix("~/") {
+    } else if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows))) {
         home.join(rest)
     } else {
         PathBuf::from(path)
@@ -294,7 +303,7 @@ impl Projects {
     /// canónica ya está registrada, `Io` ante otros fallos del sistema de archivos.
     pub fn add(&mut self, path_str: &str, name: Option<&str>) -> Result<&Project, StoreError> {
         let expanded = expand_tilde_with(path_str.trim(), home_dir().as_deref());
-        let canonical = fs::canonicalize(&expanded).map_err(|e| match e.kind() {
+        let canonical = agent_team_platform::fsx::canonicalize(&expanded).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => StoreError::NotFound(expanded.display().to_string()),
             _ => io_err(format!("resolver {}", expanded.display()), e),
         })?;
@@ -539,7 +548,7 @@ pub fn list_previous_all(claude_home: Option<&Path>, cursor_home: Option<&Path>,
         && let Ok(value) = client.session_call("sessions_list", serde_json::json!({}))
         && let Ok(sessions) = serde_json::from_value::<Vec<agent_team_protocol::SessionSummary>>(value)
     {
-        let canonical = std::fs::canonicalize(cwd).ok();
+        let canonical = agent_team_platform::fsx::canonicalize(std::path::Path::new(cwd)).ok();
         all.extend(sessions.into_iter().filter(|s| canonical.as_deref() == Some(std::path::Path::new(&s.cwd)))
             .map(|s| PreviousSession {
                 session_id: format!("shared:{}", s.id.0), title: format!("{} · compartida", s.label),
@@ -718,7 +727,7 @@ mod tests {
         let mut projects = Projects::default();
         let added = projects.add(a.to_str().unwrap(), None).unwrap();
         assert_eq!(added.name, "alfa");
-        assert_eq!(added.path, fs::canonicalize(&a).unwrap().to_str().unwrap());
+        assert_eq!(added.path, agent_team_platform::fsx::canonicalize(&a).unwrap().to_str().unwrap());
         let added = projects.add(b.to_str().unwrap(), Some("  Mi Beta ")).unwrap();
         assert_eq!(added.name, "Mi Beta");
         let added = projects.add(&format!("{}/", a.display()), Some("")).unwrap_err();
@@ -774,7 +783,7 @@ mod tests {
         };
         let mut projects = Projects::default();
         let added = projects.add("~", None).unwrap();
-        assert_eq!(added.path, fs::canonicalize(home).unwrap().to_str().unwrap());
+        assert_eq!(added.path, agent_team_platform::fsx::canonicalize(&home).unwrap().to_str().unwrap());
     }
 
     #[test]

@@ -55,7 +55,7 @@ impl ClaudeUsageRefresh {
     }
 
     /// Inyecta una lectura terminada en pruebas sin iniciar una petición de red.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn from_result(limit: RateLimit) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send(Some(limit)).expect("canal de prueba");

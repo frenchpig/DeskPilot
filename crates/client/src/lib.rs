@@ -1,13 +1,13 @@
-//! Cliente Unix reutilizable. Las llamadas bloqueantes se ejecutan fuera del hilo UI.
+//! Cliente local reutilizable (socket Unix o named pipe). Las llamadas bloqueantes se ejecutan fuera del hilo UI.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+pub mod ipc;
 pub mod transport;
 
 pub const SERVICE_VERSION: u32 = 1;
@@ -82,9 +82,8 @@ impl Client {
     /// escribir es `Unavailable`; después, `OutcomeUnknown`; una respuesta mayor que el
     /// límite es `InvalidResponse`.
     pub fn exchange(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
-        let mut stream = UnixStream::connect(&self.socket).map_err(|e| Error::Unavailable(e.to_string()))?;
-        stream.set_read_timeout(Some(self.timeout))
-            .and_then(|()| stream.set_write_timeout(Some(self.timeout)))
+        let mut stream = ipc::connect(&self.socket)
+            .and_then(|stream| stream.with_timeouts(Some(self.timeout)))
             .map_err(|e| Error::Unavailable(e.to_string()))?;
         stream.write_all(request).map_err(|e| Error::OutcomeUnknown(e.to_string()))?;
         let mut line = Vec::new();
@@ -173,7 +172,7 @@ fn decode(bytes: &[u8], limit: usize) -> Result<Value, Error> {
     Ok(value["result"].take())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

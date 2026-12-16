@@ -1,6 +1,8 @@
 <script lang="ts">
   import X from 'phosphor-svelte/lib/X';
   import { onMount, type Snippet } from 'svelte';
+  import { lastInputWasTouch } from '../../lib/dom/input-kind.ts';
+  import { isBackdropDismiss } from './dialog-dismiss.ts';
 
   interface Props {
     title: string;
@@ -20,12 +22,15 @@
   let { title, onclose, children, footer, width = 560, subtitle, focus, name }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
+  /** Destino del último `pointerdown`: el fondo solo cierra si la pulsación también empezó en él. */
+  let pressed: EventTarget | null = null;
   const titleId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
 
   onMount(() => {
     dialog?.showModal();
     const target = focus ? dialog?.querySelector<HTMLElement>(focus) : null;
-    target?.focus();
+    // Con el dedo no se enfoca un campo de texto: Windows levantaría el teclado táctil y taparía el diálogo.
+    if (!(lastInputWasTouch() && target?.matches('input, textarea, [contenteditable]'))) target?.focus();
     return () => dialog?.close();
   });
 
@@ -43,7 +48,8 @@
   aria-labelledby={titleId}
   style:--dlg-w="{width}px"
   {oncancel}
-  onclick={(e) => { if (e.target === dialog) onclose(); }}
+  onpointerdown={(e) => { pressed = e.target; }}
+  onclick={(e) => { const press = pressed; pressed = null; if (isBackdropDismiss(press, e.target, dialog)) onclose(); }}
 >
   <header class="dlg__head" data-role="dialog-head">
     <div class="dlg__titles">

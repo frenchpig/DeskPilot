@@ -29,6 +29,15 @@ export const ATTENTION_ORDER: readonly Attention[] = ['permission', 'question', 
 export const BACKENDS = ['claude', 'codex', 'cursor'] as const;
 export type Backend = (typeof BACKENDS)[number];
 
+/**
+ * Backends que se pueden elegir: Cursor no existe en Windows nativo.
+ *
+ * @param cursorAvailable `false` si el servicio no puede lanzar Cursor.
+ */
+export function selectableBackends(cursorAvailable: boolean): readonly Backend[] {
+  return cursorAvailable ? BACKENDS : BACKENDS.filter((b) => b !== 'cursor');
+}
+
 export interface Agent {
   backend: string;
   model: string;

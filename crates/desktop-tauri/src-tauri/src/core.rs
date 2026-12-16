@@ -38,7 +38,7 @@ impl Transport for FailedTransport {
 /// Elige el transporte de la plataforma.
 ///
 /// - `AGENT_TEAM_BRIDGE_BIN` (cualquier plataforma): `<binario> bridge` por stdio.
-/// - Windows: `wsl.exe` con la configuración local.
+/// - Windows: el sidecar nativo `agent-team-claude.exe bridge`, o `wsl.exe` si `wsl_mode` está activo.
 /// - Unix: socket del servicio (`AGENT_TEAM_SERVICE_DIR` o el directorio de estado).
 pub fn default_transport(config: &LocalConfig) -> Arc<dyn Transport> {
     if let Some(bin) = std::env::var_os(BRIDGE_BIN_ENV).filter(|v| !v.is_empty()) {
@@ -56,7 +56,13 @@ pub fn default_transport(config: &LocalConfig) -> Arc<dyn Transport> {
 
 #[cfg(windows)]
 fn platform_transport(config: &LocalConfig) -> Arc<dyn Transport> {
-    match crate::transport::wsl::WslStdioTransport::new(&config.wsl) {
+    if config.wsl_mode {
+        return match crate::transport::wsl::WslStdioTransport::new(&config.wsl) {
+            Ok(transport) => Arc::new(transport),
+            Err(error) => Arc::new(FailedTransport(error)),
+        };
+    }
+    match crate::transport::native::NativeStdioTransport::new() {
         Ok(transport) => Arc::new(transport),
         Err(error) => Arc::new(FailedTransport(error)),
     }

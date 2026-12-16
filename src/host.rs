@@ -139,6 +139,7 @@ pub fn configure_mission_env(command: &mut Command, cfg: &HostConfig) {
         command.env("AGENT_TEAM_MANAGED_MISSION", id);
     }
     if cfg.service_owned { command.env("AGENT_TEAM_SERVICE_OWNED", "1"); }
+    #[cfg(unix)]
     if cfg.managed_mission.is_some() || cfg.service_owned {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
@@ -157,6 +158,13 @@ pub fn configure_mission_env(command: &mut Command, cfg: &HostConfig) {
     }
 }
 
+/// Separador de las rutas de `CLAUDE_CODE_PLUGIN_DIRS`: el del PATH de cada sistema.
+#[cfg(unix)]
+const PLUGIN_DIRS_SEPARATOR: &str = ":";
+/// Separador de las rutas de `CLAUDE_CODE_PLUGIN_DIRS`: el del PATH de cada sistema.
+#[cfg(windows)]
+const PLUGIN_DIRS_SEPARATOR: &str = ";";
+
 /// Argumentos fijos del modo bidireccional más los configurables.
 pub(crate) fn build_args(cfg: &HostConfig) -> Vec<String> {
     let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"]
@@ -173,7 +181,7 @@ pub(crate) fn build_args(cfg: &HostConfig) -> Vec<String> {
         args.extend(["--resume".into(), id.clone()]);
     }
     // Los mods se cargan desde `env` de ~/.claude/settings.json; `--settings` tiene prioridad y fija los del hijo.
-    let overrides = json!({ "env": { "CLAUDE_CODE_PLUGIN_DIRS": cfg.plugin_dirs.join(":") } });
+    let overrides = json!({ "env": { "CLAUDE_CODE_PLUGIN_DIRS": cfg.plugin_dirs.join(PLUGIN_DIRS_SEPARATOR) } });
     args.extend(["--settings".into(), overrides.to_string()]);
     if !cfg.system_prompt.is_empty() {
         args.extend(["--append-system-prompt".into(), cfg.system_prompt.clone()]);
@@ -189,13 +197,13 @@ impl Host {
     /// @returns el anfitrión y el receptor de mensajes.
     /// @throws `io::Error` si el ejecutable no existe o no arranca.
     pub fn spawn(cfg: &HostConfig) -> std::io::Result<(Host, Receiver<HostMsg>)> {
-        let mut command = Command::new(&cfg.bin);
+        let mut command = crate::cli_resolve::command(&cfg.bin)?;
         configure_mission_env(&mut command, cfg);
         command.args(build_args(cfg));
         if cfg.plugin_dirs.is_empty() {
             command.env_remove("CLAUDE_CODE_PLUGIN_DIRS");
         } else {
-            command.env("CLAUDE_CODE_PLUGIN_DIRS", cfg.plugin_dirs.join(":"));
+            command.env("CLAUDE_CODE_PLUGIN_DIRS", cfg.plugin_dirs.join(PLUGIN_DIRS_SEPARATOR));
         }
         if let Some(dir) = &cfg.cwd {
             command.current_dir(dir);
@@ -344,6 +352,7 @@ mod tests {
         assert_eq!(env_of(&other, ENV_SESSION_ID), Some(None), "sin sesión se quita la heredada");
     }
 
+    #[cfg(unix)]
     fn script_cfg(name: &str, body: &str) -> (HostConfig, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("host-exit-{name}-{}", std::process::id()));
@@ -357,6 +366,8 @@ mod tests {
         (c, dir)
     }
 
+    #[cfg(unix)]
+
     fn wait_exit(rx: &Receiver<HostMsg>) -> HostMsg {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -368,6 +379,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn la_salida_lleva_el_codigo_y_la_ultima_linea_de_stderr() {
         let (c, dir) = script_cfg("code", "echo 'primera' >&2\necho 'sin red' >&2\nexit 3");
@@ -382,6 +394,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn la_salida_por_senal_informa_la_senal() {
         let (c, dir) = script_cfg("signal", "kill -9 $$");

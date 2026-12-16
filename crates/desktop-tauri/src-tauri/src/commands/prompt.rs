@@ -1,8 +1,8 @@
 //! Generador de prompts: una llamada de un disparo a Claude Code (`claude -p`) que convierte una idea
 //! en un prompt estructurado. No es un chat: sin sesión, sin historial y sin herramientas.
 //!
-//! En Linux corre en un shell de login (para resolver `claude` con el `PATH` del usuario); en Windows,
-//! dentro de la distro WSL configurada, igual que `shell.rs`.
+//! En Linux corre en un shell de login (para resolver `claude` con el `PATH` del usuario); en Windows
+//! nativo lanza `claude.exe` del `PATH` y, con el modo WSL, lo corre dentro de la distro configurada.
 
 use std::process::Stdio;
 
@@ -17,6 +17,12 @@ use crate::transport::wsl::WslConfig;
 /// Script de `bash -lc`: sale a una carpeta neutra (para no cargar el `CLAUDE.md` de ningún proyecto)
 /// y sustituye al shell por `claude`; los argumentos llegan como parámetros posicionales, sin concatenar.
 const LAUNCH_SCRIPT: &str = "cd \"${TMPDIR:-/tmp}\" && exec \"$@\"";
+/// Evita que Windows abra una consola al lanzar un proceso hijo.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Ejecutables de Claude Code en Windows nativo, por orden de preferencia.
+#[cfg(windows)]
+const CLAUDE_CANDIDATES: [&str; 2] = ["claude.exe", "claude.cmd"];
 
 /// Convierte `idea` en un prompt estructurado del tipo `kind` (`code`, `text`, `image`, `analysis`).
 ///
@@ -26,8 +32,11 @@ const LAUNCH_SCRIPT: &str = "cd \"${TMPDIR:-/tmp}\" && exec \"$@\"";
 #[cfg_attr(feature = "webview", tauri::command(rename_all = "snake_case"))]
 pub async fn prompt_generate(core: CoreState<'_>, kind: String, idea: String) -> CmdResult<String> {
     let (kind, idea) = validate(&kind, &idea)?;
-    let wsl = core.config.lock().unwrap_or_else(|e| e.into_inner()).wsl.clone();
-    let output = run_claude(kind, idea, &wsl).await?;
+    let wsl = {
+        let config = core.config.lock().unwrap_or_else(|e| e.into_inner());
+        config.wsl_mode.then(|| config.wsl.clone())
+    };
+    let output = run_claude(kind, idea, wsl.as_ref()).await?;
     Ok(clean_output(&output))
 }
 
@@ -63,7 +72,7 @@ fn clean_output(raw: &str) -> String {
 }
 
 /// Lanza `claude`, le entrega la idea por stdin y espera su salida o el plazo.
-async fn run_claude(kind: PromptKind, idea: &str, wsl: &WslConfig) -> CmdResult<String> {
+async fn run_claude(kind: PromptKind, idea: &str, wsl: Option<&WslConfig>) -> CmdResult<String> {
     let mut child = spawn(&claude_args(kind), wsl)?;
     let mut stdin = child.stdin.take().ok_or_else(|| CallError::unavailable("sin stdin"))?;
     let stdout = child.stdout.take().ok_or_else(|| CallError::unavailable("sin stdout"))?;
@@ -97,10 +106,15 @@ fn finish(success: bool, stdout: String, stderr: &str) -> CmdResult<String> {
     Err(CallError::unavailable(message))
 }
 
-fn spawn(args: &[String], wsl: &WslConfig) -> Result<tokio::process::Child, CallError> {
+/// Lanza `claude` según la plataforma: shell de login en Linux, el ejecutable nativo en Windows y
+/// la distro de WSL en Windows con modo WSL (`wsl` es `Some`).
+fn spawn(args: &[String], wsl: Option<&WslConfig>) -> Result<tokio::process::Child, CallError> {
     #[cfg(windows)]
     {
-        spawn_wsl(args, wsl)
+        match wsl {
+            Some(wsl) => spawn_wsl(args, wsl),
+            None => spawn_native(args),
+        }
     }
     #[cfg(not(windows))]
     {
@@ -123,6 +137,28 @@ fn spawn_local(args: &[String]) -> Result<tokio::process::Child, CallError> {
     cmd.spawn().map_err(|e| CallError::unavailable(format!("no se pudo lanzar bash: {e}")))
 }
 
+/// Windows nativo: `claude.exe` (o su shim `.cmd`) del `PATH`, desde la carpeta temporal para no
+/// cargar el `CLAUDE.md` de ningún proyecto. `args[0]` es el nombre genérico del binario y se omite.
+#[cfg(windows)]
+fn spawn_native(args: &[String]) -> Result<tokio::process::Child, CallError> {
+    for binary in CLAUDE_CANDIDATES {
+        let mut cmd = tokio::process::Command::new(binary);
+        cmd.args(&args[1..])
+            .current_dir(std::env::temp_dir())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .creation_flags(CREATE_NO_WINDOW);
+        match cmd.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(CallError::unavailable(format!("no se pudo lanzar {binary}: {error}"))),
+        }
+    }
+    Err(CallError::unavailable("no se encontró claude en el PATH; instala Claude Code"))
+}
+
 #[cfg(windows)]
 fn spawn_wsl(args: &[String], wsl: &WslConfig) -> Result<tokio::process::Child, CallError> {
     let mut cmd = tokio::process::Command::new("wsl.exe");
@@ -138,7 +174,7 @@ fn spawn_wsl(args: &[String], wsl: &WslConfig) -> Result<tokio::process::Child, 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .creation_flags(0x0800_0000);
+        .creation_flags(CREATE_NO_WINDOW);
     cmd.spawn().map_err(|e| CallError::unavailable(format!("no se pudo lanzar wsl.exe: {e}")))
 }
 
@@ -198,7 +234,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "llama a Claude de verdad: requiere la CLI con sesión iniciada"]
     async fn genera_un_prompt_con_claude_real() {
-        let out = run_claude(PromptKind::Code, "una app de notas", &WslConfig::default()).await.unwrap();
+        let out = run_claude(PromptKind::Code, "una app de notas", None).await.unwrap();
         assert!(!clean_output(&out).is_empty());
     }
 

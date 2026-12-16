@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufReader, Write};
-use std::process::{ChildStdin, Command};
+use std::process::ChildStdin;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -594,7 +594,7 @@ impl CodexHost {
         if !matches!(cfg.collaboration_mode.as_str(), "" | "default" | "plan") {
             return Err(io::Error::other("collaboration_mode debe ser default o plan"));
         }
-        let mut command = Command::new(&cfg.bin);
+        let mut command = crate::cli_resolve::command(&cfg.bin)?;
         crate::host::configure_mission_env(&mut command, cfg);
         command.arg("app-server").args(&cfg.extra_args);
         if let Some(dir) = &cfg.cwd {
@@ -769,6 +769,7 @@ fn start_thread(inner: &mut Inner, cfg: &HostConfig) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn instrucciones_de_sesion_llegan_al_turno_codex_en_ambos_modos() {
         use std::os::unix::fs::PermissionsExt;

@@ -9,7 +9,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -19,6 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agent_team_client::transport::{Transport, UnixTransport};
+use agent_team_platform::fsx::{self, PrivateOpen};
 use agent_team_client::{Error as ClientError, encode_raw};
 use agent_team_protocol::bridge::{
     BRIDGE_VERSION, BridgeFrame, ErrorCode, Hello, LOCAL_METHODS, MAX_FRAME_BYTES, MAX_INFLIGHT, MAX_METHOD_BYTES, MAX_REPLY_BYTES,
@@ -978,11 +978,11 @@ impl Uploads {
         }
         let id = new_uuid().map_err(|e| format!("sin aleatoriedad: {e}"))?;
         let dir = self.dir.join(&id);
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.dir).map_err(|e| e.to_string())?;
-        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-        fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+        fsx::create_private_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        fsx::restrict_dir(&self.dir).map_err(|e| e.to_string())?;
+        fsx::create_private_dir(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(safe_name(name));
-        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| {
+        let file = OpenOptions::new().write(true).create_new(true).private().open(&path).map_err(|e| {
             let _ = fs::remove_dir_all(&dir);
             e.to_string()
         })?;
@@ -1093,12 +1093,12 @@ fn is_uuid(text: &str) -> bool {
         })
 }
 
-/// UUID v4 aleatorio leído de `/dev/urandom`.
+/// UUID v4 aleatorio sacado de la entropía del sistema.
 ///
 /// @throws error de E/S si no se puede leer la fuente.
 fn new_uuid() -> io::Result<String> {
     let mut b = [0u8; 16];
-    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    agent_team_platform::rand::fill(&mut b)?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -1162,5 +1162,5 @@ fn wslpath(bin: &Path, query: &WslPath) -> Result<Value, String> {
     Ok(json!({"path": converted}))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

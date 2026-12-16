@@ -1,11 +1,11 @@
-//! RPC por socket Unix entre la TUI y el servidor MCP (pestañas vivas).
+//! RPC por socket Unix (tubería con nombre en Windows) entre la TUI y el servidor MCP (pestañas vivas).
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 
+use agent_team_client::ipc::{Listener, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -52,9 +52,8 @@ impl RpcServer {
     /// Enlaza `socket` en `dir` y arranca el hilo aceptador.
     pub fn bind(dir: &Path) -> std::io::Result<Self> {
         let path = dir.join("tui.sock");
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)?;
-        listener.set_nonblocking(true)?;
+        let _ = Listener::cleanup(&path);
+        let listener = Listener::bind(&path)?;
         let (tx, rx) = mpsc::channel();
         let path_clone = path.clone();
         thread::spawn(move || accept_loop(listener, tx));
@@ -65,28 +64,20 @@ impl RpcServer {
 
     /// Quita el socket al cerrar la TUI.
     pub fn shutdown(self) {
-        let _ = std::fs::remove_file(&self.path);
+        let _ = Listener::cleanup(&self.path);
     }
 }
 
-fn accept_loop(listener: UnixListener, outbound: Sender<RpcRequest>) {
-    loop {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let tx = outbound.clone();
-                thread::spawn(move || handle_client(stream, tx));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(_) => break,
-        }
+fn accept_loop(listener: Listener, outbound: Sender<RpcRequest>) {
+    while let Ok(stream) = listener.accept() {
+        let tx = outbound.clone();
+        thread::spawn(move || handle_client(stream, tx));
     }
 }
 
-fn handle_client(stream: UnixStream, outbound: Sender<RpcRequest>) {
-    let reader = BufReader::new(stream.try_clone().expect("clone stream"));
-    let mut writer = stream;
+fn handle_client(stream: Stream, outbound: Sender<RpcRequest>) {
+    let reader = BufReader::new(&stream);
+    let mut writer = &stream;
     for line in reader.lines().map_while(Result::ok) {
         if line.trim().is_empty() {
             continue;
@@ -131,7 +122,7 @@ fn handle_client(stream: UnixStream, outbound: Sender<RpcRequest>) {
 /// Llama al RPC de la TUI desde el proceso MCP (bloqueante).
 pub fn call(method: &str, params: Value) -> Result<Value, String> {
     let path = std::env::var(SOCKET_ENV).map_err(|_| "no hay TUI en marcha (falta AGENT_TEAM_TUI_SOCKET)".to_string())?;
-    let mut stream = UnixStream::connect(&path).map_err(|e| format!("no se pudo conectar a la TUI: {e}"))?;
+    let mut stream = agent_team_client::ipc::connect(Path::new(&path)).map_err(|e| format!("no se pudo conectar a la TUI: {e}"))?;
     let id = crate::store::now_secs();
     let line = json!({ "id": id, "method": method, "params": params }).to_string();
     writeln!(stream, "{line}").and_then(|()| stream.flush()).map_err(|e| e.to_string())?;

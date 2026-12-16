@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use agent_team_platform::fsx::PrivateOpen;
 use std::path::Path;
 
 /// Eventos de actividad de subagentes que se conservan por sesión en total.
@@ -162,7 +162,7 @@ pub fn archive(directory: &Path, id: &str, trimmed: &Trimmed) -> Result<(), Stri
         lines.push_str(&json!({"archived_at":now,"kind":"view","view":view}).to_string());
         lines.push('\n');
     }
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600)
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).private()
         .open(directory.join(format!("trimmed-{id}.jsonl"))).map_err(|e| e.to_string())?;
     file.write_all(lines.as_bytes()).and_then(|()| file.sync_all()).map_err(|e| e.to_string())
 }

@@ -3,7 +3,8 @@
 //! Es una caché de consulta, no el registro de la sesión: se escribe sin `fsync` y un archivo ilegible
 //! solo hace que el detalle no esté disponible.
 
-use std::{fs, io::{BufRead, BufReader, Write}, os::unix::fs::OpenOptionsExt, path::Path};
+use agent_team_platform::fsx::PrivateOpen;
+use std::{fs, io::{BufRead, BufReader, Write}, path::Path};
 
 use agent_team_core::model::MAX_CHAT;
 use agent_team_core::tool_detail::ToolDetail;
@@ -23,7 +24,7 @@ pub fn append(directory: &Path, id: &SessionId, details: &[ToolDetail]) -> Resul
         return Ok(());
     }
     let path = crate::session_archive::tool_detail_path(directory, id)?;
-    let mut file = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    let mut file = fs::OpenOptions::new().create(true).append(true).private().open(&path).map_err(|e| e.to_string())?;
     let mut buffer = Vec::new();
     for detail in details {
         serde_json::to_writer(&mut buffer, detail).map_err(|e| e.to_string())?;

@@ -140,6 +140,9 @@ pub(crate) struct CloneJob {
     started: Instant,
     log: Arc<Mutex<Vec<u8>>>,
     finished: bool,
+    /// Job que contiene a `git` y a sus ayudantes para matarlos juntos (Windows).
+    #[cfg(windows)]
+    job: Option<agent_team_platform::job::Job>,
 }
 
 impl CloneJob {
@@ -147,7 +150,7 @@ impl CloneJob {
     /// Devuelve el trabajo o un error de ruta/proceso; nunca sobrescribe una carpeta.
     pub(crate) fn start(url: &str, destination: &Path) -> Result<Self, String> {
         let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let parent = parent.canonicalize().map_err(|e| format!("La carpeta contenedora debe existir: {e}"))?;
+        let parent = agent_team_platform::fsx::canonicalize(parent).map_err(|e| format!("La carpeta contenedora debe existir: {e}"))?;
         let name = destination.file_name().ok_or("Indica una carpeta nueva dentro del destino.")?;
         let destination = parent.join(name);
         std::fs::create_dir(&destination).map_err(|e| format!("El destino debe ser nuevo y escribible: {e}"))?;
@@ -178,7 +181,17 @@ impl CloneJob {
                 }
             });
         }
-        Ok(Self { child, destination, started: Instant::now(), log, finished: false })
+        #[cfg(windows)]
+        let job = agent_team_platform::job::Job::new_kill_on_close().ok().filter(|job| job.assign(&child).is_ok());
+        Ok(Self {
+            child,
+            destination,
+            started: Instant::now(),
+            log,
+            finished: false,
+            #[cfg(windows)]
+            job,
+        })
     }
 
     /// Devuelve None mientras Git trabaja; al finalizar devuelve ruta o diagnóstico.
@@ -205,6 +218,8 @@ impl Drop for CloneJob {
         if !self.finished {
             #[cfg(unix)]
             unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL); }
+            #[cfg(windows)]
+            if let Some(job) = &self.job { job.terminate(); }
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
@@ -263,6 +278,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn cancelar_y_timeout_terminan_el_proceso() {
         for timeout in [false, true] {
@@ -273,7 +289,8 @@ mod tests {
             let child = command.spawn().unwrap();
             let pid = child.id();
             let mut job = CloneJob { child, destination: PathBuf::from("/unused"),
-                started: Instant::now() - CLONE_TIMEOUT, log: Arc::new(Mutex::new(Vec::new())), finished: false };
+                started: Instant::now() - CLONE_TIMEOUT, log: Arc::new(Mutex::new(Vec::new())), finished: false,
+                #[cfg(windows)] job: None };
             if timeout { assert!(job.poll().unwrap().unwrap_err().contains("tiempo")); }
             drop(job);
             #[cfg(unix)]

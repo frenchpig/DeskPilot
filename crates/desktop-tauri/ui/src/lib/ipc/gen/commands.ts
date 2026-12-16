@@ -24,6 +24,7 @@ import type { SnapshotDelta } from './SnapshotDelta';
 import type { ShellResult } from './ShellResult';
 import type { SyncMsg } from './SyncMsg';
 import type { ToolDetail } from './ToolDetail';
+import type { UpdateInfo } from './UpdateInfo';
 import type { UsageSnapshot } from './UsageSnapshot';
 import type { WindowEffect } from './WindowEffect';
 import type { WorktreesCleanup } from './WorktreesCleanup';
@@ -106,6 +107,10 @@ export function createCommands(invoke: Invoke, newChannel: NewChannel) {
     sync_stop: () => invoke<void>('sync_stop'),
     sync_start: (onMessage: (msg: SyncMsg) => void) => invoke<void>('sync_start', { channel: newChannel(onMessage) }),
     app_version: () => invoke<string>('app_version'),
+    diag_dialogs_enabled: () => invoke<boolean>('diag_dialogs_enabled'),
+    diag_dialogs_log: (args: { lines: string[] }) => invoke<void>('diag_dialogs_log', args),
+    update_check: () => invoke<UpdateInfo | null>('update_check'),
+    update_install: () => invoke<void>('update_install'),
     window_effect_set: (args: { effect: WindowEffect }) => invoke<boolean>('window_effect_set', args),
     dictation_open: () => invoke<void>('dictation_open'),
     dictation_status: () => invoke<'unsupported' | 'missing' | 'ready'>('dictation_status'),

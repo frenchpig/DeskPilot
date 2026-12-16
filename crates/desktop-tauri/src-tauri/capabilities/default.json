@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos mínimos de la ventana principal: sin shell ni acceso al sistema de archivos. Los comandos propios (agent-team) no necesitan permiso. El updater no se habilita hasta la Fase 11.",
+  "description": "Permisos mínimos de la ventana principal: sin shell ni acceso al sistema de archivos. Los comandos propios (agent-team) no necesitan permiso. La auto-actualización corre en el núcleo (comandos update_check y update_install): la UI no usa la API JS del updater, así que no se concede updater:*; process:allow-restart queda como reinicio de respaldo.",
   "windows": ["main"],
   "permissions": [
     "core:default",
