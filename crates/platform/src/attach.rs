@@ -4,6 +4,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use crate::console::HideWindow;
 use std::process::Command;
 
 use base64::Engine;
@@ -292,6 +293,7 @@ fn to_png(raw: &[u8]) -> Result<Vec<u8>, String> {
 
 fn windows_clipboard(index: usize) -> Result<Vec<Attachment>, String> {
     let out = Command::new("powershell.exe")
+        .hide_window()
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", WINDOWS_CLIPBOARD_SCRIPT])
         .output()
         .map_err(|e| format!("powershell.exe: {e}"))?;

@@ -2,6 +2,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use agent_team_platform::console::HideWindow;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -159,7 +160,8 @@ impl CloneJob {
             .env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never")
             .env("GIT_ASKPASS", "false").env("SSH_ASKPASS", "false")
             .env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oStrictHostKeyChecking=yes")
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped())
+            .hide_window();
         #[cfg(unix)]
         { use std::os::unix::process::CommandExt; command.process_group(0); }
         let mut child = match command.spawn() {

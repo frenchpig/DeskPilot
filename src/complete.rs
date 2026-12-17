@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use agent_team_platform::console::HideWindow;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -93,6 +94,7 @@ fn git_files(root: &Path, limit: usize) -> Option<Vec<String>> {
         .arg("-C")
         .arg(root)
         .args(["ls-files", "--cached", "--others", "--exclude-standard"])
+        .hide_window()
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
