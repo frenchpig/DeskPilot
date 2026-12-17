@@ -20,7 +20,7 @@
     name?: string;
   }
   /** Momentos (ms tras abrir) en que se descarta un estilo de entrada que haya quedado a medias. */
-  const SETTLE_CHECKS_MS = [1500, 3000];
+  const SETTLE_CHECKS_MS = [800, 1600];
   let { title, onclose, children, footer, width = 560, subtitle, focus, name }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
