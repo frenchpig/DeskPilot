@@ -1,4 +1,5 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { enterOnce } from '../../lib/theme/dialog-entry.ts';
 import { MOTION as M } from './motion.config.ts';
 
 type Anime = typeof import('animejs');
@@ -156,7 +157,7 @@ export function startChoreo(ctx: EffectContext): Choreo {
   };
 
   const dropIn = (node: HTMLElement): void => {
-    if (!anime || calm()) return;
+    if (!anime || calm() || !enterOnce(node)) return;
     const { animate } = anime;
     track((done) => animate(node, { translateY: [M.drop.y, 0], opacity: [0, 1], duration: M.drop.ms, ease: M.drop.ease, onComplete: done }));
   };

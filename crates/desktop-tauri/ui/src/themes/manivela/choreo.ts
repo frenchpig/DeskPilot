@@ -1,4 +1,5 @@
 import type { EffectContext } from '../../lib/theme/types.ts';
+import { enterOnce } from '../../lib/theme/dialog-entry.ts';
 import { MOTION as M } from './motion.config.ts';
 import { WALLPAPER_CLASS } from './wallpaper.ts';
 
@@ -126,7 +127,7 @@ export function startChoreo(ctx: EffectContext): Choreo {
     const items = view ? [...view.children].filter((c): c is HTMLElement => c instanceof HTMLElement) : [];
     deal(items.slice(0, M.maxTargets), M.view.y, M.view.ms, M.view.steps, M.view.each);
   };
-  const popIn = (el: HTMLElement): void => deal([el], M.pop.y, M.pop.ms, M.pop.steps, 0);
+  const popIn = (el: HTMLElement): void => { if (enterOnce(el)) deal([el], M.pop.y, M.pop.ms, M.pop.steps, 0); };
   const pickIn = (row: HTMLElement): void => deal([row], 0, M.pick.ms, M.pick.steps, 0, 0, M.pick.x);
 
   /** Sacude la capa fija del fondo (el papel tramado) en cuatro tramos: el golpe del engranaje atascado. */
