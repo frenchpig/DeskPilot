@@ -1,0 +1,23 @@
+/* Conversaciones (NET) */
+.cv-count{margin-left:auto;font:12px var(--mono);color:var(--dim)}
+.cv-tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.cv-tools .in{flex:1;min-width:200px;max-width:380px}
+.cv-f.tabs{margin:0;border:0}
+.cv-chk{display:flex;gap:8px;align-items:center;font:700 12px var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);cursor:pointer}
+.cv-chk input{accent-color:var(--acc);width:16px;height:16px}
+.cv-list{list-style:none;padding:0;border-top:1px solid var(--line)}
+.cv-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line)}
+.cv-row:hover{background:rgba(255,255,255,.03)}
+.cv-row[data-state=closed] .cv-main strong{color:var(--dim)}
+.cv-ag{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--cy);color:var(--cy);font:400 14px var(--num);clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,0 100%)}
+.cv-ag.codex{border-color:var(--ok);color:var(--ok)}.cv-ag.cursor{border-color:var(--acc);color:var(--acc)}
+.cv-main{display:flex;flex-direction:column;gap:2px;text-align:left;min-width:0}
+.cv-main strong{font:700 16px var(--ui);letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-main small{font:12px var(--mono);color:var(--dim)}
+.cv-msg{font:500 13px var(--ui);color:var(--cy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv mark{background:var(--acc);color:var(--acc-fg);padding:0 2px}
+.cv-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cv-act .btn{padding:4px 10px;font-size:11px}
+.cv-err{display:flex;flex-direction:column;gap:8px;align-items:flex-start;border:1px solid var(--err);background:rgba(255,42,109,.08);padding:14px 16px}
+.cv-err b{color:var(--err);font:700 14px var(--ui);letter-spacing:.06em}
+@media (max-width:900px){.cv-row{grid-template-columns:auto minmax(0,1fr) auto}.cv-act{grid-column:1/-1;justify-content:flex-start}}

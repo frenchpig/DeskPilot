@@ -1,0 +1,109 @@
+/* Capa v2 sobre app.css: marca gigante recortada, pared Blackwall viva, nav al borde, sin cajas, RAM vertical y mini grafo.
+   Se carga en <head> (antes que los CSS de cada vista), así que las reglas que deben ganar llevan el prefijo `body`. */
+:root,[data-variant]{
+  --panel:rgba(3,4,9,.34);
+  --brand-fs:clamp(70px,11vw,150px);
+  --nav-w:48px;--ram-w:44px;--core-w:290px;
+}
+:root{--veil:3,4,9}
+
+/* ---------- Cabecera: sin franja, la marca manda ---------- */
+body #top{background:none;border-bottom:0}
+body #brand{position:fixed;left:-8px;top:-34px;z-index:-1;font-size:var(--brand-fs);line-height:1;letter-spacing:-.04em;opacity:.8;pointer-events:none;display:block}
+body #crumb{margin-left:calc(var(--brand-fs) * 2.75 + 12px)}
+#brand.gl::before,#brand.gl::after{inset:0;-webkit-text-stroke:0;opacity:0}
+#brand.gl::before{color:var(--err)}
+#brand.gl::after{color:var(--cy)}
+#brand.gl.run::before{animation:v2g1 .45s steps(5) 1}
+#brand.gl.run::after{animation:v2g2 .45s steps(5) 1}
+@keyframes v2g1{0%,100%{opacity:0;transform:none}20%{opacity:.9;transform:translate(-6px,2px)}60%{opacity:.9;transform:translate(4px,-2px)}}
+@keyframes v2g2{0%,100%{opacity:0;transform:none}30%{opacity:.9;transform:translate(6px,-2px)}70%{opacity:.9;transform:translate(-4px,2px)}}
+body #var button{border-color:transparent}
+body #var button[aria-pressed=true]{border-color:var(--acc)}
+
+/* ---------- Pestañas de sesión: texto y subrayado, sin relleno ---------- */
+body #tabs{border-bottom:0;right:var(--ram-w)}
+body #tabs .tab{border-right:0}
+body #tabs .tab[aria-selected=true]{background:none;color:var(--fg)}
+
+/* ---------- Navegación vertical pegada al borde ---------- */
+body #nav{width:var(--nav-w);background:none;border-right:0;align-items:flex-start;padding:10px 0 10px 4px}
+body #nav button{font-size:11px;letter-spacing:.14em;padding:5px 8px 5px 6px}
+body #nav .cm{border-color:transparent;margin-top:2px}
+
+/* ---------- Escenario: la pared se ve; un velo suave (no una caja) sostiene la lectura ---------- */
+body #stage{right:var(--ram-w);background:linear-gradient(90deg,rgba(var(--veil),.42),rgba(var(--veil),.16) 70%,rgba(var(--veil),.34))}
+body.is-world #stage{background:none}
+body #tree{z-index:3;background:linear-gradient(90deg,rgba(var(--veil),.97),rgba(var(--veil),.94));border-right:0;border-left:0;box-shadow:inset -2px 0 color-mix(in srgb,var(--acc) 55%,transparent)}
+body #status{background:rgba(0,0,0,.55)}
+body #status .tk{font-size:11px;letter-spacing:.2em}
+body #banner{right:var(--ram-w)}
+body #dev-btn{right:calc(var(--ram-w) + 100px);bottom:6px;padding:3px 10px}
+body #dev{right:calc(var(--ram-w) + 8px);bottom:var(--stat-h)}
+.vig{background:radial-gradient(ellipse at 45% 50%,transparent 38%,rgba(0,0,0,.7) 100%)}
+
+/* ---------- Sin cajas: línea de acento en vez de marco y clip ---------- */
+body .pane{background:linear-gradient(90deg,rgba(var(--wall),.06),transparent 55%);border:0;border-left:2px solid color-mix(in srgb,var(--acc) 70%,transparent);border-top:1px solid var(--line);clip-path:none;padding:12px 16px 14px 18px}
+body .pg-h h2{font-size:clamp(22px,2.2vw,30px)}
+body .pg-h small,body .pane>h3,body .sec{letter-spacing:.3em}
+body .tabs{border-bottom:0;gap:6px}
+body .tabs button{padding:6px 10px 6px 0;margin-right:10px;background:none}
+body .tabs button[aria-selected=true]{box-shadow:none;color:var(--acc);border-bottom:2px solid var(--acc)}
+body .tbl td{border-bottom:1px solid rgba(29,42,68,.55)}
+body .tbl tr:hover td{background:rgba(var(--wall),.06)}
+body .cv-side{background:none;border-left:2px solid color-mix(in srgb,var(--acc) 45%,transparent)}
+body .sbox{clip-path:none;border:0;border-left:2px solid var(--line);background:linear-gradient(90deg,rgba(var(--wall),.05),transparent 70%)}
+body .lb-view{background:none;border:0;border-left:2px solid color-mix(in srgb,var(--acc) 55%,transparent);clip-path:none}
+body .card.ice{background:rgba(20,2,8,.62);clip-path:none;border:0;border-left:2px solid var(--err);border-top:1px solid var(--err)}
+body .cv[data-lay=marcos] .cv-feedw{border:0;border-left:2px solid var(--line);clip-path:none}
+
+/* Conversaciones reutiliza los nombres .cv y .cv-main del chat: se anula su disposición de columnas flex */
+#stage[data-view=conversations] .cv{display:block;height:auto}
+#stage[data-view=conversations] .cv-main{flex:none;padding:0;overflow:visible;text-align:left}
+
+/* ---------- RAM vertical (borde derecho) ---------- */
+#ram{right:8px;top:calc(var(--top-h) + var(--tabs-h) + 14px);bottom:calc(var(--stat-h) + 14px);width:30px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 0;color:var(--dim)}
+#ram:hover .cap{color:var(--fg)}
+#ram .cap{writing-mode:vertical-rl;transform:rotate(180deg)}
+#seg{flex:1;width:14px;display:flex;flex-direction:column-reverse;gap:3px}
+#seg i{flex:1;background:rgba(255,255,255,.08)}
+#seg i.on{background:var(--cy)}#seg i.hot{background:var(--acc)}#seg i.crit{background:var(--err)}
+#ram-n{font:400 12px var(--num);color:var(--cy);writing-mode:vertical-rl;transform:rotate(180deg);flex:none}
+.has-banner #ram,.has-banner #core{margin-top:34px}
+.has-banner #ram{bottom:calc(var(--stat-h) + 14px)}
+
+/* ---------- Mini grafo de daemons (chat con el panel lateral cerrado) ---------- */
+#core{right:calc(var(--ram-w) + 4px);top:calc(var(--top-h) + var(--tabs-h) + 8px);width:var(--core-w);pointer-events:none}
+#core .cap{margin:0 0 0 18px}
+#core svg{width:100%;display:block;overflow:visible}
+body.has-core .cv.side-off .cv-main{padding-right:calc(var(--core-w) + 10px)}
+#core .lk{stroke:var(--line);stroke-width:1;fill:none}
+#core .lk.on{stroke:var(--cy)}
+#core .lk.bad{stroke:var(--err);stroke-dasharray:3 4}
+#core .nd{pointer-events:auto;cursor:pointer}
+#core .nd .hx{fill:rgba(0,0,0,.72);stroke:var(--dim);stroke-width:1.5}
+#core .nd text{font:700 13px var(--ui);letter-spacing:.12em;fill:var(--dim);text-anchor:middle}
+#core .nd .id{font:400 12px var(--num);letter-spacing:0}
+#core .nd .st{font-size:11px;letter-spacing:.18em}
+#core .nd.w .hx{stroke:var(--cy)}#core .nd.w text{fill:var(--cy)}
+#core .nd.d .hx{stroke:var(--ok)}#core .nd.d text{fill:var(--ok)}
+#core .nd.e .hx{stroke:var(--err);fill:rgba(255,42,109,.16)}#core .nd.e text{fill:var(--err)}
+#core .nd:hover .hx,#core .nd:focus-visible .hx{stroke-width:3}
+#core .nd:focus-visible{outline:0}
+#core .nd:focus-visible .hx{stroke:var(--acc)}
+#core .me .hx{fill:rgba(0,0,0,.8);stroke:var(--acc);stroke-width:2}
+#core .eye{fill:var(--acc)}
+#core .pupil{fill:var(--bg)}
+#core .ring{transform-origin:170px 150px;animation:v2spin 14s linear infinite;stroke:var(--acc);stroke-dasharray:4 10;fill:none;opacity:.6}
+#core .pk{fill:var(--cy)}
+@keyframes v2spin{to{transform:rotate(360deg)}}
+
+@media (max-width:1100px){#core{display:none}body.has-core .cv.side-off .cv-main{padding-right:18px}}
+@media (max-width:700px){
+  :root,[data-variant]{--nav-w:36px;--ram-w:18px}
+  body #crumb{margin-left:0}
+  body #dev-btn{right:calc(var(--ram-w) + 6px);bottom:44px}
+  body #dev{bottom:76px}
+  #ram{right:3px;width:12px}#ram .cap,#ram-n{display:none}#seg{width:8px}
+  body #nav button{padding:4px 6px 4px 4px}
+}

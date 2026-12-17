@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es" data-variant="net">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NET v2 // demo de piel</title>
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<canvas id="wall" aria-hidden="true"></canvas>
+<div class="vig"></div>
+<div id="boot" aria-hidden="true"><pre id="boot-t"></pre></div>
+
+<h1 id="brand" class="layer gl" data-t="NET">NET<small>// CYBERDECK</small></h1>
+<div id="sess" class="layer">netrun 001 · <b>api-core</b> · sesión 1 · <span id="dom">net</span> · <span id="clock">--:--:--</span></div>
+
+<nav id="nav" class="layer" aria-label="Dominios">
+  <button aria-current="true" data-d="net">NET</button>
+  <button data-d="daemons">Daemons</button>
+  <button data-d="quick">Quickhacks</button>
+  <button data-d="black">Blackwall <span class="bdg" id="bdg">●</span></button>
+  <button data-d="ram">RAM</button>
+  <button data-d="deck">Deck</button>
+</nav>
+
+<main id="feed" class="layer" aria-live="polite"></main>
+
+<form id="cmd" class="layer" autocomplete="off">
+  <label for="in">&gt;_</label>
+  <input id="in" placeholder="habla con el agente, o pulsa 1-4 para un quickhack">
+</form>
+<div id="qh" class="layer" aria-label="Quickhacks">
+  <button data-q="1"><kbd>1</kbd>Defrag</button>
+  <button data-q="2"><kbd>2</kbd>Reboot</button>
+  <button data-q="3"><kbd>3</kbd>Escanear</button>
+  <button data-q="4"><kbd>4</kbd>Purgar</button>
+</div>
+
+<div class="cap layer" id="core-cap">// daemons enlazados</div>
+<div id="core" class="layer"><svg viewBox="0 0 340 330" role="img" aria-label="Grafo de daemons"></svg></div>
+
+<div id="read" class="layer" aria-label="Lecturas">
+  <div class="r"><span>ENLACE</span><b class="k" id="r-link">ESTABLE</b></div>
+  <div class="r"><span>MODO</span><b>PEDIR PERMISO</b></div>
+  <div class="r"><span>RELEVO</span><b id="r-rel">ARMADO 85%</b></div>
+  <div class="r"><span>ICE EN COLA</span><b class="e" id="r-ice">1</b></div>
+</div>
+
+<aside id="ram" class="layer" aria-label="RAM">
+  <span class="cap">RAM</span><div id="seg"></div><span id="ram-n">62%</span>
+</aside>
+
+<div id="var" class="layer" role="group" aria-label="Variante">
+  <button aria-pressed="true" data-v="net">Net</button>
+  <button aria-pressed="false" data-v="arasaka">Arasaka</button>
+  <button aria-pressed="false" data-v="militech">Militech</button>
+  <button aria-pressed="false" data-v="afterlife">Afterlife</button>
+</div>
+
+<div id="tick" class="layer" aria-hidden="true"><span id="tk"></span></div>
+
+<section id="breach" role="alertdialog" aria-labelledby="bz-h" hidden>
+  <div id="bz">
+    <h3 id="bz-h">Intrusión en cola<small>$ bash: rm -rf ./dist &amp;&amp; pnpm build</small></h3>
+    <div id="grid" role="group" aria-label="Matriz de código"></div>
+    <div id="side">
+      <div><div class="cap">buffer</div><div class="slots" id="slots"></div></div>
+      <div><div class="cap">secuencia para autorizar</div><div class="seq" id="seq"></div></div>
+    </div>
+    <div id="bz-msg" role="status" aria-live="polite">elige una celda de la fila resaltada</div>
+    <div class="help">
+      <button class="go" data-a="y">Forzar permiso<kbd>Y</kbd></button>
+      <button data-a="s">Regla sesión<kbd>S</kbd></button>
+      <button class="no" data-a="n">Abortar<kbd>N</kbd></button>
+    </div>
+  </div>
+</section>
+
+<div class="scan"></div>
+<script src="v2.js"></script>
+</body>
+</html>

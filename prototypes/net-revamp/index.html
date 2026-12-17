@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es" data-skin="net" data-variant="net">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NET // demo de piel</title>
+<link rel="stylesheet" href="net.css">
+</head>
+<body>
+<div id="boot" aria-hidden="true"><pre id="boot-t"></pre></div>
+
+<div id="shell">
+  <header id="top" class="cut">
+    <b class="gl" data-t="AGENT//NET">AGENT//NET</b>
+    <span class="num" id="clock">--:--:--</span>
+    <span class="sp"></span>
+    <span class="v" role="group" aria-label="Variante">
+      <button aria-pressed="true" data-v="net">Net</button>
+      <button aria-pressed="false" data-v="arasaka">Arasaka</button>
+      <button aria-pressed="false" data-v="militech">Militech</button>
+      <button aria-pressed="false" data-v="afterlife">Afterlife</button>
+    </span>
+  </header>
+
+  <nav id="rail" class="pane cut" aria-label="Dominios">
+    <button aria-current="true" data-d="net"><i>◈</i>NET</button>
+    <button data-d="daemons"><i>⌬</i>DAEMON</button>
+    <button data-d="quick"><i>⚡</i>QUICK</button>
+    <button data-d="black"><i>▦</i>WALL <span class="badge" id="rail-badge">1</span></button>
+    <button data-d="ram"><i>▤</i>RAM</button>
+    <button data-d="deck"><i>◐</i>DECK</button>
+  </nav>
+
+  <aside id="tree" class="pane cut">
+    <h2>Mapa NET</h2>
+    <ul id="tree-l"></ul>
+  </aside>
+
+  <main id="main" class="pane cut">
+    <h2><span id="view-t">NETRUN // api-core / sesión 1</span><span class="num" id="mode">modo: pedir</span></h2>
+    <div id="log" aria-live="polite"></div>
+
+    <section id="ice" role="alertdialog" aria-labelledby="ice-h" hidden>
+      <div class="hd" id="ice-h"><span>Intrusión detectada</span><span class="num">1 en cola</span></div>
+      <div class="bd">
+        <div class="row"><span>Objetivo</span><code>bash: rm -rf ./dist &amp;&amp; pnpm build</code></div>
+        <div class="row"><span>Tipo ICE</span><span class="ice-t">SHELL</span><span>escritura en disco + proceso</span></div>
+        <div class="row"><span>Origen</span><span>daemon <b>CONSTRUCTOR</b> · sesión 1</span></div>
+      </div>
+      <div class="acts">
+        <button class="btn go cut" data-a="y">Hackear<kbd>Y</kbd></button>
+        <button class="btn cut" data-a="s">Regla sesión<kbd>S</kbd></button>
+        <button class="btn cut" data-a="a">Regla siempre<kbd>A</kbd></button>
+        <button class="btn no cut" data-a="n">Abortar<kbd>N</kbd></button>
+      </div>
+    </section>
+
+    <div id="daemonbar" aria-label="Daemons"></div>
+    <div id="composer"><span class="pr">&gt;</span><span class="t">escribe un comando o /quickhack…</span><span class="caret"></span></div>
+  </main>
+
+  <aside id="hud">
+    <section class="pane cut">
+      <h2>RAM <span class="num" id="ram-n">62%</span></h2>
+      <div class="ram">
+        <div class="big" id="ram-big">62%</div>
+        <div class="seg" id="seg" role="img" aria-label="Contexto usado"></div>
+        <div class="sub"><span>contexto</span><span id="purge">relevo armado a 85%</span></div>
+        <div class="sub"><span>cuota 5 h</span><span>— / —</span></div>
+      </div>
+    </section>
+
+    <section class="pane cut">
+      <h2>Daemons <span class="num" id="dm-n">3</span></h2>
+      <ul class="dm" id="dm"></ul>
+    </section>
+
+    <section class="pane cut">
+      <h2>Breach protocol</h2>
+      <div class="bp">
+        <div class="buf" id="buf"></div>
+        <div class="st" id="bp-st">etapa 3/7 · implementar</div>
+      </div>
+    </section>
+  </aside>
+
+  <footer id="stat" class="cut">
+    <span class="ok">● enlace estable</span>
+    <span class="tkw"><span class="tk" id="tk"></span></span>
+  </footer>
+</div>
+<script src="net.js"></script>
+</body>
+</html>

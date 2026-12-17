@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es" data-variant="net">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NET // maqueta completa de la app</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="shell-v2.css">
+</head>
+<body>
+<a class="skip" href="#stage">Saltar al contenido</a>
+<canvas id="wall" aria-hidden="true"></canvas>
+<div class="vig"></div>
+
+<header id="top" class="layer">
+  <h1 id="brand" class="gl" data-t="NET">NET<small>// CYBERDECK</small></h1>
+  <div id="crumb"><span id="crumb-view">chat</span> <i>/</i> <b id="crumb-proj">api-core</b> <i>/</i> <span id="crumb-sess">sesión 1</span></div>
+  <div id="top-r">
+    <span id="clock">--:--:--</span>
+    <div id="var" role="group" aria-label="Variante">
+      <button aria-pressed="true" data-v="net">Net</button>
+      <button aria-pressed="false" data-v="arasaka">Arasaka</button>
+      <button aria-pressed="false" data-v="militech">Militech</button>
+      <button aria-pressed="false" data-v="afterlife">Afterlife</button>
+    </div>
+  </div>
+</header>
+
+<div id="banner" class="layer" role="status" aria-live="polite" hidden></div>
+<div id="tabs" class="layer" role="tablist" aria-label="Pestañas de sesión"></div>
+
+<nav id="nav" class="layer" aria-label="Vistas"></nav>
+<aside id="tree" class="layer" aria-label="Sesiones" hidden></aside>
+<main id="stage" class="layer" tabindex="-1"></main>
+
+<button id="ram" class="layer" aria-label="RAM: contexto de la sesión. Abrir Uso" title="RAM · abrir Uso">
+  <span class="cap">RAM</span><span id="seg" aria-hidden="true"></span><span id="ram-n">--%</span>
+</button>
+<div id="core" class="layer" hidden>
+  <div class="cap">// daemons enlazados</div>
+  <svg viewBox="0 0 340 330" role="group" aria-label="Grafo de daemons"></svg>
+</div>
+
+<footer id="status" class="layer"></footer>
+
+<button id="dev-btn" class="layer" aria-expanded="false" aria-controls="dev">ESTADOS</button>
+<section id="dev" class="layer" aria-label="Estados de demostración" hidden></section>
+
+<div id="dlg-host" aria-live="off"></div>
+<div id="palette" hidden></div>
+<div id="toasts" class="layer" role="region" aria-label="Avisos" aria-live="polite"></div>
+<div class="scan"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script src="shell-v2.js"></script>
+</body>
+</html>
