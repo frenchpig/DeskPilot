@@ -1,6 +1,6 @@
 [package]
 name = "agent-team-desktop"
-version = "0.1.1"
+version = "0.1.3"
 edition = "2024"
 description = "Escritorio Tauri 2 de agent-team-claude: núcleo Rust (transporte, sincronización, markdown y comandos)"
 build = "build.rs"

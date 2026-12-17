@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::path::Path;
+use agent_team_platform::console::HideWindow;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -77,6 +78,7 @@ fn fetch_claude_usage() -> Option<RateLimit> {
         .args(["--disable", "--fail", "--silent", "--connect-timeout", "5", "--max-time", "15"])
         .args(["--header", "anthropic-beta: oauth-2025-04-20", "--header", "@-"])
         .arg(CLAUDE_USAGE_URL)
+        .hide_window()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

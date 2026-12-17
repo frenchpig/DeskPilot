@@ -127,6 +127,10 @@ fn launch_for(found: PathBuf, shim_text: Option<&str>, node: impl Fn() -> Option
 #[cfg(windows)]
 mod windows {
     use super::*;
+    use std::os::windows::process::CommandExt;
+
+    /// El servicio corre sin consola: sin esta marca Windows abre una ventana de terminal vacía por cada CLI lanzado.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     /// Variable con la que Claude Code localiza el `bash.exe` de Git for Windows.
     const GIT_BASH_ENV: &str = "CLAUDE_CODE_GIT_BASH_PATH";
@@ -169,7 +173,7 @@ mod windows {
         };
         let launch = launch_for(found.clone(), text.as_deref(), node);
         let mut command = Command::new(launch.program);
-        command.args(launch.prefix);
+        command.args(launch.prefix).creation_flags(CREATE_NO_WINDOW);
         if std::env::var_os(GIT_BASH_ENV).is_none() {
             if let Some(bash) = git_bash() {
                 command.env(GIT_BASH_ENV, bash);

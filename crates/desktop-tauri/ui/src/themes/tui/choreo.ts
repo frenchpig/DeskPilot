@@ -98,6 +98,7 @@ export function startChoreo(ctx: EffectContext, hooks: ChoreoHooks): Choreo {
   let stopped = false;
   let anime: Anime | null = null;
   const running = new Set<Handle>();
+  const entering = new WeakSet<HTMLElement>();
   const timers = new Set<number>();
   const observers: MutationObserver[] = [];
 
@@ -142,11 +143,21 @@ export function startChoreo(ctx: EffectContext, hooks: ChoreoHooks): Choreo {
     track((done) => animate(dock, { translateY: [-M.permit.drop, 0], opacity: [0, 1], duration: M.permit.ms, ease: spring(M.permit.spring), onComplete: done }));
   };
 
-  /** Diálogo: cae una celda con un muelle corto. */
+  /**
+   * Diálogo: cae una celda con un muelle corto. Una segunda entrada sobre el mismo diálogo se ignora mientras la primera
+   * corre: al revertir, la segunda restauraba el estilo a medias de la primera y lo dejaba invisible (opacity ≈ 0).
+   */
   const dialogIn = (dialog: HTMLElement): void => {
-    if (!anime || calm()) return;
+    if (!anime || calm() || entering.has(dialog)) return;
     const { animate, spring } = anime;
-    track((done) => animate(dialog, { translateY: [-M.dialog.drop, 0], opacity: [0, 1], duration: M.dialog.ms, ease: spring(M.dialog.spring), onComplete: done }));
+    entering.add(dialog);
+    track((done) => animate(dialog, {
+      translateY: [-M.dialog.drop, 0],
+      opacity: [0, 1],
+      duration: M.dialog.ms,
+      ease: spring(M.dialog.spring),
+      onComplete: () => { entering.delete(dialog); done(); },
+    }));
   };
 
   const hit = (): void => {

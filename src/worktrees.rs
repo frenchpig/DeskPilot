@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
+use agent_team_platform::console::HideWindow;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -124,6 +125,7 @@ fn git(dir: &str, args: &[&str]) -> Result<String, String> {
         .arg("-C")
         .arg(dir)
         .args(args)
+        .hide_window()
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("no se pudo ejecutar git: {e}"))?;

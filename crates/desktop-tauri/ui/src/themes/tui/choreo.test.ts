@@ -44,6 +44,24 @@ describe('coreografía de la TUI', () => {
     choreo.stop();
   });
 
+  it('un diálogo que se abre dos veces seguidas no queda invisible al terminar la entrada', async () => {
+    vi.spyOn(navigator, 'webdriver', 'get').mockReturnValue(false);
+    const choreo = startChoreo(makeCtx('full'), { wipe: vi.fn() });
+    await new Promise((r) => setTimeout(r, 200));
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('data-dialog', '');
+    document.body.append(dialog);
+    await new Promise((r) => setTimeout(r, 20));
+    dialog.setAttribute('open', '');
+    await new Promise((r) => setTimeout(r, 5));
+    dialog.removeAttribute('open');
+    await new Promise((r) => setTimeout(r, 5));
+    dialog.setAttribute('open', '');
+    await new Promise((r) => setTimeout(r, 3000));
+    expect(dialog.getAttribute('style')).toBeNull();
+    choreo.stop();
+  }, 10000);
+
   it('detenerla antes de que cargue anime no deja observadores ni animaciones', async () => {
     const choreo = startChoreo(makeCtx('full'), { wipe: vi.fn() });
     choreo.stop();

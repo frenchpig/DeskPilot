@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufReader, Write};
+use agent_team_platform::console::HideWindow;
 use std::process::{Child, Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -727,7 +728,7 @@ pub fn parse_models_list(text: &str) -> Vec<String> {
 
 /// Lista de ids de modelo de la cuenta (`cursor-agent models`).
 pub fn list_models(bin: &str) -> Result<Vec<String>, io::Error> {
-    let out: Output = Command::new(bin).arg("models").output()?;
+    let out: Output = Command::new(bin).arg("models").hide_window().output()?;
     if !out.status.success() {
         return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
     }
@@ -952,6 +953,7 @@ impl CursorHost {
         let resume = self.session.lock().ok().and_then(|s| s.clone()).filter(|s| !s.is_empty());
         let image_dir = paths.first().and_then(|p| p.parent()).map(|d| d.to_string_lossy().into_owned());
         let mut command = Command::new(&self.cfg.bin);
+        command.hide_window();
         crate::host::configure_mission_env(&mut command, &self.cfg);
         command.args(launch_args(&self.cfg, resume.as_deref(), image_dir.as_deref()));
         if let Some(dir) = &self.cfg.cwd {

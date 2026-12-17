@@ -19,6 +19,8 @@
     /** Nombre del diálogo en el vocabulario del revamp (`data-dialog`): `launcher`, `rename`, `close`… */
     name?: string;
   }
+  /** Momentos (ms tras abrir) en que se descarta un estilo de entrada que haya quedado a medias. */
+  const SETTLE_CHECKS_MS = [1500, 3000];
   let { title, onclose, children, footer, width = 560, subtitle, focus, name }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
@@ -31,7 +33,16 @@
     const target = focus ? dialog?.querySelector<HTMLElement>(focus) : null;
     // Con el dedo no se enfoca un campo de texto: Windows levantaría el teclado táctil y taparía el diálogo.
     if (!(lastInputWasTouch() && target?.matches('input, textarea, [contenteditable]'))) target?.focus();
-    return () => dialog?.close();
+    // Red de seguridad: si dos coreografías de piel animan este diálogo a la vez, al revertir pueden dejar `opacity`
+    // casi en 0 en línea (invisible pero clicable). Pasada la entrada, ningún diálogo abierto debe conservar ese estilo.
+    const settle = SETTLE_CHECKS_MS.map((ms) => window.setTimeout(() => {
+      if (Number.parseFloat(dialog?.style.opacity || '1') < 1) dialog?.style.removeProperty('opacity');
+      if (dialog?.style.transform) dialog.style.removeProperty('transform');
+    }, ms));
+    return () => {
+      settle.forEach(window.clearTimeout);
+      dialog?.close();
+    };
   });
 
   /** Esc: se cierra por el estado, no por el navegador, para que los stores no queden desfasados. */
